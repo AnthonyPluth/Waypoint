@@ -614,6 +614,7 @@ describe("Upcoming day-by-day rows", () => {
 
 describe("the reads started before the page opened", () => {
   it("uses them instead of asking again", async () => {
+    at("2026-11-20T09:00:00-05:00");
     vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/flight-status" ? delayed : { trips: [london] }) as never);
     startEarly("upcoming");
     render(Upcoming);
