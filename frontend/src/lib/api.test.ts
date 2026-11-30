@@ -45,6 +45,32 @@ describe("api", () => {
     await expect(api("/api/x")).rejects.toMatchObject({ message: "The airline is down", status: 502 });
   });
 
+  it("gives up on a request that gets no answer within `timeout`, and says it can't reach Waypoint", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_path: string, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      }));
+      const failed = api("/api/state", { keep: true, timeout: 8000 }).catch((e) => e);
+      await vi.advanceTimersByTimeAsync(7999);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(2);
+      const err = await failed;
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err).toMatchObject({ message: "Can’t reach Waypoint. Check your connection and try again.", status: 0 });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("waits as long as it takes when no `timeout` is given", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(new Response("{\"a\":1}")), 120_000)));
+      const got = api("/api/x");
+      await vi.advanceTimersByTimeAsync(120_001);
+      expect(await got).toEqual({ a: 1 });
+    } finally { vi.useRealTimers(); }
+  });
+
   it("sends a file as it is, not as JSON, with the CSRF header", async () => {
     fetchMock.mockReturnValue(reply({ ok: true }));
     const file = new File([new Uint8Array([0x1f, 0x8b])], "backup.gz");

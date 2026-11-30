@@ -13,8 +13,11 @@ export const app = $state({
   sessionExpired: false,
 });
 
+const STATE_TIMEOUT = 10_000;
+const UNREACHABLE_STATUS = [0, 502, 503, 504];
+
 export async function refreshState(background = false): Promise<void> {
-  app.state = await api<AppState>("/api/state", background ? { keep: true, background } : { keep: true });
+  app.state = await api<AppState>("/api/state", background ? { keep: true, background, timeout: STATE_TIMEOUT } : { keep: true, timeout: STATE_TIMEOUT });
 }
 
 export const layout = $state({ wide: false });
@@ -96,7 +99,7 @@ export function whenBooted(fn: () => void): void { if (booted) fn(); else onBoot
 export async function boot(): Promise<void> {
   if (!booted) { dropEarly(); startEarly(route.page); }
   try { await refreshState(); app.bootError = ""; app.offline = false; }
-  catch (err) { console.error(err); app.bootError = errMsg(err); app.offline = (err as { status?: number }).status === 0; return; }
+  catch (err) { console.error(err); app.bootError = errMsg(err); app.offline = UNREACHABLE_STATUS.includes((err as { status?: number }).status ?? -1); return; }
   void syncSavedTrip();
   if (booted) return;
   booted = true;
