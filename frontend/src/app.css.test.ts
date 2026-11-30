@@ -30,14 +30,14 @@ const contrast = (a: string, b: string) => {
 describe("the dark palette", () => {
   it("is the only palette", () => {
     expect(css).not.toContain("prefers-color-scheme");
-    expect(tokens.get("background")).toBe("#0d0c12");
+    expect(tokens.get("background")).toBe("#000000");
     expect(root).toContain("color-scheme: dark");
   });
-  it("is the raised slate: a card, hairline, header strip and secondary fill lighter than the page", () => {
-    expect(tokens.get("card")).toBe("#1a1922");
-    expect(tokens.get("border")).toBe("#2e2d38");
-    expect(tokens.get("card-header")).toBe("#201f2a");
-    for (const fill of ["secondary", "muted", "accent", "surface-3"]) expect(tokens.get(fill)).toBe("#262531");
+  it("is grey on black: a grouped surface, hairline, header strip and secondary fill lighter than the page", () => {
+    expect(tokens.get("card")).toBe("#1c1c1e");
+    expect(tokens.get("border")).toBe("#38383a");
+    expect(tokens.get("card-header")).toBe("#2c2c2e");
+    for (const fill of ["secondary", "muted", "accent", "surface-3"]) expect(tokens.get(fill)).toBe("#2c2c2e");
     expect(contrast(resolve("card"), resolve("background"))).toBeGreaterThanOrEqual(1.1);
     expect(contrast(resolve("card-header"), resolve("card"))).toBeGreaterThanOrEqual(1.03);
     expect(contrast(resolve("secondary"), resolve("card"))).toBeGreaterThanOrEqual(1.1);
