@@ -67,7 +67,7 @@ Upcoming shows a green **Saved for offline** button at the top right while savin
 
 ## Using it with no connection, in a browser
 
-Open Waypoint offline and it shows **Saved trip is locked**. Unlock it once, with the device’s check, and every saved trip opens, read-only.
+Open Waypoint offline and it shows **Saved trip is locked**. Unlock it once, with the device’s check, and every saved trip opens, read-only. This is not only for a device with no network: the saved trips also open when Waypoint’s server can’t be reached (a DNS failure, a refused connection), when a proxy in front of it answers 502, 503 or 504, or when it gives no answer within 10 seconds while the app starts. Waypoint checks again every minute, when you come back to the tab and when you choose **Try again**, and returns to the live pages as soon as the server answers.
 
 - Editing and adding are off, and every other page says it needs a connection.
 - Live flight status is not shown; the check-in countdown and the plane on the route line keep working from the booked times and the device’s clock.

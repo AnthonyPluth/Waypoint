@@ -92,9 +92,9 @@ describe("state", () => {
     vi.mocked(api).mockResolvedValue(state({ version: "1" }));
     await refreshState();
     expect(app.state?.version).toBe("1");
-    expect(api).toHaveBeenCalledWith("/api/state", { keep: true });
+    expect(api).toHaveBeenCalledWith("/api/state", { keep: true, timeout: 10_000 });
     await refreshState(true);
-    expect(api).toHaveBeenLastCalledWith("/api/state", { keep: true, background: true });
+    expect(api).toHaveBeenLastCalledWith("/api/state", { keep: true, background: true, timeout: 10_000 });
   });
 });
 
@@ -116,6 +116,19 @@ describe("boot", () => {
     expect(app.offline).toBe(false);
   });
 
+  it.each([502, 503, 504])("treats a %i from a proxy in front of Waypoint as unreachable, so the saved trips can open", async (status) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(api).mockRejectedValue(Object.assign(new Error("Waypoint is restarting or unreachable."), { status }));
+    await boot();
+    expect(app.offline).toBe(true);
+  });
+
+  it("gives the state request a timeout, so a server that never answers ends in the saved trips", async () => {
+    vi.mocked(api).mockResolvedValue(state());
+    await refreshState();
+    expect(api).toHaveBeenCalledWith("/api/state", { keep: true, timeout: 10_000 });
+  });
+
   it("loads state once, and runs whenBooted callbacks", async () => {
     vi.mocked(api).mockResolvedValue(state());
     const early = vi.fn();
@@ -129,6 +142,18 @@ describe("boot", () => {
     expect(late).toHaveBeenCalledOnce();
     await boot();
     expect(early).toHaveBeenCalledOnce();
+  });
+
+  it("goes back to live data when Waypoint answers again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(api).mockRejectedValue(Object.assign(new Error("down"), { status: 503 }));
+    await boot();
+    expect(app.offline).toBe(true);
+    vi.mocked(api).mockResolvedValue(state());
+    await boot();
+    expect(app.offline).toBe(false);
+    expect(app.bootError).toBe("");
+    expect(app.state).not.toBeNull();
   });
 
   it("saves the current trip each time it loads online", async () => {
@@ -149,7 +174,7 @@ describe("checking in", () => {
     await boot();
     vi.mocked(api).mockClear();
     checkIn();
-    expect(api).toHaveBeenCalledWith("/api/state", { keep: true, background: true });
+    expect(api).toHaveBeenCalledWith("/api/state", { keep: true, background: true, timeout: 10_000 });
   });
 
   it("checks in on coming back to the tab, but not once signed out", async () => {
@@ -157,7 +182,7 @@ describe("checking in", () => {
     await boot();
     vi.mocked(api).mockClear();
     document.dispatchEvent(new Event("visibilitychange"));
-    expect(api).toHaveBeenCalledWith("/api/state", { keep: true, background: true });
+    expect(api).toHaveBeenCalledWith("/api/state", { keep: true, background: true, timeout: 10_000 });
     vi.mocked(api).mockClear();
     app.sessionExpired = true;
     checkIn();

@@ -10,7 +10,7 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly data: Record<string, unknown> = {}) { super(message); }
 }
 
-export type Options = { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; keep?: boolean; background?: boolean; failed?: string };
+export type Options = { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; keep?: boolean; background?: boolean; failed?: string; timeout?: number };
 
 declare global {
   interface WindowEventMap { "waypoint:signed-out": CustomEvent<{ background: boolean }> }
@@ -39,11 +39,24 @@ export async function api<T = unknown>(path: string, opts: Options = {}): Promis
   else if (opts.body !== undefined) { headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opts.body); }
   const page = init.method === "GET" && !opts.keep ? pageLoads : null;
   if (page) init.signal = page.signal;
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (opts.timeout) {
+    const stop = new AbortController();
+    page?.signal.addEventListener("abort", () => stop.abort());
+    timer = setTimeout(() => { timedOut = true; stop.abort(); }, opts.timeout);
+    init.signal = stop.signal;
+  }
+  try { return await finish<T>(path, init, opts, page, () => timedOut); }
+  finally { clearTimeout(timer); }
+}
+
+async function finish<T>(path: string, init: RequestInit, opts: Options, page: AbortController | null, timedOut: () => boolean): Promise<T> {
   let res: Response;
   try { res = await fetch(path, init); }
   catch (err) {
     if (page?.signal.aborted) return new Promise(() => {});
-    throw err instanceof TypeError ? new ApiError(OFFLINE, 0) : err;
+    throw err instanceof TypeError || timedOut() ? new ApiError(OFFLINE, 0) : err;
   }
   if (res.status === 401 || res.status === 403) await denied();
   if (res.status === 401) {
@@ -53,6 +66,7 @@ export async function api<T = unknown>(path: string, opts: Options = {}): Promis
     throw new ApiError("Signing you in again…", 401);
   }
   const data = await res.json().catch(() => ({}));
+  if (timedOut()) throw new ApiError(OFFLINE, 0);
   if (page?.signal.aborted) return new Promise(() => {});
   if (!res.ok) {
     const said = opts.failed ? `${opts.failed} (${res.status})` : [502, 503, 504].includes(res.status) ? UNREACHABLE : `Request failed (${res.status})`;
