@@ -152,6 +152,16 @@
     : { id: "manual", title: "No trips yet", text: "Add your first booking by hand: a flight, a stay, a rental car." });
 </script>
 
+{#snippet reviewLine()}
+{#if waiting > 0}
+  <a href="#review" class="mt-8 flex min-h-11 items-center gap-2.5 text-[15px] text-muted-foreground" data-testid="review-line">
+    <i class="size-2 shrink-0 rounded-full bg-signal" aria-hidden="true"></i>
+    <span class="min-w-0 flex-1">{waiting} {waiting === 1 ? "email" : "emails"} to review</span>
+    <ChevronRight class="size-4 shrink-0 text-label" aria-hidden="true" />
+  </a>
+{/if}
+{/snippet}
+
 {#snippet differing(bookings: Segment[])}
   {#if bookings.length > 1 && timesDiffer(bookings)}
     <div class="flex w-full flex-col gap-1 text-sm">
@@ -212,8 +222,8 @@
           <div class="min-w-0 flex-1">
             <p class="break-words text-body font-semibold" class:line-through={seg.status === "cancelled"}>
               <a class="row-tap-link underline-offset-2 hover:underline focus-visible:underline" href={`#trip/${seg.trip_id}?segment=${seg.id}`}
-              title={upcomingTitle(seg) === headline(seg) ? undefined : headline(seg)} onclick={(e) => openDetail(e, seg, item.bookings)}>{item.role === "end" ? `${END_WORD[seg.kind]}: ${upcomingTitle(seg)}` : upcomingTitle(seg)}</a></p>
-            {#if item.role === "start" && (spans(seg) || subline(seg, true))}<p class="break-words text-caption text-muted-foreground" data-subline>{#if spans(seg)}<span>{START_WORD[seg.kind]}</span>{#if subline(seg, true)}{" · "}<span>{subline(seg, true)}</span>{/if}{:else}{subline(seg, true)}{/if}</p>{/if}
+              aria-label={item.role === "end" ? `${END_WORD[seg.kind]}: ${upcomingTitle(seg)}` : undefined} title={upcomingTitle(seg) === headline(seg) ? undefined : headline(seg)} onclick={(e) => openDetail(e, seg, item.bookings)}>{upcomingTitle(seg)}</a></p>
+            {#if item.role === "end" || spans(seg) || subline(seg, true)}<p class="break-words text-caption text-muted-foreground" data-subline>{#if item.role === "end"}<span>{END_WORD[seg.kind]}</span>{:else if spans(seg)}<span>{START_WORD[seg.kind]}</span>{#if subline(seg, true)}{" · "}<span>{subline(seg, true)}</span>{/if}{:else}{subline(seg, true)}{/if}</p>{/if}
             {#if item.role === "start" && item.bookings.length > 1}<p class="text-caption text-muted-foreground">{item.bookings.length} bookings{timesDiffer(item.bookings) ? " · times differ between bookings" : ""}</p>{/if}
           </div>
           {#if item.role === "start" && showsCode(seg, endAt(seg), now)}
@@ -389,17 +399,12 @@
           {#if !viewport.phone}<a class="flex min-h-11 items-center justify-between px-1 text-sm font-semibold text-muted-foreground underline-offset-2 hover:underline" href="#trips">All trips<ChevronRight class="size-4 text-label" aria-hidden="true" /></a>{/if}
         </section>
       {/if}
+      {@render reviewLine()}
     </div>
   {/if}
   </div>
   </div>
-  {#if waiting > 0}
-    <a href="#review" class="mt-8 flex min-h-11 items-center gap-2.5 text-[15px] text-muted-foreground" data-testid="review-line">
-      <i class="size-2 shrink-0 rounded-full bg-signal" aria-hidden="true"></i>
-      <span class="min-w-0 flex-1">{waiting} {waiting === 1 ? "email" : "emails"} to review</span>
-      <ChevronRight class="size-4 shrink-0 text-label" aria-hidden="true" />
-    </a>
-  {/if}
+  {#if !featured}{@render reviewLine()}{/if}
 {/if}
 
 {#if heroDetailOpen && heroCard}

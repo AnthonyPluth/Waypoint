@@ -386,7 +386,7 @@ describe("Upcoming", () => {
     const days = await screen.findByRole("list", { name: "Trip to London, day by day" });
     expect(within(days).getByText(/Seat 12A/)).toBeInTheDocument();
     expect(within(days).queryByText(/Economy/)).toBeNull();
-    expect(within(days).getByText("Harbour Hotel")).toBeInTheDocument();
+    expect(within(days).getAllByText("Harbour Hotel")).toHaveLength(2);
     expect(within(days).queryByText(/1 Quay Street/)).toBeNull();
   });
 
@@ -424,7 +424,8 @@ describe("Upcoming", () => {
     render(Upcoming);
     const days = await screen.findByRole("list", { name: "Trip to London, day by day" });
     expect(within(days).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Fri, Nov 20 · Today", "Sat, Nov 21", "Fri, Nov 27"]);
-    expect(within(days).getByText("Check-out: Harbour Hotel")).toBeInTheDocument();
+    expect(within(days).getByRole("link", { name: "Check-out: Harbour Hotel" })).toHaveTextContent("Harbour Hotel");
+    expect(within(days).getByText("Check-out")).toBeInTheDocument();
   });
 
   it("links each booking in the day-by-day list, and the Next up card, to that booking on its trip", async () => {
@@ -591,7 +592,7 @@ describe("Upcoming day-by-day rows", () => {
 
   it("gives each row one link, named as before, that carries the stretched hit area over the whole row", async () => {
     const rows = await rowsOf();
-    expect(rows.map((r) => within(r).getAllByRole("link").map((a) => a.textContent))).toEqual([["JFK → LHR"], ["Harbour Hotel"], ["Check-out: Harbour Hotel"], ["LHR → JFK"]]);
+    expect(rows.map((r) => within(r).getAllByRole("link").map((a) => a.textContent))).toEqual([["JFK → LHR"], ["Harbour Hotel"], ["Harbour Hotel"], ["LHR → JFK"]]);
     for (const row of rows) {
       expect(row).toHaveClass("row-tap");
       const link = within(row).getByRole("link");
@@ -750,7 +751,8 @@ describe("Upcoming header, review banner and timeline", () => {
     const markers = within(list).getAllByTestId("next-marker");
     expect(markers).toHaveLength(1);
     expect(details.contains(markers[0])).toBe(false);
-    expect(markers[0].closest("li")).toHaveTextContent("Check-out: Harbour Hotel");
+    expect(markers[0].closest("li")).toHaveTextContent("Harbour Hotel");
+    expect(markers[0].closest("li")).toHaveTextContent("Check-out");
   });
 
   it("marks tomorrow, not today, when everything today is over and the trip has a booking tomorrow", async () => {
@@ -1382,5 +1384,16 @@ describe("the Next up card, in detail", () => {
     const card = (await screen.findByRole("heading", { name: "Harbour Hotel", level: 2 })).closest("section")!;
     expect(within(card).getByRole("link", { name: "Open website" })).toHaveAttribute("href", "https://vendor.example/stay");
     vi.restoreAllMocks();
+  });
+});
+
+describe("the arrival on the Next up card", () => {
+  it("names the arrival's own place when it is in another time zone", async () => {
+    at("2026-11-15T09:00:00-05:00");
+    const crossing = segment({ id: 1, origin: "LHR", destination: "JFK", start_local: "2026-11-20T11:30", start_zone: LON, end_local: "2026-11-20T14:25", end_zone: NY });
+    serve([trip([crossing])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "LHR → JFK" })).closest("section")!;
+    expect(card.querySelector("[data-facts]")).toHaveTextContent("Fri, Nov 20, 2:25 PM New York time");
   });
 });

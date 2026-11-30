@@ -39,12 +39,13 @@
 
   type Fact = { label: string; value: string; address?: string };
   const street = (a: string) => a.split(/\s*\n\s*/).filter(Boolean).join(", ");
+  const arrives = () => `${when(s.end_local)}${s.end_zone !== s.start_zone ? ` ${(s.end_zone.split("/").pop() ?? s.end_zone).replaceAll("_", " ")} time` : ""}`;
   const when = (l: string) => `${dayLabel(l)}, ${clock(l)}`;
   const facts = $derived.by<Fact[]>(() => {
     const d = s.details;
     const out: (Fact | null)[] = [];
     if (flight) {
-      out.push({ label: "Terminal", value: status?.dep_terminal || d.terminal || "" }, { label: "Gate", value: status?.dep_gate || "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : when(s.end_local) });
+      out.push({ label: "Terminal", value: status?.dep_terminal || d.terminal || "" }, { label: "Gate", value: status?.dep_gate || "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : arrives() });
     } else if (s.kind === "hotel") {
       if (d.address) out.push({ label: "Address", value: street(d.address), address: d.address.trim() });
       if (!unknown && phase === "start") out.push({ label: END_WORD.hotel, value: when(s.end_local) });
@@ -55,7 +56,7 @@
       if (!unknown) out.push({ label: "Return", value: `${s.destination ? `${s.destination}, ` : ""}${when(s.end_local)}` });
       if (d.car_class) out.push({ label: "Car", value: d.car_class });
     } else if (s.kind === "train") {
-      out.push({ label: "Coach", value: d.coach ?? "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : when(s.end_local) });
+      out.push({ label: "Coach", value: d.coach ?? "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : arrives() });
     } else if (s.kind === "parking") {
       if (d.address) out.push({ label: "Address", value: street(d.address), address: d.address.trim() });
       if (!unknown && phase === "start") out.push({ label: "Leave by", value: when(s.end_local) });

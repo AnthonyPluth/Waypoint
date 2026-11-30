@@ -42,7 +42,7 @@
   import TripSummary from "$lib/components/TripSummary.svelte";
   import { countNote, formatMoney, formatTotals } from "$lib/money";
   import { blankFor, draftOf, KINDS, type Draft } from "$lib/segment-form";
-  import { appWord, bookingCards, bookingCounts, dateLabel, dayIn, dayLabel, headline, isPast, loyaltyNumbers, nextUp, showBookingTravellers, showTripTravellers, tripPeople, tripTravellers, untimed, vendorLink, viewerZone, type Card } from "$lib/trips";
+  import { startAt, appWord, bookingCards, bookingCounts, dateLabel, dayIn, dayLabel, headline, isPast, loyaltyNumbers, nextUp, showBookingTravellers, showTripTravellers, tripPeople, tripTravellers, untimed, vendorLink, viewerZone, type Card } from "$lib/trips";
   import AvatarStack from "$lib/components/AvatarStack.svelte";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
@@ -233,7 +233,8 @@
   const upNext = $derived(trip && !completedPage ? nextUp([trip], now) : null);
   const heroSegment = $derived(upNext?.segment ?? null);
   const heroCard = $derived(heroSegment ? (cards.find((c) => c.segments.some((b) => b.id === heroSegment.id)) ?? null) : null);
-  const thenCards = $derived(cards.filter((c) => c !== heroCard));
+  const thenCards = $derived(cards.filter((c) => c !== heroCard && !(heroCard && startAt(c.lead) < startAt(heroCard.lead))));
+  const earlierCards = $derived(heroCard ? cards.filter((c) => c !== heroCard && startAt(c.lead) < startAt(heroCard.lead)) : []);
   const counts = $derived(trip ? bookingCounts(trip) : { total: 0, kinds: [], words: "" });
   const everyone = $derived(trip ? tripTravellers(trip.segments) : []);
   const eyebrowOf = (s: Segment) => `${kindName(s)} · ${dayLabel(s.start_local)}`;
@@ -472,6 +473,16 @@
       </section>
     {/if}
     <section class="min-w-0" aria-label="Then">
+      {#if earlierCards.length}
+        <h2 class="eyebrow mb-3">Earlier</h2>
+        <ul class="mb-6 divide-y divide-border overflow-hidden rounded-booking bg-card" aria-label="Earlier bookings">
+          {#each earlierCards as card (card.id)}
+            <BookingCard {card} {now} id={`segment-${card.lead.id}`} highlight={wanted === String(card.lead.id)} expanded={expandedId === card.lead.id} ontoggle={toggleCard}>
+              {#snippet detail()}{@render cardDetail(card)}{/snippet}
+            </BookingCard>
+          {/each}
+        </ul>
+      {/if}
       {#if heroCard && thenCards.length}<h2 class="eyebrow mb-3">Then</h2>{/if}
       {#if thenCards.length}
         <ul class="divide-y divide-border overflow-hidden rounded-booking bg-card" aria-label="Bookings">
