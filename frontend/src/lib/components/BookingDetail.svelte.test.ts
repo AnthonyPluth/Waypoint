@@ -309,3 +309,17 @@ describe("BookingDetail focus", () => {
     view.unmount();
   });
 });
+
+describe("a stay booked twice", () => {
+  it("keeps each reservation's code, room and price together even when the times agree", async () => {
+    const one = segment({ ...base, id: 21, kind: "hotel", origin: "Camden Guesthouse", destination: null, start_local: "2025-06-12T15:00", end_local: "2025-06-15T11:00", confirmation: "AAA111", details: { room: "Room 1" }, price: { amount_minor: 10000, currency: "USD", source: "manual" } as Segment["price"] });
+    const two = segment({ ...base, id: 22, kind: "hotel", origin: "Camden Guesthouse", destination: null, start_local: "2025-06-12T15:00", end_local: "2025-06-15T11:00", confirmation: "BBB222", details: { room: "Room 2" }, price: { amount_minor: 20000, currency: "USD", source: "manual" } as Segment["price"] });
+    const { dialog } = await open([one, two], /Camden Guesthouse/);
+    const text = dialog.textContent ?? "";
+    expect(text.indexOf("AAA111")).toBeLessThan(text.indexOf("Room 1"));
+    expect(text.indexOf("Room 1")).toBeLessThan(text.indexOf("BBB222"));
+    expect(text.indexOf("BBB222")).toBeLessThan(text.indexOf("Room 2"));
+    expect(within(dialog).getByText("Price (AAA111)")).toBeInTheDocument();
+    expect(within(dialog).getByText("Price (BBB222)")).toBeInTheDocument();
+  });
+});

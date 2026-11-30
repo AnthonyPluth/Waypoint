@@ -110,11 +110,14 @@ describe("TabBar", () => {
     expect(screen.getByRole("link", { name: /Review.*3\s*waiting/ })).toBeTruthy();
   });
 
-  it("floats inset from the sides", () => {
+  it("sits flush along the bottom edge on an opaque background, clear of the home indicator", () => {
     render(TabBar);
     const cls = screen.getByRole("navigation", { name: "Main" }).className;
-    expect(cls).toContain("inset-x-3");
-    expect(cls).toContain("bottom-[calc(env(safe-area-inset-bottom)+0.75rem)]");
+    expect(cls).toContain("inset-x-0");
+    expect(cls).toContain("bottom-0");
+    expect(cls).toContain("bg-background");
+    expect(cls).toContain("env(safe-area-inset-bottom)");
+    expect(cls).not.toContain("rounded");
   });
 
   it("opens More, closes it on Escape and returns focus to the button", async () => {

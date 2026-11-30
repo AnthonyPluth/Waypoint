@@ -158,7 +158,7 @@ describe("Upcoming", () => {
     expect(screen.queryByRole("heading", { name: "Are you one of these?" })).toBeNull();
   });
 
-  it("leads with the next segment within a day of departure: the flight, its time at its airport, the terminal, and its code to copy in the opened booking", async () => {
+  it("leads with the next segment within a day of departure: the flight, its time at its airport, the terminal, and its code in a copy field on the card", async () => {
     at("2026-11-20T09:00:00-05:00");
     serve([london]);
     render(Upcoming);
@@ -170,9 +170,7 @@ describe("Upcoming", () => {
     expect(card.querySelector("[data-quiet]")).toHaveTextContent("Fri Nov 20");
     expect(card.querySelector("[data-when='origin'] time")).toHaveTextContent("7:00 PM");
     expect(card.querySelector("[data-facts] > div")).toHaveTextContent("Terminal 8");
-    expect(within(card).queryByRole("button", { name: /Copy confirmation code/ })).toBeNull();
-    const booking = await openBooking(card);
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(booking).getByRole("button", { name: "Copy confirmation code KQ7M2X" }));
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(card).getByRole("button", { name: "Confirmation code KQ7M2X Copy" }));
     expect(await navigator.clipboard.readText()).toBe("KQ7M2X");
   });
 
@@ -218,7 +216,7 @@ describe("Upcoming", () => {
     expect(within(card).getByRole("link", { name: "Directions" })).toHaveAttribute("href", "https://maps.example/dir");
     expect(within(card).getByRole("link", { name: "Call" })).toHaveAttribute("href", "tel:+442000000000");
     expect(within(card).queryByRole("link", { name: /app/i })).toBeNull();
-    expect(within(card).getByRole("button", { name: /Copy confirmation code H88231/ })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /Confirmation code H88231 Copy/ })).toBeInTheDocument();
   });
 
   it("counts down to check-in until it opens, 24 hours before departure", async () => {
@@ -241,13 +239,13 @@ describe("Upcoming", () => {
     expect(within(card).getByRole("link", { name: "AA 101, JFK to LHR, in the air, lands 7:10 am in 3 hours 35 minutes" })).toBeInTheDocument();
   });
 
-  it("leads with the route and the times at each airport, and keeps the code behind the tap", async () => {
+  it("leads with the route and the times at each airport, and shows the code in a copy field", async () => {
     at("2026-11-20T09:00:00-05:00");
     serve([london]);
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: "JFK → LHR" })).closest("section")!;
-    expect(within(card).getAllByRole("button")[0]).toHaveAccessibleName("Confirmation, travellers and price");
-    expect(within(card).queryByText("KQ7M2X")).toBeNull();
+    expect(within(card).getByRole("button", { name: "Confirmation, travellers and price" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Confirmation code KQ7M2X Copy" })).toHaveTextContent("KQ7M2X");
     expect(within(card).getByText("JFK")).toBeInTheDocument();
     expect(within(card).getByText("LHR")).toBeInTheDocument();
   });
@@ -357,7 +355,7 @@ describe("Upcoming", () => {
       expect(within(card).getByText("Next up")).toBeInTheDocument();
       expect(within(card).getByText("Entry in 6 h")).toBeInTheDocument();
       expect(within(card).getByRole("button", { name: "Copy address 1 Terminal Road, Jamaica, NY and get directions" })).toBeInTheDocument();
-      expect(within(card).getByText("Exit")).toBeInTheDocument();
+      expect(within(card).getByText("Leave by")).toBeInTheDocument();
     });
 
     it("calls it under way while the vehicle is parked and nothing else is left", async () => {
@@ -388,7 +386,7 @@ describe("Upcoming", () => {
     const days = await screen.findByRole("list", { name: "Trip to London, day by day" });
     expect(within(days).getByText(/Seat 12A/)).toBeInTheDocument();
     expect(within(days).queryByText(/Economy/)).toBeNull();
-    expect(within(days).getByText("Harbour Hotel")).toBeInTheDocument();
+    expect(within(days).getAllByText("Harbour Hotel")).toHaveLength(2);
     expect(within(days).queryByText(/1 Quay Street/)).toBeNull();
   });
 
@@ -407,7 +405,7 @@ describe("Upcoming", () => {
     expect(within(days).getByRole("link", { name: "Check-out: Hyatt Place" })).toBeInTheDocument();
   });
 
-  it("shows the same city and state on the Next up card and in the day-by-day list", async () => {
+  it("shows the city in the day-by-day list and the street address on the Next up card", async () => {
     at("2026-11-20T09:00:00-05:00");
     const hotel = segment({ id: 2, kind: "hotel", provider: "Hyatt", origin: "Hyatt Place Example Beach Convention Center", hotel_brand: "Hyatt Place", destination: null,
       start_local: "2026-11-21T15:00", start_zone: LON, end_local: "2026-11-27T10:00", end_zone: LON,
@@ -417,8 +415,7 @@ describe("Upcoming", () => {
     const days = await screen.findByRole("list", { name: "Trip to London, day by day" });
     expect(within(days).getByText("Minneapolis, Minnesota")).toBeInTheDocument();
     const nextCard = screen.getByRole("heading", { name: "Hyatt Place Example Beach Convention Center" }).closest("section") as HTMLElement;
-    expect(within(nextCard).getByText("Minneapolis, Minnesota")).toBeInTheDocument();
-    expect(within(nextCard).queryByText(/100 Example Blvd/)).toBeNull();
+    expect(within(nextCard).getByText("100 Example Blvd, Minneapolis, Minnesota 55401")).toBeInTheDocument();
   });
 
   it("lists the trip day by day, with the stay's check-out on its last day", async () => {
@@ -427,7 +424,8 @@ describe("Upcoming", () => {
     render(Upcoming);
     const days = await screen.findByRole("list", { name: "Trip to London, day by day" });
     expect(within(days).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Fri, Nov 20 · Today", "Sat, Nov 21", "Fri, Nov 27"]);
-    expect(within(days).getByText("Check-out: Harbour Hotel")).toBeInTheDocument();
+    expect(within(days).getByRole("link", { name: "Check-out: Harbour Hotel" })).toHaveTextContent("Harbour Hotel");
+    expect(within(days).getByText("Check-out")).toBeInTheDocument();
   });
 
   it("links each booking in the day-by-day list, and the Next up card, to that booking on its trip", async () => {
@@ -594,7 +592,7 @@ describe("Upcoming day-by-day rows", () => {
 
   it("gives each row one link, named as before, that carries the stretched hit area over the whole row", async () => {
     const rows = await rowsOf();
-    expect(rows.map((r) => within(r).getAllByRole("link").map((a) => a.textContent))).toEqual([["JFK → LHR"], ["Harbour Hotel"], ["Check-out: Harbour Hotel"], ["LHR → JFK"]]);
+    expect(rows.map((r) => within(r).getAllByRole("link").map((a) => a.textContent))).toEqual([["JFK → LHR"], ["Harbour Hotel"], ["Harbour Hotel"], ["LHR → JFK"]]);
     for (const row of rows) {
       expect(row).toHaveClass("row-tap");
       const link = within(row).getByRole("link");
@@ -673,7 +671,7 @@ describe("Upcoming header, review banner and timeline", () => {
     expect(screen.getByRole("link", { name: "Add a booking" })).toHaveAttribute("href", "#trips?add=booking");
   });
 
-  it("shows the review line only with trips and a review count, above the next-up card, as one quiet link", async () => {
+  it("shows the review line only with trips and a review count, below the itinerary, as one quiet link", async () => {
     app.state = { review_count: 2 } as never;
     serve([london]);
     render(Upcoming);
@@ -685,7 +683,7 @@ describe("Upcoming header, review banner and timeline", () => {
     expect(line).toHaveAccessibleName("2 emails to review");
     expect(line.querySelector("button")).toBeNull();
     expect(line.className).not.toMatch(/\b(border|bg-signal-soft|rounded)/);
-    expect(line.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("says one email in the singular and shows no review line for none", async () => {
@@ -753,7 +751,8 @@ describe("Upcoming header, review banner and timeline", () => {
     const markers = within(list).getAllByTestId("next-marker");
     expect(markers).toHaveLength(1);
     expect(details.contains(markers[0])).toBe(false);
-    expect(markers[0].closest("li")).toHaveTextContent("Check-out: Harbour Hotel");
+    expect(markers[0].closest("li")).toHaveTextContent("Harbour Hotel");
+    expect(markers[0].closest("li")).toHaveTextContent("Check-out");
   });
 
   it("marks tomorrow, not today, when everything today is over and the trip has a booking tomorrow", async () => {
@@ -801,20 +800,18 @@ describe("Upcoming header, review banner and timeline", () => {
     for (const r of rows.filter((r) => r !== shown[0])) expect(r.querySelector(".lucide-chevron-right")).not.toBeNull();
   });
 
-  it("puts the list beside the hero only for a flight, and leaves a stay’s pass card full width above it", async () => {
+  it("puts the list beside the next booking, whatever its kind", async () => {
     at("2026-11-20T09:00:00-05:00");
     serve([london]);
     const flight = render(Upcoming);
     await screen.findByRole("heading", { name: "JFK → LHR" });
     expect(flight.container.querySelector("[data-columns]")).toHaveAttribute("data-columns", "two");
-    expect(screen.getByText("Coming up")).toBeInTheDocument();
     flight.unmount();
     at("2026-11-24T12:00:00+00:00");
     serve([trip([stay])]);
     const only = render(Upcoming);
     await screen.findByRole("list", { name: /day by day/ });
-    expect(only.container.querySelector("[data-columns]")).toHaveAttribute("data-columns", "one");
-    expect(screen.queryByText("Coming up")).toBeNull();
+    expect(only.container.querySelector("[data-columns]")).toHaveAttribute("data-columns", "two");
   });
 
   it("draws no stat tile and no banner, on a phone or a computer", async () => {
@@ -947,21 +944,21 @@ describe("Upcoming side column", () => {
     outside.mockRestore();
   });
 
-  it("draws the date of each Later trip in the amber signal colour, on a computer and on a phone", async () => {
+  it("draws the date of each Later trip in a tabular left column, on a computer and on a phone", async () => {
     at("2026-11-20T09:00:00-05:00");
     serveWith([london, lisbon, porto], withPlaces);
     const wide = render(Upcoming);
     const list = await screen.findByRole("region", { name: "Later" });
     const dates = [...list.querySelectorAll("[data-later-date]")];
     expect(dates.map((d) => d.textContent)).toEqual(["Dec 30", "Feb 10"]);
-    for (const d of dates) expect(d).toHaveClass("text-signal");
+    for (const d of dates) expect(d).toHaveClass("tabular-nums");
     wide.unmount();
     viewport.phone = true;
     render(Upcoming);
     const tiles = await screen.findByRole("region", { name: "Later" });
     const small = [...tiles.querySelectorAll("[data-later-date]")];
     expect(small.map((d) => d.textContent)).toEqual(["Dec 30", "Feb 10"]);
-    for (const d of small) expect(d).toHaveClass("text-signal");
+    for (const d of small) expect(d).toHaveClass("tabular-nums");
     viewport.phone = false;
   });
 
@@ -1229,7 +1226,8 @@ describe("Upcoming flights: the Home card, Flights today and the booking sheet",
     const mini = await card();
     expect(within(mini).getByRole("link", { name: "Directions" })).toBeInTheDocument();
     expect(within(mini).getByRole("link", { name: "Call" })).toBeInTheDocument();
-    for (const gone of [/Copy confirmation code/, /QR code/]) expect(within(mini).queryByRole("button", { name: gone })).toBeNull();
+    expect(within(mini).queryByRole("button", { name: /QR code/ })).toBeNull();
+    expect(within(mini).getByRole("button", { name: "Confirmation code KQ7M2X Copy" })).toBeInTheDocument();
     expect(within(mini).queryByRole("link", { name: /^Open trip/ })).toBeNull();
     expect(within(mini).queryByText("Jane")).toBeNull();
     expect(within(mini).getByRole("link", { name: /open live status|AA 101/ })).toHaveAttribute("href", `#trip/${london.id}/flight/1`);
@@ -1305,5 +1303,108 @@ describe("Upcoming flights: the Home card, Flights today and the booking sheet",
     render(Upcoming);
     const list = await screen.findByRole("list", { name: "Flights today" });
     expect(within(list).getByText("Departs 11:30 pm PST")).toBeInTheDocument();
+  });
+});
+
+describe("the Next up card", () => {
+  const lodging = (extra = {}) => segment({ id: 2, kind: "hotel", provider: "Marriott", origin: "Harbour Hotel", destination: null, start_local: "2026-11-21T15:00", start_zone: LON,
+    end_local: "2026-11-27T10:00", end_zone: LON, confirmation: "H88231", details: { address: "1 Quay Street, London" },
+    price: { amount_minor: 31000, currency: "GBP", source: "email" } as never, travelers: [{ id: 1, person_id: 1, name: "Jane Doe", seat: null }], ...extra });
+
+  it("shows no travellers and no cost, only the code and the facts of the booking", async () => {
+    at("2026-11-20T09:00:00Z");
+    serve([trip([lodging()])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "Harbour Hotel", level: 2 })).closest("section")!;
+    expect(within(card).getByRole("button", { name: "Confirmation code H88231 Copy" })).toBeInTheDocument();
+    expect(within(card).getByText("3:00 PM")).toBeInTheDocument();
+    expect(within(card).getByText(/London time/)).toBeInTheDocument();
+    expect(within(card).queryByText(/Jane/)).toBeNull();
+    expect(within(card).queryByText(/310/)).toBeNull();
+    expect(card.querySelector("[data-cost]")).toBeNull();
+    expect(card.querySelector("[data-stub]")).toBeNull();
+  });
+
+  it("draws no progress tracker before a stay starts, and a thin one from check-in until check-out", async () => {
+    at("2026-11-20T09:00:00Z");
+    serve([trip([lodging()])]);
+    const before = render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "Harbour Hotel", level: 2 })).closest("section")!;
+    expect(card.querySelector("[data-tracker]")).toBeNull();
+    before.unmount();
+
+    at("2026-11-24T12:00:00Z");
+    serve([trip([lodging()])]);
+    render(Upcoming);
+    const during = (await screen.findByRole("heading", { name: "Harbour Hotel", level: 2 })).closest("section")!;
+    const line = during.querySelector<HTMLElement>("[data-tracker]")!;
+    expect(line).toBeInTheDocument();
+    expect(Number(line.dataset.progress)).toBeGreaterThan(0.3);
+    expect(Number(line.dataset.progress)).toBeLessThan(0.7);
+  });
+
+  it("draws the flight's tracker only while it is in the air", async () => {
+    const statusOf = (state: string) => ({ enabled: true, month: "2026-11", used: 1, limit: 400, paused: null, statuses: [{
+      segment_id: 1, state, origin: "JFK", destination: "LHR", dep_scheduled: "2026-11-20T19:00", dep_estimated: null,
+      dep_actual: state === "scheduled" ? null : "2026-11-20T19:05", dep_zone: NY, dep_terminal: "7", dep_gate: "B24", arr_scheduled: "2026-11-21T07:10", arr_estimated: "2026-11-21T07:10",
+      arr_actual: null, arr_zone: LON, arr_terminal: null, arr_gate: null, delay_minutes: 0, fetched_at: "2026-11-21T01:00:00+00:00" }] });
+    const draw = async (iso: string, state: string) => {
+      at(iso);
+      vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/flight-status" ? statusOf(state) : path === "/api/trips" ? { trips: [london] } : path === "/api/people/claim-suggestions" ? { guests: [] } : { review_count: 0, configured: false, mailboxes: [] }) as never);
+      const view = render(Upcoming);
+      const hero = await screen.findByRole("article");
+      await waitFor(() => expect(flightStatus.list?.enabled).toBe(true));
+      return { view, hero };
+    };
+    const before = await draw("2026-11-20T09:00:00-05:00", "scheduled");
+    expect(before.hero.querySelector("[data-tracker]")).toBeNull();
+    before.view.unmount();
+    const airborne = await draw("2026-11-21T02:00:00Z", "in-the-air");
+    expect(airborne.hero.querySelector("[data-tracker]")).not.toBeNull();
+  });
+});
+
+describe("the Next up card, in detail", () => {
+  it("keeps the check-in qualifier on a flight that is days away, instead of a bare countdown beside Departs", async () => {
+    at("2026-11-15T09:00:00-05:00");
+    serve([london]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "JFK → LHR" })).closest("section")!;
+    expect(within(card).getByText(/^Check-in opens in 4 days/)).toBeVisible();
+    expect(within(card).queryByText(/^In 4 days/)).toBeNull();
+  });
+
+  it("keeps the provider's own action when the booking has only an open link and no directions or app", async () => {
+    at("2026-11-20T09:00:00-05:00");
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 14)");
+    const lodging = segment({ id: 2, kind: "hotel", provider: "Marriott", origin: "Harbour Hotel", destination: null, start_local: "2026-11-21T15:00", start_zone: LON,
+      end_local: "2026-11-27T10:00", end_zone: LON, links: { app: null, open: "https://vendor.example/stay", open_kind: "website", directions: null, call: null } });
+    serve([trip([lodging])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "Harbour Hotel", level: 2 })).closest("section")!;
+    expect(within(card).getByRole("link", { name: "Open website" })).toHaveAttribute("href", "https://vendor.example/stay");
+    vi.restoreAllMocks();
+  });
+});
+
+describe("the arrival on the Next up card", () => {
+  it("names the arrival's own place when it is in another time zone", async () => {
+    at("2026-11-15T09:00:00-05:00");
+    const crossing = segment({ id: 1, origin: "LHR", destination: "JFK", start_local: "2026-11-20T11:30", start_zone: LON, end_local: "2026-11-20T14:25", end_zone: NY });
+    serve([trip([crossing])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "LHR → JFK" })).closest("section")!;
+    expect(card.querySelector("[data-facts]")).toHaveTextContent("Fri, Nov 20, 2:25 PM New York time");
+  });
+});
+
+describe("the end time of a rental on the Next up card", () => {
+  it("names the return's own place when it is in another time zone", async () => {
+    at("2026-11-15T09:00:00-05:00");
+    const rental = segment({ id: 1, kind: "car", provider: "Example Rentals", origin: "LHR", destination: "JFK", start_local: "2026-11-20T11:30", start_zone: LON, end_local: "2026-11-22T14:25", end_zone: NY, details: {} });
+    serve([trip([rental])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: /Example Rentals/ })).closest("section")!;
+    expect(card.querySelector("[data-facts]")).toHaveTextContent("Sun, Nov 22, 2:25 PM New York time");
   });
 });

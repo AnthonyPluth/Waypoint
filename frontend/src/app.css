@@ -10,54 +10,54 @@
 
 :root {
   color-scheme: dark;
-  --radius: 1.25rem;
-  --background: #0d0c12;
+  --radius: 1rem;
+  --background: #000000;
   --foreground: #ffffff;
-  --card: #1a1922;
-  --card-header: #201f2a;
-  --card-foreground: #f3f5f9;
-  --popover: #181c26;
-  --popover-foreground: #f3f5f9;
-  --primary: #3d8ef7;
-  --primary-foreground: #04101f;
-  --primary-ink: #6fb0ff;
-  --action: #3563e0;
+  --card: #1c1c1e;
+  --card-header: #2c2c2e;
+  --card-foreground: #ffffff;
+  --popover: #1c1c1e;
+  --popover-foreground: #ffffff;
+  --primary: #409cff;
+  --primary-foreground: #00142e;
+  --primary-ink: #7dbbff;
+  --action: #0071e3;
   --action-foreground: #ffffff;
-  --secondary: #262531;
-  --secondary-foreground: #f3f5f9;
-  --muted: #262531;
-  --muted-foreground: #a9a8b2;
-  --label: #8f8e98;
-  --accent: #262531;
-  --accent-foreground: #f3f5f9;
-  --destructive: #ff7b72;
-  --border: #2e2d38;
-  --input: #2c3243;
-  --ring: #3d8ef7;
-  --signal: #eba43b;
-  --signal-foreground: #2b1a00;
-  --signal-soft: #34270c;
-  --signal-ink: #ffd58a;
-  --sidebar: #0a0c12;
-  --sidebar-foreground: #f3f5f9;
-  --sidebar-accent: #171b26;
-  --sidebar-accent-foreground: #f3f5f9;
-  --sidebar-border: #1b1f2b;
-  --shadow: 0 0 0 1px rgb(255 255 255 / 3%), 0 14px 32px -16px rgb(0 0 0 / 70%);
-  --success: #4cc38a;
-  --status-ok-soft: #0f2a1b;
-  --status-ok-ink: #4cc38a;
+  --secondary: #2c2c2e;
+  --secondary-foreground: #ffffff;
+  --muted: #2c2c2e;
+  --muted-foreground: #aeaeb2;
+  --label: #98989d;
+  --accent: #2c2c2e;
+  --accent-foreground: #ffffff;
+  --destructive: #ff6961;
+  --border: #38383a;
+  --input: #3a3a3c;
+  --ring: #0a84ff;
+  --signal: #ff9f0a;
+  --signal-foreground: #000000;
+  --signal-soft: #33220a;
+  --signal-ink: #ffb340;
+  --sidebar: #000000;
+  --sidebar-foreground: #ffffff;
+  --sidebar-accent: #1c1c1e;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #38383a;
+  --shadow: 0 0 0 0 transparent;
+  --success: #30d158;
+  --status-ok-soft: #0b2e16;
+  --status-ok-ink: #30d158;
   --status-warn-soft: var(--signal-soft);
   --status-warn-ink: var(--signal-ink);
-  --status-bad-soft: #3a1512;
-  --status-bad-ink: #ff9d96;
-  --status-info-soft: #11233d;
-  --status-info-ink: #6fb0ff;
+  --status-bad-soft: #3a1412;
+  --status-bad-ink: #ff6961;
+  --status-info-soft: #0a2547;
+  --status-info-ink: #64b0ff;
   --status-quiet-soft: var(--secondary);
   --status-quiet-ink: var(--muted-foreground);
   --surface-1: var(--card);
   --surface-2: var(--popover);
-  --surface-3: #262531;
+  --surface-3: #2c2c2e;
   --chart-1: #4f9dff;
   --chart-2: #f6b73c;
   --chart-3: #4fd1b0;
@@ -74,9 +74,9 @@
   --kind-car-soft: color-mix(in srgb, var(--kind-car) 15%, transparent);
   --kind-cruise: var(--chart-5);
   --kind-cruise-soft: color-mix(in srgb, var(--kind-cruise) 15%, transparent);
-  --kind-parking: #d9d8e0;
+  --kind-parking: #d1d1d6;
   --kind-parking-soft: color-mix(in srgb, var(--kind-parking) 15%, transparent);
-  --kind-quiet: #8f8e98;
+  --kind-quiet: #98989d;
   --kind-quiet-soft: var(--surface-3);
   --avatar-1: #1d3a63;
   --avatar-1-ink: #d6e6ff;
@@ -90,18 +90,18 @@
   --avatar-5-ink: #ffd6df;
   --avatar-6: #2f3a4f;
   --avatar-6-ink: #dbe3f2;
-  --map-sea: #0b0e15;
-  --map-land: #1c2230;
-  --map-border: #343c52;
+  --map-sea: #000000;
+  --map-land: #1c1c1e;
+  --map-border: #48484a;
   --map-visited: #3d7bc7;
   --map-route: #8fc2ff;
   --map-airport: #f6b73c;
   --map-stay: #4fd1b0;
   --map-photo: var(--foreground);
-  --lightbox: #030406;
+  --lightbox: #000000;
   --elevation-1: var(--shadow);
-  --elevation-2: 0 0 0 1px rgb(255 255 255 / 5%), 0 18px 40px -18px rgb(0 0 0 / 80%);
-  --elevation-3: 0 0 0 1px rgb(255 255 255 / 7%), 0 28px 60px -20px rgb(0 0 0 / 90%);
+  --elevation-2: 0 18px 40px -18px rgb(0 0 0 / 80%);
+  --elevation-3: 0 28px 60px -20px rgb(0 0 0 / 90%);
 }
 
 @theme inline {
@@ -113,8 +113,8 @@
   --radius-xl: calc(var(--radius) - 2px);
   --radius-2xl: var(--radius);
   --radius-3xl: calc(var(--radius) + 8px);
-  --radius-hero: 1.875rem;
-  --radius-booking: 1.5rem;
+  --radius-hero: 1.25rem;
+  --radius-booking: 1rem;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -245,9 +245,9 @@
   --text-body--line-height: 1.55;
   --text-caption: 0.8125rem;
   --text-caption--line-height: 1.4;
-  --text-eyebrow: 0.6875rem;
+  --text-eyebrow: 0.75rem;
   --text-eyebrow--line-height: 1.2;
-  --text-eyebrow--letter-spacing: 0.09em;
+  --text-eyebrow--letter-spacing: 0.04em;
   --text-eyebrow--font-weight: 600;
 }
 
@@ -256,18 +256,18 @@
   body { @apply bg-background text-foreground font-sans antialiased; font-optical-sizing: auto; letter-spacing: -0.006em; }
   h1 { letter-spacing: -0.03em; }
   h2, h3 { letter-spacing: -0.02em; }
-  body { font-variant-numeric: tabular-nums; }
+  time { font-variant-numeric: tabular-nums; }
   html { touch-action: manipulation; }
   a, button { -webkit-tap-highlight-color: transparent; }
 }
 
 @layer components {
-  .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--label); }
+  .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--label); }
   .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; font-feature-settings: "zero" 1; }
   .code { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; font-feature-settings: "zero" 1; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
   .pass { position: relative; overflow: hidden; color: var(--card-foreground); border: 1px solid var(--border);
     border-radius: var(--radius-3xl); box-shadow: var(--shadow-card);
-    background: linear-gradient(165deg, color-mix(in oklab, var(--primary) 13%, var(--card)) 0%, var(--card) 62%); }
+    background: var(--card); }
   .pass-tear { position: relative; height: 0; border-top: 1.5px dashed var(--border); }
   .pass-tear::before, .pass-tear::after { content: ""; position: absolute; top: -12px; width: 22px; height: 22px; border-radius: 9999px;
     background: var(--background); border: 1px solid var(--border); }

@@ -95,7 +95,7 @@ describe("BookingCard Show code", () => {
     show(lot);
     const button = screen.getByRole("button", { name: "Show code for Bayside Park & Fly" });
     expect(button).toHaveTextContent("Show code");
-    expect(button.className).toContain("bg-primary");
+    expect(button.className).toContain("bg-action");
   });
 
   it.each([

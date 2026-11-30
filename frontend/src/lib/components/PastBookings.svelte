@@ -45,13 +45,13 @@
   <div class="flex flex-col gap-1" data-testid="past-bookings">
     {#each groups as group (group.key)}
       <h3 id={`${uid}-${group.key}`} class="eyebrow mt-4 mb-1.5 px-1 text-muted-foreground first:mt-0">{group.heading}</h3>
-      <ul class="divide-y divide-border overflow-hidden rounded-[18px] border border-border bg-card" aria-labelledby={`${uid}-${group.key}`}>
+      <ul class="divide-y divide-border overflow-hidden rounded-booking bg-card" aria-labelledby={`${uid}-${group.key}`}>
         {#each group.cards as card (card.id)}{@render row(card)}{/each}
       </ul>
     {/each}
   </div>
 {:else}
-  <ul class="divide-y divide-border overflow-hidden rounded-[18px] border border-border bg-card" aria-label="Bookings" data-testid="past-bookings">
+  <ul class="divide-y divide-border overflow-hidden rounded-booking bg-card" aria-label="Bookings" data-testid="past-bookings">
     {#each groups as group (group.key)}{#each group.cards as card (card.id)}{@render row(card)}{/each}{/each}
   </ul>
 {/if}

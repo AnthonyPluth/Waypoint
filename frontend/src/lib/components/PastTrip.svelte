@@ -109,7 +109,7 @@
       {#if noPhotos}<p class={`text-sm text-muted-foreground ${mapShown ? "-mt-3" : ""}`} data-testid="no-photos">No photos yet</p>{/if}
       {@render controls()}
     {:else}
-      <div class={`relative overflow-hidden rounded-[22px] border border-border bg-surface-3 ${wide ? "h-[260px]" : "h-[170px]"}`} data-testid="trip-hero">
+      <div class={`relative overflow-hidden rounded-hero border border-border bg-surface-3 ${wide ? "h-[260px]" : "h-[170px]"}`} data-testid="trip-hero">
         {#if heroKind === "photos"}
           <div class={`grid size-full grid-rows-2 gap-0.5 ${sevenAcross ? "grid-cols-[2fr_1fr_1fr_1fr]" : "grid-cols-[2fr_1fr]"}`} aria-hidden="true">
             {#each heroIds as id, i (id)}
@@ -149,7 +149,7 @@
       {/if}
 
       {#if onbookings && counts.total > 0}
-        <div class="overflow-hidden rounded-[18px] border border-border bg-card">
+        <div class="overflow-hidden rounded-booking bg-card">
           <button type="button" class="flex w-full cursor-pointer items-center gap-3 px-3.5 py-[11px] text-left hover:bg-surface-3 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none" aria-haspopup="dialog" onclick={onbookings}>
             <span class="flex items-center gap-1" aria-hidden="true">{#each counts.kinds as kind (kind)}<KindTile {kind} decorative size={34} />{/each}</span>
             <span class="flex min-w-0 flex-1 flex-col"><b class="truncate text-sm font-semibold">Bookings · {counts.total}</b><span class="text-caption text-muted-foreground">{counts.words}</span></span>

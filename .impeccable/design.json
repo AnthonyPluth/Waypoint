@@ -1,0 +1,672 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T16:36:45.310919+00:00",
+  "title": "Design System: Waypoint",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "True Black",
+        "canonical": "#000000",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1c1c1e",
+          "#2c2c2e",
+          "#3a3a3c",
+          "#48484a",
+          "#636366"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Grouped Grey",
+        "canonical": "#1c1c1e",
+        "tonalRamp": [
+          "#000000",
+          "#1c1c1e",
+          "#2c2c2e",
+          "#38383a",
+          "#3a3a3c",
+          "#636366",
+          "#98989d",
+          "#aeaeb2"
+        ]
+      },
+      "fill": {
+        "role": "neutral",
+        "displayName": "Fill Grey",
+        "canonical": "#2c2c2e",
+        "tonalRamp": [
+          "#000000",
+          "#1c1c1e",
+          "#2c2c2e",
+          "#38383a",
+          "#3a3a3c",
+          "#636366",
+          "#98989d",
+          "#aeaeb2"
+        ]
+      },
+      "fill-raised": {
+        "role": "neutral",
+        "displayName": "Raised Fill",
+        "canonical": "#3a3a3c",
+        "tonalRamp": [
+          "#000000",
+          "#1c1c1e",
+          "#2c2c2e",
+          "#38383a",
+          "#3a3a3c",
+          "#636366",
+          "#98989d",
+          "#aeaeb2"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#38383a",
+        "tonalRamp": [
+          "#000000",
+          "#1c1c1e",
+          "#2c2c2e",
+          "#38383a",
+          "#3a3a3c",
+          "#636366",
+          "#98989d",
+          "#aeaeb2"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#000000",
+          "#1c1c1e",
+          "#2c2c2e",
+          "#38383a",
+          "#3a3a3c",
+          "#636366",
+          "#98989d",
+          "#aeaeb2"
+        ]
+      },
+      "text-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Grey",
+        "canonical": "#aeaeb2",
+        "tonalRamp": [
+          "#000000",
+          "#1c1c1e",
+          "#2c2c2e",
+          "#38383a",
+          "#3a3a3c",
+          "#636366",
+          "#98989d",
+          "#aeaeb2"
+        ]
+      },
+      "text-label": {
+        "role": "neutral",
+        "displayName": "Label Grey",
+        "canonical": "#98989d",
+        "tonalRamp": [
+          "#000000",
+          "#1c1c1e",
+          "#2c2c2e",
+          "#38383a",
+          "#3a3a3c",
+          "#636366",
+          "#98989d",
+          "#aeaeb2"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "System Blue",
+        "canonical": "#409cff",
+        "tonalRamp": [
+          "#0a1726",
+          "#163759",
+          "#23568c",
+          "#3075bf",
+          "#409cff",
+          "#79baff",
+          "#b3d7ff",
+          "#e2f0ff"
+        ]
+      },
+      "primary-ink": {
+        "role": "primary",
+        "displayName": "Pale Blue",
+        "canonical": "#7dbbff",
+        "tonalRamp": [
+          "#131c26",
+          "#2c4159",
+          "#45678c",
+          "#5e8cbf",
+          "#7dbbff",
+          "#a4cfff",
+          "#cbe4ff",
+          "#ecf5ff"
+        ]
+      },
+      "action": {
+        "role": "primary",
+        "displayName": "Pressed Blue",
+        "canonical": "#0071e3",
+        "tonalRamp": [
+          "#001122",
+          "#00284f",
+          "#003e7d",
+          "#0055aa",
+          "#0071e3",
+          "#4c9ceb",
+          "#99c6f4",
+          "#d9eafb"
+        ]
+      },
+      "action-text": {
+        "role": "neutral",
+        "displayName": "White on Action",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#000000",
+          "#1c1c1e",
+          "#2c2c2e",
+          "#38383a",
+          "#3a3a3c",
+          "#636366",
+          "#98989d",
+          "#aeaeb2"
+        ]
+      },
+      "focus-ring": {
+        "role": "primary",
+        "displayName": "Focus Blue",
+        "canonical": "#0a84ff",
+        "tonalRamp": [
+          "#021426",
+          "#042e59",
+          "#06498c",
+          "#0863bf",
+          "#0a84ff",
+          "#54a9ff",
+          "#9dceff",
+          "#daedff"
+        ]
+      },
+      "success": {
+        "role": "secondary",
+        "displayName": "Go Green",
+        "canonical": "#30d158",
+        "tonalRamp": [
+          "#071f0d",
+          "#11491f",
+          "#1a7330",
+          "#249d42",
+          "#30d158",
+          "#6edf8a",
+          "#acedbc",
+          "#e0f8e6"
+        ]
+      },
+      "signal": {
+        "role": "secondary",
+        "displayName": "Signal Orange",
+        "canonical": "#ff9f0a",
+        "tonalRamp": [
+          "#261802",
+          "#593804",
+          "#8c5706",
+          "#bf7708",
+          "#ff9f0a",
+          "#ffbc54",
+          "#ffd99d",
+          "#fff1da"
+        ]
+      },
+      "signal-ink": {
+        "role": "secondary",
+        "displayName": "Signal Orange Ink",
+        "canonical": "#ffb340",
+        "tonalRamp": [
+          "#261b0a",
+          "#593f16",
+          "#8c6223",
+          "#bf8630",
+          "#ffb340",
+          "#ffca79",
+          "#ffe1b3",
+          "#fff4e2"
+        ]
+      },
+      "destructive": {
+        "role": "secondary",
+        "displayName": "Soft Red",
+        "canonical": "#ff6961",
+        "tonalRamp": [
+          "#26100f",
+          "#592522",
+          "#8c3a35",
+          "#bf4f49",
+          "#ff6961",
+          "#ff9690",
+          "#ffc3c0",
+          "#ffe8e7"
+        ]
+      },
+      "status-ok-soft": {
+        "role": "secondary",
+        "displayName": "Green Soft",
+        "canonical": "#0b2e16",
+        "tonalRamp": [
+          "#020703",
+          "#041008",
+          "#06190c",
+          "#082210",
+          "#0b2e16",
+          "#546d5c",
+          "#9daba2",
+          "#dae0dc"
+        ]
+      },
+      "status-warn-soft": {
+        "role": "secondary",
+        "displayName": "Orange Soft",
+        "canonical": "#33220a",
+        "tonalRamp": [
+          "#080502",
+          "#120c04",
+          "#1c1306",
+          "#261a08",
+          "#33220a",
+          "#706454",
+          "#ada79d",
+          "#e0deda"
+        ]
+      },
+      "status-bad-soft": {
+        "role": "secondary",
+        "displayName": "Red Soft",
+        "canonical": "#3a1412",
+        "tonalRamp": [
+          "#090303",
+          "#140706",
+          "#200b0a",
+          "#2c0f0e",
+          "#3a1412",
+          "#755a59",
+          "#b0a1a0",
+          "#e1dcdb"
+        ]
+      },
+      "status-info-soft": {
+        "role": "secondary",
+        "displayName": "Info Soft",
+        "canonical": "#0a2547",
+        "tonalRamp": [
+          "#02060b",
+          "#040d19",
+          "#061427",
+          "#081c35",
+          "#0a2547",
+          "#54667e",
+          "#9da8b5",
+          "#dadee3"
+        ]
+      },
+      "status-info-ink": {
+        "role": "secondary",
+        "displayName": "Info Ink",
+        "canonical": "#64b0ff",
+        "tonalRamp": [
+          "#0f1a26",
+          "#233e59",
+          "#37618c",
+          "#4b84bf",
+          "#64b0ff",
+          "#92c8ff",
+          "#c1dfff",
+          "#e8f3ff"
+        ]
+      },
+      "kind-flight": {
+        "role": "tertiary",
+        "displayName": "Flight",
+        "canonical": "#4f9dff",
+        "tonalRamp": [
+          "#0c1826",
+          "#1c3759",
+          "#2b568c",
+          "#3b76bf",
+          "#4f9dff",
+          "#84baff",
+          "#b9d8ff",
+          "#e5f0ff"
+        ]
+      },
+      "kind-stay": {
+        "role": "tertiary",
+        "displayName": "Stay",
+        "canonical": "#38c6d9",
+        "tonalRamp": [
+          "#081e21",
+          "#14454c",
+          "#1f6d77",
+          "#2a94a3",
+          "#38c6d9",
+          "#74d7e4",
+          "#afe8f0",
+          "#e1f6f9"
+        ]
+      },
+      "kind-train": {
+        "role": "tertiary",
+        "displayName": "Train",
+        "canonical": "#c79bff",
+        "tonalRamp": [
+          "#1e1726",
+          "#463659",
+          "#6d558c",
+          "#9574bf",
+          "#c79bff",
+          "#d8b9ff",
+          "#e9d7ff",
+          "#f7f0ff"
+        ]
+      },
+      "kind-car": {
+        "role": "tertiary",
+        "displayName": "Car",
+        "canonical": "#f4d35e",
+        "tonalRamp": [
+          "#25200e",
+          "#554a21",
+          "#867434",
+          "#b79e46",
+          "#f4d35e",
+          "#f7e08e",
+          "#fbedbf",
+          "#fdf8e7"
+        ]
+      },
+      "kind-cruise": {
+        "role": "tertiary",
+        "displayName": "Cruise",
+        "canonical": "#ff8fab",
+        "tonalRamp": [
+          "#26151a",
+          "#59323c",
+          "#8c4f5e",
+          "#bf6b80",
+          "#ff8fab",
+          "#ffb1c4",
+          "#ffd2dd",
+          "#ffeef2"
+        ]
+      },
+      "kind-parking": {
+        "role": "tertiary",
+        "displayName": "Parking",
+        "canonical": "#d1d1d6",
+        "tonalRamp": [
+          "#1f1f20",
+          "#49494b",
+          "#737376",
+          "#9d9da0",
+          "#d1d1d6",
+          "#dfdfe2",
+          "#ededef",
+          "#f8f8f9"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Desktop page title (Upcoming, Trip)."
+      },
+      "large-title": {
+        "displayName": "Large Title",
+        "purpose": "Phone page title."
+      },
+      "time": {
+        "displayName": "Time",
+        "purpose": "Local time of the next booking; largest thing in the viewport."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Confirmation code in the copy field."
+      },
+      "airport": {
+        "displayName": "Airport",
+        "purpose": "IATA codes on the flight hero."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Booking name in the next-booking module; flight hero sentence."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Trip and section names."
+      },
+      "fact": {
+        "displayName": "Fact",
+        "purpose": "Values in the flight hero facts strip."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Headings in dialogs and sheets."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Row titles, fact rows, prose."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Sublines and date ranges."
+      },
+      "group-header": {
+        "displayName": "Group Header",
+        "purpose": "Uppercase header above a grouped list."
+      },
+      "field-label": {
+        "displayName": "Field Label",
+        "purpose": "Uppercase label above a value in the facts strip."
+      }
+    },
+    "shadows": [
+      {
+        "name": "elevation-1",
+        "value": "0 0 0 0 transparent",
+        "purpose": "Cards and grouped lists: flat by design."
+      },
+      {
+        "name": "elevation-2",
+        "value": "0 18px 40px -18px rgb(0 0 0 / 80%)",
+        "purpose": "Raised menus."
+      },
+      {
+        "name": "elevation-3",
+        "value": "0 28px 60px -20px rgb(0 0 0 / 90%)",
+        "purpose": "Sheets and the tab bar More menu."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 3px rgb(10 132 255 / 50%)",
+        "purpose": "Focus halo on every interactive element."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-sheet",
+        "value": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "purpose": "Sheet rise (260ms), side slide (240ms), chip settle (220ms)."
+      },
+      {
+        "name": "row-press",
+        "value": "120ms ease-out",
+        "purpose": "Grouped row background on hover and press."
+      },
+      {
+        "name": "countdown-tick",
+        "value": "260ms ease-out",
+        "purpose": "Countdown text fades up 2px when it changes."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "All animation and transition durations under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "max-width: 767px (or max-height 500px with coarse pointer)"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px (sidebar replaces tab bar and top bar)"
+      },
+      {
+        "name": "upcoming-two-column",
+        "value": "900px container width"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Action Button",
+      "kind": "button",
+      "refersTo": "button-action",
+      "description": "The one filled act per module: Directions, Check in.",
+      "html": "<button class=\"ds-btn-action\">Directions</button>",
+      "css": ".ds-btn-action { font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #0071e3; color: #fff; height: 40px; padding: 0 16px; border: 0; border-radius: 14px; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color 150ms; } .ds-btn-action:hover { background: rgb(0 113 227 / 90%); } .ds-btn-action:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(10 132 255 / 50%); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Quiet companion action: Open trip, Call, Add a booking.",
+      "html": "<button class=\"ds-btn-secondary\">Open trip</button>",
+      "css": ".ds-btn-secondary { font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #2c2c2e; color: #fff; height: 40px; padding: 0 16px; border: 0; border-radius: 14px; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color 150ms; } .ds-btn-secondary:hover { background: rgb(44 44 46 / 80%); } .ds-btn-secondary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(10 132 255 / 50%); }"
+    },
+    {
+      "name": "Copy Field",
+      "kind": "custom",
+      "refersTo": "copy-field",
+      "description": "Confirmation code you tap to copy; the code a person shows or reads aloud.",
+      "html": "<button class=\"ds-copy\"><span><span class=\"ds-copy-label\">Confirmation code</span><span class=\"ds-copy-code\">G20417</span></span><span class=\"ds-copy-act\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"8\" y=\"8\" width=\"14\" height=\"14\" rx=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/></svg>Copy</span></button>",
+      "css": ".ds-copy { font-family: Inter, ui-sans-serif, system-ui, sans-serif; display: flex; width: 100%; min-height: 64px; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #2c2c2e; color: #fff; border: 0; border-radius: 14px; text-align: left; cursor: pointer; transition: background-color 150ms; } .ds-copy:hover { background: #3a3a3c; } .ds-copy:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(10 132 255 / 50%); } .ds-copy-label { display: block; font-size: 13px; color: #aeaeb2; } .ds-copy-code { display: block; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 34px; line-height: 1.25; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; font-variant-numeric: tabular-nums slashed-zero; } .ds-copy-act { display: inline-flex; align-items: center; gap: 6px; color: #409cff; font-size: 15px; font-weight: 600; }"
+    },
+    {
+      "name": "Next-Booking Module",
+      "kind": "card",
+      "refersTo": "next-booking",
+      "description": "The first thing on Upcoming: kind, name, local time with its city, countdown.",
+      "html": "<section class=\"ds-next\"><div class=\"ds-next-top\"><span>Check-in</span><span class=\"ds-next-count\">In 2 days 2 h</span></div><h2 class=\"ds-next-name\">Camden Guesthouse</h2><p class=\"ds-next-time\">3:00 PM</p><p class=\"ds-next-when\">Wed, Jun 17 · London time</p><dl class=\"ds-next-facts\"><div><dt>Check-out</dt><dd>Fri, Jun 19, 10:00 AM</dd></div></dl></section>",
+      "css": ".ds-next { font-family: Inter, ui-sans-serif, system-ui, sans-serif; max-width: 34rem; padding: 20px; background: #1c1c1e; color: #fff; border-radius: 20px; } .ds-next-top { display: flex; justify-content: space-between; font-size: 15px; font-weight: 500; color: #aeaeb2; } .ds-next-count { color: #ffb340; font-weight: 600; } .ds-next-name { margin: 12px 0 0; font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -0.025em; } .ds-next-time { margin: 8px 0 0; font-size: 52px; font-weight: 600; line-height: 1; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; } .ds-next-when { margin: 8px 0 0; font-size: 15px; color: #aeaeb2; } .ds-next-facts { margin: 16px 0 0; } .ds-next-facts div { display: flex; justify-content: space-between; min-height: 44px; align-items: center; border-top: 1px solid #38383a; font-size: 15px; } .ds-next-facts dt { color: #aeaeb2; } .ds-next-facts dd { margin: 0; font-weight: 500; }"
+    },
+    {
+      "name": "Grouped Row List",
+      "kind": "custom",
+      "refersTo": "grouped-row",
+      "description": "Day list and Later list: inset group with hairline separators.",
+      "html": "<ul class=\"ds-group\"><li class=\"ds-row\"><span class=\"ds-row-time\">10:00 AM</span><span class=\"ds-row-main\"><b>Check-out: Camden Guesthouse</b><small>Camden, London</small></span><span class=\"ds-row-chev\">›</span></li><li class=\"ds-row\"><span class=\"ds-row-time\">11:30 AM</span><span class=\"ds-row-main\"><b>LHR → JFK</b><small>American Airlines AA 102 · Terminal 3</small></span><span class=\"ds-row-chev\">›</span></li></ul>",
+      "css": ".ds-group { font-family: Inter, ui-sans-serif, system-ui, sans-serif; list-style: none; margin: 0; padding: 0; background: #1c1c1e; color: #fff; border-radius: 16px; overflow: hidden; } .ds-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 16px; cursor: pointer; transition: background-color 120ms ease-out; } .ds-row + .ds-row { border-top: 1px solid #38383a; } .ds-row:hover { background: #2c2c2e; } .ds-row-time { width: 76px; flex: none; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; } .ds-row-main { flex: 1; min-width: 0; font-size: 15px; } .ds-row-main small { display: block; font-size: 13px; color: #aeaeb2; } .ds-row-chev { color: #98989d; }"
+    },
+    {
+      "name": "Status Chips",
+      "kind": "chip",
+      "refersTo": "status-chip-warn",
+      "description": "Exceptions and live flight state only: soft background, ink text, leading dot.",
+      "html": "<span class=\"ds-chip ds-chip-ok\"><i></i>On time</span> <span class=\"ds-chip ds-chip-warn\"><i></i>Delayed 25 min</span> <span class=\"ds-chip ds-chip-bad\"><i></i>Cancelled</span>",
+      "css": ".ds-chip { font-family: Inter, ui-sans-serif, system-ui, sans-serif; display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 9999px; font-size: 12px; font-weight: 600; white-space: nowrap; } .ds-chip i { width: 6px; height: 6px; border-radius: 9999px; background: currentColor; } .ds-chip-ok { background: #0b2e16; color: #30d158; } .ds-chip-warn { background: #33220a; color: #ffb340; } .ds-chip-bad { background: #3a1412; color: #ff6961; }"
+    },
+    {
+      "name": "Progress Line",
+      "kind": "custom",
+      "refersTo": "",
+      "description": "Shown only while a booking is under way; 2px track, blue fill, 10px dot.",
+      "html": "<div class=\"ds-prog\"><span class=\"ds-prog-track\"></span><span class=\"ds-prog-fill\" style=\"width:42%\"></span><i class=\"ds-prog-dot\" style=\"left:42%\"></i></div>",
+      "css": ".ds-prog { position: relative; display: flex; align-items: center; height: 16px; } .ds-prog-track { width: 100%; height: 2px; border-radius: 9999px; background: #38383a; } .ds-prog-fill { position: absolute; left: 0; height: 2px; border-radius: 9999px; background: #409cff; } .ds-prog-dot { position: absolute; width: 10px; height: 10px; border-radius: 9999px; background: #409cff; transform: translateX(-50%); }"
+    },
+    {
+      "name": "Tab Bar",
+      "kind": "nav",
+      "refersTo": "tab-item-current",
+      "description": "Phone navigation below lg: true black, hairline top, current tab on a fill pill with a blue icon.",
+      "html": "<nav class=\"ds-tabs\"><a class=\"ds-tab is-current\" href=\"#\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M2 22h20M6.4 17.4 2 13l2-1 4 2 4-3-7-5 2-1 9 3 4-2c1.5-.8 3 .5 2 2l-14 9.4\"/></svg><span>Upcoming</span></a><a class=\"ds-tab\" href=\"#\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><rect x=\"6\" y=\"6\" width=\"12\" height=\"15\" rx=\"2\"/><path d=\"M9 6V3h6v3\"/></svg><span>Trips</span></a></nav>",
+      "css": ".ds-tabs { font-family: Inter, ui-sans-serif, system-ui, sans-serif; display: flex; gap: 4px; padding: 4px 8px; background: #000; border-top: 1px solid #38383a; } .ds-tab { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; border-radius: 16px; color: #aeaeb2; font-size: 12px; font-weight: 500; text-decoration: none; transition: color 150ms; } .ds-tab:hover { color: #fff; } .ds-tab:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(10 132 255 / 50%); } .ds-tab.is-current { background: #2c2c2e; color: #fff; } .ds-tab.is-current svg { color: #409cff; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Wallet at the Gate",
+    "overview": "Waypoint is the category standard for a day-of-travel app, played straight: true black, iOS dark grouped greys, one blue, Inter with tabular numerals, and Geist Mono for the strings a person reads aloud to an agent (confirmation codes, airport codes, seats). Its quality bar is Flighty, Apple Wallet and the best airline apps. It looks native rather than themed. There is no travel costume and no dashboard of glowing cards; each screen is a large title over grouped inset lists with hairline separators.\n\nThe phone is the primary surface, held in one hand on the move. One module carries the hierarchy: the next booking, with its local time in very large type, the city that time belongs to, a countdown, and the confirmation code in a field you can tap to copy. Everything else steps down from that to ordinary grouped rows. Density is comfortable. Rows are at least 56px tall and every target is at least 44px. On desktop a 240px sidebar replaces the tab bar, and the next-booking module sits beside the day list.\n\nColour carries state and identity only. Greys build the structure. Blue is for actions, links and progress. Green, orange and red report state. Each booking kind has its own icon colour.",
+    "keyCharacteristics": [
+      "True-black ground (#000) under #1C1C1E grouped surfaces and #2C2C2E fills; depth comes from tone, not shadow.",
+      "Large titles (34px on phones, 64px on desktop) over grouped inset lists with hairline separators.",
+      "Times are always in the place's own zone, set large and tabular, and labelled with the city.",
+      "Codes are set in Geist Mono, uppercase, widely tracked, with a slashed zero.",
+      "A progress line appears only while a booking is under way, and stays 2px thin.",
+      "Dark only. There is no light palette, and lint rejects `dark:` variants."
+    ],
+    "rules": [
+      {
+        "name": "The Colour Means Something Rule",
+        "body": "Greys build every structure. Blue means you can act on it or it is moving. Green, orange and red report state. A kind colour names the kind of booking. Nothing is tinted for decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Blues Rule",
+        "body": "Fill buttons with Pressed Blue and draw blue text and strokes in System Blue. Never put white text on System Blue.",
+        "section": "colors"
+      },
+      {
+        "name": "The Time Is the Headline Rule",
+        "body": "On the next booking, the local time is set larger than the booking's name and always appears with the day and \"<City> time\". A time is never shown without its place.",
+        "section": "typography"
+      },
+      {
+        "name": "The Read-It-Aloud Rule",
+        "body": "Anything a person reads to an agent or types into a kiosk (a confirmation code, an airport code, a seat) is set in Geist Mono, with tabular figures and a slashed zero.",
+        "section": "typography"
+      },
+      {
+        "name": "The Header Labels a Group Rule",
+        "body": "Uppercase small type is used only as a group header above a grouped list or as a field label above a value. It never sits above a page or card headline as a kicker.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tone Not Shadow Rule",
+        "body": "Anything that lies in the page is lifted by a step of grey, not by a shadow. A shadow means the element floats over the page and can be dismissed.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** put the local time first and large (52px) on the next booking, always with \"<City> time\".",
+      "**Do** give every confirmation code a copy field: Geist Mono at 34px, uppercase, tracked 0.12em, with a slashed zero.",
+      "**Do** build lists as grouped inset blocks (Grouped Grey, 16px corners, 1px hairlines, rows at least 56px).",
+      "**Do** keep touch targets at least 44px on phones (`min-h-11`), and keep the 3px Focus Blue halo on every interactive element.",
+      "**Do** use Pressed Blue for filled buttons and System Blue for blue text, icons and progress.",
+      "**Do** draw the progress line only while a booking is under way, 2px thin.",
+      "**Do** respect reduced motion: `app.css` turns every animation and transition off."
+    ],
+    "donts": [
+      "**Don't** add a light palette, a `dark:` variant or `prefers-color-scheme`. Waypoint is dark only.",
+      "**Don't** put shadows on cards or grouped lists. Use a step of grey. Shadows are only for sheets and menus that float.",
+      "**Don't** use green, orange or red for anything except state, or a kind colour for anything except the kind's icon and tile.",
+      "**Don't** put an uppercase kicker above a headline. Uppercase small type is only a group header or a field label.",
+      "**Don't** show travellers or cost on the Upcoming next-booking module.",
+      "**Don't** wrap the app in a travel theme (paper textures, stamps, departure-board type). It should look like the platform."
+    ]
+  }
+}

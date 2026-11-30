@@ -28,7 +28,7 @@
   const lot = $derived(headline(s));
 </script>
 
-<li {id} class="scroll-mt-20 overflow-hidden rounded-3xl bg-card px-[18px] pb-4 text-card-foreground" class:ring-2={highlight} class:ring-ring={highlight} data-booking-card={s.kind} data-cancelled={struck ? "" : undefined}>
+<li {id} class="scroll-mt-20 px-4 pb-4 text-card-foreground" class:ring-2={highlight} class:ring-inset={highlight} class:ring-ring={highlight} data-booking-card={s.kind} data-cancelled={struck ? "" : undefined}>
   <button
     type="button"
     class="flex min-h-16 w-full cursor-pointer items-center gap-3 rounded-xl text-left focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
@@ -52,7 +52,7 @@
     {@const shifted = /^(.*?) ([+−]\d+ days?)$/.exec(value)}
       <div class={`min-w-0 ${i === 1 ? "text-center" : i === 2 ? "text-right" : ""}`}>
         <dt class="eyebrow whitespace-nowrap">{label}</dt>
-        <dd class={`mt-[3px] text-[17px] font-bold ${shifted ? "" : "truncate"} ${struck ? "text-label line-through" : ""} ${/\d:\d\d/.test(value) ? "mono" : ""}`}>{#if shifted}{shifted[1]}<span class="ml-1 text-xs font-medium text-label" data-shift>{shifted[2]}</span>{:else}{value}{/if}</dd>
+        <dd class={`mt-[3px] text-[17px] font-bold ${shifted ? "" : "truncate"} ${struck ? "text-label line-through" : ""} ${/\d:\d\d/.test(value) ? "tabular-nums" : ""}`}>{#if shifted}{shifted[1]}<span class="ml-1 text-xs font-medium text-label" data-shift>{shifted[2]}</span>{:else}{value}{/if}</dd>
       </div>
     {/each}
   </dl>

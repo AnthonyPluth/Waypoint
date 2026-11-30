@@ -519,26 +519,25 @@
 {/if}
 
 {#snippet daysView()}
-  <div class={`flex flex-col ${wide ? "gap-3.5" : "gap-[22px]"}`} data-testid="photo-days">
+  <div class={`flex flex-col ${wide ? "gap-3.5" : "gap-4"}`} data-testid="photo-days">
     {#each shownPast as d (d.day)}
       {#if wide}
-        <section class="flex flex-col gap-1.5" aria-labelledby={`photo-day-${d.day}`} data-day={d.day}>
-          <div class="flex items-baseline justify-between gap-3 px-0.5">
+        <section class="flex flex-col gap-2 rounded-booking bg-card p-3" aria-labelledby={`photo-day-${d.day}`} data-day={d.day}>
+          <div class="flex items-baseline justify-between gap-3">
             <h3 id={`photo-day-${d.day}`} class="text-sm leading-snug font-semibold outline-none" tabindex="-1">{d.label}</h3>
             <span class="text-caption text-muted-foreground">{[d.place, dayPhotoCount(d)].filter(Boolean).join(" · ")}</span>
           </div>
-          <div class="grid grid-cols-6 gap-[3px] overflow-hidden rounded-[14px]">
+          <div class="grid grid-cols-6 gap-[3px] overflow-hidden rounded-xl">
             {#each d.shown as p, i (p.id)}{@render tile(p, "", dayTileName(d, i + 1, i === perDay - 1, p), i === perDay - 1 ? d.more : 0)}{/each}
           </div>
         </section>
       {:else}
-      <section class="relative ml-1.5 flex flex-col gap-2.5 border-l-2 border-border pl-5" aria-labelledby={`photo-day-${d.day}`} data-day={d.day}>
-        <span class="absolute -left-2 top-[3px] size-3.5 rounded-full border-[3px] border-background bg-primary" aria-hidden="true"></span>
+      <section class="flex flex-col gap-2.5 rounded-booking bg-card p-3" aria-labelledby={`photo-day-${d.day}`} data-day={d.day}>
         <div class="min-w-0">
           <h3 id={`photo-day-${d.day}`} class="text-[16px] leading-snug font-semibold outline-none" tabindex="-1">{d.label}</h3>
           <span class="block text-caption text-muted-foreground">{[d.place, dayPhotoCount(d)].filter(Boolean).join(" · ")}</span>
         </div>
-        <div class="grid grid-cols-3 gap-[3px] overflow-hidden rounded-[14px]">
+        <div class="grid grid-cols-3 gap-[3px] overflow-hidden rounded-xl">
           {#each d.shown as p, i (p.id)}{@render tile(p, "", dayTileName(d, i + 1, i === DAY_PHOTOS - 1, p), i === DAY_PHOTOS - 1 ? d.more : 0)}{/each}
         </div>
       </section>
