@@ -523,7 +523,7 @@
     {#each shownPast as d (d.day)}
       {#if wide}
         <section class="flex flex-col gap-2 rounded-booking bg-card p-3" aria-labelledby={`photo-day-${d.day}`} data-day={d.day}>
-          <div class="flex items-baseline justify-between gap-3 px-1">
+          <div class="flex items-baseline justify-between gap-3">
             <h3 id={`photo-day-${d.day}`} class="text-sm leading-snug font-semibold outline-none" tabindex="-1">{d.label}</h3>
             <span class="text-caption text-muted-foreground">{[d.place, dayPhotoCount(d)].filter(Boolean).join(" · ")}</span>
           </div>
@@ -533,7 +533,7 @@
         </section>
       {:else}
       <section class="flex flex-col gap-2.5 rounded-booking bg-card p-3" aria-labelledby={`photo-day-${d.day}`} data-day={d.day}>
-        <div class="min-w-0 px-1">
+        <div class="min-w-0">
           <h3 id={`photo-day-${d.day}`} class="text-[16px] leading-snug font-semibold outline-none" tabindex="-1">{d.label}</h3>
           <span class="block text-caption text-muted-foreground">{[d.place, dayPhotoCount(d)].filter(Boolean).join(" · ")}</span>
         </div>

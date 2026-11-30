@@ -4,7 +4,7 @@
   "steps": [
     { "clock": "2026-08-29T23:00:00Z" },
     { "reload": true },
-    { "wait_for": "[data-ship]" },
+    { "wait_for": "[data-next-booking][data-kind='cruise']" },
     { "screenshot": "start" },
     { "clock": "2026-08-31T14:37:30Z" },
     { "reload": true },

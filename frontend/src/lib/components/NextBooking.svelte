@@ -125,7 +125,7 @@
   {/if}
 
   {#if underway && !differ}
-    <div class="mt-4" data-under-way>
+    <div class="mt-4" data-under-way data-ship={s.kind === "cruise" ? "" : undefined}>
       <ProgressLine {progress} label={trackerLabel} />
       <div class="mt-1 flex justify-between text-[13px] text-muted-foreground">
         <span>{flight ? s.origin : START_WORD[s.kind]}</span><span>{flight ? s.destination : END_WORD[s.kind]}</span>
@@ -135,5 +135,5 @@
 
   {#if liveArea}<div class="mt-4">{@render liveArea()}</div>{/if}
 
-  {#if footer}<div class="mt-4 flex flex-wrap items-center gap-2 phone:[&>*]:flex-1">{@render footer()}</div>{/if}
+  {#if footer}<div class="mt-4 flex flex-wrap items-center gap-2 phone:[&_a]:flex-1 phone:[&_button]:flex-1">{@render footer()}</div>{/if}
 </section>

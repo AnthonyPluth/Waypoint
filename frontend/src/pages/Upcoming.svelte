@@ -375,7 +375,7 @@
       </ol>
       {#if later.length}
         <section class="mt-8" aria-label="Later">
-          <h2 class="mb-2 px-1 text-title">Later</h2>
+          <h2 class="mb-2 text-title">Later</h2>
           <ul class="divide-y divide-border overflow-hidden rounded-booking bg-card">
             {#each later as t (t.id)}
               {@const tile = dateTile(t)}

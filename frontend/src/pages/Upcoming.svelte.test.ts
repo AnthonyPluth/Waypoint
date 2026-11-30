@@ -170,7 +170,7 @@ describe("Upcoming", () => {
     expect(card.querySelector("[data-quiet]")).toHaveTextContent("Fri Nov 20");
     expect(card.querySelector("[data-when='origin'] time")).toHaveTextContent("7:00 PM");
     expect(card.querySelector("[data-facts] > div")).toHaveTextContent("Terminal 8");
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(card).getByRole("button", { name: "Copy confirmation code KQ7M2X" }));
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(card).getByRole("button", { name: "Confirmation code KQ7M2X Copy" }));
     expect(await navigator.clipboard.readText()).toBe("KQ7M2X");
   });
 
@@ -216,7 +216,7 @@ describe("Upcoming", () => {
     expect(within(card).getByRole("link", { name: "Directions" })).toHaveAttribute("href", "https://maps.example/dir");
     expect(within(card).getByRole("link", { name: "Call" })).toHaveAttribute("href", "tel:+442000000000");
     expect(within(card).queryByRole("link", { name: /app/i })).toBeNull();
-    expect(within(card).getByRole("button", { name: /Copy confirmation code H88231/ })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /Confirmation code H88231 Copy/ })).toBeInTheDocument();
   });
 
   it("counts down to check-in until it opens, 24 hours before departure", async () => {
@@ -245,7 +245,7 @@ describe("Upcoming", () => {
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: "JFK → LHR" })).closest("section")!;
     expect(within(card).getByRole("button", { name: "Confirmation, travellers and price" })).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toHaveTextContent("KQ7M2X");
+    expect(within(card).getByRole("button", { name: "Confirmation code KQ7M2X Copy" })).toHaveTextContent("KQ7M2X");
     expect(within(card).getByText("JFK")).toBeInTheDocument();
     expect(within(card).getByText("LHR")).toBeInTheDocument();
   });
@@ -1227,7 +1227,7 @@ describe("Upcoming flights: the Home card, Flights today and the booking sheet",
     expect(within(mini).getByRole("link", { name: "Directions" })).toBeInTheDocument();
     expect(within(mini).getByRole("link", { name: "Call" })).toBeInTheDocument();
     expect(within(mini).queryByRole("button", { name: /QR code/ })).toBeNull();
-    expect(within(mini).getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toBeInTheDocument();
+    expect(within(mini).getByRole("button", { name: "Confirmation code KQ7M2X Copy" })).toBeInTheDocument();
     expect(within(mini).queryByRole("link", { name: /^Open trip/ })).toBeNull();
     expect(within(mini).queryByText("Jane")).toBeNull();
     expect(within(mini).getByRole("link", { name: /open live status|AA 101/ })).toHaveAttribute("href", `#trip/${london.id}/flight/1`);
@@ -1316,7 +1316,7 @@ describe("the Next up card", () => {
     serve([trip([lodging()])]);
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: "Harbour Hotel", level: 2 })).closest("section")!;
-    expect(within(card).getByRole("button", { name: "Copy confirmation code H88231" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Confirmation code H88231 Copy" })).toBeInTheDocument();
     expect(within(card).getByText("3:00 PM")).toBeInTheDocument();
     expect(within(card).getByText(/London time/)).toBeInTheDocument();
     expect(within(card).queryByText(/Jane/)).toBeNull();
