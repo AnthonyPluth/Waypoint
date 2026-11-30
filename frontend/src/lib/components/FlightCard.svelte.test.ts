@@ -119,11 +119,11 @@ describe("the hero card in eight states", () => {
   it("colours only by the three rules: blue for now, green for good news, amber for a change", async () => {
     expect(await classesOf(CASES[0])).toEqual(["text-primary", "text-success"]);
     expect(await classesOf(CASES[1])).toEqual(["bg-primary", "text-primary", "text-success"]);
-    expect(await classesOf(CASES[2])).toEqual(["bg-signal", "text-primary", "text-signal-ink"]);
-    expect(await classesOf(CASES[3])).toEqual(["text-primary"]);
+    expect(await classesOf(CASES[2])).toEqual(["bg-signal", "text-signal-ink"]);
+    expect(await classesOf(CASES[3])).toEqual(["bg-primary", "text-primary"]);
     expect(await classesOf(CASES[4])).toEqual(["text-success"]);
     expect(await classesOf(CASES[5])).toEqual(["bg-signal"]);
-    expect(await classesOf(CASES[6])).toEqual(["bg-signal", "text-primary", "text-signal-ink"]);
+    expect(await classesOf(CASES[6])).toEqual(["bg-primary", "bg-signal", "text-signal-ink"]);
     expect(await classesOf(CASES[7])).toEqual(["text-primary"]);
   });
 
@@ -285,14 +285,15 @@ describe("the three facts", () => {
 });
 
 describe("the type of the hero card", () => {
-  it("sets the airport codes, the times and the seat values in Geist Mono (font-mono), the big fact's time included", async () => {
+  it("sets the airport codes, the times and the seat values in Geist Mono (font-mono), and the big time in the body face", async () => {
     draw(CASES[0]);
     const card = await screen.findByRole("article");
     for (const side of ["origin", "destination"]) {
       expect(card.querySelector(`[data-code='${side}']`)).toHaveClass("font-mono");
       expect(card.querySelector(`[data-when='${side}']`)).toHaveClass("font-mono");
     }
-    expect(card.querySelector("[data-big] .font-mono")).toHaveTextContent("9:40 AM");
+    expect(card.querySelector("[data-big]")).toHaveTextContent("Departs 9:40 AM");
+    expect(card.querySelector("[data-big] .font-mono")).toBeNull();
     expect(card.querySelector("[data-facts] > div:last-child dd")).toHaveClass("font-mono");
   });
 
@@ -477,34 +478,36 @@ describe("the arc", () => {
     }
   });
 
-  it("is drawn to the plane on the card", async () => {
+  it("draws the tracker to the plane on the card while the flight is in the air", async () => {
     draw(CASES[3]);
     const card = await screen.findByRole("article");
-    const [x] = (card.querySelector("[data-travelled]")?.getAttribute("d") ?? "").split(" ").slice(-2).map(Number);
-    expect(`${x.toFixed(1)}%`).toBe(`${arcPoint(Number(card.getAttribute("data-progress"))).left.toFixed(1)}%`);
+    const tracker = card.querySelector<HTMLElement>("[data-tracker]")!;
+    expect(tracker.dataset.progress).toBe(card.getAttribute("data-progress"));
+    expect(card.querySelector<HTMLElement>("[data-tracker] [data-plane]")!.style.left).toBe(`${Math.round(Number(card.getAttribute("data-progress")) * 1000) / 10}%`);
   });
 
-  it("draws the travelled part solid blue, the plane blue at the origin and in the air, and white once landed", async () => {
+  it("draws the travelled part of the tracker solid blue, and no tracker at the origin or once landed", async () => {
     const first = draw(CASES[3]);
     let card = await screen.findByRole("article");
-    expect(card.querySelector("[data-travelled]")).toHaveClass("stroke-primary");
-    expect(card.querySelector("[data-plane]")).toHaveClass("text-primary");
+    expect(card.querySelector("[data-tracker] .bg-primary")).not.toBeNull();
     first.unmount();
     const second = draw(CASES[0]);
     card = await screen.findByRole("article");
     expect(card.getAttribute("data-progress")).toBe("0");
-    expect(card.querySelector("[data-plane]")).toHaveClass("text-primary");
+    expect(card.querySelector("[data-tracker]")).toBeNull();
     second.unmount();
     draw(CASES[4]);
     card = await screen.findByRole("article");
-    expect(card.querySelector("[data-plane]")).toHaveClass("text-foreground");
+    expect(card.querySelector("[data-tracker]")).toBeNull();
   });
 
-  it("places the plane from how far along the flight is, and leaves it off a cancelled flight", async () => {
-    const progress = async (c: Case) => { const { unmount } = draw(c); const card = await screen.findByRole("article"); const got = [card.getAttribute("data-progress"), card.querySelector("[data-plane]") !== null]; unmount(); return got; };
-    expect(await progress(CASES[0])).toEqual(["0", true]);
-    expect(Number((await progress(CASES[3]))[0])).toBeGreaterThan(0.3);
-    expect(await progress(CASES[4])).toEqual(["1", true]);
+  it("measures how far along the flight is, and draws a tracker only in the air, never on a cancelled flight", async () => {
+    const progress = async (c: Case) => { const { unmount } = draw(c); const card = await screen.findByRole("article"); const got = [card.getAttribute("data-progress"), card.querySelector("[data-tracker]") !== null]; unmount(); return got; };
+    expect(await progress(CASES[0])).toEqual(["0", false]);
+    const air = await progress(CASES[3]);
+    expect(Number(air[0])).toBeGreaterThan(0.3);
+    expect(air[1]).toBe(true);
+    expect(await progress(CASES[4])).toEqual(["1", false]);
     expect(await progress(CASES[5])).toEqual([null, false]);
   });
 });
@@ -523,11 +526,11 @@ describe("boarding", () => {
 });
 
 describe("what a reader and a screen get", () => {
-  it("hides the arc and the plane from assistive technology, and names the card by one phrase", async () => {
+  it("labels the tracker once, and names the card by one phrase", async () => {
     draw(CASES[3]);
     const card = await screen.findByRole("article");
-    expect(card.querySelector("[data-arc]")).toHaveAttribute("aria-hidden", "true");
-    expect(card.querySelector("[data-arc] [data-plane]")).not.toBeNull();
+    expect(card.querySelector("[data-tracker]")).toHaveAttribute("aria-label", "Flight progress");
+    expect(card.querySelector("[data-tracker] [data-plane]")).not.toBeNull();
     expect(card).toHaveAccessibleName("EA 214, Denver to Grand Junction, in the air, lands 10:52 am in 38 minutes");
   });
 

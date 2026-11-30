@@ -70,3 +70,12 @@ describe("the hero for a flight that has another on the same booking", () => {
     expect(card.querySelector("[data-then]")).toBeNull();
   });
 });
+
+describe("the confirmation codes on the hero", () => {
+  it("draws one copy field for a code that two bookings share", async () => {
+    draw(first(), at("2026-03-07T05:00"), { codes: ["KQ7M2X", "KQ7M2X"] });
+    const card = await screen.findByRole("article");
+    expect(card.querySelectorAll("[data-copy-field]")).toHaveLength(1);
+    expect(card.querySelector("[data-copy-field]")).toHaveAccessibleName("Confirmation code KQ7M2X Copy");
+  });
+});

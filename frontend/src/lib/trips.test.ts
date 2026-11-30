@@ -404,8 +404,10 @@ describe("bookingCards", () => {
     expect(bookingCards([mine, theirs, nextDay, otherFlight, otherLeg]).map((c) => c.segments.map((s) => s.id))).toEqual([[1, 2], [3], [4], [5]]);
     expect(bookingCards([mine]).map((c) => c.segments.length)).toEqual([1]);
   });
-  it("never groups stays or rentals, nor flights with no number", () => {
-    const stays = [segment({ id: 6, kind: "hotel", details: {} }), segment({ id: 7, kind: "hotel", details: {} })];
+  it("groups a stay booked twice under one name and dates, but never different stays, rentals, nor flights with no number", () => {
+    const twice = [segment({ id: 6, kind: "hotel", origin: "Camden Guesthouse", details: {} }), segment({ id: 7, kind: "hotel", origin: "camden guesthouse", details: {} })];
+    expect(bookingCards(twice).map((c) => c.segments.length)).toEqual([2]);
+    const stays = [segment({ id: 6, kind: "hotel", origin: "Camden Guesthouse", details: {} }), segment({ id: 7, kind: "hotel", origin: "Harbour Hotel", details: {} })];
     const unnumbered = [segment({ id: 8, details: {} }), segment({ id: 9, details: {} })];
     expect(bookingCards([...stays, ...unnumbered]).map((c) => c.segments.length)).toEqual([1, 1, 1, 1]);
   });

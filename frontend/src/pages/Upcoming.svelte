@@ -54,6 +54,7 @@
     if (back?.isConnected) { e.preventDefault(); back.focus(); }
   };
   const nothing = () => {};
+  const spans = (s: Segment) => (s.kind === "hotel" || s.kind === "car" || s.kind === "cruise" || s.kind === "parking") && s.end_local.slice(0, 10) !== s.start_local.slice(0, 10);
 
   function openDetail(e: MouseEvent, segment: Segment, bookings: Segment[]) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -212,7 +213,7 @@
             <p class="break-words text-body font-semibold" class:line-through={seg.status === "cancelled"}>
               <a class="row-tap-link underline-offset-2 hover:underline focus-visible:underline" href={`#trip/${seg.trip_id}?segment=${seg.id}`}
               title={upcomingTitle(seg) === headline(seg) ? undefined : headline(seg)} onclick={(e) => openDetail(e, seg, item.bookings)}>{item.role === "end" ? `${END_WORD[seg.kind]}: ${upcomingTitle(seg)}` : upcomingTitle(seg)}</a></p>
-            {#if item.role === "start" && subline(seg, true)}<p class="break-words text-caption text-muted-foreground">{subline(seg, true)}</p>{/if}
+            {#if item.role === "start" && (spans(seg) || subline(seg, true))}<p class="break-words text-caption text-muted-foreground" data-subline>{#if spans(seg)}<span>{START_WORD[seg.kind]}</span>{#if subline(seg, true)}{" · "}<span>{subline(seg, true)}</span>{/if}{:else}{subline(seg, true)}{/if}</p>{/if}
             {#if item.role === "start" && item.bookings.length > 1}<p class="text-caption text-muted-foreground">{item.bookings.length} bookings{timesDiffer(item.bookings) ? " · times differ between bookings" : ""}</p>{/if}
           </div>
           {#if item.role === "start" && showsCode(seg, endAt(seg), now)}
@@ -270,7 +271,6 @@
   <section class="rounded-booking bg-card" aria-labelledby="empty-title">
     <div class="flex flex-col items-start gap-3.5 p-6">
       <div class="space-y-1.5">
-        <p class="eyebrow">Get started</p>
         <h2 id="empty-title" class="text-title font-extrabold" data-state={setup.id}>{setup.title}</h2>
         <p class="max-w-prose text-body text-muted-foreground">{setup.text}</p>
       </div>
@@ -290,15 +290,8 @@
     </div>
   </section>
 {:else}
-  {#if waiting > 0}
-    <a href="#review" class="mb-4 flex min-h-11 items-center gap-2.5 text-[15px] text-muted-foreground" data-testid="review-line">
-      <i class="size-2 shrink-0 rounded-full bg-signal" aria-hidden="true"></i>
-      <span class="min-w-0 flex-1">{waiting} {waiting === 1 ? "email" : "emails"} to review</span>
-      <ChevronRight class="size-4 shrink-0 text-label" aria-hidden="true" />
-    </a>
-  {/if}
   <div class="@container">
-  <div class={`grid gap-x-8 gap-y-2 ${homeFlight ? "@[900px]:grid-cols-2 @[900px]:items-start" : ""}`} data-columns={homeFlight ? "two" : "one"}>
+  <div class={`grid gap-x-8 gap-y-2 ${next ? "@[900px]:grid-cols-2 @[900px]:items-start" : ""}`} data-columns={next ? "two" : "one"}>
   <div class="min-w-0">
   {#if next}
     {@const s = next.segment}
@@ -306,14 +299,19 @@
     {@const grounded = proof === "landed" || proof === "cancelled" || proof === "diverted"}
     {@const eyebrow = next.state !== "now" ? "Next up" : s.kind !== "flight" ? "Under way" : grounded ? "Latest flight" : proof === "departed" ? "In the air" : proof === "delayed" ? "Delayed" : "Under way"}
     {#if homeFlight}
-      <FlightHome segment={s} status={liveOn ? statusFor(s.id) : undefined} {liveOn} {now} {online} {eyebrow} tripName={next.trip.name} codes={next.bookings.flatMap((b) => (b.confirmation ? [b.confirmation] : []))} paused={liveOn ? flightStatus.list?.paused : null} ondetail={openHeroDetail} footer={heroFooter ? heroFooterContent : undefined} class="mb-6" />
+      <FlightHome segment={s} status={liveOn ? statusFor(s.id) : undefined} {liveOn} {now} {online} {eyebrow} tripName={next.trip.name} codes={[...new Set(next.bookings.flatMap((b) => (b.confirmation ? [b.confirmation] : [])))]} paused={liveOn ? flightStatus.list?.paused : null} ondetail={openHeroDetail} footer={heroFooter ? heroFooterContent : undefined} class="mb-6" />
     {:else}
       <NextBooking segment={s} bookings={next.bookings} {now} class="mb-6" tripName={next.trip.name} {eyebrow}>
         {#snippet live()}{#if s.kind === "flight" && s.status !== "cancelled" && !untimed(s)}<FlightStatus segment={s} />{/if}{/snippet}
         {#snippet footer()}<span class="contents">
           {#if s.status !== "cancelled" && s.links.directions}<Button href={s.links.directions} target="_blank" rel="noopener noreferrer" variant="action">Directions</Button>{/if}
           {#if s.status !== "cancelled" && s.links.call}<Button href={s.links.call} variant="secondary">Call</Button>{/if}
-          {#if !(s.links.directions || s.links.call) && (s.links.app ?? s.manage_url)}<Button variant="action" href={s.links.app ?? s.manage_url} target="_blank" rel="noopener noreferrer">{appWord(s, now, isMobile())}</Button>{/if}
+          {#if !(s.links.directions || s.links.call)}
+            {@const manage = s.links.app ?? s.manage_url}
+            {@const vendor = vendorLink(s, isMobile())}
+            {#if manage}<Button variant="action" href={manage} target="_blank" rel="noopener noreferrer">{appWord(s, now, isMobile())}</Button>
+            {:else if vendor}<Button variant="action" href={vendor.href}>{vendor.label}</Button>{/if}
+          {/if}
           <GateCode segment={s} {now} onchanged={load} /><Button href={`#trip/${s.trip_id}?segment=${s.id}`} variant="secondary">Open trip<span class="sr-only">: {next.trip.name}</span></Button></span>{/snippet}
       </NextBooking>
     {/if}
@@ -351,7 +349,6 @@
 
   {#if featured}
     <div class="min-w-0">
-      {#if homeFlight}<p class="eyebrow mb-1 hidden @[900px]:block">Coming up</p>{/if}
       <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 class="text-title"><a class="inline-flex items-center phone:min-h-11 underline-offset-2 hover:underline" href={`#trip/${featured.id}`}>{featured.name}</a></h2>
         {#if featured.start_date && featured.end_date}<p class="text-caption text-muted-foreground">{rangeLabel(featured.start_date, featured.end_date)}{nightsLabel(featured.start_date, featured.end_date) ? ` · ${nightsLabel(featured.start_date, featured.end_date)}` : ""}</p>{/if}
@@ -396,6 +393,13 @@
   {/if}
   </div>
   </div>
+  {#if waiting > 0}
+    <a href="#review" class="mt-8 flex min-h-11 items-center gap-2.5 text-[15px] text-muted-foreground" data-testid="review-line">
+      <i class="size-2 shrink-0 rounded-full bg-signal" aria-hidden="true"></i>
+      <span class="min-w-0 flex-1">{waiting} {waiting === 1 ? "email" : "emails"} to review</span>
+      <ChevronRight class="size-4 shrink-0 text-label" aria-hidden="true" />
+    </a>
+  {/if}
 {/if}
 
 {#if heroDetailOpen && heroCard}

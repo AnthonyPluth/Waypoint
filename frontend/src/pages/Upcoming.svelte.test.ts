@@ -405,7 +405,7 @@ describe("Upcoming", () => {
     expect(within(days).getByRole("link", { name: "Check-out: Hyatt Place" })).toBeInTheDocument();
   });
 
-  it("shows the same city and state on the Next up card and in the day-by-day list", async () => {
+  it("shows the city in the day-by-day list and the street address on the Next up card", async () => {
     at("2026-11-20T09:00:00-05:00");
     const hotel = segment({ id: 2, kind: "hotel", provider: "Hyatt", origin: "Hyatt Place Example Beach Convention Center", hotel_brand: "Hyatt Place", destination: null,
       start_local: "2026-11-21T15:00", start_zone: LON, end_local: "2026-11-27T10:00", end_zone: LON,
@@ -415,8 +415,7 @@ describe("Upcoming", () => {
     const days = await screen.findByRole("list", { name: "Trip to London, day by day" });
     expect(within(days).getByText("Minneapolis, Minnesota")).toBeInTheDocument();
     const nextCard = screen.getByRole("heading", { name: "Hyatt Place Example Beach Convention Center" }).closest("section") as HTMLElement;
-    expect(within(nextCard).getByText("Minneapolis, Minnesota")).toBeInTheDocument();
-    expect(within(nextCard).queryByText(/100 Example Blvd/)).toBeNull();
+    expect(within(nextCard).getByText("100 Example Blvd, Minneapolis, Minnesota 55401")).toBeInTheDocument();
   });
 
   it("lists the trip day by day, with the stay's check-out on its last day", async () => {
@@ -671,7 +670,7 @@ describe("Upcoming header, review banner and timeline", () => {
     expect(screen.getByRole("link", { name: "Add a booking" })).toHaveAttribute("href", "#trips?add=booking");
   });
 
-  it("shows the review line only with trips and a review count, above the next-up card, as one quiet link", async () => {
+  it("shows the review line only with trips and a review count, below the itinerary, as one quiet link", async () => {
     app.state = { review_count: 2 } as never;
     serve([london]);
     render(Upcoming);
@@ -683,7 +682,7 @@ describe("Upcoming header, review banner and timeline", () => {
     expect(line).toHaveAccessibleName("2 emails to review");
     expect(line.querySelector("button")).toBeNull();
     expect(line.className).not.toMatch(/\b(border|bg-signal-soft|rounded)/);
-    expect(line.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("says one email in the singular and shows no review line for none", async () => {
@@ -799,20 +798,18 @@ describe("Upcoming header, review banner and timeline", () => {
     for (const r of rows.filter((r) => r !== shown[0])) expect(r.querySelector(".lucide-chevron-right")).not.toBeNull();
   });
 
-  it("puts the list beside the hero only for a flight, and leaves a stay’s pass card full width above it", async () => {
+  it("puts the list beside the next booking, whatever its kind", async () => {
     at("2026-11-20T09:00:00-05:00");
     serve([london]);
     const flight = render(Upcoming);
     await screen.findByRole("heading", { name: "JFK → LHR" });
     expect(flight.container.querySelector("[data-columns]")).toHaveAttribute("data-columns", "two");
-    expect(screen.getByText("Coming up")).toBeInTheDocument();
     flight.unmount();
     at("2026-11-24T12:00:00+00:00");
     serve([trip([stay])]);
     const only = render(Upcoming);
     await screen.findByRole("list", { name: /day by day/ });
-    expect(only.container.querySelector("[data-columns]")).toHaveAttribute("data-columns", "one");
-    expect(screen.queryByText("Coming up")).toBeNull();
+    expect(only.container.querySelector("[data-columns]")).toHaveAttribute("data-columns", "two");
   });
 
   it("draws no stat tile and no banner, on a phone or a computer", async () => {
@@ -1362,5 +1359,28 @@ describe("the Next up card", () => {
     before.view.unmount();
     const airborne = await draw("2026-11-21T02:00:00Z", "in-the-air");
     expect(airborne.hero.querySelector("[data-tracker]")).not.toBeNull();
+  });
+});
+
+describe("the Next up card, in detail", () => {
+  it("keeps the check-in qualifier on a flight that is days away, instead of a bare countdown beside Departs", async () => {
+    at("2026-11-15T09:00:00-05:00");
+    serve([london]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "JFK → LHR" })).closest("section")!;
+    expect(within(card).getByText(/^Check-in opens in 4 days/)).toBeVisible();
+    expect(within(card).queryByText(/^In 4 days/)).toBeNull();
+  });
+
+  it("keeps the provider's own action when the booking has only an open link and no directions or app", async () => {
+    at("2026-11-20T09:00:00-05:00");
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 14)");
+    const lodging = segment({ id: 2, kind: "hotel", provider: "Marriott", origin: "Harbour Hotel", destination: null, start_local: "2026-11-21T15:00", start_zone: LON,
+      end_local: "2026-11-27T10:00", end_zone: LON, links: { app: null, open: "https://vendor.example/stay", open_kind: "website", directions: null, call: null } });
+    serve([trip([lodging])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "Harbour Hotel", level: 2 })).closest("section")!;
+    expect(within(card).getByRole("link", { name: "Open website" })).toHaveAttribute("href", "https://vendor.example/stay");
+    vi.restoreAllMocks();
   });
 });

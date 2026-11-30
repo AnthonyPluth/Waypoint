@@ -211,7 +211,7 @@
 
 <div class="mb-6 flex flex-wrap items-end justify-between gap-3">
   <div>
-    {#if trips && trips.length > 0}<p class="eyebrow mb-1.5" role="status" aria-live="polite">{summary}</p>{/if}
+    {#if trips && trips.length > 0}<p class="sr-only" role="status" aria-live="polite">{summary}</p>{/if}
     <h1 class="text-4xl font-bold tracking-tight">Trips</h1>
   </div>
   {#if trips && !adding}

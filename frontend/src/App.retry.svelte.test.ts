@@ -35,7 +35,7 @@ describe("trying again after the first load failed", () => {
     expect(app.bootError).toBe("Can’t reach Waypoint. Check your connection and try again.");
     online = true;
     await boot();
-    expect((await screen.findAllByText("LHR")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/JFK → LHR/)).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Request failed|Can’t reach Waypoint/)).toBeNull();
   });
 });

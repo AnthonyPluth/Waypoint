@@ -861,7 +861,7 @@ describe("on a phone", () => {
 const stay = (id: number, name: string, start: string, end: string, extra: Partial<Trip> = {}) =>
   trip([segment({ id, trip_id: id, kind: "hotel", start_local: `${start}T15:00`, end_local: `${end}T11:00`, origin: null, destination: null })], { id, name, destination: "Portugal", ...extra });
 const link = (name: string) => screen.getByRole("link", { name: new RegExp(name) });
-const highlighted = () => screen.getAllByRole("link").filter((a) => a.className.includes("border-primary/35")).map((a) => a.textContent);
+const highlighted = () => screen.getAllByRole("link").filter((a) => a.hasAttribute("data-featured")).map((a) => a.textContent);
 
 describe("ticket cards for upcoming trips", () => {
   it("writes the stub for a trip within a month, across months, in another year and without dates", async () => {
@@ -1425,8 +1425,8 @@ describe("trip cards on a phone and in two panes", () => {
     await screen.findByRole("region", { name: "Selected trip" });
     const first = link("Trip to London");
     expect(first).toHaveAttribute("aria-current", "true");
-    expect(first.className).toContain("border-primary");
-    expect(first.className).not.toContain("border-primary/35");
+    expect(first.className).toContain("ring-primary");
+    expect(first).not.toHaveAttribute("data-featured");
     expect(within(first).queryByTestId("pill")).toBeNull();
     expect(link("Trip to Auckland")).not.toHaveAttribute("aria-current");
   });

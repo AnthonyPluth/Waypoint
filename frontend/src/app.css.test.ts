@@ -125,3 +125,10 @@ describe("the full-screen code dialogs", () => {
     for (const side of ["top", "right", "bottom", "left"]) expect(rule).toContain(`env(safe-area-inset-${side})`);
   });
 });
+
+describe("numerals", () => {
+  it("sets tabular numerals on times only, since Inter's tnum widens the hyphen in Check-in and Pick-up", () => {
+    expect(css).toMatch(/\n\s+time \{ font-variant-numeric: tabular-nums; \}/);
+    expect(css).not.toMatch(/body \{[^}]*tabular-nums/);
+  });
+});

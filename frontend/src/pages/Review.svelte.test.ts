@@ -1949,7 +1949,7 @@ describe("Review as a queue of decisions", () => {
     held = { matches: [], items: [item({ id: 1, suggestions: [SUGGESTION] }), item({ id: 2 })], who: [] };
     render(ReviewPage);
     const [suggested, bare] = await screen.findAllByTestId("review-item");
-    const prominent = (row: HTMLElement) => within(row).getAllByRole("button").filter((b) => /(^| )bg-primary( |$)/.test(b.className));
+    const prominent = (row: HTMLElement) => within(row).getAllByRole("button").filter((b) => /(^| )bg-action( |$)/.test(b.className));
     expect(prominent(suggested!).map((b) => b.textContent)).toEqual(["Check suggestion"]);
     expect(prominent(bare!).map((b) => b.textContent)).toEqual(["Add by hand"]);
     expect(within(suggested!).getByRole("button", { name: /View email/ }).className).toContain("bg-secondary");
@@ -2027,7 +2027,7 @@ describe("Review as a queue of decisions", () => {
     expect(screen.getByRole("heading", { name: /Check suggestions/ })).toHaveTextContent("10");
     expect(screen.getByRole("heading", { name: /Add missing details/ })).toHaveTextContent("40");
     for (const row of rows) {
-      const primary = within(row).getAllByRole("button").filter((b) => /^(Check|Add by hand)/.test(b.textContent ?? "") && /(^| )bg-primary( |$)/.test(b.className));
+      const primary = within(row).getAllByRole("button").filter((b) => /^(Check|Add by hand)/.test(b.textContent ?? "") && /(^| )bg-action( |$)/.test(b.className));
       expect(primary).toHaveLength(1);
     }
   });

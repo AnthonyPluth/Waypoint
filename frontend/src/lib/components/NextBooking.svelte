@@ -31,13 +31,14 @@
   const place = $derived((zone.split("/").pop() ?? zone).replaceAll("_", " "));
   const kindWord = $derived(phase === "end" ? END_WORD[s.kind] : START_WORD[s.kind]);
   const headlineText = $derived(passHeadline(s, now, status, online));
-  const countdown = $derived(/^.*\sin\s(.+)$/.exec(headlineText));
+  const countdown = $derived(flight ? null : /^.*\sin\s(.+)$/.exec(headlineText));
   const bad = $derived(cancelled || evidence === "cancelled" || evidence === "diverted");
-  const codes = $derived(bookings.filter((b) => b.confirmation));
+  const codes = $derived(bookings.filter((b, i) => b.confirmation && bookings.findIndex((o) => o.confirmation === b.confirmation) === i));
   const differ = $derived(bookings.length > 1 && timesDiffer(bookings));
   const seat = $derived(seatsInOrder(s.details.seat || s.travelers.map((t) => t.seat).filter(Boolean).join(", ")));
 
   type Fact = { label: string; value: string; address?: string };
+  const street = (a: string) => a.split(/\s*\n\s*/).filter(Boolean).join(", ");
   const when = (l: string) => `${dayLabel(l)}, ${clock(l)}`;
   const facts = $derived.by<Fact[]>(() => {
     const d = s.details;
@@ -45,7 +46,7 @@
     if (flight) {
       out.push({ label: "Terminal", value: status?.dep_terminal || d.terminal || "" }, { label: "Gate", value: status?.dep_gate || "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : when(s.end_local) });
     } else if (s.kind === "hotel") {
-      if (d.address) out.push({ label: "Address", value: placeOf(d.address), address: d.address.trim() });
+      if (d.address) out.push({ label: "Address", value: street(d.address), address: d.address.trim() });
       if (!unknown && phase === "start") out.push({ label: END_WORD.hotel, value: when(s.end_local) });
       if (d.room) out.push({ label: "Room", value: d.room });
     } else if (s.kind === "car") {
@@ -56,7 +57,7 @@
     } else if (s.kind === "train") {
       out.push({ label: "Coach", value: d.coach ?? "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : when(s.end_local) });
     } else if (s.kind === "parking") {
-      if (d.address) out.push({ label: "Address", value: placeOf(d.address), address: d.address.trim() });
+      if (d.address) out.push({ label: "Address", value: street(d.address), address: d.address.trim() });
       if (!unknown && phase === "start") out.push({ label: "Leave by", value: when(s.end_local) });
       if (d.space_type) out.push({ label: "Space", value: d.space_type });
     } else if (s.kind === "cruise") {
@@ -69,7 +70,7 @@
   const trackerLabel = $derived(flight ? `${s.origin ?? ""} to ${s.destination ?? ""}, under way` : `${START_WORD[s.kind]} to ${END_WORD[s.kind]}, under way`);
 </script>
 
-<section class={`rounded-hero bg-card p-5 md:p-6 ${cls}`} class:opacity-80={cancelled} aria-label={headline(s)} data-next-booking data-kind={s.kind} data-progress={underway ? progress : undefined}>
+<section class={`max-w-[34rem] rounded-hero bg-card p-5 md:p-6 ${cls}`} class:opacity-80={cancelled} aria-label={headline(s)} data-next-booking data-kind={s.kind} data-progress={underway ? progress : undefined}>
   {#if eyebrow || tripName}<p class="eyebrow sr-only"><span>{eyebrow}</span>{#if tripName}<span>{" · "}{tripName}</span>{/if}</p>{/if}
   <div class="flex items-center justify-between gap-3">
     <p class="flex min-w-0 items-center gap-2 text-[15px] font-medium text-muted-foreground"><KindTile kind={s.kind} size={28} decorative />{kindWord}</p>

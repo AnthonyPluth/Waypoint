@@ -106,6 +106,7 @@ export function flightKey(number: string | undefined | null): string | null {
 export type Card = { id: string; segments: Segment[]; lead: Segment; cancelled: boolean; changed: boolean; timesDiffer: boolean };
 
 const groupKey = (s: Segment): string | null => {
+  if (s.kind === "hotel" && s.origin?.trim()) return ["hotel", s.origin.trim().toUpperCase(), s.start_local.slice(0, 10), s.end_local.slice(0, 10)].join("|");
   const number = s.kind === "flight" ? flightKey(s.details.flight_number) : null;
   return number ? [number, s.start_local.slice(0, 10), (s.origin ?? "").toUpperCase(), (s.destination ?? "").toUpperCase()].join("|") : null;
 };
