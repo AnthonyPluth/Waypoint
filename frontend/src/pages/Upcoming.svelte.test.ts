@@ -1397,3 +1397,14 @@ describe("the arrival on the Next up card", () => {
     expect(card.querySelector("[data-facts]")).toHaveTextContent("Fri, Nov 20, 2:25 PM New York time");
   });
 });
+
+describe("the end time of a rental on the Next up card", () => {
+  it("names the return's own place when it is in another time zone", async () => {
+    at("2026-11-15T09:00:00-05:00");
+    const rental = segment({ id: 1, kind: "car", provider: "Example Rentals", origin: "LHR", destination: "JFK", start_local: "2026-11-20T11:30", start_zone: LON, end_local: "2026-11-22T14:25", end_zone: NY, details: {} });
+    serve([trip([rental])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: /Example Rentals/ })).closest("section")!;
+    expect(card.querySelector("[data-facts]")).toHaveTextContent("Sun, Nov 22, 2:25 PM New York time");
+  });
+});

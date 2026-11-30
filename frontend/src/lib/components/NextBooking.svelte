@@ -39,32 +39,32 @@
 
   type Fact = { label: string; value: string; address?: string };
   const street = (a: string) => a.split(/\s*\n\s*/).filter(Boolean).join(", ");
-  const arrives = () => `${when(s.end_local)}${s.end_zone !== s.start_zone ? ` ${(s.end_zone.split("/").pop() ?? s.end_zone).replaceAll("_", " ")} time` : ""}`;
+  const endTime = () => `${when(s.end_local)}${s.end_zone !== s.start_zone ? ` ${(s.end_zone.split("/").pop() ?? s.end_zone).replaceAll("_", " ")} time` : ""}`;
   const when = (l: string) => `${dayLabel(l)}, ${clock(l)}`;
   const facts = $derived.by<Fact[]>(() => {
     const d = s.details;
     const out: (Fact | null)[] = [];
     if (flight) {
-      out.push({ label: "Terminal", value: status?.dep_terminal || d.terminal || "" }, { label: "Gate", value: status?.dep_gate || "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : arrives() });
+      out.push({ label: "Terminal", value: status?.dep_terminal || d.terminal || "" }, { label: "Gate", value: status?.dep_gate || "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : endTime() });
     } else if (s.kind === "hotel") {
       if (d.address) out.push({ label: "Address", value: street(d.address), address: d.address.trim() });
-      if (!unknown && phase === "start") out.push({ label: END_WORD.hotel, value: when(s.end_local) });
+      if (!unknown && phase === "start") out.push({ label: END_WORD.hotel, value: endTime() });
       if (d.room) out.push({ label: "Room", value: d.room });
     } else if (s.kind === "car") {
       const pick = extraAddress(s) ?? d.address ?? s.origin ?? "";
       out.push({ label: "Pick-up", value: pick ? placeOf(pick) : "", address: pick || undefined });
-      if (!unknown) out.push({ label: "Return", value: `${s.destination ? `${s.destination}, ` : ""}${when(s.end_local)}` });
+      if (!unknown) out.push({ label: "Return", value: `${s.destination ? `${s.destination}, ` : ""}${endTime()}` });
       if (d.car_class) out.push({ label: "Car", value: d.car_class });
     } else if (s.kind === "train") {
-      out.push({ label: "Coach", value: d.coach ?? "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : arrives() });
+      out.push({ label: "Coach", value: d.coach ?? "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : endTime() });
     } else if (s.kind === "parking") {
       if (d.address) out.push({ label: "Address", value: street(d.address), address: d.address.trim() });
-      if (!unknown && phase === "start") out.push({ label: "Leave by", value: when(s.end_local) });
+      if (!unknown && phase === "start") out.push({ label: "Leave by", value: endTime() });
       if (d.space_type) out.push({ label: "Space", value: d.space_type });
     } else if (s.kind === "cruise") {
       if (d.ship) out.push({ label: "Ship", value: d.ship });
       if (d.room) out.push({ label: "Cabin", value: d.room });
-      if (!unknown && phase === "start") out.push({ label: END_WORD.cruise, value: when(s.end_local) });
+      if (!unknown && phase === "start") out.push({ label: END_WORD.cruise, value: endTime() });
     }
     return out.filter((f): f is Fact => !!f && !!f.value);
   });
