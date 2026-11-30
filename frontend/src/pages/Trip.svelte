@@ -456,7 +456,7 @@
       {@const s = heroSegment ?? heroCard.lead}
       <section class="min-w-0" aria-labelledby="next-up-title">
         <h2 id="next-up-title" class="eyebrow sr-only mb-3 @[52rem]:not-sr-only">Next up</h2>
-        <ul class="flex flex-col gap-3" aria-label="Next up">
+        <ul class={s.kind === "flight" ? "flex flex-col gap-3" : "divide-y divide-border overflow-hidden rounded-booking bg-card"} aria-label="Next up">
           {#if s.kind === "flight"}
             <li id={`segment-${heroCard.lead.id}`} class="scroll-mt-20" data-flight-card>
               <FlightCard segment={s} status={liveOn ? statusFor(s.id) : undefined} {liveOn} {now} online={typeof navigator === "undefined" || navigator.onLine !== false} highlight={wanted === String(s.id)} paused={liveOn ? flightStatus.list?.paused : null} href={`#trip/${t.id}/flight/${s.id}`} travellers={showBookingTravellers(s, everyone)} ondetail={() => toggleCard(heroCard.lead)} detailOpen={expandedId === heroCard.lead.id} detailId={`booking-detail-${heroCard.lead.id}`}>
@@ -474,7 +474,7 @@
     <section class="min-w-0" aria-label="Then">
       {#if heroCard && thenCards.length}<h2 class="eyebrow mb-3">Then</h2>{/if}
       {#if thenCards.length}
-        <ul class="flex flex-col gap-3" aria-label="Bookings">
+        <ul class="divide-y divide-border overflow-hidden rounded-booking bg-card" aria-label="Bookings">
           {#each thenCards as card (card.id)}
             <BookingCard {card} {now} id={`segment-${card.lead.id}`} highlight={wanted === String(card.lead.id)} expanded={expandedId === card.lead.id} ontoggle={toggleCard}>
               {#snippet detail()}{@render cardDetail(card)}{/snippet}

@@ -109,7 +109,7 @@ describe("PastTrip hero", () => {
     expect([...hero.querySelectorAll("img")].map((i) => i.getAttribute("src"))).toEqual(["/api/photos/5/thumbnail", "/api/photos/3/thumbnail", "/api/photos/7/thumbnail"]);
     expect(hero.querySelector("[aria-hidden='true']")?.querySelectorAll("img")).toHaveLength(3);
     expect(hero.querySelectorAll("img[alt='']")).toHaveLength(3);
-    expect(hero.className).toContain("rounded-[22px]");
+    expect(hero.className).toContain("rounded-hero");
     expect(hero.className).toContain("border-border");
     expect(within(hero).getByRole("heading", { level: 1, name: "Spring loop" })).toBeTruthy();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
@@ -300,15 +300,15 @@ describe("PastTrip facts", () => {
 describe("PastTrip days", () => {
   const month = (n: number, day: number, extra: Partial<TripPhoto> = {}) => Array.from({ length: n }, (_, i) => shot(1000 * day + i + 1, day, { taken_local: `2026-03-${String(day).padStart(2, "0")}T${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`, ...extra }));
 
-  it("draws a day as a dot on a rail with its date, place and photo count, six photos and a +N tile, and no glyph beside it", async () => {
+  it("draws a day as a grouped surface with its date, place and photo count, six photos and a +N tile, and no glyph beside it", async () => {
     photos = [...month(3, 1), ...month(38, 2)];
     best = [];
     show();
     await settled();
     const [one, two] = days();
-    expect(two.className).toContain("border-l-2");
-    expect(two.className).toContain("border-border");
-    expect(two.querySelector(".bg-primary")).toBeTruthy();
+    expect(two.className).toContain("bg-card");
+    expect(two.className).toContain("rounded-booking");
+    expect(two.querySelector(".bg-primary")).toBeNull();
     expect(within(two).getByRole("heading", { level: 3, name: "Mon Mar 2" })).toBeTruthy();
     expect(two).toHaveTextContent("Marlow Springs · 38 photos");
     expect(two.querySelector("svg")).toBeNull();
@@ -801,7 +801,7 @@ describe("PastTrip on desktop", () => {
       expect(heroImages(hero)).toEqual([101, 102, 103]);
       expect(hero.firstElementChild?.className).toContain("grid-cols-[2fr_1fr]");
       expect(hero.className).toContain("h-[260px]");
-      expect(hero.className).toContain("rounded-[22px]");
+      expect(hero.className).toContain("rounded-hero");
       expect(hero.className).toContain("border-border");
     });
 
