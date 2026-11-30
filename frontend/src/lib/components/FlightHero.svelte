@@ -1,19 +1,21 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Plane from "@lucide/svelte/icons/plane";
   import type { FlightStatusPause, Segment } from "$lib/api-types";
-  import FlightArc from "$lib/components/FlightArc.svelte";
+  import CopyField from "$lib/components/CopyField.svelte";
+  import ProgressLine from "$lib/components/ProgressLine.svelte";
   import { pausedWords, type FlightCardView, type Stamp } from "$lib/flightcard";
   import { heroView } from "$lib/flighthero";
   import { headline } from "$lib/trips";
 
   type Props = {
     segment: Segment; view: FlightCardView; cities: Record<string, string>; now: number; paused?: FlightStatusPause | null; href?: string; linkLabel: string;
-    highlight?: boolean; level?: 2 | 3; travellers?: boolean; ondetail?: (from: HTMLElement) => void; detailOpen?: boolean; detailId?: string; detail?: Snippet; footer?: Snippet;
+    highlight?: boolean; level?: 2 | 3; travellers?: boolean; codes?: string[]; ondetail?: (from: HTMLElement) => void; detailOpen?: boolean; detailId?: string; detail?: Snippet; footer?: Snippet;
   };
-  let { segment, view, cities, now, paused = null, href, linkLabel, highlight = false, level = 2, travellers = false, ondetail, detailOpen, detailId, detail, footer }: Props = $props();
+  let { segment, view, cities, now, paused = null, href, linkLabel, highlight = false, level = 2, travellers = false, codes = [], ondetail, detailOpen, detailId, detail, footer }: Props = $props();
 
   const hero = $derived(heroView(view, segment, (code) => cities[code] || code, now, travellers));
   const TONE = { primary: "text-primary", success: "text-success", signal: "text-signal-ink" } as const;
@@ -28,7 +30,7 @@
   {#if t.zoneName}<span class="font-mono text-[11px] tracking-[0.04em] text-label" data-zone={side}>{t.zoneName}</span>{/if}
 {/snippet}
 
-<article class="@container relative flex scroll-mt-20 flex-col rounded-hero bg-card p-5 @[32rem]:p-7" class:ring-2={highlight} class:ring-ring={highlight} aria-label={view.name} data-kind="flight" data-state={view.state} data-progress={view.progress ?? undefined} data-hero>
+<article class="@container relative flex scroll-mt-20 flex-col rounded-hero bg-card p-5 @[32rem]:p-6" class:ring-2={highlight} class:ring-ring={highlight} aria-label={view.name} data-kind="flight" data-state={view.state} data-progress={view.progress ?? undefined} data-hero>
   <svelte:element this={`h${level}`} class="sr-only">{headline(segment)}</svelte:element>
   {#if href}<a {href} class="absolute inset-0 z-[1] rounded-hero outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60" aria-label={linkLabel} data-live-link></a>{/if}
 
@@ -41,21 +43,27 @@
     {/if}
   </div>
 
-  <p class="mt-4 text-[17px] font-semibold text-muted-foreground @[32rem]:text-xl" data-sentence>{hero.sentence}</p>
-  <p class="mt-0.5 text-hero-fact @[32rem]:text-hero-fact-lg" data-big>{#if hero.bigTime}{hero.big.slice(0, hero.big.length - hero.bigTime.length)}<span class="font-mono font-bold tracking-[-0.04em]">{hero.bigTime}</span>{:else}{hero.big}{/if}</p>
+  <p class="mt-3 text-[22px] font-semibold leading-tight tracking-tight" data-sentence>{hero.sentence}</p>
+  <p class="mt-1 text-[17px] font-medium text-muted-foreground" data-big>{#if hero.bigTime}{hero.big.slice(0, hero.big.length - hero.bigTime.length)}<span class="mt-1 block text-[52px] font-semibold leading-none tracking-tight text-foreground">{hero.bigTime}</span>{:else}<span class="text-[34px] font-semibold text-foreground">{hero.big}</span>{/if}</p>
   <p class="mt-2 text-sm text-muted-foreground @[32rem]:text-[15px]" data-quiet>
     {#if hero.quiet.late}<span class="font-semibold text-signal-ink">{hero.quiet.late}</span>{#if hero.quiet.struck}{" · was "}<s class="font-mono text-label"><span class="sr-only">Originally{" "}</span>{hero.quiet.struck}</s>{/if}{/if}
     {#if hero.quiet.text}<span data-updated={hero.quiet.text.startsWith("Updated") ? "" : undefined}>{hero.quiet.text}</span>{/if}
     {#if hero.quiet.onTime}<span class="font-semibold text-success" data-on-time>{" · on time"}</span>{/if}
   </p>
 
+  {#if codes.length}
+    <div class="relative z-10 mt-5 flex flex-col gap-2">
+      {#each codes as code (code)}<CopyField {code} label={codes.length > 1 ? `Confirmation ${code}` : "Confirmation code"} />{/each}
+    </div>
+  {/if}
+
   <div class="mt-5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2">
     <div class="flex min-w-[74px] flex-col gap-[3px]">
       <b class={`font-mono text-airport @[32rem]:text-airport-lg tabular-nums ${hero.cancelled ? "text-label" : ""}`} data-code="origin">{hero.route.origin}</b>
       {@render when(hero.route.depart, "origin")}
     </div>
-    <div class="min-w-0">
-      <FlightArc progress={hero.arc.progress} class="mt-1" hero landed={hero.landed} />
+    <div class="min-w-0 pt-4">
+      {#if hero.underway && hero.arc.progress !== null}<ProgressLine progress={hero.arc.progress} label="Flight progress" />{:else}<ArrowRight class="mx-auto size-5 text-label" aria-hidden="true" />{/if}
     </div>
     <div class="flex min-w-[74px] flex-col items-end gap-[3px] text-right">
       {#if hero.was}<span class="font-mono text-xs font-semibold text-label line-through" data-was><span class="sr-only">Booked for </span>{hero.was}</span>{/if}
@@ -66,7 +74,7 @@
 
   {#if paused}<p class="mt-3 text-xs text-muted-foreground" role="status" data-paused>{pausedWords(paused)}</p>{/if}
 
-  <dl class="mt-[18px] grid grid-cols-3 gap-2.5 border-t border-border pt-4" data-facts>
+  <dl class="mt-5 grid grid-cols-3 gap-2.5 border-t border-border pt-4" data-facts>
     {#each hero.facts as fact, i (fact.label)}
       <div class={`min-w-0 ${ALIGN[i]}`}>
         <dt class="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.09em] text-label">{fact.label}</dt>

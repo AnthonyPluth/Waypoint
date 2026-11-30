@@ -22,6 +22,7 @@
   import { isMobile } from "$lib/platform";
   import { flightStatus, loadFlightStatus, statusFor, followFlightStatus } from "$lib/flightstatus.svelte";
   import OfflinePill from "$lib/components/OfflinePill.svelte";
+  import NextBooking from "$lib/components/NextBooking.svelte";
   import PassCard from "$lib/components/PassCard.svelte";
   import { dateTile, laterLine, laterTrips, startsIn } from "$lib/side-column";
   import { showsCode } from "$lib/gate-code";
@@ -168,12 +169,12 @@
     {@const manage = s.links.app ?? s.manage_url}
     {@const vendor = vendorLink(s, isMobile())}
     {#if !(s.links.directions || s.links.call) && manage}
-      <Button variant="action" href={manage} target="_blank" rel="noopener noreferrer" size="sm" class="phone:flex-1">{appWord(s, now, isMobile())}</Button>
+      <Button variant="action" href={manage} target="_blank" rel="noopener noreferrer">{appWord(s, now, isMobile())}</Button>
     {:else if !(s.links.directions || s.links.call) && vendor}
-      <Button variant="action" href={vendor.href} size="sm" class="phone:flex-1">{vendor.label}</Button>
+      <Button variant="action" href={vendor.href}>{vendor.label}</Button>
     {/if}
-    {#if s.links.directions}<Button href={s.links.directions} target="_blank" rel="noopener noreferrer" variant="outline" size="sm" class="phone:hidden">Directions</Button>{/if}
-    {#if s.links.call}<Button href={s.links.call} variant="outline" size="sm" class="phone:hidden">Call</Button>{/if}
+    {#if s.links.directions}<Button href={s.links.directions} target="_blank" rel="noopener noreferrer" variant="action">Directions</Button>{/if}
+    {#if s.links.call}<Button href={s.links.call} variant="secondary">Call</Button>{/if}
   {/if}
 {/snippet}
 
@@ -189,15 +190,15 @@
 {#snippet dayBlock(day: Day)}
   {@const isToday = day.date === today}
   <li>
-    <div class="flex items-center gap-2 pb-1.5 pt-5">
+    <div class="flex items-center gap-2 px-1 pb-2 pt-6">
       <h3 class="eyebrow">{dayLabel(`${day.date}T00:00`)}{isToday ? " · Today" : ""}</h3>
-      {#if day.date === markedDay}<i class="size-2 rounded-full bg-primary shadow-[0_0_0_4px_color-mix(in_srgb,var(--primary)_25%,transparent)]" aria-hidden="true"></i><span class="eyebrow text-primary" data-testid="next-marker">Next</span>{/if}
+      {#if day.date === markedDay}<i class="size-2 rounded-full bg-primary" aria-hidden="true"></i><span class="eyebrow text-primary" data-testid="next-marker">Next</span>{/if}
     </div>
-    <ul>
+    <ul class="divide-y divide-border overflow-hidden rounded-booking bg-card">
       {#each day.items as item (`${item.segment.id}-${item.role}`)}
         {@const seg = item.segment}
-        <li class="row-tap flex min-h-14 items-center gap-3.5 border-b border-border py-2" class:opacity-60={seg.status === "cancelled"}>
-          <p class="mono w-[76px] shrink-0 text-[15px] font-bold">
+        <li class="row-tap flex min-h-14 items-center gap-3 px-4 py-2.5" class:opacity-60={seg.status === "cancelled"}>
+          <p class="w-[76px] shrink-0 text-[15px] font-semibold tabular-nums">
             <DayTime segment={seg} end={item.role === "end"} />
           </p>
           <span class="flex w-9 shrink-0 justify-center">
@@ -227,13 +228,13 @@
 
 <div class="mb-4 flex items-end justify-between gap-3 md:mb-6">
   <div class="min-w-0">
-    <p class="eyebrow mb-1" data-testid="today-eyebrow">{todayLabel(now, viewerZone(), viewport.phone)}</p>
-    <h1 class="text-display md:text-display-lg">Upcoming</h1>
+    <h1 class="text-[34px] font-bold leading-tight tracking-tight md:text-display-lg">Upcoming</h1>
+    <p class="text-[15px] text-muted-foreground" data-testid="today-eyebrow">{todayLabel(now, viewerZone(), viewport.phone)}</p>
   </div>
   {#if trips && trips.length > 0}
-    <div class="flex shrink-0 items-center gap-2">
+    <div class="flex shrink-0 items-center gap-3 pb-1">
       <OfflinePill />
-      <Button href="#trips?add=booking" variant="secondary" class="phone:size-11 phone:p-0"><Plus aria-hidden="true" /><span class="phone:sr-only">Add a booking</span></Button>
+      <Button href="#trips?add=booking" variant="secondary" class="phone:hidden"><Plus aria-hidden="true" />Add a booking</Button>
     </div>
   {/if}
 </div>
@@ -305,19 +306,20 @@
     {@const grounded = proof === "landed" || proof === "cancelled" || proof === "diverted"}
     {@const eyebrow = next.state !== "now" ? "Next up" : s.kind !== "flight" ? "Under way" : grounded ? "Latest flight" : proof === "departed" ? "In the air" : proof === "delayed" ? "Delayed" : "Under way"}
     {#if homeFlight}
-      <FlightHome segment={s} status={liveOn ? statusFor(s.id) : undefined} {liveOn} {now} {online} {eyebrow} tripName={next.trip.name} paused={liveOn ? flightStatus.list?.paused : null} ondetail={openHeroDetail} footer={heroFooter ? heroFooterContent : undefined} class="mb-6" />
+      <FlightHome segment={s} status={liveOn ? statusFor(s.id) : undefined} {liveOn} {now} {online} {eyebrow} tripName={next.trip.name} codes={next.bookings.flatMap((b) => (b.confirmation ? [b.confirmation] : []))} paused={liveOn ? flightStatus.list?.paused : null} ondetail={openHeroDetail} footer={heroFooter ? heroFooterContent : undefined} class="mb-6" />
     {:else}
-      <PassCard segment={s} bookings={next.bookings} {now} level={2} class="mb-6" condensed boarding tripName={next.trip.name} showApp={!(s.links.directions || s.links.call)} {eyebrow} pulse={next.state === "now" && !grounded}>
+      <NextBooking segment={s} bookings={next.bookings} {now} class="mb-6" tripName={next.trip.name} {eyebrow}>
         {#snippet live()}{#if s.kind === "flight" && s.status !== "cancelled" && !untimed(s)}<FlightStatus segment={s} />{/if}{/snippet}
         {#snippet footer()}<span class="contents">
-          {#if s.status !== "cancelled" && s.links.directions}<Button href={s.links.directions} target="_blank" rel="noopener noreferrer" variant="outline" size="sm" class="phone:hidden">Directions</Button>{/if}
-          {#if s.status !== "cancelled" && s.links.call}<Button href={s.links.call} variant="outline" size="sm" class="phone:hidden">Call</Button>{/if}
-          <GateCode segment={s} {now} onchanged={load} /><Button href={`#trip/${s.trip_id}?segment=${s.id}`} variant="outline" size="sm" class="phone:flex-1">Open trip<span class="sr-only">: {next.trip.name}</span></Button></span>{/snippet}
-      </PassCard>
+          {#if s.status !== "cancelled" && s.links.directions}<Button href={s.links.directions} target="_blank" rel="noopener noreferrer" variant="action">Directions</Button>{/if}
+          {#if s.status !== "cancelled" && s.links.call}<Button href={s.links.call} variant="secondary">Call</Button>{/if}
+          {#if !(s.links.directions || s.links.call) && (s.links.app ?? s.manage_url)}<Button variant="action" href={s.links.app ?? s.manage_url} target="_blank" rel="noopener noreferrer">{appWord(s, now, isMobile())}</Button>{/if}
+          <GateCode segment={s} {now} onchanged={load} /><Button href={`#trip/${s.trip_id}?segment=${s.id}`} variant="secondary">Open trip<span class="sr-only">: {next.trip.name}</span></Button></span>{/snippet}
+      </NextBooking>
     {/if}
     {#if next.alongside.length}
       <section class="-mt-2 mb-6" aria-label="Also under way">
-        <p class="eyebrow mb-2">Also under way</p>
+        <p class="eyebrow mb-2 px-1">Also under way</p>
         <ul class="divide-y divide-border overflow-hidden rounded-booking bg-card">
           {#each next.alongside as item (item.segment.id)}
             {@const seg = item.segment}
@@ -372,39 +374,23 @@
         {/each}
       </ol>
       {#if later.length}
-        {#if viewport.phone}
-          <section class="mt-8" aria-label="Later">
-            <h2 class="eyebrow mb-2">Later</h2>
-            <ul class="grid grid-cols-2 gap-3">
-              {#each later as t (t.id)}
-                {@const tile = dateTile(t)}
-                <li class="row-tap rounded-booking bg-card p-4">
-                  <p class="eyebrow text-signal" data-later-date>{tile.month} {tile.day}</p>
+        <section class="mt-8" aria-label="Later">
+          <h2 class="mb-2 px-1 text-title">Later</h2>
+          <ul class="divide-y divide-border overflow-hidden rounded-booking bg-card">
+            {#each later as t (t.id)}
+              {@const tile = dateTile(t)}
+              <li class="row-tap flex min-h-14 items-center gap-3 px-4 py-2.5">
+                <p class="w-[76px] shrink-0 text-[15px] font-semibold tabular-nums" data-later-date>{tile.month} {tile.day}</p>
+                <div class="min-w-0 flex-1">
                   <p class="break-words text-body font-semibold"><a class="row-tap-link underline-offset-2 hover:underline focus-visible:underline" href={`#trip/${t.id}`}>{t.name}</a></p>
-                  <p class="text-caption text-muted-foreground">{startsIn(t, today)}</p>
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {:else}
-          <section class="mt-8" aria-label="Later">
-            <h2 class="eyebrow mb-1">Later</h2>
-            <ul>
-              {#each later as t (t.id)}
-                {@const tile = dateTile(t)}
-                <li class="row-tap flex min-h-14 items-center gap-3.5 border-b border-border py-2">
-                  <p class="eyebrow w-[76px] shrink-0 text-signal" data-later-date>{tile.month} {tile.day}</p>
-                  <div class="min-w-0 flex-1">
-                    <p class="break-words text-body font-semibold"><a class="row-tap-link underline-offset-2 hover:underline focus-visible:underline" href={`#trip/${t.id}`}>{t.name}</a></p>
-                    <p class="text-caption text-muted-foreground">{laterLine(t, today)}</p>
-                  </div>
-                  <ChevronRight class="size-4 shrink-0 text-label" aria-hidden="true" />
-                </li>
-              {/each}
-            </ul>
-            <a class="flex min-h-11 items-center justify-between text-sm font-semibold text-muted-foreground underline-offset-2 hover:underline" href="#trips">All trips<ChevronRight class="size-4 text-label" aria-hidden="true" /></a>
-          </section>
-        {/if}
+                  <p class="text-caption text-muted-foreground">{viewport.phone ? startsIn(t, today) : laterLine(t, today)}</p>
+                </div>
+                <ChevronRight class="size-4 shrink-0 text-label" aria-hidden="true" />
+              </li>
+            {/each}
+          </ul>
+          {#if !viewport.phone}<a class="flex min-h-11 items-center justify-between px-1 text-sm font-semibold text-muted-foreground underline-offset-2 hover:underline" href="#trips">All trips<ChevronRight class="size-4 text-label" aria-hidden="true" /></a>{/if}
+        </section>
       {/if}
     </div>
   {/if}

@@ -20,6 +20,7 @@ export type HeroView = {
   seats: HeroSeat[];
   nobody: boolean;
   landed: boolean;
+  underway: boolean;
   cancelled: boolean;
   was: string | null;
   route: HeroRoute;
@@ -136,7 +137,7 @@ export function heroView(v: FlightCardView, segment: Segment, city: (code: strin
 
   const was = v.divertedTo ? segment.destination ?? null : null;
   return {
-    carrierLine, top, sentence, big, bigTime, quiet, facts, seats, nobody: travellers && segment.travelers.length === 0, landed: arrived, cancelled: v.state === "cancelled", was,
+    carrierLine, top, sentence, big, bigTime, quiet, facts, seats, nobody: travellers && segment.travelers.length === 0, landed: arrived, underway: v.state === "in-the-air" || v.state === "diverted", cancelled: v.state === "cancelled", was,
     route: { origin: v.origin, depart: v.depart, destination: v.destination, arrive: v.arrive }, arc: { progress: v.progress },
   };
 }
