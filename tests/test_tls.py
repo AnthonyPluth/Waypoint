@@ -116,7 +116,7 @@ HEAD = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-Pad: " + b"y" * 120 + 
 class DeadlineTests(unittest.TestCase):
     def serve(self, parts, wait_for_request=True) -> str:
         server = _Scripted(parts, wait_for_request)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.server = server
@@ -409,7 +409,7 @@ class DnsDeadlineTests(unittest.TestCase):
             request.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
         server = socketserver.TCPServer(("127.0.0.1", 0), type("Answering", (socketserver.BaseRequestHandler,), {"handle": handle}))
         self.addCleanup(server.server_close)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.shutdown)
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", server.server_address)]
 

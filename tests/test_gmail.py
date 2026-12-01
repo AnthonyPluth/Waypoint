@@ -110,7 +110,7 @@ class GoogleCase(ServerCase):
         super().setUpClass()
         os.environ["WAYPOINT_PUBLIC_URL"] = cls.base
         cls.google = Google(cls.fake)
-        threading.Thread(target=cls.google.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.google.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         cls.addClassCleanup(cls.google.server_close)
         cls.addClassCleanup(cls.google.shutdown)
         patch = mock.patch.object(gmail, "HOSTS", cls.google.hosts())

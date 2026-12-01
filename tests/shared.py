@@ -218,7 +218,7 @@ def serve(case, server_class=None):
     from waypoint import server
     later = case.addClassCleanup if isinstance(case, type) else case.addCleanup
     httpd = (server_class or server.ThreadingHTTPServer)(("127.0.0.1", 0), server.Handler)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     later(httpd.server_close)
     later(httpd.shutdown)
     case.httpd = httpd

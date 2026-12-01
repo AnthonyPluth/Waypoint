@@ -84,11 +84,11 @@ class OIDCTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.idp = HTTPServer(("127.0.0.1", 0), Provider)
-        threading.Thread(target=cls.idp.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.idp.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         own_database(cls, OIDC_ISSUER=f"http://127.0.0.1:{cls.idp.server_port}", OIDC_CLIENT_ID="waypoint",
                      OIDC_CLIENT_SECRET="s3cret", OIDC_ALLOWED_EMAILS="me@example.com", OIDC_ALLOWED_GROUPS="finance")
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         cls.base = f"http://127.0.0.1:{cls.httpd.server_port}"
         os.environ["WAYPOINT_PUBLIC_URL"] = cls.base
         oidc._discovery.clear(); oidc._jwks.clear()
@@ -328,7 +328,7 @@ class ClientLeavesBeforeTheReply(unittest.TestCase):
                 route(self)
 
         httpd = server.Server(("127.0.0.1", 0), Leaving)
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         return httpd.server_port

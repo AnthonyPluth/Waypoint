@@ -697,7 +697,7 @@ class SignedInServer(OAuthServer):
     @classmethod
     def setUpClass(cls):
         cls.idp = HTTPServer(("127.0.0.1", 0), Provider)
-        threading.Thread(target=cls.idp.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.idp.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         cls.env = {"OIDC_ISSUER": f"http://127.0.0.1:{cls.idp.server_port}", "OIDC_CLIENT_ID": "waypoint",
                    "OIDC_CLIENT_SECRET": "s3cret", "OIDC_ALLOWED_EMAILS": "me@example.com"}
         super().setUpClass()
