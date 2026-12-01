@@ -36,7 +36,7 @@
     const d = t ? new Date(t) : null;
     return d && !isNaN(d.getTime()) ? d.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "an unknown date";
   };
-  const dbName = (s: string | null | undefined) => (s === "postgres" ? "Postgres" : s === "sqlite" ? "SQLite" : s || "an unknown database");
+  const dbName = (s: string | null | undefined) => (s === "postgres" ? "Postgres" : s || "an unknown database");
   const summary = $derived(inspected ? `Backup from ${when(inspected.created)} (${dbName(inspected.source)}): ${n(total(inspected.counts), "row")}` : "");
   const tables = $derived(inspected
     ? [...new Set([...Object.keys(inspected.counts), ...Object.keys(inspected.current)])].sort()
@@ -76,7 +76,7 @@
         </p>
       </div>
       <Button href="/api/backup" download onclick={downloaded}
-        title={`Everything, from the ${app.state?.database === "postgres" ? "Postgres" : "SQLite"} database. Restoring it elsewhere needs this Waypoint’s secret key.`}>Download backup</Button>
+        title={`Everything, from the Postgres database. Restoring it elsewhere needs this Waypoint’s secret key.`}>Download backup</Button>
     </div>
     <div class="row items-stretch">
       <div class="flex w-full flex-col gap-3">

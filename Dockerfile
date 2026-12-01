@@ -49,7 +49,7 @@ RUN apt-get update \
  && python -m pip uninstall --yes --no-cache-dir --root-user-action=ignore pip \
  && rm -rf /usr/local/lib/python3.*/ensurepip/_bundled
 
-# Run as an ordinary user; your database lives in /data (mount a folder or volume there).
+# Run as an ordinary user; the secret key file and the copies saved before a restore live in /data (mount a folder or volume there); the database is the Postgres at DATABASE_URL.
 RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin waypoint \
  && mkdir -p /data && chown waypoint:waypoint /data
 

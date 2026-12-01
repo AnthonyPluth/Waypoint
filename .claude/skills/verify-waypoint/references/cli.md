@@ -58,7 +58,7 @@ tools/control doctor
 
 Check this machine can run a session, and say how to fix what can't.
 
-Checks Node, the web app's packages and build, Chromium, Python with Waypoint's packages, libfaketime (the frozen clock), a free loopback port,
+Checks Node, the web app's packages and build, Chromium, Python with Waypoint's packages, libfaketime (the frozen clock), the Postgres at DATABASE_URL (each demo server gets a database of its own on it), a free loopback port,
 the machine's load, a running make verify, this checkout's session (none, running or stale) and processes a crashed session left.
 Each check has ok, detail and, when it fails, fix: the command to run. Exits 1 when a check fails.
 

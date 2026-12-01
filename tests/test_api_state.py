@@ -20,9 +20,7 @@ class StateTests(DbCase):
             self.assertEqual(state.api_state(self.c, {}, {})["version"], "dev")
 
     def test_database(self):
-        self.assertEqual(state.api_state(self.c, {}, {})["database"], "postgres" if db.using_postgres() else "sqlite")
-        with mock.patch.object(db, "using_postgres", return_value=True):
-            self.assertEqual(state.api_state(self.c, {}, {})["database"], "postgres")
+        self.assertEqual(state.api_state(self.c, {}, {})["database"], "postgres")
 
     def test_it_says_whether_mapkit_is_active(self):
         with mock.patch.dict(os.environ, {"WAYPOINT_MAPKIT_KEY_FILE": "", "WAYPOINT_MAPKIT_ENABLED": ""}):
@@ -70,6 +68,6 @@ class LocalStateTests(ServerCase):
     def test_without_sign_in_everyone_is_local(self):
         code, st = self.req("GET", "/api/state")
         self.assertEqual(code, 200)
-        self.assertEqual(st, {"version": "v9.8.7", "database": "postgres" if db.using_postgres() else "sqlite",
+        self.assertEqual(st, {"version": "v9.8.7", "database": "postgres",
                               "user": {"name": None, "email": None, "local": True}, "last_backup": None,
                               "review_count": 0, "person_id": None, "ai": False, "show_costs": True, "mapkit": False})

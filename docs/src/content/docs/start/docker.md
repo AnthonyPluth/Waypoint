@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Waypoint starts locally with no account, sign-in provider or third-party credentials. The image holds Python, Waypoint’s dependencies, the web app and the travel brand logos. It keeps its data in SQLite under `/data`, or in Postgres if you set `DATABASE_URL`.
+Waypoint starts locally with no account, sign-in provider or third-party credentials. The image holds Python, Waypoint’s dependencies, the web app and the travel brand logos. Waypoint keeps its data in Postgres, which `docker-compose.yml` runs beside it, and the secret key it generates under `/data`.
 
 ## First start
 
@@ -16,7 +16,9 @@ docker compose up -d
 docker compose logs -f waypoint
 ```
 
-Open `http://localhost:8765` and add household members and bookings straight away. No `.env` file is needed. The database and its generated encryption key are saved in `./data`: keep that folder when you update or move the container.
+Copy `.env.example` to `.env` first and set `POSTGRES_PASSWORD` in it (letters and digits, so it needs no escaping in the database address): Compose refuses to start without one.
+
+Open `http://localhost:8765` and add household members and bookings straight away. Your data is in the `postgres` volume and the generated encryption key is saved in `./data`: keep both when you update or move the containers.
 
 The Compose file publishes port 8765 on localhost only. Without sign-in, anyone who can reach the app sees the household’s trips and can change its settings, so before you publish the port to other devices, keep it on a trusted private network or turn on sign-in. Never publish an unauthenticated instance to the internet.
 
@@ -57,9 +59,13 @@ A backup holds Waypoint’s saved secrets encrypted with your key, so set the sa
 A backup made before Waypoint’s migration history was squashed can’t be restored by this version, and Waypoint says so. Restore it with the last release before the squash, take a new backup there and restore that one here. The same applies to updating in place: a database last started before the squash must first run the last release before it once.
 :::
 
-## Using Postgres (optional)
+## Postgres
 
-Set `DATABASE_URL` in `.env` (for example `postgresql://waypoint:password@db-host:5432/waypoint`) and restart. Waypoint creates its tables on first start and applies schema migrations when a new version starts. To bring existing data along, restore a backup into it as above. `docker-compose.yml` has a commented-out `db` service if you want Postgres alongside Waypoint.
+Waypoint requires Postgres (16 or newer is what it is tested on) and starts only when `DATABASE_URL` points at one; without it, it stops at start-up and says so. The Compose file’s `db` service is that Postgres, with a volume (`postgres`) and a health check, and Waypoint waits for it. To use a Postgres you already run instead, create an empty UTF-8 database and a user that owns it, set `DATABASE_URL` in `.env` (for example `postgresql://waypoint:password@db-host:5432/waypoint`), and delete the `db` service and the `depends_on` from `docker-compose.yml`. Waypoint creates its tables on first start and applies schema migrations when a new version starts.
+
+### Coming from the earlier optional Postgres
+
+If you turned on the `db` service an earlier Compose file had commented out, your Postgres data is in `./postgres`, not in the new `postgres` volume. Before starting the new version, change the `db` service's volume line to `./postgres:/var/lib/postgresql/data` and delete the `postgres:` entry under `volumes:`, or the new version starts on an empty database while your data stays untouched in `./postgres`.
 
 ## Behind a reverse proxy
 
@@ -96,8 +102,8 @@ Waypoint is built to be reachable from anywhere, set up like this:
 ## Everyday
 
 - **Update:** `docker compose pull && docker compose up -d`, or let Watchtower do it. If you pinned a version, change the tag first. Database changes apply when the new version starts; take a backup first if you like to be careful.
-- **Stop:** `docker compose down`. Data stays in `./data`.
-- **Back up:** Settings → Backup & import → Backup → **Download a backup**, for either database, or `run.py backup`.
+- **Stop:** `docker compose down`. Data stays in the `postgres` volume and `./data` (`docker compose down -v` would delete the volume).
+- **Back up:** Settings → Backup & import → Backup → **Download a backup**, or `run.py backup` (with `DATABASE_URL` set).
 - **Health check:** `<WAYPOINT_PUBLIC_URL>/healthz` answers without signing in.
 
 ## Errors and logs

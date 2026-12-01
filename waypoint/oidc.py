@@ -15,7 +15,7 @@ import jwt
 from sqlalchemy import delete, insert, select, update
 
 from .domain import people
-from .storage import db, secretbox
+from .storage import db, demo_database, secretbox
 from . import tls
 from .storage.models import AuthPending, AuthSession, OAuthGrant, User
 
@@ -79,9 +79,13 @@ VERIFY_MARKER = ".waypoint-verify-demo"
 VERIFY_SUBS = {"jane": "demo-jane", "sam": "demo-sam"}
 
 
+def on_demo_database() -> bool:
+    return urllib.parse.urlsplit(db.database_url() or "").path.lstrip("/").startswith(demo_database.PREFIX)
+
+
 def verify_user() -> dict | None:
     sub = VERIFY_SUBS.get(os.environ.get(VERIFY_AS, ""))
-    if not sub or enabled() or db.using_postgres() or not os.path.isfile(os.path.join(db.data_dir(), VERIFY_MARKER)):
+    if not sub or enabled() or not on_demo_database() or not os.path.isfile(os.path.join(db.data_dir(), VERIFY_MARKER)):
         return None
     with db.session() as conn:
         row = conn.execute(select(User.email, User.name).where(User.sub == sub)).fetchone()

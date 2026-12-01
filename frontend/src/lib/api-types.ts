@@ -210,7 +210,7 @@ export interface BackupContents {
   source: string | null;
   counts: Record<string, number>;
   current: Record<string, number>;
-  database: "sqlite" | "postgres";
+  database: "postgres";
 }
 
 export interface ClaimSuggestions {
@@ -1121,7 +1121,7 @@ export interface Started {
 
 export interface State {
   version: string;
-  database: "sqlite" | "postgres";
+  database: "postgres";
   user: SignedIn | null;
   last_backup: string | null;
   review_count: number;

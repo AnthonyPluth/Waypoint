@@ -69,17 +69,10 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("secretpass", err)
 
     def test_without_values_only_the_type_and_the_sql_are_kept(self):
-        engine = sa.create_engine("sqlite://")
-        with engine.begin() as c:
-            c.exec_driver_sql("CREATE TABLE seg (id INTEGER PRIMARY KEY, code TEXT)")
-            c.execute(sa.text("INSERT INTO seg VALUES (1, :code)"), {"code": CODE})
-        try:
-            with engine.begin() as c:
-                c.execute(sa.text("INSERT INTO seg VALUES (:id, :code)"), {"id": 1, "code": CODE})
-        except sa.exc.IntegrityError as e:
-            self.assertIn(CODE, str(e))
-            caught = e
-            err = logged(lambda: monitoring.report(caught, values=False))[1]
+        caught = sa.exc.IntegrityError("INSERT INTO seg VALUES (%(id)s, %(code)s)", {"id": 1, "code": CODE},
+                                       Exception("duplicate key value violates unique constraint"))
+        self.assertIn(CODE, str(caught))
+        err = logged(lambda: monitoring.report(caught, values=False))[1]
         self.assertNotIn(CODE, err)
         self.assertIn("[SQL: INSERT INTO seg VALUES", err)
 

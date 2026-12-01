@@ -1,4 +1,5 @@
-# Start:   docker compose up -d          (update later: docker compose pull && docker compose up -d)
+# Start:   set POSTGRES_PASSWORD in .env (letters and digits), then docker compose up -d
+#          (update later: docker compose pull && docker compose up -d)
 # Open:    http://localhost:8765. Sign-in and integrations are optional.
 services:
   waypoint:
@@ -12,7 +13,7 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]      # Waypoint needs no special privileges
     volumes:
-      - ./data:/data                                   # your database: back this folder up
+      - ./data:/data                                   # the secret key file and the copies Waypoint saves before a restore: back this folder up too
     env_file:
       - path: .env       # every variable in it reaches Waypoint, so advanced ones (see the Configuration page) need no line here
         required: false
@@ -22,24 +23,36 @@ services:
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       # Also passed through by name, so they arrive even when your settings aren't in a .env file here (a stack.env,
-      # --env-file, shell exports): without the key Waypoint can’t read your saved mailbox access, and without DATABASE_URL
-      # it starts on an empty database.
+      # --env-file, shell exports): without the key Waypoint can’t read your saved mailbox access, and DATABASE_URL is
+      # where the database is (Waypoint won't start without one). It defaults to the db service below; set it in .env to use
+      # a Postgres you already run, and then delete the db service and the depends_on.
       WAYPOINT_SECRET_KEY: ${WAYPOINT_SECRET_KEY:-}
-      DATABASE_URL: ${DATABASE_URL:-}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://waypoint:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/waypoint}
       WAYPOINT_ALLOW_NO_AUTH: ${WAYPOINT_ALLOW_NO_AUTH:-1}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_ALLOWED_EMAILS: ${OIDC_ALLOWED_EMAILS:-}
       OIDC_ALLOWED_GROUPS: ${OIDC_ALLOWED_GROUPS:-}
-    # depends_on: [db]            # if you use the Postgres service below
+    depends_on:
+      db:
+        condition: service_healthy
 
-  # Optional Postgres, if you don't already run one. Then set in .env:
-  #   DATABASE_URL=postgresql://waypoint:<password>@db:5432/waypoint
-  # db:
-  #   image: postgres:16
-  #   restart: unless-stopped
-  #   environment:
-  #     POSTGRES_USER: waypoint
-  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-  #     POSTGRES_DB: waypoint
-  #   volumes:
-  #     - ./postgres:/var/lib/postgresql/data
+  # Postgres, which Waypoint requires. Your data is in the postgres volume: back it up with Waypoint's own backups (Settings)
+  # and, if you like, pg_dump. POSTGRES_PASSWORD goes in .env; use letters and digits so it needs no escaping in the URL.
+  db:
+    image: postgres:16
+    container_name: waypoint-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: waypoint
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: waypoint
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U waypoint -d waypoint"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres:

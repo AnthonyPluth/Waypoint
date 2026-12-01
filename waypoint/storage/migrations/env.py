@@ -26,8 +26,7 @@ def skip_pk_nullability(_ctx, _revision, directives) -> None:
 
 def run(connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata, compare_type=same_type,
-                      process_revision_directives=skip_pk_nullability,
-                      render_as_batch=connection.dialect.name == "sqlite")
+                      process_revision_directives=skip_pk_nullability)
     with context.begin_transaction():
         context.run_migrations()
 
@@ -41,8 +40,5 @@ elif context.is_offline_mode():
         context.run_migrations()
 else:
     with db.engine().connect() as connection:
-        if connection.dialect.name == "sqlite":
-            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
-            connection.commit()
         run(connection)
         connection.commit()

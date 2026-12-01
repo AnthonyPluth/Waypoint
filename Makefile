@@ -14,21 +14,24 @@ RUFF ?= poetry run ruff
 MYPY ?= poetry run mypy
 LINT_IMPORTS ?= poetry run lint-imports
 UNITTEST_PARALLEL_BASE ?= poetry run unittest-parallel -t . -s tests --level class
-UNITTEST_PARALLEL ?= $(UNITTEST_PARALLEL_BASE) -j 4
-# The Postgres run uses as many processes as the machine has CPUs, between 4 and 16 (tools/test_jobs.sh); a throwaway Postgres
-# for it needs max_connections of at least 30 per process plus 100 (docs/src/content/docs/contributing/development.md).
+# The tests run on Postgres with as many processes as the machine has CPUs, between 4 and 16 (tools/test_jobs.sh); a Postgres
+# of your own needs max_connections of at least 30 per process plus 100 (docs/src/content/docs/contributing/development.md).
 PG_JOBS ?= $(shell tools/test_jobs.sh)
+UNITTEST_PARALLEL ?= $(UNITTEST_PARALLEL_BASE) -j $(PG_JOBS)
+# Runs what follows against $$DATABASE_URL when it is set (a Postgres of your own: an empty database is fine), and otherwise
+# on a throwaway Postgres that tools/throwaway-postgres starts for the command and stops after (Docker, or Postgres's own programs).
+WITH_POSTGRES ?= tools/throwaway-postgres run --
 # Waypoint's own Semgrep rules (.semgrep/waypoint.yml), at the version .github/workflows/security.yml pins (change both
 # together). Semgrep isn't in the Poetry environment: it pins dependencies of its own and doesn't run on Python 3.14,
 # so it goes through pipx, on pipx's own Python.
 SEMGREP ?= pipx run semgrep==1.146.0
 
-.PHONY: setup check lint python-lint frontend-lint semgrep test test-parallel test-pg test-timings fix \
+.PHONY: setup check lint python-lint frontend-lint semgrep test test-timings db-up db-down fix \
 	frontend-check frontend-typecheck frontend-test frontend-build docs docs-build docs-site verify feature-map feature-map-check \
 	fleet-checks fleet-sync api-contract api-contract-check verify-skill verify-skill-print user-feature-map control-smoke
 
 # frontend-lint is a prerequisite of both lint and frontend-check, and make runs it once.
-check: lint feature-map-check api-contract-check fleet-checks test-parallel frontend-check docs-build
+check: lint feature-map-check api-contract-check fleet-checks test frontend-check docs-build
 
 # Ruff, mypy and import-linter's boundaries (the contracts in pyproject.toml) for Python, ESLint over the web app and
 # waypoint/static (the same lint CI runs), and Waypoint's own Semgrep rules.
@@ -46,26 +49,28 @@ semgrep:
 	$(PYTHON) .semgrep/check_examples.py $(SEMGREP)
 	$(SEMGREP) scan --metrics=off --disable-version-check --error --config .semgrep/waypoint.yml waypoint run.py frontend/src frontend/index.html frontend/package.json pyproject.toml
 
+# The Python tests, on Postgres, across one process per CPU (4 to 16), measuring coverage, and the floor it must meet
+# (`fleet coverage-floor`, from [tool.fleet.coverage] in pyproject.toml): new code comes with the tests that run it. They run
+# against $$DATABASE_URL when it is set; otherwise tools/throwaway-postgres starts a throwaway Postgres for the run and stops it after.
+# To keep one running between runs: `make db-up`, then export the DATABASE_URL it prints.
 test:
-	$(PYTHON) -m unittest discover tests
-
-# The tests across 4 processes, the command CI runs (about 3x faster than `make test`), measuring coverage, and the
-# floor it must meet (`fleet coverage-floor`, from [tool.fleet.coverage] in pyproject.toml): new code comes with the tests that run it.
-test-parallel:
-	$(UNITTEST_PARALLEL) --coverage --coverage-rcfile pyproject.toml
+	$(WITH_POSTGRES) $(UNITTEST_PARALLEL) --coverage --coverage-rcfile pyproject.toml
 	poetry run coverage json -q -o coverage.json
 	$(FLEET) coverage-floor coverage.json
 
-# The same, against the Postgres at $$DATABASE_URL (an empty database is fine; see docs/src/content/docs/contributing/development.md).
-test-pg:
-	@test -n "$$DATABASE_URL" || { echo "Set DATABASE_URL, e.g. postgresql://waypoint:waypoint@127.0.0.1:5432/waypoint" >&2; exit 1; }
-	$(UNITTEST_PARALLEL_BASE) -j $(PG_JOBS)
+# A throwaway Postgres that stays up until `make db-down` (for tools/control, which needs one, and for runs of single test files:
+# `DATABASE_URL=... poetry run python -m unittest tests.test_x`). It prints the DATABASE_URL to export.
+db-up:
+	tools/throwaway-postgres up
 
-# The same tests (on SQLite, or on Postgres when $$DATABASE_URL is set), printing where the time goes: the slowest tests and
-# classes, and the time spent making and dropping databases. Not part of `make check`.
+db-down:
+	tools/throwaway-postgres down
+
+# The same tests, printing where the time goes: the slowest tests and classes, and the time spent making and dropping
+# databases. Not part of `make check`.
 test-timings:
 	rm -rf .timings
-	TIMINGS_DIR=.timings PYTHONPATH=. $(UNITTEST_PARALLEL) --result tests.timing_result.TimingResult || status=$$?; \
+	$(WITH_POSTGRES) env TIMINGS_DIR=.timings PYTHONPATH=. $(UNITTEST_PARALLEL) --result tests.timing_result.TimingResult || status=$$?; \
 	$(FLEET) test-timings .timings; exit $${status:-0}
 
 # Applies ruff's safe fixes (unused imports and the like); review the diff before committing.
@@ -126,7 +131,7 @@ docs-site: frontend/node_modules
 # desktop go to docs/src/assets/screenshots/ (committed); the report, console errors and failed requests go to
 # artifacts/verify/; it fails on a console error or a 5xx. It runs VERIFY_JOBS servers at once (default: the CPU count, at most 4). `make verify PAGES="upcoming settings"` visits only those pages.
 verify: frontend/node_modules frontend-build
-	$(PYTHON) run.py verify $(PAGES)
+	$(WITH_POSTGRES) $(PYTHON) run.py verify $(PAGES)
 
 # tools/control's command reference in the verify-waypoint skill (.claude/skills/verify-waypoint/references/cli.md), generated
 # from the CLI's own help: run it after changing a command. make fleet-checks fails when it's out of date (the
@@ -147,7 +152,7 @@ user-feature-map:
 # docs/src/assets/screenshots/upcoming-phone.png), flows, reset and stop (frontend/verify/control-smoke.mjs; the Control smoke
 # workflow runs it too). Needs what make verify needs; writes only under artifacts/control-smoke/.
 control-smoke: frontend/node_modules frontend-build
-	WAYPOINT_PYTHON="$$($(PYTHON) -c 'import sys; print(sys.executable)')" node frontend/verify/control-smoke.mjs
+	$(WITH_POSTGRES) env WAYPOINT_PYTHON="$$($(PYTHON) -c 'import sys; print(sys.executable)')" node frontend/verify/control-smoke.mjs
 
 # The feature map (docs/feature-map.json and its docs page): each route's handler, web app callers, tests and docs.
 # feature-map-check fails when it is out of date or a route has no test (tools/feature_map_allowlist.txt only shrinks).

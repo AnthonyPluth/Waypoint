@@ -33,8 +33,8 @@ Anything that belongs to the app, such as Gmail, AI suggestions, distances and b
 | `WAYPOINT_ROUTE_WARMING_HOUR` | 0 | The hour of the night (0 to 23, your server’s local time) at which, while MapKit is active, Waypoint asks Apple for the driving roads of past trips ahead of time; see [Apple’s map for the route replay](/Waypoint/start/trips/#apples-map-for-the-route-replay). Anything else means midnight. |
 | `WAYPOINT_ALLOW_INSECURE_HTTP` | | `1` allows an `http://` `WAYPOINT_PUBLIC_URL` on an internet address. Don’t. |
 | `WAYPOINT_ALLOW_NO_AUTH` | `1` in Compose | Allows the container to listen without sign-in; Compose publishes it on localhost only. Also usable behind a proxy that handles sign-in. OIDC takes precedence when configured. |
-| `DATABASE_URL` | | `postgresql://user:password@host:5432/db` to use Postgres instead of the built-in SQLite file. |
-| `WAYPOINT_DATA` | `./data` (`/data` in Docker) | Where the SQLite database lives. |
+| `DATABASE_URL` | the Compose file’s `db` service | Required. `postgresql://user:password@host:5432/db`, the Postgres Waypoint keeps its data in. Without it Waypoint stops at start-up. |
+| `WAYPOINT_DATA` | `./data` (`/data` in Docker) | Where Waypoint keeps its secret key file and the copies it saves before a restore. The database is the Postgres at `DATABASE_URL`. |
 | `WAYPOINT_HOST` / `WAYPOINT_PORT` | `127.0.0.1` / `8765` | Address and port to listen on (`0.0.0.0` in Docker). |
 | `TZ` | America/New_York (Docker image); the system’s otherwise | The time zone Waypoint uses for “today” and for its logs. |
 

@@ -1,7 +1,8 @@
 import gzip
 import json
 import os
-import sqlite3
+import urllib.parse
+import uuid
 import stat
 import subprocess
 import sys
@@ -12,7 +13,11 @@ import unittest
 from datetime import datetime
 from unittest import mock
 
+import psycopg
+import psycopg.errors
+from psycopg import sql
 from sqlalchemy import func, insert, select, update
+from sqlalchemy.exc import OperationalError
 
 from waypoint.storage import backup, db, secretbox
 from waypoint import server
@@ -363,8 +368,7 @@ class BackupTests(unittest.TestCase):
         backup.restore(dst, data)
         dst.commit()
         self.assertEqual(self.rows_of(dst)["users"], self.rows_of(src)["users"])
-        if db.using_postgres():
-            self.assertEqual(dst.sa.exec_driver_sql("SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'waypoint_restore_%%'").scalar(), 0)
+        self.assertEqual(dst.sa.exec_driver_sql("SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'waypoint_restore_%%'").scalar(), 0)
         src.close(); dst.close()
 
     def test_a_backup_from_before_ai_was_local_only_comes_back_without_the_hosted_settings_and_with_no_address_or_model_that_were_switched_off(self):
@@ -447,7 +451,7 @@ class BackupTests(unittest.TestCase):
         data = backup.load(backup.dump(src))
         data["tables"]["table_from_the_future"] = {"columns": ["x"], "rows": [[1], [2]]}
         p = backup.preview(data)
-        self.assertEqual((p["source"], p["version"]), ("postgres" if db.using_postgres() else "sqlite", backup.VERSION))
+        self.assertEqual((p["source"], p["version"]), ("postgres", backup.VERSION))
         self.assertEqual((p["revision"], p["created"]), (backup.head(), data["created"]))
         self.assertEqual({k: p["counts"][k] for k in backup.SUMMARY}, {"users": 5})
         self.assertEqual(p["counts"]["total"], sum(len(t["rows"]) for n, t in data["tables"].items() if n != "table_from_the_future"))
@@ -524,7 +528,7 @@ class BackupServerTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(got["counts"], here)
         self.assertEqual(got["current"], here)
-        self.assertIn(got["database"], ("sqlite", "postgres"))
+        self.assertEqual(got["database"], "postgres")
         self.assertEqual(self.post("/api/backup/inspect", b"hello"), (400, {"error": "That file isn't a Waypoint backup."}))
         self.assertEqual(self.post("/api/backup/inspect", b""), (400, {"error": "Choose a backup file (up to 200 MB)."}))
         self.assertFalse([f for f in os.listdir(self.data) if f.startswith("waypoint-before-restore-")])
@@ -549,7 +553,7 @@ class BackupServerTests(unittest.TestCase):
             raw = backup.dump(c)
         self.assertEqual(self.post("/api/restore", b""), (400, {"error": "Choose a backup file (up to 200 MB)."}))
         self.assertEqual(self.post("/api/restore", b"hello"), (400, {"error": "That file isn't a Waypoint backup."}))
-        busy = sqlite3.OperationalError("database is locked")
+        busy = OperationalError("UPDATE settings SET value=?", {}, psycopg.errors.LockNotAvailable("could not obtain lock"))
         for raised, status, says in ((ValueError("That backup can't be read."), 400, "That backup can't be read."),
                                      (OSError(28, "No space left on device"), 500, "Couldn’t save a copy of what’s here first (No space left on device), so nothing was restored."),
                                      (busy, 503, "Waypoint is busy saving something else. Try the restore again in a few seconds.")):
@@ -565,9 +569,21 @@ class BackupServerTests(unittest.TestCase):
 
 class RestoreCommandTests(unittest.TestCase):
 
+    def schema_url(self, name):
+        with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+            c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(name)))
+        self.addCleanup(self.drop_schema, name)
+        parts = urllib.parse.urlsplit(os.environ["DATABASE_URL"])
+        query = urllib.parse.urlencode({"options": f"-csearch_path={name}"})
+        return urllib.parse.urlunsplit(parts._replace(query=query))
+
+    def drop_schema(self, name):
+        with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+            c.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(name)))
+
     def run_py(self, data_dir, *args, stdin=None):
         env = {k: v for k, v in os.environ.items() if k != "DATABASE_URL"}
-        env.update(WAYPOINT_DATA=data_dir, WAYPOINT_SECRET_KEY="k" * 40)
+        env.update(WAYPOINT_DATA=data_dir, WAYPOINT_SECRET_KEY="k" * 40, DATABASE_URL=self.urls[data_dir])
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         return subprocess.run([sys.executable, os.path.join(root, "run.py"), *args], env=env, input=stdin, capture_output=True,
                               text=True, timeout=120, cwd=root)
@@ -576,6 +592,8 @@ class RestoreCommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             src, dst = os.path.join(tmp, "src"), os.path.join(tmp, "dst")
             os.mkdir(src); os.mkdir(dst)
+            tag = uuid.uuid4().hex[:8]
+            self.urls = {src: self.schema_url(f"cli_{tag}_src"), dst: self.schema_url(f"cli_{tag}_dst")}
             made = self.run_py(src, "demo")
             self.assertEqual(made.returncode, 0, made.stderr)
             out = os.path.join(tmp, "b.json.gz")

@@ -9,8 +9,22 @@ from unittest import mock
 
 from waypoint import verify
 from waypoint.domain import maps
+from waypoint.storage import demo_database
 
 REAL_POPEN = subprocess.Popen
+ADMIN = "postgresql://admin:pw@127.0.0.1:5432/postgres"
+
+
+def demo_databases(case):
+    made = []
+    patches = [mock.patch.object(demo_database, "create", side_effect=lambda admin, name, template=None: made.append(("create", name, template))),
+               mock.patch.object(demo_database, "drop", side_effect=lambda admin, name: made.append(("drop", name))),
+               mock.patch.object(demo_database, "unreachable", return_value=None),
+               mock.patch.dict(os.environ, {"DATABASE_URL": ADMIN})]
+    for patch in patches:
+        patch.start()
+        case.addCleanup(patch.stop)
+    return made
 
 
 class ServerCommandTests(unittest.TestCase):
@@ -28,6 +42,10 @@ class CleanEnvTests(unittest.TestCase):
         env = verify.clean_env("/tmp/demo", base)
         self.assertEqual(env, {"PATH": "/bin", "WAYPOINT_DATA": "/tmp/demo", "PYTHONUNBUFFERED": "1",
                                "RAPIDAPI_KEY": verify.DEMO_KEY, "HTTPS_PROXY": verify.NO_OUTSIDE, "https_proxy": verify.NO_OUTSIDE})
+
+    def test_the_demo_server_gets_the_demo_database_and_only_that(self):
+        env = verify.clean_env("/tmp/demo", {"PATH": "/bin", "DATABASE_URL": "postgresql://real/waypoint"}, "postgresql://u:p@h/waypoint_verify_x")
+        self.assertEqual(env["DATABASE_URL"], "postgresql://u:p@h/waypoint_verify_x")
 
     def test_the_demo_server_gets_only_the_variables_it_needs_never_a_provider_credential(self):
         secrets = {"GOOGLE_CLIENT_ID": "real-id", "GOOGLE_CLIENT_SECRET": "real-secret", "OPENROUTER_API_KEY": "sk-real", "GITHUB_TOKEN": "ghp_real",
@@ -50,9 +68,25 @@ class CleanEnvTests(unittest.TestCase):
 
 class RunPyFileArgumentTests(unittest.TestCase):
 
+    def setUp(self):
+        import psycopg
+        import urllib.parse
+        import uuid
+        from psycopg import sql
+        self.schema = f"cli_{uuid.uuid4().hex[:8]}"
+        with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+            c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
+
+        def drop():
+            with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+                c.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(self.schema)))
+        self.addCleanup(drop)
+        parts = urllib.parse.urlsplit(os.environ["DATABASE_URL"])
+        self.url = urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode({"options": f"-csearch_path={self.schema}"})))
+
     def run_py(self, tmp, *args):
         return subprocess.run([sys.executable, os.path.join(verify.ROOT, "run.py"), *args], cwd=tmp,
-                              env=verify.clean_env(tmp), capture_output=True, text=True, timeout=120)
+                              env=verify.clean_env(tmp, database=self.url), capture_output=True, text=True, timeout=120)
 
     def test_backup_still_saves_to_the_one_file_named(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -151,13 +185,16 @@ class JobsTests(unittest.TestCase):
 
 
 class InstanceTests(unittest.TestCase):
+    def setUp(self):
+        self.made = demo_databases(self)
+
     def fakes(self, root, ready=None):
         seeded = []
 
         def seed(command, env, **_):
             seeded.append(env["WAYPOINT_DATA"])
-            with open(os.path.join(env["WAYPOINT_DATA"], "waypoint.db"), "w") as f:
-                f.write("seed")
+            with open(os.path.join(env["WAYPOINT_DATA"], "secret.key"), "w") as f:
+                f.write("made while seeding")
             return mock.Mock(returncode=0, stdout="", stderr="")
 
         self.servers = []
@@ -171,17 +208,26 @@ class InstanceTests(unittest.TestCase):
         return seeded, mock.patch("subprocess.run", side_effect=seed), mock.patch("subprocess.Popen", popen), \
             mock.patch.object(verify, "free_port", side_effect=lambda: next(ports)), mock.patch.object(verify, "wait_ready", side_effect=ready), popen
 
-    def test_every_server_gets_its_own_copy_of_one_seed_and_its_own_port(self):
+    def test_every_server_gets_its_own_database_made_from_one_seed_and_its_own_port(self):
         with tempfile.TemporaryDirectory() as root:
             seeded, run, popen_patch, port, ready, popen = self.fakes(root)
             with run, popen_patch, port, ready:
-                instances = verify.start_instances(root, 3, "/lib/f.so")
+                instances = verify.start_instances(root, 3, "/lib/f.so", ADMIN, [])
             self.assertEqual(len(seeded), 1)
             self.assertEqual([i.url for i in instances], ["http://127.0.0.1:9101", "http://127.0.0.1:9102", "http://127.0.0.1:9103"])
             self.assertEqual(len({i.data for i in instances}), 3)
             for instance in instances:
-                with open(os.path.join(instance.data, "waypoint.db")) as f:
-                    self.assertEqual(f.read(), "seed")
+                with open(os.path.join(instance.data, "secret.key")) as f:
+                    self.assertEqual(f.read(), "made while seeding")
+            names = [verify.marked_database(i.data) for i in instances]
+            self.assertEqual(len(set(names)), 3)
+            self.assertTrue(all(n.startswith(demo_database.PREFIX) for n in names))
+            template = self.made[0][1]
+            self.assertEqual(self.made[:1], [("create", template, None)])
+            self.assertEqual([m for m in self.made if m[0] == "create" and m[2]], [("create", n, template) for n in names])
+            self.assertEqual(self.made[-1], ("drop", template))
+            urls = [call.kwargs["env"]["DATABASE_URL"] for call in popen.call_args_list]
+            self.assertEqual(urls, [f"postgresql://admin:pw@127.0.0.1:5432/{n}" for n in names])
             datas = [call.kwargs["env"]["WAYPOINT_DATA"] for call in popen.call_args_list]
             self.assertEqual(datas, [i.data for i in instances])
             self.assertTrue(all(call.kwargs["env"]["FAKETIME"] == verify.FROZEN_NOW for call in popen.call_args_list))
@@ -190,7 +236,7 @@ class InstanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             _, run, popen_patch, port, ready, popen = self.fakes(root)
             with run, popen_patch, port, ready:
-                instances = verify.start_instances(root, 2, "/lib/f.so", "jane")
+                instances = verify.start_instances(root, 2, "/lib/f.so", ADMIN, [], "jane")
             self.assertEqual(len(instances), 3)
             envs = [call.kwargs["env"] for call in popen.call_args_list]
             self.assertTrue(all(maps.KEY_FILE_ENV in e for e in envs))
@@ -202,7 +248,7 @@ class InstanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             _, run, popen_patch, port, ready, popen = self.fakes(root)
             with run, popen_patch, port, ready:
-                instances = verify.start_instances(root, 2, "/lib/f.so", None, True)
+                instances = verify.start_instances(root, 2, "/lib/f.so", ADMIN, [], None, True)
             self.assertEqual(len(instances), 3)
             envs = [call.kwargs["env"] for call in popen.call_args_list]
             self.assertEqual([maps.KEY_FILE_ENV in e for e in envs], [True, True, False])
@@ -213,7 +259,7 @@ class InstanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             _, run, popen_patch, port, ready, popen = self.fakes(root)
             with run, popen_patch, port, ready:
-                instances = verify.start_instances(root, 1, "/lib/f.so", "jane", True)
+                instances = verify.start_instances(root, 1, "/lib/f.so", ADMIN, [], "jane", True)
             envs = [call.kwargs["env"] for call in popen.call_args_list]
             self.assertEqual(len(instances), 3)
             self.assertEqual([maps.KEY_FILE_ENV in e for e in envs], [True, True, False])
@@ -223,7 +269,7 @@ class InstanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             seeded, run, popen_patch, port, ready, _ = self.fakes(root)
             with run, popen_patch, port, ready:
-                (only,) = verify.start_instances(root, 1, "/lib/f.so")
+                (only,) = verify.start_instances(root, 1, "/lib/f.so", ADMIN, [])
             self.assertEqual(seeded, [only.data])
 
     def test_a_server_that_does_not_come_up_stops_the_others_and_says_which(self):
@@ -235,16 +281,17 @@ class InstanceTests(unittest.TestCase):
             _, run, popen_patch, port, patched, _ = self.fakes(root, ready)
             with run, popen_patch, port, patched:
                 with self.assertRaisesRegex(RuntimeError, "exited with code 3"):
-                    verify.start_instances(root, 2, "/lib/f.so")
+                    verify.start_instances(root, 2, "/lib/f.so", ADMIN, [])
             self.assertEqual(len(self.servers), 2)
             for server in self.servers:
                 server.terminate.assert_called_once()
 
     def test_a_failed_seed_is_reported_with_its_output(self):
+        self.made.clear()
         with tempfile.TemporaryDirectory() as root, mock.patch("subprocess.run", return_value=mock.Mock(returncode=1, stdout="out", stderr="err")), \
                 mock.patch("subprocess.Popen") as popen:
             with self.assertRaisesRegex(RuntimeError, "couldn't fill the demo database:\nouterr"):
-                verify.start_instances(root, 2, "/lib/f.so")
+                verify.start_instances(root, 2, "/lib/f.so", ADMIN, [])
         popen.assert_not_called()
 
 
@@ -315,14 +362,36 @@ class ControlSessionTests(unittest.TestCase):
         from waypoint.server import routes
         self.assertEqual([path for method, path, _ in routes.ROUTES if method != "GET" and not path.startswith("/api/")], [])
 
-    def test_seed_runs_run_py_demo_frozen_in_a_new_folder(self):
+    def setUp(self):
+        self.made = demo_databases(self)
+
+    def test_seed_runs_run_py_demo_frozen_in_a_new_folder_on_a_database_of_its_own(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(verify, "find_faketime", return_value="/lib/f.so"), \
                 mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)) as ran:
             self.assertEqual(verify.seed(["--data", os.path.join(tmp, "seed")]), 0)
             argv, env = ran.call_args.args[0], ran.call_args.kwargs["env"]
             self.assertEqual(argv[-1], "demo")
             self.assertEqual((env["FAKETIME"], env["WAYPOINT_DATA"], env["LD_PRELOAD"]), (verify.FROZEN_NOW, os.path.join(tmp, "seed"), "/lib/f.so"))
+            name = verify.marked_database(os.path.join(tmp, "seed"))
+            self.assertTrue(name.startswith(demo_database.PREFIX))
+            self.assertEqual(env["DATABASE_URL"], f"postgresql://admin:pw@127.0.0.1:5432/{name}")
+            self.assertEqual(self.made, [("create", name, None)])
             self.assertTrue(os.path.isdir(os.path.join(tmp, "seed")))
+
+    def test_seed_without_a_postgres_says_how_to_get_one_and_makes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(verify, "find_faketime", return_value="/lib/f.so"), \
+                mock.patch.dict(os.environ, {"DATABASE_URL": ""}), mock.patch("subprocess.run") as ran, mock.patch("builtins.print") as out:
+            self.assertEqual(verify.seed(["--data", os.path.join(tmp, "seed")]), 2)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "seed")))
+        self.assertIn("make db-up", out.call_args.args[0])
+        ran.assert_not_called()
+        self.assertEqual(self.made, [])
+
+    def test_seed_with_a_postgres_that_does_not_answer_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(verify, "find_faketime", return_value="/lib/f.so"), \
+                mock.patch.object(demo_database, "unreachable", return_value="connection refused"), mock.patch("builtins.print") as out:
+            self.assertEqual(verify.seed(["--data", os.path.join(tmp, "seed")]), 2)
+        self.assertIn("connection refused", out.call_args.args[0])
 
     def test_seed_never_goes_on_top_of_data_that_is_there_and_needs_the_clock(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch("subprocess.run") as ran, mock.patch("sys.stderr"):
@@ -332,38 +401,56 @@ class ControlSessionTests(unittest.TestCase):
                 self.assertEqual(verify.seed(["--data", os.path.join(tmp, "new")]), 2)
             ran.assert_not_called()
 
-    def test_a_seed_that_fails_leaves_no_folder(self):
+    def test_a_seed_that_fails_leaves_no_folder_and_no_database(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(verify, "find_faketime", return_value="/lib/f.so"), \
                 mock.patch("subprocess.run", return_value=mock.Mock(returncode=1, stdout="", stderr="boom")), mock.patch("sys.stderr"):
             self.assertEqual(verify.seed(["--data", os.path.join(tmp, "seed")]), 2)
             self.assertFalse(os.path.exists(os.path.join(tmp, "seed")))
+        self.assertEqual([m[0] for m in self.made], ["create", "drop"])
 
-    def test_serve_copies_the_seed_and_becomes_the_server_on_demo_data_only(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(verify, "find_faketime", return_value="/lib/f.so"), \
-                mock.patch.object(verify, "die_with_parent") as dies, mock.patch("os.execve") as execve, mock.patch("os.chdir"), \
-                mock.patch("os.dup2"), mock.patch("signal.signal"), mock.patch.dict("os.environ", {"DATABASE_URL": "postgresql://real", "OIDC_ISSUER": "https://idp"}):
-            seed = os.path.join(tmp, "seed")
-            os.mkdir(seed)
-            with open(os.path.join(seed, "waypoint.db"), "w") as f:
-                f.write("seeded")
-            data = os.path.join(tmp, "data")
-            verify.serve(["--parent", "42", "--seed", seed, "--data", data, "--port", "9200"])
-            dies.assert_called_once_with(42)
-            with open(os.path.join(data, "waypoint.db")) as f:
-                self.assertEqual(f.read(), "seeded")
-            command, env = execve.call_args.args[1], execve.call_args.args[2]
+    def serve(self, tmp, **popen):
+        seed = os.path.join(tmp, "seed")
+        os.mkdir(seed)
+        verify.mark_demo(seed, "waypoint_verify_seeded")
+        data = os.path.join(tmp, "data")
+        server = mock.Mock(spec=REAL_POPEN)
+        server.wait.return_value = popen.get("code", 0)
+        with mock.patch.object(verify, "find_faketime", return_value="/lib/f.so"), mock.patch.object(verify, "die_with_parent") as dies, \
+                mock.patch("subprocess.Popen", return_value=server) as started, mock.patch("os.chdir"), mock.patch("os.dup2"), \
+                mock.patch("signal.signal"), mock.patch.dict("os.environ", {"OIDC_ISSUER": "https://idp"}):
+            code = verify.serve(["--parent", "42", "--seed", seed, "--data", data, "--port", "9200"])
+        dies.assert_called_once_with(42)
+        return code, started, data
+
+    def test_serve_makes_a_database_from_the_seed_runs_the_server_on_it_and_drops_it_after(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, started, data = self.serve(tmp)
+            self.assertEqual(code, 0)
+            command, env = started.call_args.args[0], started.call_args.kwargs["env"]
             self.assertEqual(command[-4:], ["--host", "127.0.0.1", "--port", "9200"])
             self.assertEqual((env["WAYPOINT_DATA"], env["FAKETIME"], env["HTTPS_PROXY"]), (data, verify.FROZEN_NOW, verify.NO_OUTSIDE))
-            self.assertFalse({"DATABASE_URL", "OIDC_ISSUER"} & set(env))
+            self.assertFalse({"OIDC_ISSUER"} & set(env))
+            (_, name, template), (dropped, gone) = self.made
+            self.assertEqual((template, dropped, gone), ("waypoint_verify_seeded", "drop", name))
+            self.assertEqual(env["DATABASE_URL"], f"postgresql://admin:pw@127.0.0.1:5432/{name}")
+            self.assertFalse(os.path.exists(data))
 
     def test_serve_refuses_a_folder_that_exists_and_does_not_remove_it(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(verify, "find_faketime", return_value="/lib/f.so"), \
-                mock.patch.object(verify, "die_with_parent"), mock.patch("os.execve") as execve, mock.patch("signal.signal"), mock.patch("sys.stderr"):
+                mock.patch.object(verify, "die_with_parent"), mock.patch("subprocess.Popen") as started, mock.patch("signal.signal"), mock.patch("sys.stderr"):
             seed = os.path.join(tmp, "seed")
             os.mkdir(seed)
+            verify.mark_demo(seed, "waypoint_verify_seeded")
             self.assertEqual(verify.serve(["--parent", "42", "--seed", seed, "--data", tmp, "--port", "9200"]), 2)
             self.assertTrue(os.path.isdir(tmp))
-            execve.assert_not_called()
+            started.assert_not_called()
+        self.assertEqual(self.made, [])
+
+    def test_drop_removes_the_seeds_database(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            verify.mark_demo(tmp, "waypoint_verify_seeded")
+            self.assertEqual(verify.drop(["--data", tmp]), 0)
+        self.assertEqual(self.made, [("drop", "waypoint_verify_seeded")])
 
     def test_a_child_whose_parent_is_already_gone_is_sent_the_signal(self):
         with mock.patch("os.getppid", return_value=1), mock.patch("os.kill") as kill:
@@ -395,18 +482,23 @@ class ControlSessionTests(unittest.TestCase):
         self.assertEqual((got["frozen_now"], got["frozen_now_iso"], got["busy"], got["busy_limit"], got["verify_running"]),
                          (verify.FROZEN_NOW, verify.FROZEN_NOW_ISO, True, verify.BUSY, None))
         json.dumps(got)
+        self.assertEqual(set(got["database"]), {"set", "reachable", "detail"})
         with mock.patch.object(verify, "busy_now", return_value=0.5), mock.patch.object(verify, "verify_running", return_value=None):
             self.assertFalse(verify.status()["busy"])
 
     def test_the_control_commands_run_from_the_command_line(self):
         out = subprocess.run([sys.executable, "-m", "waypoint.verify", "status"], cwd=verify.ROOT, capture_output=True, text=True, check=True).stdout
         self.assertEqual(json.loads(out)["frozen_now"], verify.FROZEN_NOW)
+        self.assertEqual(json.loads(out)["database"]["set"], bool(os.environ.get("DATABASE_URL")))
         usage = subprocess.run([sys.executable, "-m", "waypoint.verify"], cwd=verify.ROOT, capture_output=True, text=True)
         self.assertEqual(usage.returncode, 1)
         self.assertIn("usage: python -m waypoint.verify serve", usage.stderr)
 
 
 class SignedInTests(unittest.TestCase):
+    def setUp(self):
+        self.made = demo_databases(self)
+
     def test_the_names_and_the_marker_are_the_ones_the_server_checks(self):
         from waypoint import oidc
         self.assertEqual((verify.SIGNED_IN_ENV, verify.DEMO_MARKER, set(verify.SIGNED_IN_AS)), (oidc.VERIFY_AS, oidc.VERIFY_MARKER, set(oidc.VERIFY_SUBS)))
@@ -428,13 +520,17 @@ class SignedInTests(unittest.TestCase):
 
     def test_serve_signs_in_only_with_the_option_and_only_for_a_known_member(self):
         def served(*extra):
+            server = mock.Mock(spec=REAL_POPEN)
+            server.wait.return_value = 0
             with tempfile.TemporaryDirectory() as tmp, mock.patch.object(verify, "find_faketime", return_value="/lib/f.so"), \
-                    mock.patch.object(verify, "die_with_parent"), mock.patch("os.execve") as execve, mock.patch("os.chdir"), \
-                    mock.patch("os.dup2"), mock.patch("signal.signal"), mock.patch.dict("os.environ", {verify.SIGNED_IN_ENV: "jane"}):
+                    mock.patch.object(verify, "die_with_parent"), mock.patch("subprocess.Popen", return_value=server) as started, \
+                    mock.patch("os.chdir"), mock.patch("os.dup2"), mock.patch("signal.signal"), \
+                    mock.patch.dict("os.environ", {verify.SIGNED_IN_ENV: "jane"}):
                 seed = os.path.join(tmp, "seed")
                 os.mkdir(seed)
+                verify.mark_demo(seed, "waypoint_verify_seeded")
                 verify.serve(["--parent", "42", "--seed", seed, "--data", os.path.join(tmp, "data"), "--port", "9200", *extra])
-                return execve.call_args.args[2]
+                return started.call_args.kwargs["env"]
         self.assertNotIn(verify.SIGNED_IN_ENV, served())
         self.assertEqual(served("--signed-in", "sam")[verify.SIGNED_IN_ENV], "sam")
         with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
@@ -522,14 +618,18 @@ class SignedInTests(unittest.TestCase):
         self.assertEqual(command[command.index("--no-key-url") + 1], "http://c")
 
     def test_a_served_session_gets_a_key_for_its_port_unless_it_is_asked_for_none(self):
+        demo_databases(self)
         with tempfile.TemporaryDirectory() as root:
             seed = os.path.join(root, "seed")
             os.mkdir(seed)
+            verify.mark_demo(seed, "waypoint_verify_seeded")
+            server = mock.Mock(spec=REAL_POPEN)
+            server.wait.return_value = 0
             execed: dict[str, dict[str, str]] = {}
             for flags, keyed in (([], True), (["--no-key"], False)):
                 data = os.path.join(root, f"data-{len(flags)}")
                 with mock.patch.object(verify, "find_faketime", return_value="/lib/f.so"), mock.patch.object(verify, "die_with_parent"), \
-                        mock.patch("signal.signal"), mock.patch("os.dup2"), mock.patch("os.chdir"), mock.patch("os.execve", side_effect=lambda c, a, e: execed.update(env=e)):
+                        mock.patch("signal.signal"), mock.patch("os.dup2"), mock.patch("os.chdir"), mock.patch("subprocess.Popen", side_effect=lambda c, env, **_: execed.update(env=env) or server):
                     verify.serve(["--parent", "1", "--seed", seed, "--data", data, "--port", "9345", *flags])
                 env = execed["env"]
                 self.assertEqual(maps.KEY_FILE_ENV in env, keyed)

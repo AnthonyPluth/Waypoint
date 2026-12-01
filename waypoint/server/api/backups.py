@@ -30,7 +30,7 @@ def api_backup_inspect(_conn, _q, raw: bytes) -> BackupContents:
     with db.session() as conn:
         here = backup.counts(conn)
     return {"created": held_in["created"], "source": held_in["source"], "counts": held_in["counts"], "current": here,
-            "database": "postgres" if db.using_postgres() else "sqlite"}
+            "database": "postgres"}
 
 
 @own_session

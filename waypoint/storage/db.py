@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-import fcntl
 import hashlib
-import contextlib
 import math
 import os
 import re
-import sqlite3
 import threading
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -19,7 +16,6 @@ from alembic.script import ScriptDirectory
 from alembic.util import CommandError
 from sqlalchemy import create_engine, event, inspect, select, update
 from sqlalchemy.dialects import postgresql as pg_dialect
-from sqlalchemy.dialects import sqlite as sqlite_dialect
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session
@@ -37,30 +33,37 @@ def data_dir() -> str:
     return d
 
 
-def db_path() -> str:
-    return os.path.join(data_dir(), "waypoint.db")
+DOCS = "https://anthonypluth.github.io/Waypoint/start/docker/"
+POSTGRES_SCHEMES = ("postgres://", "postgresql://", "postgresql+psycopg://")
 
 
 def database_url() -> str | None:
     return os.environ.get("DATABASE_URL") or None
 
 
-def using_postgres() -> bool:
-    return bool(database_url())
-
-
-def engine_url(path: str | None = None) -> str:
+def check_config() -> list[str]:
     url = database_url()
-    if url:
-        return re.sub(r"^postgres(ql)?(\+\w+)?://", "postgresql+psycopg://", url)
-    return f"sqlite:///{path or db_path()}"
+    if url and url.startswith(POSTGRES_SCHEMES):
+        return []
+    return [("DATABASE_URL isn't set." if not url else "DATABASE_URL isn't a Postgres address (it must start with postgresql://).")
+            + " Waypoint requires Postgres: set DATABASE_URL, for example postgresql://waypoint:password@db:5432/waypoint.",
+            f"How to set up Postgres: {DOCS}#postgres"]
+
+
+def require_config() -> None:
+    problems = check_config()
+    if problems:
+        raise SystemExit("\n".join(problems))
+
+
+def engine_url() -> str:
+    require_config()
+    return re.sub(r"^postgres(ql)?(\+\w+)?://", "postgresql+psycopg://", database_url() or "")
 
 
 def describe() -> str:
-    if using_postgres():
-        u = urlsplit(database_url() or "")
-        return f"Postgres {u.hostname or 'local'}{':' + str(u.port) if u.port else ''}/{u.path.lstrip('/')}"
-    return db_path()
+    u = urlsplit(database_url() or "")
+    return f"Postgres {u.hostname or 'local'}{':' + str(u.port) if u.port else ''}/{u.path.lstrip('/')}"
 
 
 _engines: dict[tuple, Engine] = {}
@@ -68,28 +71,11 @@ _engines_lock = threading.Lock()
 
 
 def engine(path: str | None = None) -> Engine:
-    key = (engine_url(path), path if using_postgres() else None)
+    key = (engine_url(), path)
     with _engines_lock:
         if key not in _engines:
-            _engines[key] = _postgres_engine(key[0], path) if using_postgres() else _sqlite_engine(key[0])
+            _engines[key] = _postgres_engine(key[0], path)
         return _engines[key]
-
-
-def _sqlite_engine(url: str) -> Engine:
-    eng = create_engine(url, poolclass=NullPool, connect_args={"timeout": 30, "check_same_thread": False})
-
-    @event.listens_for(eng, "connect")
-    def _setup(dbapi_conn, _record):
-        dbapi_conn.execute("PRAGMA journal_mode=WAL")
-        dbapi_conn.execute("PRAGMA foreign_keys=ON")
-        dbapi_conn.create_function("lower", 1, _lower, deterministic=True)
-    return eng
-
-
-def _lower(v):
-    if v is None or isinstance(v, bytes):
-        return v
-    return str(v).lower()
 
 
 TEST_SCHEMAS: dict[str, str] = {}
@@ -182,7 +168,6 @@ class Connection:
 
     def __init__(self, sa_conn):
         self.sa = sa_conn
-        self.postgres = sa_conn.dialect.name == "postgresql"
         self._orm: Session | None = None
         self._committed: list[Callable[[], None]] = []
 
@@ -250,13 +235,7 @@ BUSY_SQLSTATES = frozenset({"55P03", "40P01", "40001"})
 
 def is_busy(e: BaseException) -> bool:
     orig = getattr(e, "orig", None) or e
-    state = getattr(orig, "sqlstate", None)
-    if state is not None:
-        return state in BUSY_SQLSTATES
-    if isinstance(orig, sqlite3.OperationalError):
-        name = getattr(orig, "sqlite_errorname", None) or ""
-        return name.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")) or str(orig).startswith(("database is locked", "database table is locked"))
-    return False
+    return getattr(orig, "sqlstate", None) in BUSY_SQLSTATES
 
 
 def connect(path: str | None = None) -> Connection:
@@ -277,7 +256,7 @@ def session(path: str | None = None):
 
 
 def dialect_insert(conn: Connection, entity):
-    return (pg_dialect if conn.postgres else sqlite_dialect).insert(entity)
+    return pg_dialect.insert(entity)
 
 
 def upsert(conn: Connection, entity, values: dict | list[dict], key: list[str], update=None) -> Result:
@@ -318,24 +297,6 @@ MIGRATE_LOCK = 0x57415950
 SCHEMA_LOCK = 0x5741
 
 
-_sqlite_migrating = threading.Lock()
-
-
-@contextmanager
-def _sqlite_turn(path: str | None):
-    if using_postgres():
-        yield
-        return
-    target = path or db_path()
-    os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
-    with _sqlite_migrating, open(target + ".migrate-lock", "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
-
-
 def seed_reference(sa_conn) -> None:
     sa_conn.execute(schema.airports.insert(), reference.airport_rows())
     sa_conn.execute(schema.airlines.insert(), reference.airline_rows())
@@ -365,45 +326,26 @@ def _refuse_squashed(sa_conn, cfg: Config) -> None:
 
 
 def migrate(path: str | None = None) -> None:
-    with _sqlite_turn(path), engine(path).connect() as sa_conn:
-        sqlite = sa_conn.dialect.name == "sqlite"
-        if sqlite:
-            sa_conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
-            sa_conn.commit()
-        with sa_conn.begin():
-            if not sqlite:
-                if path is None:
-                    sa_conn.exec_driver_sql(f"SELECT pg_advisory_xact_lock({MIGRATE_LOCK})")   # nosemgrep: waypoint-sql-from-string -- an integer constant
-                else:
-                    sa_conn.exec_driver_sql(f"SELECT pg_advisory_xact_lock({SCHEMA_LOCK}, hashtext(current_schema()))")   # nosemgrep: waypoint-sql-from-string -- integer constants
-            tables = set(inspect(sa_conn).get_table_names())
-            cfg = alembic_config(sa_conn)
-            if tables and "alembic_version" not in tables:
-                raise RuntimeError("The database has tables but no migration history: it isn't one Waypoint made.")
-            if tables:
-                _refuse_squashed(sa_conn, cfg)
-                command.upgrade(cfg, "head")
-            else:
-                create_fresh(sa_conn, cfg)
-            if sqlite:
-                broken = sorted({r[0] for r in sa_conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall()})
-                if broken:
-                    raise RuntimeError(f"Migrating the database left rows in {', '.join(broken)} that refer to rows that "
-                                       "aren't there.")
+    with engine(path).connect() as sa_conn, sa_conn.begin():
+        if path is None:
+            sa_conn.exec_driver_sql(f"SELECT pg_advisory_xact_lock({MIGRATE_LOCK})")   # nosemgrep: waypoint-sql-from-string -- an integer constant
+        else:
+            sa_conn.exec_driver_sql(f"SELECT pg_advisory_xact_lock({SCHEMA_LOCK}, hashtext(current_schema()))")   # nosemgrep: waypoint-sql-from-string -- integer constants
+        tables = set(inspect(sa_conn).get_table_names())
+        cfg = alembic_config(sa_conn)
+        if tables and "alembic_version" not in tables:
+            raise RuntimeError("The database has tables but no migration history: it isn't one Waypoint made.")
+        if tables:
+            _refuse_squashed(sa_conn, cfg)
+            command.upgrade(cfg, "head")
+        else:
+            create_fresh(sa_conn, cfg)
 
 
 def init(path: str | None = None) -> None:
     migrate(path)
-    if not using_postgres():
-        private_files(path or db_path())
     with session(path) as conn:
         secretbox.encrypt_stored(conn)
-
-
-def private_files(path: str) -> None:
-    for suffix in ("", "-wal", "-shm", "-journal"):
-        with contextlib.suppress(OSError):
-            os.chmod(path + suffix, 0o600)
 
 
 MAX_NUMBER = 1e12

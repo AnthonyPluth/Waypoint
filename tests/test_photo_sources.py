@@ -72,7 +72,7 @@ class SourceRoutes(RouteCase):
     def setUp(self):
         super().setUp()
         self.guest = self.ok("ana", "POST", "/api/people", {"display_name": "Mia Doe"})["id"]
-        self.path = os.path.join(os.environ["WAYPOINT_DATA"], "waypoint.db")
+        self.path = os.path.join(os.environ["WAYPOINT_DATA"], "waypoint-test")
 
     def connect(self, who="ana", url=URL, key=KEY, **extra):
         with ping() as pong:
@@ -392,7 +392,6 @@ class SourceRoutes(RouteCase):
         self.assertEqual(order[:4], ["home", "person", "source", "write"])
         self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
 
-    @unittest.skipUnless(db.using_postgres(), "Postgres only: SQLite serializes writers itself")
     def test_a_new_key_and_a_pause_wait_for_a_sync_holding_home_without_holding_the_library(self):
         made = self.connect()
         outcome: list = []
@@ -1231,7 +1230,6 @@ class Races(DbCase):
             writer.join(10)
         return waited, outcome
 
-    @unittest.skipUnless(db.using_postgres(), "Postgres only: SQLite serializes writers itself")
     def test_a_former_stewards_library_change_made_during_a_claim_waits_for_it_and_is_refused(self):
         changes = {"label": lambda conn, source: photosources.edit(conn, self.ana, source, "Stolen", None, True),
                    "pause": lambda conn, source: photosources.edit(conn, self.ana, source, None, True, False),
@@ -1290,7 +1288,6 @@ class Races(DbCase):
         self.c.rollback()
         self.assertEqual(self.c.execute(select(Photo.id)).scalars(), [])
 
-    @unittest.skipUnless(db.using_postgres(), "Postgres only: SQLite serializes writers itself")
     def test_a_former_stewards_placement_made_during_a_claim_waits_for_it_and_is_refused(self):
         member, mia, source = self.stewarded_library(0)
         trip = trips.add_segment(self.c, Viewer(self.ana.person_id), {**OUT, "travelers": [{"person_id": mia, "name": None}]})
@@ -1483,7 +1480,6 @@ class Races(DbCase):
             self.assertEqual(photosources.edit(self.c, self.ana, source, None, True, False)["last_error"], photosources.KEY_LOST)
         self.assertEqual(order, ["home", "person", "source"])
 
-    @unittest.skipUnless(db.using_postgres(), "Postgres only: SQLite serializes writers itself")
     def test_a_pause_waits_for_a_key_change_in_flight_and_keeps_its_cleared_error(self):
         source = self.lost()
         outcome: list = []

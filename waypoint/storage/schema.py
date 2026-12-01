@@ -18,11 +18,6 @@ class now_text(FunctionElement):
         super().__init__()
 
 
-@compiles(now_text, "sqlite")
-def _now_sqlite(element, compiler, **kw):
-    return "(datetime('now', 'localtime'))" if element.local else "CURRENT_TIMESTAMP"
-
-
 @compiles(now_text, "postgresql")
 def _now_postgres(element, compiler, **kw):
     return "to_char(now()%s, 'YYYY-MM-DD HH24:MI:SS')" % ("" if element.local else " at time zone 'utc'")
@@ -478,7 +473,6 @@ oauth_grants = Table(
     Column('revoked', Float),
     Column('revoked_reason', Text),
     Index('ix_oauth_grants_client_id', 'client_id'),
-    sqlite_autoincrement=True,
     info={'doc': 'one approval of an assistant on the consent page; its codes and tokens die with it, and it ends when its approver can no longer sign in; not in a backup'},
 )
 

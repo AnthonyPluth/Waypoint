@@ -595,14 +595,14 @@ class Replies(DbCase):
 class Mismatches(unittest.TestCase):
 
     def test_a_renamed_field_a_wrong_type_and_a_missing_one(self):
-        st = {"version": "dev", "database": "sqlite", "user": {"name": None, "email": None, "local": True},
+        st = {"version": "dev", "database": "postgres", "user": {"name": None, "email": None, "local": True},
               "last_backup": None, "review_count": 0, "person_id": None, "ai": False, "show_costs": True}
         schema = reply_schema("GET /api/state")
         self.assertEqual(problems(st, schema), [])
         renamed = {("backed_up" if k == "last_backup" else k): v for k, v in st.items()}
         self.assertEqual(problems(renamed, schema), ["reply: no 'last_backup'", "reply: 'backed_up' isn't in the contract"])
         self.assertEqual(problems({**st, "version": 3}, schema), ["reply.version: 3 isn't string"])
-        self.assertEqual(problems({**st, "database": "mysql"}, schema), ["reply.database: 'mysql' isn't one of ['sqlite', 'postgres']"])
+        self.assertEqual(problems({**st, "database": "mysql"}, schema), ["reply.database: 'mysql' isn't one of ['postgres']"])
         self.assertEqual(problems({**st, "user": {"name": None, "email": None, "local": "yes"}}, schema),
                          ['reply.user.local: "yes" isn\'t boolean'])
         self.assertEqual(problems({**st, "last_backup": 5}, schema), ["reply.last_backup: 5 isn't string or null"])

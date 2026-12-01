@@ -23,7 +23,7 @@ A self-hosted travel app for a household. Waypoint shows each person the trips t
 - **Before and during a trip.** Upcoming leads with what’s next. Live flight status, check-in and day-of reminders and a private calendar feed are optional, and your upcoming trips open offline: encrypted on the device in a browser, in the iPhone app’s private storage under iOS Data Protection.
 - **Stats.** Flights, distance, airlines, hotel nights, rental days, cruises and the places you’ve been, on a map.
 - **Optional AI.** Off by default. Save the address of a local Ollama on your own network and it fills in the booking in an email Waypoint couldn’t read fully (email never goes to a hosted AI; leave the address empty to not use AI); what it can’t complete waits in Review for you to check. Claude and other assistants can connect over MCP to read your trips and, if you allow it, change them.
-- **Your own infrastructure.** SQLite or Postgres, downloadable and restorable backups, and optional OpenID Connect sign-in with the provider you already run (Authentik, Keycloak, Pocket ID, Google, …).
+- **Your own infrastructure.** Postgres, downloadable and restorable backups, and optional OpenID Connect sign-in with the provider you already run (Authentik, Keycloak, Pocket ID, Google, …).
 
 <p>
   <img src="docs/src/assets/screenshots/review-desktop-hero.png" alt="Review: the emails Waypoint couldn’t turn into bookings, grouped by what you can do with each" width="75%">
@@ -35,10 +35,11 @@ A self-hosted travel app for a household. Waypoint shows each person the trips t
 ```bash
 git clone https://github.com/AnthonyPluth/Waypoint.git
 cd Waypoint
+cp .env.example .env     # then set POSTGRES_PASSWORD in it (letters and digits)
 docker compose up -d
 ```
 
-Open `http://localhost:8765`. No account, `.env` file or API key is needed to start: add people and bookings by hand, and connect Gmail, AI or live flight status later if you want them. Brand logos are bundled; maps need a MapKit key. The database and its encryption key live in `./data`; keep that folder.
+Open `http://localhost:8765`. No account or API key is needed to start, only the database password in `.env`: add people and bookings by hand, and connect Gmail, AI or live flight status later if you want them. Brand logos are bundled; maps need a MapKit key. Your data is in the `postgres` volume (`docker compose down -v` deletes it) and the encryption key stays in `./data`; keep both.
 
 The image is `ghcr.io/anthonypluth/waypoint` (Intel/AMD and ARM), tagged `latest` and by version (`2`, `2.131`, `2.131.5`). Every push to `main` that passes the tests becomes a release; update with `docker compose pull && docker compose up -d`.
 

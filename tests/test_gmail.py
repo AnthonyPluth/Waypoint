@@ -459,7 +459,7 @@ class NothingLeaksTests(GoogleCase):
         self.assertNotIn("CANARY", json.dumps(self.mailboxes()))
 
     def path_to_database(self) -> str:
-        return os.path.join(os.environ["WAYPOINT_DATA"], "waypoint.db")
+        return os.path.join(os.environ["WAYPOINT_DATA"], "waypoint-test")
 
 
 class RedirectTests(GoogleCase):

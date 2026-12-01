@@ -231,7 +231,7 @@ class LogoBrandTests(DbCase):
 
 class RouteTests(ServerCase):
     def setUp(self):
-        self.database = os.path.join(os.environ["WAYPOINT_DATA"], "waypoint.db")
+        self.database = os.path.join(os.environ["WAYPOINT_DATA"], "waypoint-test")
         _, self.guest = self.req("POST", "/api/people", {"display_name": "Joan O’Hare"})
 
     def save(self, **kw):

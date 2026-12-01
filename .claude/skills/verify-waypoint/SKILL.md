@@ -11,7 +11,7 @@ Use it while you work, to see what you changed. `make verify` is still the batch
 
 ## The loop
 
-1. **Launch.** `tools/control doctor --text`, then `tools/control start`. It refuses a busy machine (`--anyway` overrides) and leaves a running make verify alone. Rebuild first (`cd frontend && npm run build`) after a change under `frontend/src`, or you see the old app; a session started before the build keeps serving the old files until `reset`.
+1. **Launch.** The session needs a Postgres to make its demo databases in: run `make db-up` once (a throwaway one, in memory) and `export` the `DATABASE_URL` it prints, or point `DATABASE_URL` at a Postgres kept for throwaway work (not one that also holds a real Waypoint database: its user and password reach the demo server). `make verify` starts its own. Then `tools/control doctor --text` (its `postgres` line says if it can't be reached), then `tools/control start`. It refuses a busy machine (`--anyway` overrides) and leaves a running make verify alone. Rebuild first (`cd frontend && npm run build`) after a change under `frontend/src`, or you see the old app; a session started before the build keeps serving the old files until `reset`.
 2. **Drive.** `goto <route>`, `snapshot --text` (the roles and names to target), `click link Trips`, `type textbox Search london`, `press Escape`, `viewport desktop`, `flow <name>`.
 3. **Prove.** `screenshot` at `viewport phone` and at `viewport desktop`, then open each image and look at it. Read `console` and `network`: make verify fails a page on a console error or a 5xx, so treat them as failures too.
 4. **Clean up.** `tools/control stop`. After a crash: `tools/control cleanup`.
@@ -24,7 +24,7 @@ Use it while you work, to see what you changed. `make verify` is still the batch
 
 ## Safety
 
-- Demo data only, on the session's own loopback server, with none of your real settings (no `DATABASE_URL`, sign-in or secret key reaches it) and no way out to the internet: the browser blocks every request to an address other than the session's server before it is sent, and the server gets only a short list of environment variables (no provider credentials). It refuses other URLs and never touches a real instance.
+- Demo data only, on the session's own loopback server, on a database of its own on that Postgres (named `waypoint_verify_*`, dropped when the session stops) with none of your real settings (your `DATABASE_URL` is used to make and drop that database, and its user and password reach the server, only with another database name; sign-in and the secret key never do) and no way out to the internet: the browser blocks every request to an address other than the session's server before it is sent, and the server gets only a short list of environment variables (no provider credentials). It refuses other URLs and never touches a real instance.
 - The repository is public: put no real data (names, confirmation codes, loyalty numbers) in commands, flows, screenshots or PR text.
 - What it reports is scrubbed: requests as paths with ids as `:id` and never a query string, calendar feed addresses as `/feed/…`, console text without amounts, email addresses or long tokens.
 - Everything it writes is under `artifacts/control/`, ignored by git. Never commit it, and never copy an image into `docs/src/assets/screenshots/` by hand.

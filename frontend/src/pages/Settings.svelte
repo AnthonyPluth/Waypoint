@@ -135,7 +135,7 @@
     <h2 id="about-title" class="eyebrow px-1">Advanced: for whoever runs Waypoint</h2>
     <dl class="rows">
       <div class="row"><dt class="text-muted-foreground">Version</dt><dd class="code normal-case">{s?.version}</dd></div>
-      <div class="row"><dt class="text-muted-foreground">Database</dt><dd class="font-medium">{s?.database === "postgres" ? "Postgres" : "SQLite"}</dd></div>
+      <div class="row"><dt class="text-muted-foreground">Database</dt><dd class="font-medium">Postgres</dd></div>
       {#if flights}
         <div class="row" data-testid="flight-status-usage">
           <dt class="text-muted-foreground">Flight status</dt>
