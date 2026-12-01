@@ -25,7 +25,7 @@ def _admin(admin_url: str) -> psycopg.Connection:
 def unreachable(admin_url: str) -> str | None:
     try:
         with _admin(admin_url) as conn:
-            conn.execute("SELECT 1")
+            conn.execute(sql.SQL("SELECT 1"))
     except psycopg.Error as e:
         return str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
     return None
