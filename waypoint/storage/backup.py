@@ -15,8 +15,7 @@ from alembic import command
 from alembic.script import ScriptDirectory
 from alembic.util import CommandError
 from sqlalchemy import Connection as SAConnection
-from sqlalchemy import Column, MetaData, column, create_engine, delete, false, func, insert, inspect, select, table
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import Column, MetaData, column, delete, false, func, insert, inspect, select, table
 from sqlalchemy.schema import CreateColumn
 
 from . import db, schema, secretbox
@@ -86,7 +85,7 @@ def export(conn) -> dict:
     have = set(inspect(conn.sa).get_table_names())
     out: dict[str, Any] = {"format": FORMAT, "version": VERSION, "revision": revision(conn.sa),
                            "created": datetime.now().isoformat(timespec="seconds"),
-                           "source": "postgres" if conn.postgres else "sqlite", "tables": {}}
+                           "source": "postgres", "tables": {}}
     for t in tables():
         if t not in have:
             continue
@@ -241,14 +240,6 @@ Rows = dict[str, tuple[list[str], list[list]]]
 
 @contextmanager
 def _scratch(conn) -> Iterator[SAConnection]:
-    if not conn.postgres:
-        eng = create_engine("sqlite://", poolclass=StaticPool)
-        try:
-            with eng.connect() as sc, sc.begin():
-                yield sc
-        finally:
-            eng.dispose()
-        return
     with conn.sa.engine.connect() as sc:
         trans = sc.begin()
         try:
@@ -292,14 +283,12 @@ def _upgraded(conn, data: dict) -> Rows:
             keep = [payload["columns"].index(c) for c in cols]
             given[t.name] = (cols, _convert(t.name, cols, [[r[i] for i in keep] for r in payload["rows"]], secretbox.encrypt))
         _prune(given, then)
-        if sc.dialect.name == "postgresql":
-            sc.exec_driver_sql("SET CONSTRAINTS ALL DEFERRED")
+        sc.exec_driver_sql("SET CONSTRAINTS ALL DEFERRED")
         for t in order:
             cols, rows = given.get(t.name, ([], []))
             if rows and cols:
                 sc.execute(insert(table(t.name, *(column(c) for c in cols))), [dict(zip(cols, r, strict=True)) for r in rows])
-        if sc.dialect.name == "postgresql":
-            sc.exec_driver_sql("SET CONSTRAINTS ALL IMMEDIATE")
+        sc.exec_driver_sql("SET CONSTRAINTS ALL IMMEDIATE")
         _migrate(sc, "head")
         insp = inspect(sc)
         out: Rows = {}
@@ -358,7 +347,7 @@ def restore(conn, data: dict) -> dict:
         conn.execute(delete(schema.metadata.tables[t]))
     for t in ASSISTANT_TABLES:
         conn.execute(delete(schema.metadata.tables[t]))
-    conn.sa.exec_driver_sql("SET CONSTRAINTS ALL DEFERRED" if conn.postgres else "PRAGMA defer_foreign_keys = ON")
+    conn.sa.exec_driver_sql("SET CONSTRAINTS ALL DEFERRED")
     out = {}
     for t in tables():
         if t not in rows:
@@ -371,10 +360,9 @@ def restore(conn, data: dict) -> dict:
         if restored and cols:
             conn.execute(insert(_table(t, cols)), [dict(zip(cols, r, strict=True)) for r in restored])
         out[t] = len(restored)
-    if conn.postgres:
-        for t in sorted(schema.AUTO_ID):
-            last = select(func.max(schema.metadata.tables[t].c.id)).scalar_subquery()
-            conn.execute(select(func.setval(func.pg_get_serial_sequence(t, "id"), func.coalesce(last, 0) + 1, false())))
+    for t in sorted(schema.AUTO_ID):
+        last = select(func.max(schema.metadata.tables[t].c.id)).scalar_subquery()
+        conn.execute(select(func.setval(func.pg_get_serial_sequence(t, "id"), func.coalesce(last, 0) + 1, false())))
     return out
 
 

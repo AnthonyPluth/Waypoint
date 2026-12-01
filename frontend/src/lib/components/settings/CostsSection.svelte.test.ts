@@ -10,7 +10,7 @@ import { api } from "$lib/api";
 import { app } from "$lib/app.svelte";
 import CostsSection from "./CostsSection.svelte";
 
-const state = (show_costs: boolean) => ({ version: "dev", database: "sqlite", user: null, last_backup: null, review_count: 0, person_id: null, ai: false, show_costs }) as const;
+const state = (show_costs: boolean) => ({ version: "dev", database: "postgres", user: null, last_backup: null, review_count: 0, person_id: null, ai: false, show_costs }) as const;
 
 beforeEach(() => {
   vi.mocked(api).mockReset();

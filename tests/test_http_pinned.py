@@ -127,7 +127,7 @@ class Pinned(unittest.TestCase):
             raw = backup.dump(conn)
         code, heads, data = self.api("POST", "/api/backup/inspect", raw)
         reply = json.loads(data)
-        self.assertEqual((code, reply["database"]), (200, "postgres" if db.using_postgres() else "sqlite"))
+        self.assertEqual((code, reply["database"]), (200, "postgres"))
         self.assertIn("current", reply)
         self.assertEqual(heads, json_answer(len(data)))
         with mock.patch.object(backup, "restore_all", side_effect=backup.Busy("Something else is saving right now.")):

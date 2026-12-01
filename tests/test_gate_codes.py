@@ -211,7 +211,6 @@ class ConfirmationTests(Kept):
         self.read(lambda conn: conn.execute(Mailbox.__table__.delete().where(Mailbox.id == self.mailbox)))
         self.assertEqual(self.state(), ("choose", "2026-10-19"))
 
-    @unittest.skipUnless(db.using_postgres(), "Postgres only: SQLite serializes writers itself")
     def test_an_older_opener_never_overwrites_a_newer_one_that_inserted_first(self):
         images = [{"type": "image/png", "data": QR}, {"type": "image/png", "data": OTHER_QR}]
         with no_leaks(self, *CANARIES, database=self.path):
@@ -1126,7 +1125,6 @@ class ReviewPathTests(ScanAiCase, Kept):
         done = self.read(lambda conn: review.dismiss(conn, "u-jane", item, (self.jane, [self.segment])))
         self.assertEqual((done.segments, done.parking), ((self.segment,), 2))
 
-    @unittest.skipUnless(db.using_postgres(), "Postgres only: SQLite serializes writers itself")
     def test_two_requests_for_the_same_item_are_resolved_one_after_the_other(self):
         other = self.park({**PARKING, "confirmation": "PK30418"})
         item = self.fresh()
@@ -1146,7 +1144,6 @@ class ReviewPathTests(ScanAiCase, Kept):
         self.assertEqual((first.segments, outcome), ((self.segment,), [None]))
         self.assertEqual(self.read(lambda conn: stored_mail.message_ids(conn, [other])), {})
 
-    @unittest.skipUnless(db.using_postgres(), "Postgres only: SQLite serializes writers itself")
     def test_filing_a_suggestion_waits_for_the_items_lock_before_touching_the_booking(self):
         with no_leaks(self, *CANARIES, database=self.path):
             item = self.fresh()
@@ -1187,7 +1184,6 @@ class ReviewPathTests(ScanAiCase, Kept):
         ids = {r["message_id"]: int(r["id"]) for r in self.read(lambda conn: conn.execute(select(ReviewItem.id, ReviewItem.message_id)).fetchall())}
         return ids["m-old"], ids["m-new"], base64.b64encode(newer).decode(), base64.b64encode(newer_too).decode()
 
-    @unittest.skipUnless(db.using_postgres(), "Postgres only: SQLite serializes writers itself")
     def test_two_review_items_resolved_at_once_leave_the_newer_message_as_the_opener_and_send_only_its_pictures(self):
         old_item, new_item, newer, newer_too = self.two_items()
         old_done: list = []

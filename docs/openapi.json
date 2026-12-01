@@ -5139,10 +5139,7 @@
             }
           },
           "database": {
-            "enum": [
-              "sqlite",
-              "postgres"
-            ]
+            "const": "postgres"
           }
         },
         "required": [
@@ -9079,10 +9076,7 @@
             "type": "string"
           },
           "database": {
-            "enum": [
-              "sqlite",
-              "postgres"
-            ]
+            "const": "postgres"
           },
           "user": {
             "anyOf": [

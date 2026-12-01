@@ -27,7 +27,7 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
   else if (airport) result = data.airports[airport[1]];
   else {
     const replies: Record<string,unknown> = {
-      "/api/state":{version:"Static demo",database:"sqlite",user:{name:"Jane Doe",email:"jane.doe@example.com",local:true},last_backup:null,review_count:data.review.items.length + data.review.matches.length + data.review.who.length,person_id:1,ai:false,show_costs:true},
+      "/api/state":{version:"Static demo",database:"postgres",user:{name:"Jane Doe",email:"jane.doe@example.com",local:true},last_backup:null,review_count:data.review.items.length + data.review.matches.length + data.review.who.length,person_id:1,ai:false,show_costs:true},
       "/api/trips":{trips:data.trips},
       "/api/people":{people:data.people},
       "/api/people/claim-suggestions":{guests:[]},

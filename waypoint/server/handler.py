@@ -615,6 +615,7 @@ class Server(ThreadingHTTPServer):
 
 
 def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
+    db.require_config()
     problems = secretbox.check_config()
     if problems:
         raise SystemExit("\n".join(problems))

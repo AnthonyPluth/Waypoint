@@ -30,6 +30,7 @@ if __name__ == "__main__":
     else:
         from datetime import date
         from waypoint.storage import backup, db
+        db.require_config()
         db.init()
         if a.command == "demo":
             from waypoint.domain import demo

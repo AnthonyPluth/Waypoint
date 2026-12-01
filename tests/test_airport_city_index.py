@@ -32,23 +32,8 @@ class AirportCityIndexTests(DbCase):
         return seen
 
     def test_the_database_has_the_expression_index(self):
-        sql = ("SELECT indexname FROM pg_indexes WHERE tablename = 'airports' AND schemaname = current_schema()" if db.using_postgres()
-               else "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'airports'")
+        sql = "SELECT indexname FROM pg_indexes WHERE tablename = 'airports' AND schemaname = current_schema()"
         self.assertIn(INDEX, {r[0] for r in self.c.sa.exec_driver_sql(sql)})
-
-    def test_every_lookup_of_airports_by_lowercased_city_uses_the_index_on_sqlite(self):
-        queries = self.captured(lambda: (
-            stats.countries_of(self.c, CITIES),
-            stats.points_of(self.c, {"london": "GB", "paris": "FR"}),
-            regions._city(self.c, "Paris"),
-            airports.zone_for_place(self.c, "London", "GB"),
-            airports.zone_for_place(self.c, "London", None)))
-        self.assertGreaterEqual(len(queries), 5)
-        for statement, parameters in queries if not db.using_postgres() else ():
-            with self.subTest(statement=" ".join(statement.split())[:90]):
-                plan = " ".join(str(r[3]) for r in self.c.sa.exec_driver_sql("EXPLAIN QUERY PLAN " + statement, parameters).fetchall())
-                self.assertIn(INDEX, plan)
-                self.assertNotIn("SCAN airports", plan)
 
     def test_countries_of_is_what_scanning_every_airport_in_python_gives_for_every_city_in_the_data(self):
         by_city: dict[str, Counter] = defaultdict(Counter)

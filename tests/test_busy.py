@@ -1,6 +1,3 @@
-import os
-import sqlite3
-import tempfile
 import unittest
 
 import psycopg.errors
@@ -14,47 +11,13 @@ def wrapped(orig: BaseException) -> OperationalError:
     return OperationalError("UPDATE account SET balance=?", {}, orig)
 
 
-def write_lock(dbapi_conn) -> None:
-    dbapi_conn.execute("BEGIN IMMEDIATE")
-
-
 class BusyTests(unittest.TestCase):
-    def test_sqlite_locked_is_busy(self):
-        for text in ("database is locked", "database table is locked", "database table is locked: account"):
-            with self.subTest(text=text):
-                self.assertTrue(db.is_busy(wrapped(sqlite3.OperationalError(text))))
-                self.assertTrue(db.is_busy(sqlite3.OperationalError(text)))
-
-    def test_sqlite_by_its_error_name(self):
-        e = sqlite3.OperationalError("something else")
-        e.sqlite_errorname = "SQLITE_BUSY_SNAPSHOT"
-        self.assertTrue(db.is_busy(wrapped(e)))
-
-    def test_a_real_sqlite_lock(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "x.db")
-            a, b = sqlite3.connect(path, timeout=0), sqlite3.connect(path, timeout=0)
-            try:
-                write_lock(a)
-                with self.assertRaises(sqlite3.OperationalError) as caught:
-                    write_lock(b)
-                self.assertTrue(db.is_busy(caught.exception))
-            finally:
-                a.close()
-                b.close()
-
-    def test_other_sqlite_errors_are_not(self):
-        for text in ("no such table: account", "disk I/O error", "the database is locked up tight"):
-            with self.subTest(text=text):
-                self.assertFalse(db.is_busy(wrapped(sqlite3.OperationalError(text))))
-
     def test_postgres_lock_timeout_deadlock_and_serialization_failure(self):
         for cls in (psycopg.errors.LockNotAvailable, psycopg.errors.DeadlockDetected, psycopg.errors.SerializationFailure):
             with self.subTest(error=cls.__name__):
                 self.assertTrue(db.is_busy(wrapped(cls("could not obtain lock"))))
                 self.assertTrue(db.is_busy(cls("x")))
 
-    @unittest.skipUnless(db.using_postgres(), "needs Postgres (DATABASE_URL)")
     def test_a_real_postgres_lock_timeout(self):
         key = 0x7E57B05
         with db.engine().connect() as a, db.engine().connect() as b:
@@ -71,6 +34,10 @@ class BusyTests(unittest.TestCase):
             with self.subTest(error=type(e).__name__):
                 self.assertFalse(db.is_busy(wrapped(e)))
         self.assertFalse(db.is_busy(IntegrityError("INSERT", {}, psycopg.errors.UniqueViolation("dup"))))
+
+    def test_a_sqlite_error_is_not(self):
+        import sqlite3
+        self.assertFalse(db.is_busy(wrapped(sqlite3.OperationalError("database is locked"))))
 
     def test_anything_else_is_not(self):
         self.assertFalse(db.is_busy(ValueError("database is locked")))

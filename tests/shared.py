@@ -1,4 +1,3 @@
-import contextlib
 import json
 import os
 import sys
@@ -118,8 +117,6 @@ POOL = SchemaPool()
 
 def drop_schema(path) -> None:
     from waypoint.storage import db
-    if not db.using_postgres():
-        return
     from psycopg import sql
     name = db.schema_for(path)
     with phase("teardown"), POOL.connect() as conn:
@@ -127,50 +124,15 @@ def drop_schema(path) -> None:
 
 
 def release_database(path) -> None:
-    from waypoint.storage import db
-    if db.using_postgres():
-        with phase("teardown"):
-            POOL.release(path)
-
-
-_TEMPLATE: list[str] = []
-
-
-def _sqlite_template() -> str:
-    import atexit
-    import shutil
-    import sqlite3
-    from waypoint.storage import db
-    if not _TEMPLATE:
-        folder = tempfile.mkdtemp(prefix="waypoint-template-")
-        atexit.register(shutil.rmtree, folder, True)
-        made = os.path.join(folder, "made.db")
-        db.init(made)
-        path = os.path.join(folder, "template.db")
-        with contextlib.closing(sqlite3.connect(made)) as source, contextlib.closing(sqlite3.connect(path)) as copy:
-            source.backup(copy)
-        _TEMPLATE.append(path)
-    return _TEMPLATE[0]
-
-
-def init_sqlite(path) -> None:
-    import shutil
-    from waypoint.storage import db
-    template = _sqlite_template()
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    shutil.copyfile(template, path)
-    db.private_files(path)
+    with phase("teardown"):
+        POOL.release(path)
 
 
 def add_database(case, path) -> str:
-    from waypoint.storage import db
     later = case.addClassCleanup if isinstance(case, type) else case.addCleanup
     with phase("schema"):
-        if db.using_postgres():
-            POOL.acquire(path)
-            later(release_database, path)
-        else:
-            init_sqlite(path)
+        POOL.acquire(path)
+        later(release_database, path)
     return path
 
 

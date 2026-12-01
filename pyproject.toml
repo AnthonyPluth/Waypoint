@@ -5,9 +5,9 @@ description = "Self-hosted household travel: flights, hotels and rental cars fro
 readme = "README.md"
 requires-python = ">=3.14,<4.0"
 dependencies = [
-    "sqlalchemy (>=2.1.9,<3.0)",           # database engine for SQLite and Postgres
+    "sqlalchemy (>=2.1.9,<3.0)",           # database engine for Postgres
     "alembic (>=1.20.1,<2.0)",             # schema migrations
-    "psycopg[binary] (>=3.3.9,<4.0)",      # Postgres driver (only used when DATABASE_URL is set)
+    "psycopg[binary] (>=3.3.9,<4.0)",      # Postgres driver (the database driver)
     "pyjwt[crypto] (>=2.15.1,<3.0)",        # verifying sign-in (OIDC) ID tokens
     "pywebpush (>=2.0,<3.0)",            # push notifications (VAPID + encrypted payloads)
     "python-dateutil (>=2.9,<3.0)",      # month arithmetic (waypoint/dates.py)
@@ -143,7 +143,7 @@ forbidden_modules = ["waypoint.domain", "waypoint.providers", "waypoint.server"]
 id = "database-through-storage"
 name = "Only waypoint.storage talks to the database drivers and Alembic"
 type = "protected"
-protected_modules = ["sqlite3", "psycopg", "alembic"]
+protected_modules = ["psycopg", "alembic"]
 allowed_importers = ["waypoint.storage"]
 broken_contract_guidance = "Reach the database through waypoint.storage.db (db.session(), db.connect())."
 

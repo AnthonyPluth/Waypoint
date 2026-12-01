@@ -18,7 +18,7 @@ def api_state(conn, _q, _b) -> State:
     user = getattr(_current, "user", None)
     return {
         "version": os.environ.get("WAYPOINT_VERSION") or "dev",
-        "database": "postgres" if db.using_postgres() else "sqlite",
+        "database": "postgres",
         "user": user,
         "last_backup": with_offset(db.get_setting(conn, sk.LAST_BACKUP)),
         "review_count": review.count(conn, owner()) + trips.unmatched_count(conn, viewer(conn)),

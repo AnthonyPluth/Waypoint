@@ -1864,7 +1864,6 @@ class HomeChangeTests(GrantCase):
         self.assertEqual(order[:first_grant], [("trip", dated), ("trip", booked)])
         self.assertEqual(self.grant(self.jid, booked), ("only_me", None, "u-jane"))
 
-    @unittest.skipUnless(db.using_postgres(), "Postgres only: SQLite serializes writers itself")
     def test_a_home_change_and_a_merge_locking_the_same_two_trips_do_not_deadlock(self):
         dated = trips.create_trip(self.c, self.jane, {"name": "Dated", "people": [self.jid], "start_date": "2026-06-07", "end_date": "2026-06-07"})["id"]
         booked = trips.create_trip(self.c, self.jane, {"name": "Booked", "people": [self.jid]})["id"]
@@ -1917,7 +1916,6 @@ class HomeChangeTests(GrantCase):
         self.assertLess(order.index("trip"), order.index("grant"))
         self.assertIsNone(self.grant(self.joan, self.a))
 
-    @unittest.skipUnless(db.using_postgres(), "Postgres only: SQLite serializes writers itself")
     def test_a_grant_made_while_home_is_being_saved_waits_for_it_and_is_refused_on_the_old_token(self):
         token = photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"]
         self.c.commit()

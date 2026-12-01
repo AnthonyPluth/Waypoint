@@ -36,12 +36,8 @@ def replay(path):
 
 @contextlib.contextmanager
 def migrating(path):
-    with db.engine(path).connect() as c:
-        if c.dialect.name == "sqlite":
-            c.exec_driver_sql("PRAGMA foreign_keys=OFF")
-            c.commit()
-        with c.begin():
-            yield c
+    with db.engine(path).connect() as c, c.begin():
+        yield c
 
 
 def shape(path):
@@ -560,10 +556,9 @@ class MigrationTests(unittest.TestCase):
         from alembic import command
 
         def airport_indexes():
-            sql = ("SELECT indexname FROM pg_indexes WHERE tablename = 'airports' AND schemaname = current_schema()" if db.using_postgres()
-                   else "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'airports'")
+            sql = "SELECT indexname FROM pg_indexes WHERE tablename = 'airports' AND schemaname = current_schema()"
             with db.engine(self.path).connect() as c:
-                return {r[0] for r in c.exec_driver_sql(sql) if not r[0].startswith(("sqlite_autoindex", "airports_pkey"))}
+                return {r[0] for r in c.exec_driver_sql(sql) if not r[0].startswith("airports_pkey")}
         with db.engine(self.path).begin() as c:
             command.upgrade(db.alembic_config(c), "0049")
         self.assertEqual(airport_indexes(), set())
@@ -681,7 +676,6 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(drift(path), [])
 
-    @unittest.skipUnless(db.using_postgres(), "Postgres only: the lock is Postgres's")
     def test_a_tests_own_schema_migrates_without_waiting_for_another(self):
         import threading
         held, free = database_path(self, "held.db"), database_path(self, "free.db")

@@ -8,7 +8,6 @@ from tests import shared
 from waypoint.storage import db, schema
 
 
-@unittest.skipUnless(db.using_postgres(), "Postgres only: the SQLite tests each get a file of their own")
 class PooledSchemaTests(unittest.TestCase):
 
     def lease(self, path):

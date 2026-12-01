@@ -20,7 +20,7 @@ class SignedIn(TypedDict):
 
 class State(TypedDict):
     version: str
-    database: Literal["sqlite", "postgres"]
+    database: Literal["postgres"]
     user: SignedIn | None
     last_backup: str | None
     review_count: int
@@ -43,7 +43,7 @@ class BackupContents(TypedDict):
     source: str | None
     counts: dict[str, int]
     current: dict[str, int]
-    database: Literal["sqlite", "postgres"]
+    database: Literal["postgres"]
 
 
 class Restored(TypedDict):
