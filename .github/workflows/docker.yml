@@ -141,11 +141,11 @@ jobs:
         run: |
           if [ "$TIMINGS" = true ]; then
             export TIMINGS_DIR="$RUNNER_TEMP/timings"
-            poetry run unittest-parallel -t . -s tests -j "$TEST_JOBS" --result tests.timing_result.TimingResult || status=$?
+            poetry run unittest-parallel -t . -s tests --level class -j "$TEST_JOBS" --result tests.timing_result.TimingResult || status=$?
             tools/fleet test-timings "$TIMINGS_DIR" | tee -a "$GITHUB_STEP_SUMMARY"
             exit "${status:-0}"
           fi
-          poetry run unittest-parallel -t . -s tests -j "$TEST_JOBS"
+          poetry run unittest-parallel -t . -s tests --level class -j "$TEST_JOBS"
       - name: Stop Postgres (postgres)
         if: matrix.database == 'postgres' && always()
         run: docker rm -f waypoint-test-pg
@@ -159,7 +159,7 @@ jobs:
           PYTHONPATH: .            # so unittest-parallel finds tests/junit_result.py
           TMPDIR: /dev/shm         # the tests' scratch folders and SQLite files live in RAM
         run: |
-          poetry run unittest-parallel -t . -s tests -j 4 --coverage --coverage-rcfile pyproject.toml --result tests.junit_result.JUnitResult
+          poetry run unittest-parallel -t . -s tests --level class -j 4 --coverage --coverage-rcfile pyproject.toml --result tests.junit_result.JUnitResult
           poetry run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
           poetry run coverage xml -q -o coverage.xml
       - name: Upload coverage to Codecov

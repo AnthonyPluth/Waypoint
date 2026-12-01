@@ -15,7 +15,7 @@ poetry run python run.py                               # run Waypoint at http://
 poetry run python -m unittest discover tests           # the test suite (SQLite)
 DATABASE_URL=postgresql://... poetry run python -m unittest discover tests   # the same tests against Postgres
 poetry run coverage run -m unittest discover tests && poetry run coverage report   # how much they cover
-poetry run unittest-parallel -t . -s tests -j 4        # the suite across 4 processes, as CI runs it on SQLite: about 3x faster (`make test-parallel`)
+poetry run unittest-parallel -t . -s tests --level class -j 4        # the suite across 4 processes, as CI runs it on SQLite: about 3x faster (`make test-parallel`)
 poetry run mypy                                        # type-check the Python (settings in pyproject.toml)
 poetry add <package>                                   # add a dependency (updates pyproject.toml and poetry.lock)
 ```

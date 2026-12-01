@@ -13,7 +13,7 @@ FLEET ?= tools/fleet
 RUFF ?= poetry run ruff
 MYPY ?= poetry run mypy
 LINT_IMPORTS ?= poetry run lint-imports
-UNITTEST_PARALLEL_BASE ?= poetry run unittest-parallel -t . -s tests
+UNITTEST_PARALLEL_BASE ?= poetry run unittest-parallel -t . -s tests --level class
 UNITTEST_PARALLEL ?= $(UNITTEST_PARALLEL_BASE) -j 4
 # The Postgres run uses as many processes as the machine has CPUs, between 4 and 16 (tools/test_jobs.sh); a throwaway Postgres
 # for it needs max_connections of at least 30 per process plus 100 (docs/src/content/docs/contributing/development.md).
