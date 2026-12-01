@@ -200,10 +200,13 @@ jobs:
         run: docker build -t waypoint-smoke .
       - name: Refuses to start without Postgres
         run: |
-          if out="$(docker run --rm -e WAYPOINT_ALLOW_NO_AUTH=1 waypoint-smoke 2>&1)"; then
-            echo "$out"; echo "the image started without DATABASE_URL"; exit 1
-          fi
+          status=0
+          out="$(timeout 60 docker run --rm --name waypoint-smoke-nodb -e WAYPOINT_ALLOW_NO_AUTH=1 waypoint-smoke 2>&1)" || status=$?
           echo "$out"
+          if [ "$status" -eq 0 ] || [ "$status" -eq 124 ]; then
+            docker rm -f waypoint-smoke-nodb > /dev/null 2>&1 || true
+            echo "::error::the image started without DATABASE_URL instead of refusing"; exit 1
+          fi
           grep -q "no longer supports SQLite" <<< "$out"
       - name: Starts and answers with Postgres
         run: |

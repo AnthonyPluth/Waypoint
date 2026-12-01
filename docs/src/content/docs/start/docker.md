@@ -63,6 +63,10 @@ A backup made before Waypoint’s migration history was squashed can’t be rest
 
 Waypoint requires Postgres (16 or newer is what it is tested on) and starts only when `DATABASE_URL` points at one; without it, it stops at start-up and says so. The Compose file’s `db` service is that Postgres, with a volume (`postgres`) and a health check, and Waypoint waits for it. To use a Postgres you already run instead, create an empty UTF-8 database and a user that owns it, set `DATABASE_URL` in `.env` (for example `postgresql://waypoint:password@db-host:5432/waypoint`), and delete the `db` service and the `depends_on` from `docker-compose.yml`. Waypoint creates its tables on first start and applies schema migrations when a new version starts.
 
+### Coming from the earlier optional Postgres
+
+If you turned on the `db` service an earlier Compose file had commented out, your Postgres data is in `./postgres`, not in the new `postgres` volume. Before starting the new version, change the `db` service's volume line to `./postgres:/var/lib/postgresql/data` and delete the `postgres:` entry under `volumes:`, or the new version starts on an empty database while your data stays untouched in `./postgres`.
+
 ### Coming from a SQLite install
 
 Earlier versions kept their data in a SQLite file, `waypoint.db` in `./data`. This version doesn’t read it, doesn’t move it to Postgres by itself and doesn’t touch it: started with only that file and no `DATABASE_URL`, it stops with a message saying Postgres is now required. To keep your data:
