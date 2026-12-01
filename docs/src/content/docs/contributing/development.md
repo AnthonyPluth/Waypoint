@@ -29,6 +29,7 @@ docker stop waypoint-test-pg
 ```
 
 - `make test-pg` checks that `DATABASE_URL` is set, then runs the suite against that Postgres with one test process per CPU: at least 4, at most 16 (`tools/test_jobs.sh`; `PG_JOBS=8 make test-pg` sets it).
+- CI runs the Postgres tests as two shards by test module name. To run one shard as CI does, run `DATABASE_URL=… poetry run unittest-parallel -t . -s tests -p 'test_[a-m]*.py' --level class` (or `-p 'test_[!a-m]*.py'` for the other).
 - `max_connections` needs 30 for each process plus 100, so 300 serves the cap of 16.
 - The database must be UTF-8. A cluster you make yourself needs `initdb -E UTF8 --locale=C.UTF-8`; the `postgres` Docker image already is.
 - A test that needs a database of its own (`own_database` in `tests/shared.py`) borrows one of a few schemas each test process keeps. They are built once from the schema and emptied when the test is done (`TRUNCATE`, with the airport and airline reference rows restored). A schema a test still holds a connection to is freed by ending that connection.
