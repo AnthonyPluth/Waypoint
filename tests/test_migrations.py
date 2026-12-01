@@ -707,6 +707,34 @@ class MigrationTests(unittest.TestCase):
             conn.execute(insert(Setting).values(key="n", value=5))
             self.assertEqual(db.get_setting(conn, "n"), "5")
 
+    def test_0052_adds_the_baggage_belt_and_check_in_desk_and_the_flight_alerts_and_downgrading_drops_them_keeping_the_statuses(self):
+        from alembic import command
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "0051")
+        self.assertNotIn("flight_alerts", shape(self.path))
+        with db.engine(self.path).begin() as c:
+            c.execute(insert(schema.flight_status).values(flight_number="EX101", date="2026-11-20", state="landed", arr_gate="A12", fetched_at=1.0))
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+        columns = [col[0] for col in shape(self.path)["flight_status"]["columns"]]
+        self.assertIn("arr_baggage", columns)
+        self.assertIn("dep_check_in", columns)
+        self.assertEqual([col[0] for col in shape(self.path)["flight_alerts"]["columns"]],
+                         ["flight_number", "date", "subscription_id", "subscribed_at", "ended_at", "seen"])
+        with db.engine(self.path).begin() as c:
+            c.execute(insert(schema.flight_status).values(flight_number="EX102", date="2026-11-20", state="landed", arr_baggage="7", fetched_at=2.0))
+            c.execute(insert(schema.flight_alerts).values(flight_number="EX101", date="2026-11-20", subscription_id="id-1"))
+        with self.assertRaises(sa.exc.IntegrityError), db.engine(self.path).begin() as c:
+            c.execute(insert(schema.flight_alerts).values(flight_number="EX101", date="2026-11-20"))
+        with db.engine(self.path).begin() as c:
+            command.downgrade(db.alembic_config(c), "0051")
+        self.assertNotIn("flight_alerts", shape(self.path))
+        self.assertNotIn("arr_baggage", [col[0] for col in shape(self.path)["flight_status"]["columns"]])
+        self.assertEqual(len(rows_of(self.path, "flight_status")), 2)
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+
 
 if __name__ == "__main__":
     unittest.main()

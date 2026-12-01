@@ -5602,6 +5602,18 @@
               "null"
             ]
           },
+          "arr_baggage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dep_check_in": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "delay_minutes": {
             "type": [
               "integer",
@@ -5629,6 +5641,8 @@
           "arr_zone",
           "arr_terminal",
           "arr_gate",
+          "arr_baggage",
+          "dep_check_in",
           "delay_minutes",
           "fetched_at"
         ],

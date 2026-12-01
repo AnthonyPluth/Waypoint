@@ -324,6 +324,8 @@ export interface FlightStatus {
   arr_zone: string;
   arr_terminal: string | null;
   arr_gate: string | null;
+  arr_baggage: string | null;
+  dep_check_in: string | null;
   delay_minutes: number | null;
   fetched_at: string;
 }

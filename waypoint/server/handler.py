@@ -18,7 +18,7 @@ from typing import Any
 from ..domain import demo, maps
 from ..storage import db, secretbox
 from .. import monitoring, oidc
-from . import feed, jobs, mcp_access, mcp_http, mcp_oauth, mcp_server, oauth_http, routes, static
+from . import feed, flight_hook, jobs, mcp_access, mcp_http, mcp_oauth, mcp_server, oauth_http, routes, static
 from .common import NOT_READ, ApiError, BadJson, Response, _current, header_value, host_allowed, server_error
 
 PUBLIC_FILES = {"/page.css", "/logo.svg", "/logo-180.png", "/fonts/Inter-Variable.woff2", "/fonts/GeistMono-Variable.woff2", "/manifest.webmanifest", "/sw.js",
@@ -104,6 +104,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith(feed.PREFIX):
             path = feed.PREFIX + "…"
+        elif path.startswith(flight_hook.PREFIX):
+            path = flight_hook.PREFIX + "…"
         started = getattr(self, "_started", None)
         ms = f" {int((time.monotonic() - started) * 1000)}ms" if started else ""
         monitoring.log(f"{self.client_address[0]} {getattr(self, 'command', '-')} {path} {code}{ms}")
@@ -402,12 +404,28 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, b"Not found", "text/plain")
         self._respond(found)
 
+    def _flight_hook(self, method: str, path: str) -> None:
+        token = flight_hook.token_of(path)
+        if method != "POST" or token is None or not flight_hook.known(token):
+            self.close_connection = True
+            return self._send(404, b"Not found", "text/plain")
+        try:
+            body = self._read_json(flight_hook.MAX_BODY, {})
+        except BadJson:
+            return self._send(400, b"", "text/plain")
+        if body is NOT_READ:
+            return
+        flight_hook.receive(body)
+        self._send(204, b"", "text/plain")
+
     def _route(self, method: str) -> None:
         url = urllib.parse.urlsplit(self.path)
         if url.path == "/healthz" and method == "GET":
             return self._send(200, b"ok", "text/plain")
         if not self._host_ok():
             return self._send(403, b"Waypoint doesn't recognise this address. Add it to WAYPOINT_ALLOWED_HOSTS.", "text/plain")
+        if url.path.startswith(flight_hook.PREFIX):
+            return self._flight_hook(method, url.path)
         if url.path == "/mcp":
             return self._mcp_rpc(method)
         if url.path.startswith(("/.well-known/", "/oauth/")) and url.path != "/oauth/authorize":
