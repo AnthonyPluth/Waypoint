@@ -576,7 +576,7 @@ describe("flightProgress", () => {
     segment_id: 1, state: "delayed", origin: "JFK", destination: "LHR",
     dep_scheduled: "2026-11-20T19:00", dep_estimated: "2026-11-20T22:45", dep_actual: null, dep_zone: NY, dep_terminal: null, dep_gate: null,
     arr_scheduled: "2026-11-21T07:10", arr_estimated: "2026-11-21T10:55", arr_actual: null, arr_zone: LON, arr_terminal: null, arr_gate: null,
-    delay_minutes: 225, fetched_at: new Date(now - 60_000).toISOString(), ...extra,
+    arr_baggage: null, dep_check_in: null, delay_minutes: 225, fetched_at: new Date(now - 60_000).toISOString(), ...extra,
   });
   const estDep = at("2026-11-20T22:45", NY), estArr = at("2026-11-21T10:55", LON);
   it("keeps the plane at the origin for a delayed flight not yet confirmed as departed, even after the booked times", () => {
@@ -793,7 +793,7 @@ describe("a flight headline by evidence", () => {
     segment_id: 1, state: "delayed", origin: "JFK", destination: "LHR",
     dep_scheduled: "2026-11-20T19:00", dep_estimated: "2026-11-20T19:50", dep_actual: null, dep_zone: NY, dep_terminal: null, dep_gate: null,
     arr_scheduled: "2026-11-21T07:10", arr_estimated: "2026-11-21T08:05", arr_actual: null, arr_zone: LON, arr_terminal: null, arr_gate: null,
-    delay_minutes: 50, fetched_at: new Date(dep - HOUR).toISOString(), ...extra,
+    arr_baggage: null, dep_check_in: null, delay_minutes: 50, fetched_at: new Date(dep - HOUR).toISOString(), ...extra,
   });
   const afterDeparture = dep + HOUR;
 

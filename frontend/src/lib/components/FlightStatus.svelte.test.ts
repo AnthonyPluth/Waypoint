@@ -20,7 +20,7 @@ const status = (extra: Partial<Status> = {}): Status => ({
   dep_scheduled: "2026-11-20T19:00", dep_estimated: "2026-11-20T19:50", dep_actual: null, dep_zone: "America/New_York",
   dep_terminal: "7", dep_gate: "B24",
   arr_scheduled: "2026-11-21T07:10", arr_estimated: "2026-11-21T08:05", arr_actual: null, arr_zone: "Europe/London",
-  arr_terminal: "5", arr_gate: "A10", delay_minutes: 50, fetched_at: "2026-11-20T14:05:00+00:00", ...extra,
+  arr_terminal: "5", arr_gate: "A10", arr_baggage: null, dep_check_in: null, delay_minutes: 50, fetched_at: "2026-11-20T14:05:00+00:00", ...extra,
 });
 const list = (extra: Partial<FlightStatusList> = {}): FlightStatusList =>
   ({ enabled: true, month: "2026-11", used: 12, limit: 400, paused: null, statuses: [status()], ...extra });
@@ -43,6 +43,19 @@ describe("a flight’s live status", () => {
     expect(card).toHaveTextContent("Arrival terminal 5 · gate a10");
     expect(card).toHaveTextContent(/as of \d?\d:\d\d [AP]M/);
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+  });
+
+  it("says which baggage claim once there is one, and not for a cancelled or diverted flight", () => {
+    const { unmount } = render(FlightStatus, { segment: seg });
+    expect(screen.getByTestId("flight-status")).not.toHaveTextContent("Baggage claim");
+    unmount();
+    flightStatus.list = list({ statuses: [status({ state: "landed", arr_actual: "2026-11-21T07:03", arr_baggage: "7" })] });
+    const landed = render(FlightStatus, { segment: seg });
+    expect(screen.getByTestId("flight-status")).toHaveTextContent("Baggage claim 7");
+    landed.unmount();
+    flightStatus.list = list({ statuses: [status({ state: "diverted", arr_baggage: "7" })] });
+    render(FlightStatus, { segment: seg });
+    expect(screen.getByTestId("flight-status")).not.toHaveTextContent("Baggage claim");
   });
 
   it("draws Refresh and Check live status as outlined buttons, like the booking’s other actions", async () => {
