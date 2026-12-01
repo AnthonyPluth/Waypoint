@@ -57,7 +57,7 @@ Python goes through Poetry (Python 3.14).
 - **Skills have two homes.** fleet's skills are under `.claude/skills/fleet-*` and are changed in fleet; the app's own are under `.claude/skills/`; skills go nowhere else (`fleet checks` checks it: `skill-homes`).
 <!-- fleet:end working-in-a-container -->
 - **Some checks only run in CI.** Locally: ruff, mypy, import-linter, Waypoint's Semgrep rules, the Python tests (on a throwaway Postgres), the web app's checks, the docs build, and the fleet, feature-map and API-contract checks. Only in CI: the Docker image build and run, the security scans, and the reviews of the pull request (they run per `.github/workflows/agent-review.yml`) beside Codex's comments (see "Git and PRs"). A push reaches them; a local run doesn't.
-- **The hook is configured, not edited.** The session-start hook is fleet's (`.claude/hooks/fleet-session-start.sh`, vendored); what it installs here is in `.claude/hooks/fleet.conf` (Python 3.14, the web app's packages, libfaketime for `make verify`).
+- **The hook is configured, not edited.** The session-start hook is fleet's (`.claude/hooks/fleet-session-start.sh`, vendored); what it installs here is in `.claude/hooks/fleet.conf` (Python 3.14, the web app's packages, libfaketime for `make verify`, and PostgreSQL for the tests and `make verify`).
 
 ## Start from the feature map
 
