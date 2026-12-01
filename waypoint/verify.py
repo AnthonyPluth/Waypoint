@@ -12,6 +12,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
@@ -20,6 +21,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from . import tls
 from .domain import maps
+from .storage import demo_database
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "artifacts", "verify")
@@ -54,6 +56,12 @@ BUSY = 1.5
 PR_SET_PDEATHSIG = 1
 
 
+NEEDS_POSTGRES = ("verify needs a Postgres to make its demo databases in (each server gets one of its own, named "
+                  f"{demo_database.PREFIX}*, dropped when it ends): set DATABASE_URL to a Postgres you can create databases on, "
+                  "or start a throwaway one with `make db-up` (tools/throwaway-postgres) and export the DATABASE_URL it prints. "
+                  "`make verify` starts and stops one by itself when DATABASE_URL isn't set.")
+
+
 class Instance(NamedTuple):
     data: str
     url: str
@@ -61,9 +69,19 @@ class Instance(NamedTuple):
     log: str
 
 
-def clean_env(data: str, base: dict[str, str] | None = None) -> dict[str, str]:
+def admin_url() -> str | None:
+    return os.environ.get("DATABASE_URL") or None
+
+
+def new_database_name() -> str:
+    return f"{demo_database.PREFIX}{uuid.uuid4().hex[:10]}"
+
+
+def clean_env(data: str, base: dict[str, str] | None = None, database: str | None = None) -> dict[str, str]:
     env = {k: v for k, v in (os.environ if base is None else base).items() if k in KEPT_ENV or k.startswith(KEPT_ENV_PREFIXES)}
     env.update(WAYPOINT_DATA=data, PYTHONUNBUFFERED="1", RAPIDAPI_KEY=DEMO_KEY, HTTPS_PROXY=NO_OUTSIDE, https_proxy=NO_OUTSIDE)
+    if database:
+        env["DATABASE_URL"] = database
     return env
 
 
@@ -208,25 +226,55 @@ def stop_instances(instances: list[Instance]) -> None:
             instance.server.kill()
 
 
-def seed_demo(folder: str, library: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, os.path.join(ROOT, "run.py"), "demo"], env=frozen_env(clean_env(folder), library), cwd=ROOT,
+def seed_demo(folder: str, library: str, admin: str, database: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, os.path.join(ROOT, "run.py"), "demo"],
+                          env=frozen_env(clean_env(folder, database=demo_database.url_for(admin, database)), library), cwd=ROOT,
                           capture_output=True, text=True)
 
 
-def mark_demo(folder: str) -> None:
-    with open(os.path.join(folder, DEMO_MARKER), "w"):
-        pass
+def mark_demo(folder: str, database: str) -> None:
+    with open(os.path.join(folder, DEMO_MARKER), "w") as f:
+        f.write(database)
 
 
-def start_instances(root: str, jobs: int, library: str, signed_in: str | None = None, with_no_key: bool = False) -> list[Instance]:
+def marked_database(folder: str) -> str | None:
+    try:
+        with open(os.path.join(folder, DEMO_MARKER)) as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+def drop_databases(admin: str, names: list[str]) -> None:
+    for name in names:
+        try:
+            demo_database.drop(admin, name)
+        except Exception as e:
+            print(f"verify: couldn't drop the demo database {name}: {str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__}", file=sys.stderr)
+
+
+def start_instances(root: str, jobs: int, library: str, admin: str, databases: list[str], signed_in: str | None = None,
+                    with_no_key: bool = False) -> list[Instance]:
     folders = [os.path.join(root, f"instance-{i + 1}") for i in range(jobs + (signed_in is not None) + with_no_key)]
     os.mkdir(folders[0])
-    seeded = seed_demo(folders[0], library)
+    template = new_database_name()
+    databases.append(template)
+    demo_database.create(admin, template)
+    seeded = seed_demo(folders[0], library, admin, template)
     if seeded.returncode:
         raise RuntimeError(f"couldn't fill the demo database:\n{seeded.stdout}{seeded.stderr}")
-    mark_demo(folders[0])
+    names = []
+    for _ in folders:
+        name = new_database_name()
+        databases.append(name)
+        demo_database.create(admin, name, template)
+        names.append(name)
+    demo_database.drop(admin, template)
+    databases.remove(template)
     for folder in folders[1:]:
-        shutil.copytree(folders[0], folder)
+        os.mkdir(folder)
+    for folder, name in zip(folders, names, strict=True):
+        mark_demo(folder, name)
     started: list[Instance] = []
     try:
         for i, folder in enumerate(folders):
@@ -234,7 +282,7 @@ def start_instances(root: str, jobs: int, library: str, signed_in: str | None = 
             log = os.path.join(folder, "server.log")
             asks_signed = signed_in is not None and i == jobs
             keyless = with_no_key and i == len(folders) - 1
-            env = signed_in_env(frozen_env(clean_env(folder), library), signed_in if asks_signed else None)
+            env = signed_in_env(frozen_env(clean_env(folder, database=demo_database.url_for(admin, names[i])), library), signed_in if asks_signed else None)
             env = mapkit_env(env, folder, None if keyless else f"http://127.0.0.1:{port}")
             with open(log, "w") as out:
                 server = subprocess.Popen(server_command(port), env=env, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)
@@ -271,13 +319,22 @@ def run(pages: list[str], jobs: int | None = None, flows: list[str] | None = Non
     except ValueError as e:
         print(f"verify: {e}", file=sys.stderr)
         return 2
+    admin = admin_url()
+    if not admin:
+        print(f"verify: {NEEDS_POSTGRES}", file=sys.stderr)
+        return 2
+    unreachable = demo_database.unreachable(admin)
+    if unreachable:
+        print(f"verify: the Postgres at DATABASE_URL isn't answering ({unreachable}). {NEEDS_POSTGRES}", file=sys.stderr)
+        return 2
     root = tempfile.mkdtemp(prefix="waypoint-verify-")
     instances: list[Instance] = []
+    databases: list[str] = []
     try:
         signed = SIGNED_IN_AS[0] if flows_need_signed_in(pages, flows) or pages_need_signed_in(pages, flows) else None
         with_no_key = flows_need_no_key(pages, flows)
         try:
-            instances = start_instances(root, count, library, signed, with_no_key)
+            instances = start_instances(root, count, library, admin, databases, signed, with_no_key)
         except RuntimeError as e:
             print(f"verify: {e}", file=sys.stderr)
             return 2
@@ -296,6 +353,7 @@ def run(pages: list[str], jobs: int | None = None, flows: list[str] | None = Non
         return code
     finally:
         stop_instances(instances)
+        drop_databases(admin, databases)
         shutil.rmtree(root, ignore_errors=True)
 
 
@@ -306,6 +364,18 @@ def die_with_parent(parent: int | None = None, sig: int = signal.SIGTERM) -> Non
         os.kill(os.getpid(), sig)
 
 
+def need_admin() -> str | None:
+    admin = admin_url()
+    if not admin:
+        print(f"verify: {NEEDS_POSTGRES}", file=sys.stderr)
+        return None
+    unreachable = demo_database.unreachable(admin)
+    if unreachable:
+        print(f"verify: the Postgres at DATABASE_URL isn't answering ({unreachable}). {NEEDS_POSTGRES}", file=sys.stderr)
+        return None
+    return admin
+
+
 def seed(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="python -m waypoint.verify seed")
     p.add_argument("--data", required=True)
@@ -314,17 +384,40 @@ def seed(argv: list[str]) -> int:
     if not library:
         print(missing_faketime_message(), file=sys.stderr)
         return 2
+    admin = need_admin()
+    if not admin:
+        return 2
     try:
         os.makedirs(a.data)
     except OSError as e:
         print(f"verify: couldn't make {a.data} for the demo data: {e.strerror or e}", file=sys.stderr)
         return 2
-    done = seed_demo(a.data, library)
+    name = new_database_name()
+    try:
+        demo_database.create(admin, name)
+        done = seed_demo(a.data, library, admin, name)
+    except Exception as e:
+        drop_databases(admin, [name])
+        shutil.rmtree(a.data, ignore_errors=True)
+        print(f"verify: couldn't make the demo database: {e}", file=sys.stderr)
+        return 2
     if done.returncode:
+        drop_databases(admin, [name])
         shutil.rmtree(a.data, ignore_errors=True)
         print(f"verify: couldn't fill the demo database:\n{done.stdout}{done.stderr}", file=sys.stderr)
         return 2
-    mark_demo(a.data)
+    mark_demo(a.data, name)
+    return 0
+
+
+def drop(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(prog="python -m waypoint.verify drop")
+    p.add_argument("--data", required=True)
+    a = p.parse_args(argv)
+    name = marked_database(a.data)
+    admin = admin_url()
+    if name and admin:
+        drop_databases(admin, [name])
     return 0
 
 
@@ -338,24 +431,42 @@ def serve(argv: list[str]) -> int:
     p.add_argument("--no-key", action="store_true")
     a = p.parse_args(argv)
     made = [False]
+    created: list[str] = []
+    child: list[subprocess.Popen[bytes]] = []
+    stopped = [0]
 
     def ended(signum: int, _frame: object) -> None:
-        if made[0]:
-            shutil.rmtree(a.data, ignore_errors=True)
-        os._exit(128 + signum)
+        stopped[0] = signum
+        for server in child:
+            server.terminate()
     signal.signal(signal.SIGTERM, ended)
     die_with_parent(a.parent)
     library = find_faketime()
     if not library:
         print(missing_faketime_message(), file=sys.stderr)
         return 2
+    admin = need_admin()
+    template = marked_database(a.seed)
+    if not admin:
+        return 2
+    if not template:
+        print(f"verify: {a.seed} holds no demo database: run seed first", file=sys.stderr)
+        return 2
+    name = new_database_name()
+
+    def clean_up() -> None:
+        drop_databases(admin, created)
+        if made[0]:
+            shutil.rmtree(a.data, ignore_errors=True)
     try:
         made[0] = not os.path.lexists(a.data)
         shutil.copytree(a.seed, a.data)
-    except OSError as e:
-        if made[0]:
-            shutil.rmtree(a.data, ignore_errors=True)
-        print(f"verify: couldn't copy the demo data into {a.data}: {e.strerror or e}", file=sys.stderr)
+        demo_database.create(admin, name, template)
+        created.append(name)
+        mark_demo(a.data, name)
+    except Exception as e:
+        clean_up()
+        print(f"verify: couldn't make the demo data for {a.data}: {getattr(e, 'strerror', None) or e}", file=sys.stderr)
         return 2
     log = os.open(os.path.join(a.data, "server.log"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.dup2(log, 1)
@@ -363,9 +474,15 @@ def serve(argv: list[str]) -> int:
     os.close(log)
     os.chdir(ROOT)
     command = server_command(a.port)
-    env = mapkit_env(signed_in_env(frozen_env(clean_env(a.data), library), a.signed_in), a.data, None if a.no_key else f"http://127.0.0.1:{a.port}")
-    os.execve(command[0], command, env)
-    return 1
+    env = mapkit_env(signed_in_env(frozen_env(clean_env(a.data, database=demo_database.url_for(admin, name)), library), a.signed_in), a.data,
+                     None if a.no_key else f"http://127.0.0.1:{a.port}")
+    server = subprocess.Popen(command, env=env, preexec_fn=die_with_parent)
+    child.append(server)
+    if stopped[0]:
+        server.terminate()
+    code = server.wait()
+    clean_up()
+    return 128 + stopped[0] if stopped[0] else code
 
 
 def cpu_count() -> int:
@@ -397,9 +514,17 @@ def verify_running(proc: str = "/proc") -> str | None:
     return None
 
 
+def database_status() -> dict[str, Any]:
+    admin = admin_url()
+    if not admin:
+        return {"set": False, "reachable": False, "detail": "DATABASE_URL isn't set"}
+    unreachable = demo_database.unreachable(admin)
+    return {"set": True, "reachable": unreachable is None, "detail": unreachable or "answers"}
+
+
 def status() -> dict[str, Any]:
     ratio = busy_now()
-    return {"libfaketime": find_faketime(), "libfaketime_install": FAKETIME_INSTALL, "frozen_now": FROZEN_NOW, "frozen_now_iso": FROZEN_NOW_ISO,
+    return {"database": database_status(), "libfaketime": find_faketime(), "libfaketime_install": FAKETIME_INSTALL, "frozen_now": FROZEN_NOW, "frozen_now_iso": FROZEN_NOW_ISO,
             "cpus": cpu_count(), "busy_per_cpu": round(ratio, 2), "busy_limit": BUSY, "busy": ratio > BUSY, "verify_running": verify_running()}
 
 
@@ -408,8 +533,10 @@ if __name__ == "__main__":
         sys.exit(serve(sys.argv[2:]))
     if sys.argv[1:2] == ["seed"]:
         sys.exit(seed(sys.argv[2:]))
+    if sys.argv[1:2] == ["drop"]:
+        sys.exit(drop(sys.argv[2:]))
     if sys.argv[1:2] == ["status"]:
         print(json.dumps(status()))
         sys.exit(0)
     sys.exit("usage: python -m waypoint.verify serve --parent PID --seed S --data D --port P [--signed-in jane|sam] [--no-key] (make verify runs it), "
-             "or seed --data D, or status (frontend/verify/control.mjs runs those)")
+             "or seed --data D, or drop --data D, or status (frontend/verify/control.mjs runs those)")

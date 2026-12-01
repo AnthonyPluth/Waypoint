@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
+# A throwaway Postgres for the tests, `make verify` and tools/control: never for a real database, the image or the Compose files.
+# It lives in memory (Docker's tmpfs, or a folder under /dev/shm) and nothing is flushed to disk, so a crash loses it, which
+# is fine for a database that lives for one run.
+#
+#   tools/throwaway-postgres up        start it (does nothing if it is running) and print the DATABASE_URL to export
+#   tools/throwaway-postgres url       print the DATABASE_URL of the running one
+#   tools/throwaway-postgres down      stop and remove it
+#   tools/throwaway-postgres run CMD…  use $DATABASE_URL if it is set; otherwise start one, run CMD with it, and stop it after
+#
+# WAYPOINT_TEST_PG_PORT (default 54320) is the port, WAYPOINT_TEST_PG_IMAGE (default postgres:16) the Docker image.
+
+port="${WAYPOINT_TEST_PG_PORT:-54320}"
+image="${WAYPOINT_TEST_PG_IMAGE:-postgres:16}"
+name="waypoint-throwaway-pg-$port"
+folder="${TMPDIR:-/tmp}/$name"
+[ -d /dev/shm ] && [ -w /dev/shm ] && folder="/dev/shm/$name"
+url="postgresql://waypoint:waypoint@127.0.0.1:$port/waypoint"
+connections="$(( $("$(dirname "$0")/test_jobs.sh") * 30 + 100 ))"
+settings=(-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB -c "max_connections=$connections")
+
+pg_bin() {
+  local dir
+  for dir in "$(dirname "$(command -v initdb 2>/dev/null || echo /nowhere/x)")" /usr/lib/postgresql/*/bin; do
+    if [ -x "$dir/initdb" ] && [ -x "$dir/pg_ctl" ]; then echo "$dir"; return 0; fi
+  done
+  return 1
+}
+
+as_owner() {
+  if [ "$(id -u)" = 0 ]; then runuser -u postgres -- "$@"; else "$@"; fi
+}
+
+running() {
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" = true ] && return 0
+  fi
+  [ -f "$folder/data/postmaster.pid" ]
+}
+
+ready() {
+  for _ in $(seq 1 60); do
+    if command -v pg_isready >/dev/null 2>&1; then
+      pg_isready -q -h 127.0.0.1 -p "$port" && return 0
+    elif (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "throwaway-postgres: Postgres didn't answer on port $port" >&2
+  return 1
+}
+
+up() {
+  if running; then return 0; fi
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    docker run -d --name "$name" --shm-size=512m --tmpfs /var/lib/postgresql/data -p "127.0.0.1:$port:5432" \
+      -e POSTGRES_USER=waypoint -e POSTGRES_PASSWORD=waypoint -e POSTGRES_DB=waypoint "$image" "${settings[@]}" >/dev/null
+  elif bin="$(pg_bin)"; then
+    rm -rf "$folder"
+    mkdir -p "$folder"
+    [ "$(id -u)" = 0 ] && chown postgres "$folder"
+    as_owner "$bin/initdb" -D "$folder/data" -A trust -E UTF8 --locale=C.UTF-8 >"$folder/initdb.log" 2>&1
+    as_owner "$bin/pg_ctl" -D "$folder/data" -l "$folder/postgres.log" -w start \
+      -o "-p $port -k $folder -c listen_addresses=127.0.0.1 ${settings[*]}" >/dev/null
+    as_owner "$bin/psql" -h 127.0.0.1 -p "$port" -d postgres -q \
+      -c "CREATE ROLE waypoint SUPERUSER LOGIN PASSWORD 'waypoint'" -c "CREATE DATABASE waypoint OWNER waypoint"
+  else
+    echo "throwaway-postgres: needs Docker, or Postgres's own programs (initdb and pg_ctl; on Debian and Ubuntu: sudo apt-get install postgresql), or set DATABASE_URL to a Postgres of your own" >&2
+    return 1
+  fi
+  ready
+}
+
+down() {
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    docker rm -f "$name" >/dev/null 2>&1 || true
+  fi
+  if [ -f "$folder/data/postmaster.pid" ] && bin="$(pg_bin)"; then
+    as_owner "$bin/pg_ctl" -D "$folder/data" -m immediate -w stop >/dev/null 2>&1 || true
+  fi
+  rm -rf "$folder"
+}
+
+case "${1:-}" in
+  up) up; echo "export DATABASE_URL=$url" ;;
+  url) running || { echo "throwaway-postgres: none is running (tools/throwaway-postgres up)" >&2; exit 1; }; echo "$url" ;;
+  down) down ;;
+  run)
+    shift
+    [ "$#" -gt 0 ] || { echo "usage: tools/throwaway-postgres run COMMAND [ARGS...]" >&2; exit 2; }
+    if [ -n "${DATABASE_URL:-}" ]; then exec "$@"; fi
+    started=false
+    running || started=true
+    up
+    trap '[ "$started" = true ] && down' EXIT
+    DATABASE_URL="$url" "$@"
+    ;;
+  *) echo "usage: tools/throwaway-postgres up | url | down | run COMMAND [ARGS...]" >&2; exit 2 ;;
+esac

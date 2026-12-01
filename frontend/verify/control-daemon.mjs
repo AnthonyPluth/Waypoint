@@ -64,6 +64,7 @@ async function main() {
     rmSync(socket, { force: true });
     if (browser) await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 10000))]).catch(() => null);
     if (server) await server.stop().catch((e) => log(`stopping the demo server: ${firstLine(e)}`));
+    await runToEnd(opt.python, ["-m", "waypoint.verify", "drop", "--data", seedDir], process.env).catch((e) => log(`dropping the seed database: ${firstLine(e)}`));
     rmSync(sessionDir, { recursive: true, force: true });
     if (!keepState && readState(dir)?.pid === process.pid) removeState(dir);
     process.exit(code);

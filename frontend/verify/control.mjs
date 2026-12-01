@@ -52,7 +52,7 @@ export const COMMANDS = {
   doctor: {
     group: "session", summary: "Check this machine can run a session, and say how to fix what can't.",
     args: [], options: {},
-    details: ["Checks Node, the web app's packages and build, Chromium, Python with Waypoint's packages, libfaketime (the frozen clock), a free loopback port,",
+    details: ["Checks Node, the web app's packages and build, Chromium, Python with Waypoint's packages, libfaketime (the frozen clock), the Postgres at DATABASE_URL (each demo server gets a database of its own on it), a free loopback port,",
       "the machine's load, a running make verify, this checkout's session (none, running or stale) and processes a crashed session left.",
       "Each check has ok, detail and, when it fails, fix: the command to run. Exits 1 when a check fails."],
     examples: ["doctor --text"],
@@ -583,6 +583,9 @@ export async function doctorChecks({ python = findPython(), status } = {}) {
   if (python && !status) { try { status = machineStatus(python); } catch (e) { add("waypoint.verify", false, e.message, e.hint); } }
   if (status) {
     add("libfaketime", !!status.libfaketime, status.libfaketime ?? "not installed: the clock can't be frozen", status.libfaketime_install);
+    const database = status.database ?? { set: false, reachable: false, detail: "DATABASE_URL isn't set" };
+    add("postgres", database.reachable, database.reachable ? "DATABASE_URL answers: each demo server gets a database of its own on it, dropped when it stops" : database.detail,
+      "start a throwaway Postgres with `make db-up` (tools/throwaway-postgres) and export the DATABASE_URL it prints, or set DATABASE_URL to a Postgres you can create databases on");
     add("frozen clock", true, `server, seed and browser at ${status.frozen_now} UTC (waypoint/verify.py's FROZEN_NOW)`);
     add("machine load", !status.busy, `${status.busy_per_cpu} busy per CPU (start refuses above ${status.busy_limit}) on ${status.cpus} CPUs`,
       "wait for the other work to finish, or start --anyway (pages may load slowly)");
