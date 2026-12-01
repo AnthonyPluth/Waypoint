@@ -134,7 +134,7 @@ class Messages(unittest.TestCase):
         self.assertEqual(flightnotify.changes("EX101", DEPARTED, later), ["EX 101 now arrives at LHR at 07:40 (was 07:05)"])
 
     def test_a_long_list_is_cut_to_four_lines(self):
-        message = flightnotify.message([f"line {i}" for i in range(7)], "flight-EX101-2026-11-20", 4, "JFK → LHR")
+        message = flightnotify.message([f"line {i}" for i in range(7)], "flight-12", 4, "JFK → LHR")
         self.assertEqual((message["title"], message["body"].count("\n"), message["body"].endswith("and 3 more")), ("line 0", 3, True))
 
     def test_nothing_in_a_message_is_a_loyalty_or_other_person_field(self):
@@ -496,7 +496,7 @@ class Ingest(Alerts):
         self.deliver(body_of("on_time"))
         self.deliver(body_of("departed"), FIRST_DAY + timedelta(minutes=1))
         message = self.told[0][1]
-        self.assertEqual(message["tag"], "flight-EX101-2026-11-20")
+        self.assertRegex(message["tag"], r"flight-\d+")
         self.assertTrue(message["url"].startswith("/#trip/"))
 
     def test_nothing_private_goes_to_the_log_or_a_message(self):

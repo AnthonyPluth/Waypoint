@@ -1,6 +1,6 @@
 ---
 title: Live flight status
-description: Delays, gates and cancellations on a flight’s card, from AeroDataBox through RapidAPI, within a monthly call budget.
+description: Delays, gates, baggage claims and cancellations on a flight’s card, and a push when they change, from AeroDataBox, within a monthly call budget.
 sidebar:
   order: 5
 ---
@@ -8,6 +8,8 @@ sidebar:
 Waypoint can show a flight’s live status (on time, delayed, departed, landed, cancelled or diverted), its gate and terminal, and its expected times, beside the booked times on the flight’s card. The booking stays the record: a status is shown next to what you booked and never written over it. Times are the airports’ own clocks, as everywhere in Waypoint (see [Trips](/Waypoint/start/trips/)).
 
 On Upcoming, the next flight becomes a small card from a day before departure until it lands: the route with a plane on its line, the status, the times (amber when late), the terminal and gate, and when the status was last updated. A **Flights today** list under it shows each of today’s flights as a row with its route, flight number, time and status, and a flight opened from the day-by-day list shows a one-line progress bar with when it left and when it lands. Each of them opens the flight’s live status view, and none of them has a Refresh button: they show what Waypoint holds.
+
+Once a flight has landed, the card shows which **baggage claim** to go to (“Bag claim 7”) as soon as the airport assigns one, and Waypoint can tell you by push notification when something changes (see [Flight alerts](#flight-alerts)).
 
 The status comes from [AeroDataBox](https://rapidapi.com/aedbx-aedbx/api/aerodatabox) through [RapidAPI](https://rapidapi.com). It is off until you give Waypoint a key, and then only a flight number and a date ever leave your server.
 
@@ -25,6 +27,31 @@ The status comes from [AeroDataBox](https://rapidapi.com/aedbx-aedbx/api/aerodat
    ```
 
 The key stays in the environment: Waypoint never saves it in the database or a backup, and never writes it to its log. See [Configuration](/Waypoint/reference/configuration/).
+
+## Flight alerts
+
+Checking on a schedule can’t know that a gate changed ten minutes ago or that a belt has just been assigned. For that, Waypoint can ask AeroDataBox to tell it, and then tells you.
+
+**What you get.** A push notification, on the devices that already get your [reminders](/Waypoint/start/reminders/) and for the people on the flight, when:
+
+- a baggage claim is first assigned, or changes (“Baggage claim for AA 102: belt 7”);
+- the departure or arrival terminal or gate changes (“AA 102 gate changed: B14 → C3”);
+- the flight becomes delayed, its estimated departure moves by 15 minutes or more (or its arrival, once it is in the air), or it is back on time;
+- it is cancelled, diverted, has departed or has landed.
+
+A change is told once, whether a scheduled check or an alert brought it, and only to someone who can see that flight and has the check-in or day-of reminders switched on. A message holds the flight number, airports, times, gates and belt, and nothing else: no confirmation code, loyalty number or other traveller’s details.
+
+**What it needs.**
+
+1. Live flight status set up as above.
+2. A second key: AeroDataBox’s alert service is sold through [API.Market](https://api.market), not RapidAPI. Subscribe to AeroDataBox there and set `AERODATABOX_API_MARKET_KEY` in `.env`.
+3. **Waypoint reachable from the internet over HTTPS.** AeroDataBox pushes each alert to a web address, so `WAYPOINT_PUBLIC_URL` must be an `https://` address that works from outside your home network (behind a reverse proxy with a certificate). Without one, Waypoint creates no subscriptions, says so once in its log, and carries on with the scheduled checks.
+
+**How it works.** On the morning of a flight (the departure airport’s local midnight, or the first check after it) Waypoint subscribes to that flight number. AeroDataBox then posts each update to a secret address on your Waypoint (`/hooks/flight-status/…`), which Waypoint stores like a polled status without asking the service again. Waypoint keeps the subscription until 30 minutes after the flight arrives at the gate, or after it lands if no gate time arrives, then deletes it. A cancellation or a diversion ends it at once, and if neither time ever comes, a safety limit of three and a half hours after the estimated arrival does. A subscription is by flight number only, so it also fires for that number’s other days and legs: Waypoint uses the update for the right date and departure airport and ignores the rest. Two bookings of one flight share one subscription. The scheduled checks keep running as the fallback.
+
+**The trade-off.** AeroDataBox’s alerts are not signed, so Waypoint can’t prove an update came from them. What protects the address is that it contains a long random secret that Waypoint made and keeps encrypted: a request without it gets the same “not found” as any page that doesn’t exist, a body is limited to 256 KB, and the secret is never logged. Anyone who learned the address could post a made-up status for a flight, so treat it like a password. A restore onto another machine makes a new one. Waypoint trusts an update that reaches the address.
+
+**What it costs.** Alerts run on AeroDataBox *credits*: one for each flight an alert carries, spent whether or not delivery works, shared by all subscriptions, and paused for all of them at zero. Waypoint buys credits in small batches of 10 from your monthly API units when the balance gets low (each credit costs one unit) and counts them in the same monthly total as the scheduled checks, so the household stays inside the 400. Creating and deleting subscriptions and reading the balance are free. At 90% of the limit Waypoint stops buying credits and alerts run on what is left; at zero credits the scheduled checks carry on alone. A flight can send many updates between its departure morning and its baggage claim, so on the free plan watch the counter in Settings.
 
 ## What a request carries
 
@@ -47,7 +74,8 @@ A plan allows few calls a month, so Waypoint spends them carefully:
 
 - **Final statuses only.** A flight’s final status (landed, cancelled or diverted) is written to the database and kept for good, and the flight is never asked about again. It is stored by flight number and date, with the times, gates and terminals the airline gave, and holds no personal data. It isn’t tied to a booking, so it stays after the booking is removed.
 - **Anything that can still change** (scheduled, delayed, departed, or unknown to the service) is never stored. It is held in memory, with the time it was fetched (“as of 6:40 PM”), until the next answer replaces it or 6 hours after the flight’s arrival, so the card can show “Delayed 50 min”; after a restart the card shows nothing until the next check.
+- **A baggage claim and the last status told.** A landed flight’s final status is updated when a claim is assigned afterwards. For each flight it has watched, Waypoint also stores which subscription it made and the last status it announced (by flight number and date, no personal data), so a change isn’t told twice; both go seven days after the flight.
 - **Schedule bookkeeping.** For each flight it has asked about, Waypoint stores the time it last asked, by flight number and date and nothing about the answer, until seven days after the flight. The monthly call count and any pause are stored too.
 - **Aircraft model.** If an answer includes one and the booking has none, it is kept on the flight, to tell window, aisle and middle seats apart and to show beside the flight number. It never replaces an aircraft already there or a booking you have edited, and costs no extra request.
 
-None of this is part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine): it is fetched again.
+None of this, apart from the alerts’ secret address (which is encrypted), is part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine): it is fetched again.

@@ -393,7 +393,7 @@ def _announce(conn: db.Connection, flight: Flight, before: service.Status | None
             continue
         send = send or sender_for()
         route = " → ".join(p for p in (found.origin or seg.origin, found.destination or seg.destination) if p)
-        tell = flightnotify.message(lines, f"flight-{flight.number}-{flight.day}", seg.trip_id, route)
+        tell = flightnotify.message(lines, f"flight-{seg.id}", seg.trip_id, route)
         if reminders.notify(conn, owner, tell, send):
             sent += 1
     return sent
