@@ -103,7 +103,11 @@ jobs:
         # 3.14 is the only Python Waypoint supports: what the image runs (see the Dockerfile).
         include:
           - {python: "3.14", database: sqlite}
-          - {python: "3.14", database: postgres}
+          # Postgres is the slowest job, so its tests run as two shards, by the first letter of the test module's name
+          # (test_[a-m]*.py and test_[!a-m]*.py, about the same time each); tests/test_suite_speed.py checks that
+          # the shards together cover every test module exactly once.
+          - {python: "3.14", database: postgres, shard: "[a-m]"}
+          - {python: "3.14", database: postgres, shard: "[!a-m]"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
@@ -138,14 +142,16 @@ jobs:
           TIMINGS: ${{ inputs.timings }}
           PYTHONPATH: .            # so unittest-parallel finds tests/timing_result.py
           TMPDIR: /dev/shm         # the tests' scratch folders and SQLite files live in RAM
+          SHARD: ${{ matrix.shard }}
         run: |
+          pattern="test_${SHARD}*.py"
           if [ "$TIMINGS" = true ]; then
             export TIMINGS_DIR="$RUNNER_TEMP/timings"
-            poetry run unittest-parallel -t . -s tests --level class -j "$TEST_JOBS" --result tests.timing_result.TimingResult || status=$?
+            poetry run unittest-parallel -t . -s tests -p "$pattern" --level class -j "$TEST_JOBS" --result tests.timing_result.TimingResult || status=$?
             tools/fleet test-timings "$TIMINGS_DIR" | tee -a "$GITHUB_STEP_SUMMARY"
             exit "${status:-0}"
           fi
-          poetry run unittest-parallel -t . -s tests --level class -j "$TEST_JOBS"
+          poetry run unittest-parallel -t . -s tests -p "$pattern" --level class -j "$TEST_JOBS"
       - name: Stop Postgres (postgres)
         if: matrix.database == 'postgres' && always()
         run: docker rm -f waypoint-test-pg
