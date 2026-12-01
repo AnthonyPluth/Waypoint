@@ -212,7 +212,7 @@ export function flightCardView(input: FlightCardInput): FlightCardView {
     ? [
       { label: "Terminal", value: live(st?.arr_terminal, state !== "diverted"), source: "live" },
       { label: "Gate", value: live(st?.arr_gate, state !== "diverted"), source: "live" },
-      { label: "Belt", value: null, source: "live" },
+      { label: "Belt", value: live(st?.arr_baggage, state !== "diverted"), source: "live" },
       seatFact,
     ]
     : (() => {

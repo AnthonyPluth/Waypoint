@@ -6,6 +6,7 @@ from unittest import mock
 
 from waypoint import oidc, server
 from tests.shared import ServerCase, fetch
+from waypoint.domain import flightalerts
 
 ROOT = Path(__file__).resolve().parent.parent
 OPENAPI = json.loads((ROOT / "docs/openapi.json").read_text())
@@ -52,6 +53,32 @@ class SignedOutTests(ServerCase):
                 self.assertEqual(status, 401)
                 self.assertEqual(body["login"], "/auth/login")
                 handler.assert_not_called()
+
+
+OUTSIDE_THE_TABLE = {
+    "POST /hooks/flight-status/{token}": "AeroDataBox's unsigned flight alerts: no sign-in, so the secret address is the credential; "
+                                         "a wrong or missing one is the 404 of any unknown page, the body is capped and nothing is logged",
+}
+
+
+class OutsideTheTableTests(ServerCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        patch = mock.patch.object(oidc, "enabled", return_value=True)
+        patch.start()
+        cls.addClassCleanup(patch.stop)
+
+    def test_a_public_address_is_listed_here_and_is_not_in_the_route_table(self):
+        self.assertEqual(sorted(OUTSIDE_THE_TABLE), ["POST /hooks/flight-status/{token}"])
+        self.assertEqual([p for _m, p in every_route() if p.startswith("/hooks/")], [])
+
+    def test_a_public_address_without_its_secret_is_a_404_not_a_sign_in_page(self):
+        for path in (flightalerts.HOOK_PREFIX + "x" * 40, flightalerts.HOOK_PREFIX, flightalerts.HOOK_PREFIX + "short"):
+            with self.subTest(path=path):
+                status, _headers, raw = fetch(self.base, "POST", path, b"{}", {"Content-Type": "application/json"}, follow=False)
+                self.assertEqual((status, raw), (404, b"Not found"))
 
 
 class ChangeTests(ServerCase):

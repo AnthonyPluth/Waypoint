@@ -1026,6 +1026,8 @@ class FlightStatus(TypedDict):
     arr_zone: str
     arr_terminal: str | None
     arr_gate: str | None
+    arr_baggage: str | None
+    dep_check_in: str | None
     delay_minutes: int | None
     fetched_at: str
 

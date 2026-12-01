@@ -36,7 +36,7 @@
   const status = (now: number, minutes: number, extra: Partial<FlightStatus>): FlightStatus => ({
     segment_id: 3, state: "scheduled", origin: "DEN", destination: "GJT", dep_scheduled: "2025-06-12T09:40", dep_estimated: null, dep_actual: null, dep_zone: "America/Denver",
     dep_terminal: null, dep_gate: null, arr_scheduled: "2025-06-12T10:52", arr_estimated: null, arr_actual: null, arr_zone: "America/Denver", arr_terminal: null, arr_gate: null,
-    delay_minutes: null, fetched_at: minutesBefore(now, minutes), ...extra,
+    arr_baggage: null, dep_check_in: null, delay_minutes: null, fetched_at: minutesBefore(now, minutes), ...extra,
   });
   const cardNow = {
     scheduled: at("2025-06-09T08:00"), boarding: at("2025-06-12T09:15"), delayed: at("2025-06-12T08:50"), air: at("2025-06-12T10:14"),

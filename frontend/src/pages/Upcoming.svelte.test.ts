@@ -24,7 +24,7 @@ const london = trip([outbound, stay, home]);
 const delayed = { enabled: true, month: "2026-11", used: 3, limit: 400, paused: null, statuses: [{
   segment_id: 1, state: "delayed", origin: "JFK", destination: "LHR", dep_scheduled: "2026-11-20T19:00", dep_estimated: "2026-11-20T19:50",
   dep_actual: null, dep_zone: "America/New_York", dep_terminal: "7", dep_gate: "B24", arr_scheduled: "2026-11-21T07:10", arr_estimated: "2026-11-21T08:05",
-  arr_actual: null, arr_zone: "Europe/London", arr_terminal: null, arr_gate: null, delay_minutes: 50, fetched_at: "2026-11-20T14:05:00+00:00" }] };
+  arr_actual: null, arr_zone: "Europe/London", arr_terminal: null, arr_gate: null, arr_baggage: null, dep_check_in: null, delay_minutes: 50, fetched_at: "2026-11-20T14:05:00+00:00" }] };
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] }); vi.mocked(api).mockReset(); });
 afterEach(() => { vi.useRealTimers(); flightStatus.list = null; dropEarly(); });
@@ -1347,7 +1347,7 @@ describe("the Next up card", () => {
     const statusOf = (state: string) => ({ enabled: true, month: "2026-11", used: 1, limit: 400, paused: null, statuses: [{
       segment_id: 1, state, origin: "JFK", destination: "LHR", dep_scheduled: "2026-11-20T19:00", dep_estimated: null,
       dep_actual: state === "scheduled" ? null : "2026-11-20T19:05", dep_zone: NY, dep_terminal: "7", dep_gate: "B24", arr_scheduled: "2026-11-21T07:10", arr_estimated: "2026-11-21T07:10",
-      arr_actual: null, arr_zone: LON, arr_terminal: null, arr_gate: null, delay_minutes: 0, fetched_at: "2026-11-21T01:00:00+00:00" }] });
+      arr_actual: null, arr_zone: LON, arr_terminal: null, arr_gate: null, arr_baggage: null, dep_check_in: null, delay_minutes: 0, fetched_at: "2026-11-21T01:00:00+00:00" }] });
     const draw = async (iso: string, state: string) => {
       at(iso);
       vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/flight-status" ? statusOf(state) : path === "/api/trips" ? { trips: [london] } : path === "/api/people/claim-suggestions" ? { guests: [] } : { review_count: 0, configured: false, mailboxes: [] }) as never);

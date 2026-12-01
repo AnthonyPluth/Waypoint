@@ -959,7 +959,7 @@ class JobTests(Household):
         self.book(self.jane)
         with mock.patch.object(flightstatus, "run_due", return_value=0) as run:
             jobs.check_flights()
-        (_, now), _ = run.call_args
+        (_, now, _sender), _ = run.call_args
         self.assertIsNotNone(now.tzinfo)
         secret = "CANARY-ROW-5521"
         with mock.patch.object(flightstatus, "run_due", side_effect=RuntimeError(secret)):

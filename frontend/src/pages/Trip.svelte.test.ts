@@ -27,7 +27,7 @@ const stay = segment({ id: 2, kind: "hotel", provider: "Marriott", origin: "Harb
 const delayed = { enabled: true, month: "2026-11", used: 3, limit: 400, paused: null, statuses: [{
   segment_id: 1, state: "delayed", origin: "JFK", destination: "LHR", dep_scheduled: "2026-11-20T19:00", dep_estimated: "2026-11-20T19:50",
   dep_actual: null, dep_zone: "America/New_York", dep_terminal: "7", dep_gate: "B24", arr_scheduled: "2026-11-21T07:10", arr_estimated: "2026-11-21T08:05",
-  arr_actual: null, arr_zone: "Europe/London", arr_terminal: null, arr_gate: null, delay_minutes: 50, fetched_at: "2026-11-20T14:05:00+00:00" }] };
+  arr_actual: null, arr_zone: "Europe/London", arr_terminal: null, arr_gate: null, arr_baggage: null, dep_check_in: null, delay_minutes: 50, fetched_at: "2026-11-20T14:05:00+00:00" }] };
 const open = (name: string | RegExp) => openBooking(userEvent, name);
 const value = (dialog: HTMLElement, label: string) => [...dialog.querySelectorAll("dt")].find((d) => d.textContent?.trim() === label)?.nextElementSibling as HTMLElement;
 const editBooking = async (name: string) => {

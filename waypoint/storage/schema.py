@@ -257,6 +257,8 @@ flight_status = Table(
     Column('arr_terminal', Text),
     Column('arr_gate', Text),
     Column('fetched_at', Float, nullable=False),
+    Column('arr_baggage', Text),
+    Column('dep_check_in', Text),
     info={'doc': "the final status (landed, cancelled or diverted) of a flight number on a local departure date, kept for good (a cache shared by everyone on the flight, with no personal data; not part of a backup); a status that can still change is never stored"},
 )
 
@@ -266,6 +268,17 @@ flight_checks = Table(
     Column('date', Text, primary_key=True),
     Column('checked_at', Float, nullable=False),
     info={'doc': "when a flight number on a local departure date was last asked about, so the call budget and the check schedule survive a restart; holds no status (a cache shared by everyone on the flight, with no personal data; not part of a backup)"},
+)
+
+flight_alerts = Table(
+    'flight_alerts', metadata,
+    Column('flight_number', Text, primary_key=True),
+    Column('date', Text, primary_key=True),
+    Column('subscription_id', Text),
+    Column('subscribed_at', Float),
+    Column('ended_at', Float),
+    Column('seen', Text),
+    info={'doc': "the flight alert subscription made for a flight number on a local departure date (its id at the flight data service, when it was made and when it was deleted) and the last status announced for it, so a change is told once whether a poll or an alert brought it (a cache shared by everyone on the flight, with no personal data; not part of a backup)"},
 )
 
 settings = Table(
