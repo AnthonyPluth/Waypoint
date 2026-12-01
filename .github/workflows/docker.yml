@@ -1,6 +1,6 @@
 name: Docker image
 
-# Every push to main: run the tests (on SQLite and Postgres) and, at the same time, build the image for Intel/AMD and
+# Every push to main: run the tests (on Postgres, the only database Waypoint supports) and, at the same time, build the image for Intel/AMD and
 # ARM with the next version (v1.2.3) baked in. Only once the tests pass is it published to GitHub Container Registry as
 # ghcr.io/<owner>/waypoint:latest plus :1.2.3, :v1.2.3, :1.2 and :1 (so you can pin a version), the version tagged and a
 # GitHub Release published for it; then untagged leftovers are deleted.
@@ -91,33 +91,26 @@ jobs:
           { echo "backend=$backend"; echo "web=$web"; echo "web_tests<<END_OF_FILES"; echo "$web_tests"; echo "END_OF_FILES"; } >> "$GITHUB_OUTPUT"
           echo "Python tests: $backend; web app checks: $web; web app tests: $([ "$web_tests" = all ] && echo all || echo "related to $(grep -c . <<< "$web_tests" || true) changed file(s)")"
 
-  # The Python tests, on SQLite (with coverage, lint and type-check) and on Postgres.
+  # The Python tests, on Postgres (the only database Waypoint supports), with coverage, lint, type-check and the
+  # dependency audit.
   test:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 30
-    strategy:
-      fail-fast: false         # one database failing still shows what the other found
-      matrix:
-        # 3.14 is the only Python Waypoint supports: what the image runs (see the Dockerfile).
-        include:
-          - {python: "3.14", database: sqlite}
-          - {python: "3.14", database: postgres}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
+      # 3.14 is the only Python Waypoint supports: what the image runs (see the Dockerfile).
       - uses: ./.github/actions/setup-python-poetry   # zizmor: ignore[self-repository] -- GitHub's documented form for a local action
         with:
-          cache-name: ${{ matrix.database }}
-          python-version: ${{ matrix.python }}
+          python-version: "3.14"
       # A throwaway Postgres for the tests, not a service container: a service can't take server settings. The data
       # directory is in memory and nothing is flushed to disk (fsync, synchronous_commit and full_page_writes off): a
       # crash loses the database, which is fine for a database that lives for one test run. Never for the image, the
       # Compose files or the docs' production setup. max_connections follows the number of test processes.
-      - name: Start Postgres (postgres)
-        if: matrix.database == 'postgres'
+      - name: Start Postgres
         run: |
           jobs="$(tools/test_jobs.sh)"
           echo "TEST_JOBS=$jobs" >> "$GITHUB_ENV"
@@ -131,13 +124,17 @@ jobs:
           done
           docker logs waypoint-test-pg
           exit 1
-      - name: Run tests (postgres)
-        if: matrix.database == 'postgres'
+      # The run also measures how much of Waypoint the tests run: the table goes in the run's summary, and the report
+      # goes to Codecov (the README's backend badge), along with each test's result (JUnit XML, from
+      # tests/junit_result.py) for Codecov's test analytics. A manual run with `timings` prints where the time goes
+      # instead.
+      - name: Run tests and measure coverage
         env:
           DATABASE_URL: postgresql://waypoint:waypoint@localhost:5432/waypoint
           TIMINGS: ${{ inputs.timings }}
-          PYTHONPATH: .            # so unittest-parallel finds tests/timing_result.py
-          TMPDIR: /dev/shm         # the tests' scratch folders and SQLite files live in RAM
+          JUNIT_DIR: junit
+          PYTHONPATH: .            # so unittest-parallel finds tests/junit_result.py and tests/timing_result.py
+          TMPDIR: /dev/shm         # the tests' scratch folders live in RAM
         run: |
           if [ "$TIMINGS" = true ]; then
             export TIMINGS_DIR="$RUNNER_TEMP/timings"
@@ -145,25 +142,14 @@ jobs:
             tools/fleet test-timings "$TIMINGS_DIR" | tee -a "$GITHUB_STEP_SUMMARY"
             exit "${status:-0}"
           fi
-          poetry run unittest-parallel -t . -s tests --level class -j "$TEST_JOBS"
-      - name: Stop Postgres (postgres)
-        if: matrix.database == 'postgres' && always()
-        run: docker rm -f waypoint-test-pg
-      # The SQLite run also measures how much of Waypoint the tests run: the table goes in the run's summary, and the
-      # report goes to Codecov (the README's backend badge), along with each test's result (JUnit XML, from
-      # tests/junit_result.py) for Codecov's test analytics.
-      - name: Run tests (sqlite) and measure coverage
-        if: matrix.database == 'sqlite'
-        env:
-          JUNIT_DIR: junit
-          PYTHONPATH: .            # so unittest-parallel finds tests/junit_result.py
-          TMPDIR: /dev/shm         # the tests' scratch folders and SQLite files live in RAM
-        run: |
-          poetry run unittest-parallel -t . -s tests --level class -j 4 --coverage --coverage-rcfile pyproject.toml --result tests.junit_result.JUnitResult
+          poetry run unittest-parallel -t . -s tests --level class -j "$TEST_JOBS" --coverage --coverage-rcfile pyproject.toml --result tests.junit_result.JUnitResult
           poetry run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
           poetry run coverage xml -q -o coverage.xml
+      - name: Stop Postgres
+        if: always()
+        run: docker rm -f waypoint-test-pg
       - name: Upload coverage to Codecov
-        if: matrix.database == 'sqlite'
+        if: inputs.timings != true
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5   # v7.1.1
         with:
           files: coverage.xml
@@ -173,12 +159,12 @@ jobs:
           fail_ci_if_error: false   # a Codecov outage never holds up a release
       # The floors are [tool.fleet.coverage] in pyproject.toml; tools/fleet runs fleet at the version .fleet/version names.
       - name: Coverage floor (fleet coverage-floor)
-        if: matrix.database == 'sqlite'
+        if: inputs.timings != true
         run: |
           poetry run coverage json -q -o coverage.json
           tools/fleet coverage-floor coverage.json
       - name: Upload test results to Codecov
-        if: matrix.database == 'sqlite' && !cancelled()
+        if: inputs.timings != true && !cancelled()
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5   # v7.1.1
         with:
           report_type: test_results
@@ -188,19 +174,59 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
       - name: Check dependencies for known vulnerabilities
-        if: matrix.database == 'sqlite'
         run: poetry run pip-audit
       - name: Lint (Python with ruff)
-        if: matrix.database == 'sqlite'
         run: poetry run ruff check .
       # Type-check (settings in pyproject.toml). mypy runs in the Poetry environment so it sees Waypoint's dependencies.
       - name: Type-check (Python with mypy)
-        if: matrix.database == 'sqlite'
         run: poetry run mypy
       # The backend's import boundaries (import-linter's contracts in pyproject.toml; AGENTS.md → Layout).
       - name: Check import boundaries (Python with import-linter)
-        if: matrix.database == 'sqlite'
         run: poetry run lint-imports
+
+  # The image starts against a Postgres and refuses to start without one: the one place the built image is run with the
+  # database it needs (fleet's build job below checks only that its own smoke run starts; see its `smoke-env`). The
+  # Postgres is a throwaway beside the container on a network of its own, never a model for a real deployment (the Compose
+  # file's `db` service is).
+  image-smoke:
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t waypoint-smoke .
+      - name: Refuses to start without Postgres
+        run: |
+          if out="$(docker run --rm -e WAYPOINT_ALLOW_NO_AUTH=1 waypoint-smoke 2>&1)"; then
+            echo "$out"; echo "the image started without DATABASE_URL"; exit 1
+          fi
+          echo "$out"
+          grep -q "no longer supports SQLite" <<< "$out"
+      - name: Starts and answers with Postgres
+        run: |
+          docker network create waypoint-smoke
+          docker run -d --name waypoint-smoke-db --network waypoint-smoke --tmpfs /var/lib/postgresql/data \
+            -e POSTGRES_USER=waypoint -e POSTGRES_PASSWORD=waypoint -e POSTGRES_DB=waypoint postgres:16
+          for _ in $(seq 1 60); do
+            docker exec waypoint-smoke-db pg_isready -h 127.0.0.1 -U waypoint -d waypoint && break
+            sleep 1
+          done
+          docker run -d --name waypoint-smoke-app --network waypoint-smoke -p 8765:8765 \
+            -e DATABASE_URL=postgresql://waypoint:waypoint@waypoint-smoke-db:5432/waypoint -e WAYPOINT_ALLOW_NO_AUTH=1 waypoint-smoke
+          for _ in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8765/healthz && exit 0
+            sleep 1
+          done
+          docker logs waypoint-smoke-app
+          exit 1
+      - name: Clean up
+        if: always()
+        run: |
+          docker rm -f waypoint-smoke-app waypoint-smoke-db || true
+          docker network rm waypoint-smoke || true
 
   # The feature map (docs/feature-map.json and its docs page) is generated from the routes, the web app, the tests and
   # the docs, so any of them can make it stale; it runs on every change. So does the API contract (docs/openapi.json and
@@ -314,7 +340,7 @@ jobs:
       "runs-on": ${{ vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"' }}
 
   publish:
-    needs: [test, web, build]
+    needs: [test, web, build, image-smoke]
     if: needs.build.outputs.skip != 'true'
     permissions:
       contents: write          # the tag and the release
