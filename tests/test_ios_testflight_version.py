@@ -23,7 +23,7 @@ def version_script() -> str:
 
 
 def run_step(gh_body: str) -> tuple[int, str, str]:
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as tmp:
         fake = Path(tmp) / "gh"
         fake.write_text(f"#!/usr/bin/env bash\n{gh_body}\n", encoding="utf-8")
         fake.chmod(0o755)

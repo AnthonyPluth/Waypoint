@@ -101,7 +101,7 @@ class FakeService(HTTPServer):
 
 def serve_fake(case) -> FakeService:
     fake = FakeService()
-    threading.Thread(target=fake.serve_forever, daemon=True).start()
+    threading.Thread(target=fake.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     case.addCleanup(fake.server_close)
     case.addCleanup(fake.shutdown)
     patches = [mock.patch.dict(os.environ, {"RAPIDAPI_KEY": KEY, "WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT": ""}),

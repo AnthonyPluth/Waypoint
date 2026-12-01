@@ -48,7 +48,7 @@ class Pinned(unittest.TestCase):
         with open(os.path.join(cls.static, "sw.js"), "wb") as f:
             f.write(b"// service worker " + b"x" * 2000)
         cls.httpd = server.Server(("127.0.0.1", 0), server.Handler)
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         cls.port = cls.httpd.server_port
 
     @classmethod
@@ -217,7 +217,7 @@ class SignInTests(unittest.TestCase):
             p.start()
             cls.addClassCleanup(p.stop)
         cls.httpd = server.Server(("127.0.0.1", 0), server.Handler)
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         cls.port = cls.httpd.server_port
 
     @classmethod

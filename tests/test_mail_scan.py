@@ -152,7 +152,7 @@ def reset(g) -> None:
 
 def serve_fake_gmail(case) -> Google:
     g = Google(FakeGmail)
-    threading.Thread(target=g.serve_forever, daemon=True).start()
+    threading.Thread(target=g.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     case.addClassCleanup(g.server_close)
     case.addClassCleanup(g.shutdown)
     patch = mock.patch.object(gmail, "HOSTS", g.hosts())

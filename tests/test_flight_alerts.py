@@ -82,7 +82,7 @@ class FakeMarket(HTTPServer):
 
 def serve_market(case) -> FakeMarket:
     fake = FakeMarket()
-    threading.Thread(target=fake.serve_forever, daemon=True).start()
+    threading.Thread(target=fake.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     case.addCleanup(fake.server_close)
     case.addCleanup(fake.shutdown)
     patches = [mock.patch.dict(os.environ, {service.MARKET_KEY_ENV: MARKET_KEY, "WAYPOINT_PUBLIC_URL": PUBLIC,

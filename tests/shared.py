@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import sys
@@ -132,6 +133,35 @@ def release_database(path) -> None:
             POOL.release(path)
 
 
+_TEMPLATE: list[str] = []
+
+
+def _sqlite_template() -> str:
+    import atexit
+    import shutil
+    import sqlite3
+    from waypoint.storage import db
+    if not _TEMPLATE:
+        folder = tempfile.mkdtemp(prefix="waypoint-template-")
+        atexit.register(shutil.rmtree, folder, True)
+        made = os.path.join(folder, "made.db")
+        db.init(made)
+        path = os.path.join(folder, "template.db")
+        with contextlib.closing(sqlite3.connect(made)) as source, contextlib.closing(sqlite3.connect(path)) as copy:
+            source.backup(copy)
+        _TEMPLATE.append(path)
+    return _TEMPLATE[0]
+
+
+def init_sqlite(path) -> None:
+    import shutil
+    from waypoint.storage import db
+    template = _sqlite_template()
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    shutil.copyfile(template, path)
+    db.private_files(path)
+
+
 def add_database(case, path) -> str:
     from waypoint.storage import db
     later = case.addClassCleanup if isinstance(case, type) else case.addCleanup
@@ -140,7 +170,7 @@ def add_database(case, path) -> str:
             POOL.acquire(path)
             later(release_database, path)
         else:
-            db.init(path)
+            init_sqlite(path)
     return path
 
 
@@ -218,7 +248,7 @@ def serve(case, server_class=None):
     from waypoint import server
     later = case.addClassCleanup if isinstance(case, type) else case.addCleanup
     httpd = (server_class or server.ThreadingHTTPServer)(("127.0.0.1", 0), server.Handler)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     later(httpd.server_close)
     later(httpd.shutdown)
     case.httpd = httpd

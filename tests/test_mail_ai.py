@@ -67,7 +67,7 @@ class FakeAi(HTTPServer):
 
 def serve_fake_ai(case) -> FakeAi:
     fake = FakeAi()
-    threading.Thread(target=fake.serve_forever, daemon=True).start()
+    threading.Thread(target=fake.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     case.addClassCleanup(fake.server_close)
     case.addClassCleanup(fake.shutdown)
     return fake

@@ -108,7 +108,7 @@ class FakeImmich(ThreadingHTTPServer):
 
 def serve(case) -> FakeImmich:
     fake = FakeImmich()
-    threading.Thread(target=fake.serve_forever, daemon=True).start()
+    threading.Thread(target=fake.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     case.addCleanup(fake.server_close)
     case.addCleanup(fake.shutdown)
     return fake

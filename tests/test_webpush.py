@@ -43,7 +43,7 @@ class WebPushTests(DbCase):
     def setUpClass(cls):
         os.environ.setdefault("NO_PROXY", "127.0.0.1,localhost")
         cls.srv = HTTPServer(("127.0.0.1", 0), PushService)
-        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
 
     @classmethod
     def tearDownClass(cls):
