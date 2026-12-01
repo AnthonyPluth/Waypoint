@@ -137,6 +137,7 @@ jobs:
           DATABASE_URL: postgresql://waypoint:waypoint@localhost:5432/waypoint
           TIMINGS: ${{ inputs.timings }}
           PYTHONPATH: .            # so unittest-parallel finds tests/timing_result.py
+          TMPDIR: /dev/shm         # the tests' scratch folders and SQLite files live in RAM
         run: |
           if [ "$TIMINGS" = true ]; then
             export TIMINGS_DIR="$RUNNER_TEMP/timings"
@@ -156,6 +157,7 @@ jobs:
         env:
           JUNIT_DIR: junit
           PYTHONPATH: .            # so unittest-parallel finds tests/junit_result.py
+          TMPDIR: /dev/shm         # the tests' scratch folders and SQLite files live in RAM
         run: |
           poetry run unittest-parallel -t . -s tests -j 4 --coverage --coverage-rcfile pyproject.toml --result tests.junit_result.JUnitResult
           poetry run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
