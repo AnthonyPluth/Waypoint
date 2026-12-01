@@ -57,6 +57,7 @@
         <span class="text-muted-foreground">Arrives {clockOf(s.arr_estimated)}{shift(s.arr_estimated, s.arr_scheduled)}</span>
       {/if}
       {#if where(s.arr_terminal, s.arr_gate)}<span class="text-muted-foreground">Arrival {where(s.arr_terminal, s.arr_gate).toLowerCase()}</span>{/if}
+      {#if s.arr_baggage && s.state !== "diverted" && s.state !== "cancelled"}<span class="font-medium" data-baggage>Baggage claim {s.arr_baggage}</span>{/if}
       <span class="text-xs text-muted-foreground">as of {asOf(s.fetched_at)}</span>
     {/if}
     {#if list.paused}

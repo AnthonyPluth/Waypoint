@@ -26,7 +26,7 @@ const at = (local: string) => instant(local, DEN);
 const status = (now: number, minutesAgo: number, extra: Partial<FlightStatus>): FlightStatus => ({
   segment_id: 3, state: "scheduled", origin: "DEN", destination: "GJT", dep_scheduled: "2025-06-12T09:40", dep_estimated: null, dep_actual: null, dep_zone: DEN,
   dep_terminal: null, dep_gate: null, arr_scheduled: "2025-06-12T10:52", arr_estimated: null, arr_actual: null, arr_zone: DEN, arr_terminal: null, arr_gate: null,
-  delay_minutes: null, fetched_at: new Date(now - minutesAgo * 60_000).toISOString(), ...extra,
+  arr_baggage: null, dep_check_in: null, delay_minutes: null, fetched_at: new Date(now - minutesAgo * 60_000).toISOString(), ...extra,
 });
 
 const EARLY = at("2025-06-12T08:50");

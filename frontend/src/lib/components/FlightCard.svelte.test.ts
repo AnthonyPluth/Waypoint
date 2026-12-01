@@ -30,7 +30,7 @@ const at = (local: string) => instant(local, DEN);
 const status = (now: number, minutesAgo: number, extra: Partial<FlightStatus> = {}): FlightStatus => ({
   segment_id: 3, state: "scheduled", origin: "DEN", destination: "GJT", dep_scheduled: "2025-06-12T09:40", dep_estimated: null, dep_actual: null, dep_zone: DEN,
   dep_terminal: null, dep_gate: null, arr_scheduled: "2025-06-12T10:52", arr_estimated: null, arr_actual: null, arr_zone: DEN, arr_terminal: null, arr_gate: null,
-  delay_minutes: null, fetched_at: new Date(now - minutesAgo * 60_000).toISOString(), ...extra,
+  arr_baggage: null, dep_check_in: null, delay_minutes: null, fetched_at: new Date(now - minutesAgo * 60_000).toISOString(), ...extra,
 });
 
 
@@ -215,6 +215,16 @@ describe("times", () => {
     expect(flat(card.querySelector("[data-big]"))).toBe("Departs 12:30 AM");
     expect(flat(card.querySelector("[data-quiet]"))).toBe("50 min late · was Originally 11:40 PM");
     expect(card.querySelector("[data-when='origin'] [data-later]")).toHaveTextContent("+1 day");
+  });
+});
+
+describe("the baggage claim", () => {
+  it("shows the belt as Bag claim as soon as it is known after landing, and nothing for a flight that is not on the ground or was diverted", async () => {
+    const landed = draw({ now: NOW.landed, status: mk(NOW.landed, 1, { state: "landed", dep_actual: "2025-06-12T09:46", arr_actual: "2025-06-12T10:49", arr_terminal: "1", arr_gate: "A3", arr_baggage: "7" }) });
+    expect(facts(await screen.findByRole("article"))[2]).toEqual(["Bag claim", "7"]);
+    landed.unmount();
+    draw({ now: NOW.diverted, status: mk(NOW.diverted, 3, { state: "diverted", destination: "MTJ", dep_actual: "2025-06-12T09:46", arr_estimated: "2025-06-12T10:41", arr_baggage: "7" }) });
+    expect(facts(await screen.findByRole("article"))[2]).toEqual(["Bag claim", "—Not known yet"]);
   });
 });
 

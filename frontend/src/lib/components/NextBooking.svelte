@@ -45,7 +45,7 @@
     const d = s.details;
     const out: (Fact | null)[] = [];
     if (flight) {
-      out.push({ label: "Terminal", value: status?.dep_terminal || d.terminal || "" }, { label: "Gate", value: status?.dep_gate || "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : endTime() });
+      out.push({ label: "Terminal", value: status?.dep_terminal || d.terminal || "" }, { label: "Gate", value: status?.dep_gate || "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : endTime() }, { label: "Baggage claim", value: status && status.state !== "diverted" && status.state !== "cancelled" ? status.arr_baggage || "" : "" });
     } else if (s.kind === "hotel") {
       if (d.address) out.push({ label: "Address", value: street(d.address), address: d.address.trim() });
       if (!unknown && phase === "start") out.push({ label: END_WORD.hotel, value: endTime() });

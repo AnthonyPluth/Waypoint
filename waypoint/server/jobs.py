@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 
 from .. import monitoring, oidc
-from ..domain import flightstatus, photogrants, photoqueue, photosources, photosync, reminders, route_warming
+from ..domain import flightalerts, flightstatus, photogrants, photoqueue, photosources, photosync, reminders, route_warming
 from ..domain.mail import scan
 from ..providers import gmail
 from ..storage import db
@@ -73,6 +73,10 @@ def sync_photos_now(source_id: int) -> bool:
     return photosync.start(source_id)
 
 
+def push_sender(conn):
+    return reminders.sender(conn, oidc.config()["public_url"] or SUBJECT)
+
+
 def send_reminders() -> None:
     try:
         local = datetime.now().astimezone()
@@ -101,7 +105,12 @@ def notify_times(since: float) -> None:
 def check_flights() -> None:
     try:
         with db.session() as conn:
-            flightstatus.run_due(conn, datetime.now(UTC))
+            flightstatus.run_due(conn, datetime.now(UTC), lambda: push_sender(conn))
+    except Exception as e:
+        monitoring.report(e, values=False)
+    try:
+        with db.session() as conn:
+            flightalerts.run(conn, datetime.now(UTC))
     except Exception as e:
         monitoring.report(e, values=False)
 

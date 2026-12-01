@@ -245,6 +245,14 @@ def _deliver(conn: db.Connection, owner: str, message: dict[str, Any], send: Sen
     return reached + app_reached > 0 or tried + app_tried == 0
 
 
+def notify(conn: db.Connection, owner: str, message: dict[str, Any], send: Send) -> bool:
+    return _deliver(conn, owner, message, send)
+
+
+def owners(conn: db.Connection) -> set[str]:
+    return set(conn.execute(select(PushDevice.owner_sub)).scalars()) | app_push.owners(conn)
+
+
 def _record(conn: db.Connection, owner: str, kind: Kind, ref: str, now: float) -> None:
     db.insert_ignore(conn, ReminderSent, {"owner_sub": owner, "kind": kind, "ref": ref, "sent": now},
                      key=["owner_sub", "kind", "ref"])

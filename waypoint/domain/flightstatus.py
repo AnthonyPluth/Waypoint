@@ -3,19 +3,20 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Sequence
-from dataclasses import dataclass, fields
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime, time, timedelta
 from typing import Literal, TypedDict, cast
 
 from sqlalchemy import delete, select
+from sqlalchemy import or_ as sa_or
 
 from .. import dates, monitoring
 from ..providers import flightstatus as service
 from ..storage import db
 from ..storage import settings_keys as sk
-from ..storage.models import FlightCheck, FlightStatus, Segment
-from . import seatmaps, trips, visibility
+from ..storage.models import FlightAlert, FlightCheck, FlightStatus, Segment
+from . import flightnotify, reminders, seatmaps, trips, visibility
 from .visibility import Viewer
 
 DEFAULT_LIMIT = 400
@@ -38,6 +39,7 @@ Reason = Literal["limit", "rate", "key"]
 Shown = Literal["scheduled", "delayed", "departed", "landed", "cancelled", "diverted"]
 
 _lock = threading.Lock()
+_record_lock = threading.RLock()
 _held_lock = threading.Lock()
 _held: dict[tuple[str, str], tuple[service.Status, datetime, datetime]] = {}
 _failed: set[tuple[str, str]] = set()
@@ -91,6 +93,8 @@ class StatusOut(TypedDict):
     arr_zone: str
     arr_terminal: str | None
     arr_gate: str | None
+    arr_baggage: str | None
+    dep_check_in: str | None
     delay_minutes: int | None
     fetched_at: str
 
@@ -196,10 +200,10 @@ def usage(conn: db.Connection, now: datetime) -> Usage:
     return Usage(month, used, cap, _stored_pause(conn, now))
 
 
-def _spend(conn: db.Connection, now: datetime) -> None:
+def spend(conn: db.Connection, now: datetime, units: int = 1) -> None:
     with _lock:
         month = _month(now)
-        db.set_setting(conn, sk.FLIGHT_STATUS_CALLS, str(_calls(conn, month) + 1))
+        db.set_setting(conn, sk.FLIGHT_STATUS_CALLS, str(_calls(conn, month) + units))
         db.set_setting(conn, sk.FLIGHT_STATUS_MONTH, month)
         conn.commit()
 
@@ -230,6 +234,10 @@ def _flight(seg: Segment) -> Flight | None:
         return None
     return Flight(number, seg.start_local[:10], seg.origin, trips.instant(seg.start_local, seg.start_zone),
                   trips.instant(seg.end_local, seg.end_zone))
+
+
+def flight_of(seg: Segment) -> Flight | None:
+    return _flight(seg)
 
 
 def watching(conn: db.Connection, now: datetime) -> list[Flight]:
@@ -339,13 +347,81 @@ def _note_aircraft(conn: db.Connection, flight: Flight, found: service.Status | 
 
 def purge(conn: db.Connection, now: datetime) -> None:
     gone = (now.astimezone().date() - timedelta(days=CHECK_KEEP_DAYS)).isoformat()
+    conn.execute(delete(FlightAlert).where(FlightAlert.date <= gone, sa_or(FlightAlert.subscription_id.is_(None), FlightAlert.ended_at.is_not(None))))
     with _held_lock:
         _failed.difference_update({key for key in _failed if key[1] <= gone})
     conn.execute(delete(FlightCheck).where(FlightCheck.date <= (now.astimezone().date() - timedelta(days=CHECK_KEEP_DAYS)).isoformat()))
 
 
-def _check(conn: db.Connection, flight: Flight, now: datetime) -> None:
-    _spend(conn, now)
+def last_seen(conn: db.Connection, flight: Flight, now: datetime) -> service.Status | None:
+    row = conn.orm.get(FlightAlert, (flight.number, flight.day))
+    if row and row.seen:
+        try:
+            saved = json.loads(row.seen)
+            return service.Status(**{f.name: saved.get(f.name) for f in fields(service.Status)})
+        except (ValueError, TypeError, AttributeError):
+            return None
+    final = _final(conn, flight.number, flight.day)
+    if final is not None:
+        return _known(final)
+    held = _fresh(flight.number, flight.day, now)
+    return held[0] if held else None
+
+
+def _remember(conn: db.Connection, flight: Flight, found: service.Status) -> None:
+    db.upsert(conn, FlightAlert, {"flight_number": flight.number, "date": flight.day, "seen": json.dumps(asdict(found))},
+              key=["flight_number", "date"])
+
+
+def _same_flight(seg: Segment, flight: Flight) -> bool:
+    mine = _flight(seg)
+    return (mine is not None and mine.number == flight.number and mine.day == flight.day
+            and (not flight.origin or (seg.origin or "").upper() == flight.origin.upper()))
+
+
+def _announce(conn: db.Connection, flight: Flight, before: service.Status | None, found: service.Status, now: datetime,
+              sender_for: Callable[[], reminders.Send]) -> int:
+    lines = flightnotify.changes(flight.number, before, found)
+    if not lines:
+        return 0
+    sent, send = 0, None
+    for owner in sorted(reminders.owners(conn)):
+        chosen = reminders.prefs(conn, owner)
+        if not (chosen["check_in"] or chosen["day_of"]) or reminders.lapsed(conn, owner, now.timestamp()):
+            continue
+        seg = next((s for s in visibility.visible_segments(conn, reminders.viewer_for(conn, owner)) if _same_flight(s, flight)), None)
+        if seg is None:
+            continue
+        send = send or sender_for()
+        route = " → ".join(p for p in (found.origin or seg.origin, found.destination or seg.destination) if p)
+        tell = flightnotify.message(lines, f"flight-{seg.id}", seg.trip_id, route)
+        if reminders.notify(conn, owner, tell, send):
+            sent += 1
+    return sent
+
+
+def record(conn: db.Connection, flight: Flight, found: service.Status | None, now: datetime,
+           sender_for: Callable[[], reminders.Send] | None = None) -> None:
+    with _record_lock:
+        before = last_seen(conn, flight, now)
+        _store(conn, flight, found, now)
+        _note_aircraft(conn, flight, found)
+        told = found is not None and found.state != service.UNKNOWN
+        if told and found is not None:
+            _remember(conn, flight, found)
+        conn.commit()
+        if told and found is not None and sender_for is not None:
+            try:
+                _announce(conn, flight, before, found, now, sender_for)
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                monitoring.report(e, values=False)
+
+
+def _check(conn: db.Connection, flight: Flight, now: datetime,
+           sender_for: Callable[[], reminders.Send] | None = None) -> None:
+    spend(conn, now)
     try:
         found = service.fetch(flight.number, flight.day, flight.origin)
     except service.FlightStatusError as e:
@@ -358,12 +434,10 @@ def _check(conn: db.Connection, flight: Flight, now: datetime) -> None:
             _pause(conn, now, "key")
         raise
     _note_failure(flight, False)
-    _store(conn, flight, found, now)
-    _note_aircraft(conn, flight, found)
-    conn.commit()
+    record(conn, flight, found, now, sender_for)
 
 
-def run_due(conn: db.Connection, now: datetime) -> int:
+def run_due(conn: db.Connection, now: datetime, sender_for: Callable[[], reminders.Send] | None = None) -> int:
     if not service.configured():
         return 0
     purge(conn, now)
@@ -378,7 +452,7 @@ def run_due(conn: db.Connection, now: datetime) -> int:
         if not due(flight, now, _last_call(conn, flight), state, spent.reduced, seen[0] if seen else None, _last_failed(flight)):
             continue
         try:
-            _check(conn, flight, now)
+            _check(conn, flight, now, sender_for)
             made += 1
         except service.FlightStatusError as e:
             made += 1
@@ -402,6 +476,7 @@ def _out(seg: Segment, found: service.Status, fetched: datetime) -> StatusOut:
             "dep_zone": found.dep_zone or seg.start_zone, "dep_terminal": found.dep_terminal, "dep_gate": found.dep_gate,
             "arr_scheduled": found.arr_scheduled, "arr_estimated": found.arr_estimated, "arr_actual": found.arr_actual,
             "arr_zone": found.arr_zone or seg.end_zone, "arr_terminal": found.arr_terminal, "arr_gate": found.arr_gate,
+            "arr_baggage": found.arr_baggage, "dep_check_in": found.dep_check_in,
             "delay_minutes": _delay(found), "fetched_at": fetched.isoformat(timespec="seconds")}
 
 
@@ -435,7 +510,8 @@ def overview(conn: db.Connection, viewer: Viewer, now: datetime) -> Overview:
     return _overview(conn, now, _statuses(conn, visibility.visible_segments(conn, viewer), now))
 
 
-def refresh(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime) -> Overview | None:
+def refresh(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime,
+            sender_for: Callable[[], reminders.Send] | None = None) -> Overview | None:
     seg = visibility.visible_segment(conn, viewer, segment_id)
     if seg is None:
         return None
@@ -445,5 +521,5 @@ def refresh(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime)
     if not service.configured():
         raise service.NotConfigured("Flight status isn’t set up: RAPIDAPI_KEY isn’t set.")
     if not _answered(conn, flight.number, flight.day, now) and not usage(conn, now).paused:
-        _check(conn, flight, now)
+        _check(conn, flight, now, sender_for)
     return _overview(conn, now, _statuses(conn, [seg], now))

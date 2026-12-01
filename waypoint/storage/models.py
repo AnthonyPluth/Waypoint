@@ -214,7 +214,19 @@ class FlightStatus(Base):
     arr_zone: Mapped[str | None]
     arr_terminal: Mapped[str | None]
     arr_gate: Mapped[str | None]
+    arr_baggage: Mapped[str | None]
+    dep_check_in: Mapped[str | None]
     fetched_at: Mapped[float]
+
+
+class FlightAlert(Base):
+    __table__ = schema.flight_alerts
+    flight_number: Mapped[str]
+    date: Mapped[str]
+    subscription_id: Mapped[str | None]
+    subscribed_at: Mapped[float | None]
+    ended_at: Mapped[float | None]
+    seen: Mapped[str | None]
 
 
 class Setting(Base):
