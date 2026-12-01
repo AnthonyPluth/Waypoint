@@ -91,6 +91,7 @@ case "${1:-}" in
   down) down ;;
   run)
     shift
+    [ "${1:-}" = "--" ] && shift
     [ "$#" -gt 0 ] || { echo "usage: tools/throwaway-postgres run COMMAND [ARGS...]" >&2; exit 2; }
     if [ -n "${DATABASE_URL:-}" ]; then exec "$@"; fi
     started=false
