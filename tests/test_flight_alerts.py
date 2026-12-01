@@ -353,6 +353,22 @@ class Lifecycle(Alerts):
         flightalerts.run(self.c, FIRST_DAY + timedelta(minutes=5))
         self.assertEqual(len(self.market.made("DELETE")), 1)
 
+    def test_a_booking_that_goes_for_a_round_and_returns_the_same_day_is_subscribed_again(self):
+        from waypoint.storage.models import Segment
+        flightalerts.run(self.c, FIRST_DAY)
+        seg = self.c.orm.scalars(select(Segment)).first()
+        seg.status = "cancelled"
+        self.c.commit()
+        flightalerts.run(self.c, FIRST_DAY + timedelta(minutes=5))
+        self.assertEqual(len(self.market.made("DELETE")), 1)
+        seg.status = "confirmed"
+        self.c.commit()
+        flightalerts.run(self.c, FIRST_DAY + timedelta(minutes=10))
+        self.assertEqual(len([c for c in self.market.made("POST") if "webhook" in c[1]]), 2)
+        row = self.alert()
+        assert row
+        self.assertIsNone(row.ended_at)
+
     def test_a_delete_that_fails_is_tried_again_and_the_subscription_stays_on_record(self):
         flightalerts.run(self.c, FIRST_DAY)
         self.deliver(body_of("cancelled"))
@@ -472,6 +488,16 @@ class Ingest(Alerts):
         self.deliver({"flights": with_belt("landed", "7")}, FIRST_DAY + timedelta(minutes=1))
         self.assertEqual([m["title"] for _e, m in self.told], ["Baggage claim for EX 101: belt 7"])
 
+    def test_a_push_that_fails_loses_nothing_and_the_hook_still_answers_2xx(self):
+        def broken(device, message):
+            raise RuntimeError("push down")
+        self.deliver(body_of("on_time"))
+        flightalerts.ingest(self.c, body_of("delayed_gate_change"), FIRST_DAY + timedelta(minutes=1), lambda: broken)
+        shown = flightstatus.overview(self.c, self.jane, FIRST_DAY + timedelta(minutes=5))["statuses"]
+        self.assertEqual([s["state"] for s in shown], ["delayed"])
+        self.deliver(body_of("delayed_gate_change"), FIRST_DAY + timedelta(minutes=2))
+        self.assertEqual(self.told, [])
+
     def test_the_baseline_survives_a_restart(self):
         self.deliver(body_of("on_time"))
         flightstatus.drop_held()
@@ -542,6 +568,12 @@ class Hook(ServerCase):
         with mock.patch.object(oidc, "enabled", return_value=True):
             self.assertEqual(self.post(path)[0], 204)
             self.assertEqual(self.post("/api/flight-status", None, "GET")[0], 401)
+
+    def test_a_delivery_whose_push_fails_still_answers_204(self):
+        path = f"{flightalerts.HOOK_PREFIX}{self.secret()}"
+        with mock.patch.object(flightstatus, "_announce", side_effect=RuntimeError("push down")), \
+                mock.patch.object(flightalerts.flightstatus, "watching", return_value=[FLIGHT]):
+            self.assertEqual(self.post(path, json.dumps(body_of("delayed_gate_change")).encode())[0], 204)
 
     def test_a_body_that_is_too_big_or_not_json_is_refused(self):
         path = f"{flightalerts.HOOK_PREFIX}{self.secret()}"

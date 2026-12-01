@@ -189,7 +189,7 @@ def run(conn: db.Connection, now: datetime) -> int:
             changed += 1
     if base is None:
         return changed
-    started = {(r.flight_number, r.date) for r in conn.orm.scalars(select(FlightAlert).where(FlightAlert.subscription_id.is_not(None))).all()}
+    started = {(r.flight_number, r.date) for r in _active(conn)}
     try:
         for key, mine in watched.items():
             if key in started or not _departure_day_began(mine, now) or now >= ends_at(mine.flight, flightstatus.last_seen(conn, mine.flight, now)):

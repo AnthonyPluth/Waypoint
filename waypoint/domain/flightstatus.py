@@ -405,11 +405,17 @@ def record(conn: db.Connection, flight: Flight, found: service.Status | None, no
         before = last_seen(conn, flight, now)
         _store(conn, flight, found, now)
         _note_aircraft(conn, flight, found)
-        if found is not None and found.state != service.UNKNOWN:
-            if sender_for is not None:
-                _announce(conn, flight, before, found, now, sender_for)
+        told = found is not None and found.state != service.UNKNOWN
+        if told and found is not None:
             _remember(conn, flight, found)
         conn.commit()
+        if told and found is not None and sender_for is not None:
+            try:
+                _announce(conn, flight, before, found, now, sender_for)
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                monitoring.report(e, values=False)
 
 
 def _check(conn: db.Connection, flight: Flight, now: datetime,
