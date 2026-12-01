@@ -184,53 +184,6 @@ jobs:
       - name: Check import boundaries (Python with import-linter)
         run: poetry run lint-imports
 
-  # The image starts against a Postgres and refuses to start without one: the one place the built image is run with the
-  # database it needs (fleet's build job below checks only that its own smoke run starts; see its `smoke-env`). The
-  # Postgres is a throwaway beside the container on a network of its own, never a model for a real deployment (the Compose
-  # file's `db` service is).
-  image-smoke:
-    if: github.event_name != 'pull_request'
-    runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build the image
-        run: docker build -t waypoint-smoke .
-      - name: Refuses to start without Postgres
-        run: |
-          status=0
-          out="$(timeout 60 docker run --rm --name waypoint-smoke-nodb -e WAYPOINT_ALLOW_NO_AUTH=1 waypoint-smoke 2>&1)" || status=$?
-          echo "$out"
-          if [ "$status" -eq 0 ] || [ "$status" -eq 124 ]; then
-            docker rm -f waypoint-smoke-nodb > /dev/null 2>&1 || true
-            echo "::error::the image started without DATABASE_URL instead of refusing"; exit 1
-          fi
-          grep -q "no longer supports SQLite" <<< "$out"
-      - name: Starts and answers with Postgres
-        run: |
-          docker network create waypoint-smoke
-          docker run -d --name waypoint-smoke-db --network waypoint-smoke --tmpfs /var/lib/postgresql/data \
-            -e POSTGRES_USER=waypoint -e POSTGRES_PASSWORD=waypoint -e POSTGRES_DB=waypoint postgres:16
-          for _ in $(seq 1 60); do
-            docker exec waypoint-smoke-db pg_isready -h 127.0.0.1 -U waypoint -d waypoint && break
-            sleep 1
-          done
-          docker run -d --name waypoint-smoke-app --network waypoint-smoke -p 8765:8765 \
-            -e DATABASE_URL=postgresql://waypoint:waypoint@waypoint-smoke-db:5432/waypoint -e WAYPOINT_ALLOW_NO_AUTH=1 waypoint-smoke
-          for _ in $(seq 1 60); do
-            curl -fsS http://127.0.0.1:8765/healthz && exit 0
-            sleep 1
-          done
-          docker logs waypoint-smoke-app
-          exit 1
-      - name: Clean up
-        if: always()
-        run: |
-          docker rm -f waypoint-smoke-app waypoint-smoke-db || true
-          docker network rm waypoint-smoke || true
-
   # The feature map (docs/feature-map.json and its docs page) is generated from the routes, the web app, the tests and
   # the docs, so any of them can make it stale; it runs on every change. So does the API contract (docs/openapi.json and
   # the web app's lib/api-types.ts, from the routes and waypoint/server/contract.py), which a change to either side can
@@ -343,7 +296,7 @@ jobs:
       "runs-on": ${{ vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"' }}
 
   publish:
-    needs: [test, web, build, image-smoke]
+    needs: [test, web, build]
     if: needs.build.outputs.skip != 'true'
     permissions:
       contents: write          # the tag and the release

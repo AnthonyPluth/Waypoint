@@ -17,7 +17,7 @@ import { state } from "../test/fixtures";
 import Settings from "./Settings.svelte";
 
 const file = (name = "backup.json.gz") => new File(["x"], name, { type: "application/gzip" });
-const inspected = { created: "2026-09-01T10:00:00Z", source: "sqlite", counts: { trips: 3, loyalty_ids: 2 }, current: { trips: 1 }, database: "postgres" };
+const inspected = { created: "2026-09-01T10:00:00Z", source: "postgres", counts: { trips: 3, loyalty_ids: 2 }, current: { trips: 1 }, database: "postgres" };
 
 beforeEach(() => { vi.mocked(api).mockReset(); app.state = state(); });
 afterEach(() => { app.state = null; flightStatus.list = null; route.sub = ""; route.query = ""; history.replaceState(null, "", "/"); });
@@ -311,7 +311,7 @@ describe("Settings data", () => {
 
   it("restores only after RESTORE is typed, then reports the safety copy and unreadable secrets", async () => {
     vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/restore"
-      ? { ok: true, created: "2026-09-01T10:00:00Z", source: "sqlite", counts: {}, safety_copy: "/data/before-restore.gz", unreadable_secrets: ["mail_password"] }
+      ? { ok: true, created: "2026-09-01T10:00:00Z", source: "postgres", counts: {}, safety_copy: "/data/before-restore.gz", unreadable_secrets: ["mail_password"] }
       : path === "/api/state" ? state() : inspected) as never);
     const { container } = render(Settings);
     await userEvent.upload(container.querySelector("[aria-labelledby=data-title] input[type=file]")!, file());

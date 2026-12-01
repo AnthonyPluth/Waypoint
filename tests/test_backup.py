@@ -528,7 +528,7 @@ class BackupServerTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(got["counts"], here)
         self.assertEqual(got["current"], here)
-        self.assertIn(got["database"], ("sqlite", "postgres"))
+        self.assertEqual(got["database"], "postgres")
         self.assertEqual(self.post("/api/backup/inspect", b"hello"), (400, {"error": "That file isn't a Waypoint backup."}))
         self.assertEqual(self.post("/api/backup/inspect", b""), (400, {"error": "Choose a backup file (up to 200 MB)."}))
         self.assertFalse([f for f in os.listdir(self.data) if f.startswith("waypoint-before-restore-")])

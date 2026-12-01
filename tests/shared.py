@@ -142,7 +142,7 @@ def scratch_dir(case) -> str:
     return tmp.name
 
 
-def database_path(case, name="waypoint.db") -> str:
+def database_path(case, name="waypoint-test") -> str:
     path = os.path.join(scratch_dir(case), name)
     (case.addClassCleanup if isinstance(case, type) else case.addCleanup)(drop_schema, path)
     return path
@@ -158,7 +158,7 @@ def own_database(case, **env) -> str:
     environ = mock.patch.dict(os.environ, {"WAYPOINT_DATA": tmp.name, **env})
     environ.start()
     later(environ.stop)
-    path = os.path.join(tmp.name, "waypoint.db")
+    path = os.path.join(tmp.name, "waypoint-test")
     add_database(case, path)
     opened = db.session
     session = mock.patch.object(db, "session", lambda p=None: opened(p or path))

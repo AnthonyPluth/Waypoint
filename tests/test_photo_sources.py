@@ -72,7 +72,7 @@ class SourceRoutes(RouteCase):
     def setUp(self):
         super().setUp()
         self.guest = self.ok("ana", "POST", "/api/people", {"display_name": "Mia Doe"})["id"]
-        self.path = os.path.join(os.environ["WAYPOINT_DATA"], "waypoint.db")
+        self.path = os.path.join(os.environ["WAYPOINT_DATA"], "waypoint-test")
 
     def connect(self, who="ana", url=URL, key=KEY, **extra):
         with ping() as pong:

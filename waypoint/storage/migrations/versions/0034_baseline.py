@@ -192,8 +192,7 @@ def upgrade() -> None:
     sa.Column('revoked', sa.Float(), nullable=True),
     sa.Column('revoked_reason', sa.Text(), nullable=True),
     sa.ForeignKeyConstraint(['client_id'], ['oauth_clients.id'], name='fk_oauth_grants_client_id', ondelete='CASCADE', initially='IMMEDIATE', deferrable=True),
-    sa.PrimaryKeyConstraint('id'),
-    sqlite_autoincrement=True
+    sa.PrimaryKeyConstraint('id')
     )
     op.create_index('ix_oauth_grants_client_id', 'oauth_grants', ['client_id'], unique=False)
     op.create_table('people',

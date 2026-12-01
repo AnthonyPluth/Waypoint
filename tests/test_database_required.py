@@ -24,22 +24,11 @@ class DatabaseRequiredTests(unittest.TestCase):
         message = self.refused()
         self.assertIn("DATABASE_URL isn't set", message)
         self.assertIn("Postgres", message)
-        self.assertIn("no longer supports SQLite", message)
+        self.assertIn("requires Postgres", message)
         self.assertIn(db.DOCS, message)
 
-    def test_an_old_sqlite_file_is_named_and_left_alone(self):
-        old = os.path.join(self.data.name, db.LEGACY_FILE)
-        with open(old, "wb") as f:
-            f.write(b"SQLite format 3\x00")
-        message = self.refused()
-        self.assertIn(old, message)
-        self.assertIn("won't touch it", message)
-        with open(old, "rb") as f:
-            self.assertEqual(f.read(), b"SQLite format 3\x00")
-        self.assertEqual(os.listdir(self.data.name), [db.LEGACY_FILE])
-
-    def test_a_sqlite_address_is_refused(self):
-        message = self.refused(DATABASE_URL="sqlite:///waypoint.db")
+    def test_an_address_that_is_not_postgres_is_refused(self):
+        message = self.refused(DATABASE_URL="mysql://u:p@h/d")
         self.assertIn("isn't a Postgres address", message)
 
     def test_postgres_addresses_pass(self):

@@ -69,7 +69,7 @@ class Assistants(ServerCase):
         return {"id": seg["trip_id"], "segment": seg["id"]}
 
     def setUp(self):
-        self.path = os.path.join(os.environ["WAYPOINT_DATA"], "waypoint.db")
+        self.path = os.path.join(os.environ["WAYPOINT_DATA"], "waypoint-test")
         self.addCleanup(self.forget)
 
     def forget(self):

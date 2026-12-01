@@ -35,10 +35,6 @@ class BusyTests(unittest.TestCase):
                 self.assertFalse(db.is_busy(wrapped(e)))
         self.assertFalse(db.is_busy(IntegrityError("INSERT", {}, psycopg.errors.UniqueViolation("dup"))))
 
-    def test_a_sqlite_error_is_not(self):
-        import sqlite3
-        self.assertFalse(db.is_busy(wrapped(sqlite3.OperationalError("database is locked"))))
-
     def test_anything_else_is_not(self):
         self.assertFalse(db.is_busy(ValueError("database is locked")))
         self.assertFalse(db.is_busy(KeyError("locked")))

@@ -67,16 +67,6 @@ Waypoint requires Postgres (16 or newer is what it is tested on) and starts only
 
 If you turned on the `db` service an earlier Compose file had commented out, your Postgres data is in `./postgres`, not in the new `postgres` volume. Before starting the new version, change the `db` service's volume line to `./postgres:/var/lib/postgresql/data` and delete the `postgres:` entry under `volumes:`, or the new version starts on an empty database while your data stays untouched in `./postgres`.
 
-### Coming from a SQLite install
-
-Earlier versions kept their data in a SQLite file, `waypoint.db` in `./data`. This version doesn’t read it, doesn’t move it to Postgres by itself and doesn’t touch it: started with only that file and no `DATABASE_URL`, it stops with a message saying Postgres is now required. To keep your data:
-
-1. Before updating, take a backup with the old version (Settings → Backup & import → Backup → **Download a backup**, or `run.py backup`) and keep your `WAYPOINT_SECRET_KEY` or `secret.key`.
-2. Set up Postgres as above and start the new version: it begins empty.
-3. Restore the backup into it ([Moving your data](#moving-your-data-from-another-machine)). A backup made on SQLite restores into Postgres.
-
-To start fresh instead, just start the new version on an empty Postgres. The old file can be deleted once you no longer need it.
-
 ## Behind a reverse proxy
 
 Run Waypoint behind a reverse proxy that terminates HTTPS (Caddy, Traefik, nginx) and set `WAYPOINT_PUBLIC_URL` to the public `https://` address. When the proxy runs on the same machine, keep the port published on localhost only, so nothing reaches Waypoint around it:

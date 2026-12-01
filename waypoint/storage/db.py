@@ -33,7 +33,6 @@ def data_dir() -> str:
     return d
 
 
-LEGACY_FILE = "waypoint.db"
 DOCS = "https://anthonypluth.github.io/Waypoint/start/docker/"
 POSTGRES_SCHEMES = ("postgres://", "postgresql://", "postgresql+psycopg://")
 
@@ -46,15 +45,9 @@ def check_config() -> list[str]:
     url = database_url()
     if url and url.startswith(POSTGRES_SCHEMES):
         return []
-    found = os.path.join(os.environ.get("WAYPOINT_DATA") or os.path.join(ROOT, "data"), LEGACY_FILE)
-    problems = [("DATABASE_URL isn't set." if not url else "DATABASE_URL isn't a Postgres address (it must start with postgresql://).")
-                + " Waypoint needs a Postgres database and no longer supports SQLite: set DATABASE_URL, for example "
-                "postgresql://waypoint:password@db:5432/waypoint."]
-    if os.path.isfile(found):
-        problems.append(f"The SQLite file at {found} is no longer read, and Waypoint won't touch it or move it to Postgres by itself: "
-                        "start fresh on Postgres, or restore a backup of it there (Settings, then Restore).")
-    problems.append(f"How to set up Postgres: {DOCS}#postgres")
-    return problems
+    return [("DATABASE_URL isn't set." if not url else "DATABASE_URL isn't a Postgres address (it must start with postgresql://).")
+            + " Waypoint requires Postgres: set DATABASE_URL, for example postgresql://waypoint:password@db:5432/waypoint.",
+            f"How to set up Postgres: {DOCS}#postgres"]
 
 
 def require_config() -> None:
