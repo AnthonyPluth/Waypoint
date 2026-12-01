@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from ...domain import flightstatus
 from ...providers import flightstatus as service
+from .. import jobs
 from ..common import ApiError, row_id
 from ..contract import FlightStatusList
 from .trips import NO_SEGMENT, viewer
@@ -20,7 +21,7 @@ def api_flight_statuses(conn, _q, _b) -> FlightStatusList:
 def api_flight_status_refresh(conn, _q, _b, segment_id) -> FlightStatusList:
     who, number = viewer(conn), row_id(segment_id, NO_SEGMENT)
     try:
-        found = flightstatus.refresh(conn, who, number, _now())
+        found = flightstatus.refresh(conn, who, number, _now(), lambda: jobs.push_sender(conn))
     except (flightstatus.NotAFlight, service.NotConfigured) as e:
         raise ApiError(str(e)) from None
     except service.FlightStatusError as e:

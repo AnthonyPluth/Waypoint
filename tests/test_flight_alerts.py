@@ -369,6 +369,16 @@ class Lifecycle(Alerts):
         assert row
         self.assertIsNone(row.ended_at)
 
+    def test_an_old_row_with_a_live_subscription_is_kept_until_it_is_deleted_and_an_ended_one_goes(self):
+        flightalerts.run(self.c, FIRST_DAY)
+        later = FIRST_DAY + timedelta(days=flightstatus.CHECK_KEEP_DAYS + 3)
+        flightstatus.purge(self.c, later)
+        self.assertIsNotNone(self.alert())
+        flightalerts.run(self.c, later)
+        self.assertEqual(len(self.market.made("DELETE")), 1)
+        flightstatus.purge(self.c, later)
+        self.assertIsNone(self.alert())
+
     def test_a_delete_that_fails_is_tried_again_and_the_subscription_stays_on_record(self):
         flightalerts.run(self.c, FIRST_DAY)
         self.deliver(body_of("cancelled"))
@@ -497,6 +507,15 @@ class Ingest(Alerts):
         self.assertEqual([s["state"] for s in shown], ["delayed"])
         self.deliver(body_of("delayed_gate_change"), FIRST_DAY + timedelta(minutes=2))
         self.assertEqual(self.told, [])
+
+    def test_a_change_found_by_pressing_refresh_is_told_like_any_other(self):
+        with mock.patch.object(service, "fetch", return_value=ON_TIME):
+            flightstatus.refresh(self.c, self.jane, self.c.orm.scalars(select(Segment)).first().id, FIRST_DAY, self.sender)
+        self.assertEqual(self.told, [])
+        with mock.patch.object(service, "fetch", return_value=DELAYED):
+            flightstatus.refresh(self.c, self.jane, self.c.orm.scalars(select(Segment)).first().id, FIRST_DAY + timedelta(minutes=30), self.sender)
+        self.assertEqual(len(self.told), 1)
+        self.assertTrue(self.told[0][1]["title"].startswith("EX 101 delayed"))
 
     def test_the_baseline_survives_a_restart(self):
         self.deliver(body_of("on_time"))

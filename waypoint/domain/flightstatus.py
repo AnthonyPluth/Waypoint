@@ -9,6 +9,7 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Literal, TypedDict, cast
 
 from sqlalchemy import delete, select
+from sqlalchemy import or_ as sa_or
 
 from .. import dates, monitoring
 from ..providers import flightstatus as service
@@ -346,7 +347,7 @@ def _note_aircraft(conn: db.Connection, flight: Flight, found: service.Status | 
 
 def purge(conn: db.Connection, now: datetime) -> None:
     gone = (now.astimezone().date() - timedelta(days=CHECK_KEEP_DAYS)).isoformat()
-    conn.execute(delete(FlightAlert).where(FlightAlert.date <= gone))
+    conn.execute(delete(FlightAlert).where(FlightAlert.date <= gone, sa_or(FlightAlert.subscription_id.is_(None), FlightAlert.ended_at.is_not(None))))
     with _held_lock:
         _failed.difference_update({key for key in _failed if key[1] <= gone})
     conn.execute(delete(FlightCheck).where(FlightCheck.date <= (now.astimezone().date() - timedelta(days=CHECK_KEEP_DAYS)).isoformat()))
@@ -509,7 +510,8 @@ def overview(conn: db.Connection, viewer: Viewer, now: datetime) -> Overview:
     return _overview(conn, now, _statuses(conn, visibility.visible_segments(conn, viewer), now))
 
 
-def refresh(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime) -> Overview | None:
+def refresh(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime,
+            sender_for: Callable[[], reminders.Send] | None = None) -> Overview | None:
     seg = visibility.visible_segment(conn, viewer, segment_id)
     if seg is None:
         return None
@@ -519,5 +521,5 @@ def refresh(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime)
     if not service.configured():
         raise service.NotConfigured("Flight status isn’t set up: RAPIDAPI_KEY isn’t set.")
     if not _answered(conn, flight.number, flight.day, now) and not usage(conn, now).paused:
-        _check(conn, flight, now)
+        _check(conn, flight, now, sender_for)
     return _overview(conn, now, _statuses(conn, [seg], now))
