@@ -272,7 +272,7 @@ def start_instances(root: str, jobs: int, library: str, admin: str, databases: l
     demo_database.drop(admin, template)
     databases.remove(template)
     for folder in folders[1:]:
-        os.mkdir(folder)
+        shutil.copytree(folders[0], folder)
     for folder, name in zip(folders, names, strict=True):
         mark_demo(folder, name)
     started: list[Instance] = []

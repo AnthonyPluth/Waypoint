@@ -15,6 +15,23 @@ export const answers = (port, path = "/healthz") => new Promise((resolve) => {
   req.on("timeout", () => { req.destroy(); resolve(false); });
 });
 
+function descendants(pid, proc) {
+  const parents = new Map();
+  for (const name of readdirSync(proc)) {
+    if (!/^\d+$/.test(name)) continue;
+    try {
+      const stat = readFileSync(`${proc}/${name}/stat`, "utf8");
+      parents.set(Number(name), Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]));
+    } catch { continue; }
+  }
+  const found = [];
+  for (let frontier = [pid]; frontier.length;) {
+    frontier = [...parents].filter(([, parent]) => frontier.includes(parent)).map(([child]) => child).filter((child) => !found.includes(child) && child !== pid);
+    found.push(...frontier);
+  }
+  return found;
+}
+
 export function listensOn(pid, port, proc = "/proc") {
   if (!existsSync(`${proc}/net/tcp`)) return null;
   let inodes;
@@ -24,8 +41,12 @@ export function listensOn(pid, port, proc = "/proc") {
     }).map((line) => line.trim().split(/\s+/)).filter((c) => c.length > 9 && c[3] === "0A" && parseInt(c[1].split(":")[1], 16) === port)
       .map((c) => `socket:[${c[9]}]`));
     if (!inodes.size) return false;
-    return readdirSync(`${proc}/${pid}/fd`).some((fd) => {
-      try { return inodes.has(readlinkSync(`${proc}/${pid}/fd/${fd}`)); } catch { return false; }
+    return [pid, ...descendants(pid, proc)].some((p) => {
+      try {
+        return readdirSync(`${proc}/${p}/fd`).some((fd) => {
+          try { return inodes.has(readlinkSync(`${proc}/${p}/fd/${fd}`)); } catch { return false; }
+        });
+      } catch { return false; }
     });
   } catch {
     return false;

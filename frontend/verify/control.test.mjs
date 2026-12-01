@@ -371,4 +371,17 @@ describe("the demo server", () => {
     expect(listensOn(77, 9, proc)).toBe(false);
     expect(listensOn(77, 8080, join(DIR, "no-proc"))).toBeNull();
   });
+
+  it("counts a port held by a child of the process it started (verify's serve runs the server as one)", () => {
+    const proc = join(DIR, "child-proc");
+    mkdirSync(join(proc, "net"), { recursive: true });
+    writeFileSync(join(proc, "net", "tcp"), "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4242 1 0\n");
+    for (const [pid, parent] of [[80, 1], [81, 80], [82, 81], [90, 1]]) {
+      mkdirSync(join(proc, String(pid), "fd"), { recursive: true });
+      writeFileSync(join(proc, String(pid), "stat"), `${pid} (a (b) c) S ${parent} 0 0\n`);
+    }
+    symlinkSync("socket:[4242]", join(proc, "82", "fd", "3"));
+    expect(listensOn(80, 8080, proc)).toBe(true);
+    expect(listensOn(90, 8080, proc)).toBe(false);
+  });
 });

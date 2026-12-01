@@ -193,6 +193,8 @@ class InstanceTests(unittest.TestCase):
 
         def seed(command, env, **_):
             seeded.append(env["WAYPOINT_DATA"])
+            with open(os.path.join(env["WAYPOINT_DATA"], "secret.key"), "w") as f:
+                f.write("made while seeding")
             return mock.Mock(returncode=0, stdout="", stderr="")
 
         self.servers = []
@@ -214,6 +216,9 @@ class InstanceTests(unittest.TestCase):
             self.assertEqual(len(seeded), 1)
             self.assertEqual([i.url for i in instances], ["http://127.0.0.1:9101", "http://127.0.0.1:9102", "http://127.0.0.1:9103"])
             self.assertEqual(len({i.data for i in instances}), 3)
+            for instance in instances:
+                with open(os.path.join(instance.data, "secret.key")) as f:
+                    self.assertEqual(f.read(), "made while seeding")
             names = [verify.marked_database(i.data) for i in instances]
             self.assertEqual(len(set(names)), 3)
             self.assertTrue(all(n.startswith(demo_database.PREFIX) for n in names))
