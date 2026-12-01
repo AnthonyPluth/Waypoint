@@ -103,66 +103,52 @@ jobs:
         # 3.14 is the only Python Waypoint supports: what the image runs (see the Dockerfile).
         include:
           - {python: "3.14", database: sqlite}
-          # Postgres is the slowest job, so its tests run as two shards, by the first letter of the test module's name
-          # (test_[a-m]*.py and test_[!a-m]*.py, about the same time each); tests/test_suite_speed.py checks that
-          # the shards together cover every test module exactly once.
-          - {python: "3.14", database: postgres, shard: "[a-m]"}
-          - {python: "3.14", database: postgres, shard: "[!a-m]"}
+          - {python: "3.14", database: postgres}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-python-poetry   # zizmor: ignore[self-repository] -- GitHub's documented form for a local action
         with:
-          cache-name: ${{ matrix.database }}${{ matrix.shard && format('-{0}', strategy.job-index) || '' }}
+          cache-name: ${{ matrix.database }}
           python-version: ${{ matrix.python }}
       # A throwaway Postgres for the tests, not a service container: a service can't take server settings. The data
       # directory is in memory and nothing is flushed to disk (fsync, synchronous_commit and full_page_writes off): a
       # crash loses the database, which is fine for a database that lives for one test run. Never for the image, the
       # Compose files or the docs' production setup. max_connections follows the number of test processes.
-      # Each shard has its own container name and an ephemeral host port, so shards sharing one Docker host (self-hosted
-      # runners, see RUNS_ON in development.md) never remove or reach each other's database.
       - name: Start Postgres (postgres)
         if: matrix.database == 'postgres'
-        env:
-          PG_NAME: waypoint-test-pg-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
         run: |
           jobs="$(tools/test_jobs.sh)"
           echo "TEST_JOBS=$jobs" >> "$GITHUB_ENV"
-          echo "PG_NAME=$PG_NAME" >> "$GITHUB_ENV"
-          docker rm -f "$PG_NAME" || true
-          docker run -d --name "$PG_NAME" --shm-size=1g --tmpfs /var/lib/postgresql/data -p 127.0.0.1::5432 \
+          docker rm -f waypoint-test-pg || true
+          docker run -d --name waypoint-test-pg --shm-size=1g --tmpfs /var/lib/postgresql/data -p 5432:5432 \
             -e POSTGRES_USER=waypoint -e POSTGRES_PASSWORD=waypoint -e POSTGRES_DB=waypoint postgres:16 \
             -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=512MB -c max_connections="$(( jobs * 30 + 100 ))"
           for _ in $(seq 1 60); do
-            if docker exec "$PG_NAME" pg_isready -h 127.0.0.1 -p 5432 -U waypoint -d waypoint; then
-              port="$(docker port "$PG_NAME" 5432/tcp | head -n1 | sed 's/.*://')"
-              echo "DATABASE_URL=postgresql://waypoint:waypoint@127.0.0.1:$port/waypoint" >> "$GITHUB_ENV"
-              exit 0
-            fi
+            docker exec waypoint-test-pg pg_isready -h 127.0.0.1 -p 5432 -U waypoint -d waypoint && exit 0
             sleep 1
           done
-          docker logs "$PG_NAME"
+          docker logs waypoint-test-pg
           exit 1
       - name: Run tests (postgres)
         if: matrix.database == 'postgres'
         env:
+          DATABASE_URL: postgresql://waypoint:waypoint@localhost:5432/waypoint
           TIMINGS: ${{ inputs.timings }}
           PYTHONPATH: .            # so unittest-parallel finds tests/timing_result.py
           TMPDIR: /dev/shm         # the tests' scratch folders and SQLite files live in RAM
-          SHARD: ${{ matrix.shard }}
         run: |
-          pattern="test_${SHARD}*.py"
           if [ "$TIMINGS" = true ]; then
             export TIMINGS_DIR="$RUNNER_TEMP/timings"
-            poetry run unittest-parallel -t . -s tests -p "$pattern" --level class -j "$TEST_JOBS" --result tests.timing_result.TimingResult || status=$?
+            poetry run unittest-parallel -t . -s tests --level class -j "$TEST_JOBS" --result tests.timing_result.TimingResult || status=$?
             tools/fleet test-timings "$TIMINGS_DIR" | tee -a "$GITHUB_STEP_SUMMARY"
             exit "${status:-0}"
           fi
-          poetry run unittest-parallel -t . -s tests -p "$pattern" --level class -j "$TEST_JOBS"
+          poetry run unittest-parallel -t . -s tests --level class -j "$TEST_JOBS"
       - name: Stop Postgres (postgres)
         if: matrix.database == 'postgres' && always()
-        run: docker rm -f "$PG_NAME"
+        run: docker rm -f waypoint-test-pg
       # The SQLite run also measures how much of Waypoint the tests run: the table goes in the run's summary, and the
       # report goes to Codecov (the README's backend badge), along with each test's result (JUnit XML, from
       # tests/junit_result.py) for Codecov's test analytics.

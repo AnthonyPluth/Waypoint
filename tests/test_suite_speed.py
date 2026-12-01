@@ -1,11 +1,8 @@
 import ast
-import fnmatch
-import re
 import unittest
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
-WORKFLOW = TESTS.parent / ".github" / "workflows" / "docker.yml"
 LONGEST_POLL = 0.1
 
 
@@ -48,27 +45,6 @@ class ServerShutdownTests(unittest.TestCase):
         self.assertEqual([poll_of(thread) for thread in serving_threads(slow)], [None])
         self.assertEqual([poll_of(thread) for thread in serving_threads(quick)], [0.01])
         self.assertEqual(list(serving_threads(other)), [])
-
-
-class ShardTests(unittest.TestCase):
-    def shards(self):
-        return re.findall(r'database: postgres, shard: "([^"]+)"', WORKFLOW.read_text())
-
-    def test_the_postgres_shards_together_run_every_test_module_exactly_once(self):
-        shards = self.shards()
-        self.assertGreaterEqual(len(shards), 2)
-        modules = sorted(path.name for path in TESTS.rglob("test*.py"))
-        self.assertGreater(len(modules), 100)
-        for name in modules:
-            with self.subTest(module=name):
-                runs = [shard for shard in shards if fnmatch.fnmatchcase(name, f"test_{shard}*.py")]
-                self.assertEqual(len(runs), 1, f"{name} runs in {len(runs)} shards of the Postgres job; every test module belongs to exactly one")
-
-    def test_the_workflow_passes_each_shard_to_the_runner(self):
-        text = WORKFLOW.read_text()
-        self.assertIn('pattern="test_${SHARD}*.py"', text)
-        self.assertIn("SHARD: ${{ matrix.shard }}", text)
-        self.assertEqual(text.count('-p "$pattern"'), 2)
 
 
 if __name__ == "__main__":
