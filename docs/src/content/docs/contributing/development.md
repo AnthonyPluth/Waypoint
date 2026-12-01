@@ -12,29 +12,27 @@ Contributor conventions (style, tests, commit and PR rules) are in [AGENTS.md](h
 ```bash
 poetry install --no-root                               # dependencies and the tools CI runs (ruff, mypy, ...), into .venv
 poetry run python run.py                               # run Waypoint at http://localhost:8765 (build the web app first)
-poetry run python -m unittest discover tests           # the test suite (SQLite)
-DATABASE_URL=postgresql://... poetry run python -m unittest discover tests   # the same tests against Postgres
-poetry run coverage run -m unittest discover tests && poetry run coverage report   # how much they cover
-poetry run unittest-parallel -t . -s tests --level class -j 4        # the suite across 4 processes, as CI runs it on SQLite: about 3x faster (`make test-parallel`)
+make test                                              # the test suite, on a throwaway Postgres it starts and stops (or on $DATABASE_URL), with coverage and its floor
+DATABASE_URL=postgresql://... poetry run python -m unittest tests.test_x   # one test file, against a Postgres you started (below)
 poetry run mypy                                        # type-check the Python (settings in pyproject.toml)
 poetry add <package>                                   # add a dependency (updates pyproject.toml and poetry.lock)
 ```
 
-To run the tests on Postgres as CI does, start a throwaway database. Its data directory is in memory and nothing is flushed to disk, which makes the tests fast and means a crash loses the database: use these settings only for a database that lives for one test run, never for a real one. Docker’s default 64 MB of shared memory isn’t enough for the schemas the tests make.
+Waypoint requires Postgres, so every test runs on it. `make test` uses the Postgres at `$DATABASE_URL` when it is set; otherwise `tools/throwaway-postgres` starts one for the run and stops it after (Docker, or Postgres’s own programs `initdb` and `pg_ctl` if Docker isn’t there). `make db-up` starts one that stays until `make db-down`, and prints the `DATABASE_URL` to export, for running single test files and for `tools/control`. CI starts the same kind of database. A throwaway database is one whose data directory is in memory and where nothing is flushed to disk, which makes the tests fast and means a crash loses the database. Its data directory is in memory and nothing is flushed to disk, which makes the tests fast and means a crash loses the database: Use these settings only for a database that lives for one test run, never for a real one. Docker’s default 64 MB of shared memory isn’t enough for the schemas the tests make.
 
 ```bash
 docker run -d --rm --name waypoint-test-pg --shm-size=1g --tmpfs /var/lib/postgresql/data -p 5432:5432 -e POSTGRES_USER=waypoint -e POSTGRES_PASSWORD=waypoint -e POSTGRES_DB=waypoint postgres:16 -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=512MB -c max_connections=300
-DATABASE_URL=postgresql://waypoint:waypoint@127.0.0.1:5432/waypoint make test-pg
+DATABASE_URL=postgresql://waypoint:waypoint@127.0.0.1:5432/waypoint make test
 docker stop waypoint-test-pg
 ```
 
-- `make test-pg` checks that `DATABASE_URL` is set, then runs the suite against that Postgres with one test process per CPU: at least 4, at most 16 (`tools/test_jobs.sh`; `PG_JOBS=8 make test-pg` sets it).
+- `make test` runs the suite with one test process per CPU: at least 4, at most 16 (`tools/test_jobs.sh`; `PG_JOBS=8 make test` sets it).
 - `max_connections` needs 30 for each process plus 100, so 300 serves the cap of 16.
 - The database must be UTF-8. A cluster you make yourself needs `initdb -E UTF8 --locale=C.UTF-8`; the `postgres` Docker image already is.
 - A test that needs a database of its own (`own_database` in `tests/shared.py`) borrows one of a few schemas each test process keeps. They are built once from the schema and emptied when the test is done (`TRUNCATE`, with the airport and airline reference rows restored). A schema a test still holds a connection to is freed by ending that connection.
 - Schemas are named `p_<process id>_<n>`. A later run drops the ones left by a process that no longer exists, so running the suite twice on the same database gives the same result.
 
-`make test-timings` prints the slowest tests and classes and the time spent making and emptying databases (on Postgres when `DATABASE_URL` is set). The “Docker image” workflow prints the same in its run summary when started by hand with “timings” ticked. Neither is part of `make check`.
+`make test-timings` prints the slowest tests and classes and the time spent making and emptying databases (on the same Postgres as `make test`). The “Docker image” workflow prints the same in its run summary when started by hand with “timings” ticked. Neither is part of `make check`.
 
 A new database, for the tests and for a first start, is built in one step (`db.create_fresh`): the tables from `waypoint/storage/schema.py`, the airport and airline rows, and the stamp for the newest migration, with no migration replayed. A database that already has tables and a version is upgraded by `upgrade head`. `tests/test_migrations.py` builds one database each way and compares them.
 
@@ -46,12 +44,12 @@ The migration history up to revision `0034` is one baseline, `0034_baseline.py`,
 
 - ruff, mypy and import-linter, and Waypoint’s own Semgrep rules;
 - the fleet checks (see [Merging](#merging)), the feature map and the API contract checks;
-- the Python tests, on SQLite and in parallel as CI runs them;
+- the Python tests, on Postgres and in parallel as CI runs them (`make test`);
 - the web app’s type-check, ESLint, Vitest tests and build, and the docs site’s build.
 
-`make setup` installs the backend’s and the web app’s dependencies on a fresh checkout. `make lint`, `make test` (serial, for a clearer failure), `make test-parallel` and `make frontend-check` each run one part.
+`make setup` installs the backend’s and the web app’s dependencies on a fresh checkout. `make lint`, `make test` and `make frontend-check` each run one part.
 
-Only CI runs the security scans, each on the pull requests it can affect (`.github/workflows/security.yml`): Semgrep, Trivy, zizmor, pip-audit, npm audit and CodeQL. The Postgres tests also run only in CI; run them yourself as above.
+Only CI runs the security scans, each on the pull requests it can affect (`.github/workflows/security.yml`): Semgrep, Trivy, zizmor, pip-audit, npm audit and CodeQL. The Docker image build and run and the reviews also run only in CI.
 
 For the quick checks on every commit (ruff, trailing whitespace, YAML and TOML syntax, merge-conflict markers, large files), install [pre-commit](https://pre-commit.com) and run `pre-commit install` once.
 
@@ -129,7 +127,8 @@ poetry run python run.py verify --jobs 1 --flow add-trip   # one flow only, on o
 
 A full run is concurrent:
 
-- `make verify` seeds the demo data once, copies it for each of the `VERIFY_JOBS` (or `--jobs`) servers, and starts one Waypoint on its own port from each copy, under the same frozen clock, with a browser for each.
+- `make verify` and `tools/control` need a Postgres to make their demo databases in (each server gets one named `waypoint_verify_*`, dropped when it stops, and none of your real settings reaches it). `make verify` uses `$DATABASE_URL` when it is set, as an administrator’s address that can create databases, and otherwise starts a throwaway Postgres for the run (`tools/throwaway-postgres`). `tools/control` doesn’t start one: run `make db-up`, export the `DATABASE_URL` it prints, and `tools/control doctor` checks it.
+- `make verify` seeds the demo data once into a Postgres database, copies it (`CREATE DATABASE … TEMPLATE`) for each of the `VERIFY_JOBS` (or `--jobs`) servers, and starts one Waypoint on its own port from each copy, under the same frozen clock, with a browser for each.
 - Scripted flows change the data (they add and delete bookings and trips, merge, flip settings), so they never share a server. Every flow goes, with all its widths, to one server’s queue in the order of its file name. The queues are balanced by the flows’ length and are the same on every run.
 - The pages and the reduced-motion checks change nothing, so the servers share them. They are visited first, before any flow touches a server, by whichever browser is free.
 - The images a page writes don’t depend on the number of servers. The report (`artifacts/verify/report.json` and the console) lists the problems in the order of a serial run, each naming its page, width and flow.
@@ -205,8 +204,8 @@ Waypoint applies the migration on its next start. Queries, in the app and in the
 | `waypoint/domain/` | What Waypoint works out from your data: the trips, the mail parsers (`mail/`) and `demo.py`, the sample data. It doesn’t import the server |
 | `waypoint/providers/` | Each outside service Waypoint reads from or sends to. Providers don’t import each other; what two of them share sits in a module of its own |
 | `waypoint/storage/` | The database, at the bottom: it imports nothing from the domain, the providers or the server, and only it imports the database drivers and Alembic |
-| `waypoint/storage/db.py`, `schema.py`, `models.py`, `settings_keys.py`, `secretbox.py`, `backup.py` | Database connections (SQLite or Postgres), the schema and its ORM models, the settings’ names, secrets encrypted at rest, backups |
-| `waypoint/storage/migrations/`, `alembic.ini` | Alembic migrations, applied on start-up (with foreign keys off on SQLite while they run: batch mode remakes tables). The first, `0034`, is the baseline that replaced the earlier chain. Repairs for data saved by older versions are migrations too, run once, not code run at every start. A migration that removes data saves a backup first |
+| `waypoint/storage/db.py`, `schema.py`, `models.py`, `settings_keys.py`, `secretbox.py`, `backup.py` | Database connections (Postgres), the schema and its ORM models, the settings’ names, secrets encrypted at rest, backups |
+| `waypoint/storage/migrations/`, `alembic.ini` | Alembic migrations, applied on start-up. The first, `0034`, is the baseline that replaced the earlier chain. Repairs for data saved by older versions are migrations too, run once, not code run at every start. A migration that removes data saves a backup first |
 | `waypoint/tls.py`, `validate.py` | The only module that opens outbound connections (every https request goes through it); checking numbers and other input |
 | `waypoint/dates.py`, `monitoring.py`, `oidc.py` | Date helpers; the log (scrubbed); OpenID Connect sign-in |
 | `waypoint/verify.py` | The `run.py verify` browser check |

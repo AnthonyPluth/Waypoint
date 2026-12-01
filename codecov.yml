@@ -1,4 +1,4 @@
-# Codecov (the README's coverage badges). CI uploads two reports: backend (coverage.py, from the SQLite test run) and
+# Codecov (the README's coverage badges). CI uploads two reports: backend (coverage.py, from the Postgres test run) and
 # frontend (Vitest's lcov.info, whose paths start at frontend/).
 fixes:
   - "^src/::frontend/src/"

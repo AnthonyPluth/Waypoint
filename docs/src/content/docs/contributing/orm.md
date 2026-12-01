@@ -38,7 +38,7 @@ Both share one connection and one transaction:
 
 ### Commit points and network calls
 
-Some code commits before a slow network request so SQLite’s write lock isn’t held through it: `conn.commit()`, then a call to an outside service such as Gmail, then carry on with the same `conn`. After `conn.commit()`, both the connection and `conn.orm` start a new transaction on their next use.
+Some code commits before a slow network request so the transaction (and its row locks) isn’t held through it: `conn.commit()`, then a call to an outside service such as Gmail, then carry on with the same `conn`. After `conn.commit()`, both the connection and `conn.orm` start a new transaction on their next use.
 
 - Keep every existing `conn.commit()` where it is.
 - When you use `conn.orm`, changes are written lazily. A commit before a network call includes them (commit flushes), but a read through another connection won’t see them until then.
@@ -108,9 +108,9 @@ select(User.id, name).where(User.disabled == 0).order_by(name)
 
 ### Strings, dates and `CASE`
 
-- **Substring position:** `db.instr(haystack, needle) > 0` (SQLite `instr`, Postgres `strpos`). It is exact and case-sensitive, with no wildcards; wrap both sides in `func.lower()` for a case-insensitive match.
+- **Substring position:** `db.instr(haystack, needle) > 0` (Postgres `strpos`). It is exact and case-sensitive, with no wildcards; wrap both sides in `func.lower()` for a case-insensitive match.
 - **Matching text:** `.like(value)` treats `%` and `_` in the value as wildcards. To match literally, use `.contains(text, autoescape=True)` or `.startswith(..., autoescape=True)`. A search box does `func.lower(col).contains(text.lower(), autoescape=True)`.
-- **Lower-casing:** `func.lower()` lowers every letter on both databases (“CAFÉ” is “café”). SQLite’s own only lowers ASCII, so `db.py` puts Python’s `str.lower` in its place on every SQLite connection. It doesn’t case-fold (ß stays ß, as on Postgres).
+- **Lower-casing:** `func.lower()` lowers every letter (“CAFÉ” is “café”) in a UTF-8 database. It doesn’t case-fold (ß stays ß).
 - **Concatenation:** `A.a + B.b` on text columns, or `func.coalesce(...) + " (" + A.owner + ")"`.
 - **`CASE`:** `case((c, x), else_=y)` for `CASE WHEN c THEN x ELSE y END`.
 - **Dates** are ISO text in this schema: compare them as strings (`Segment.departs_at >= start.isoformat()`). `schema.now_text()` is the portable “now” as text.
@@ -144,7 +144,7 @@ conn.execute(delete(Segment).where(Segment.trip_id == trip_id))
 
 ### Upserts (`ON CONFLICT`)
 
-`db.upsert()` builds `INSERT ... ON CONFLICT ... DO UPDATE` with the SQLite or Postgres `insert()` to match the connection (`waypoint/storage/db.py`):
+`db.upsert()` builds `INSERT ... ON CONFLICT ... DO UPDATE` with Postgres’s `insert()` (`waypoint/storage/db.py`):
 
 ```python
 db.upsert(conn, Setting, {"key": key, "value": value}, key=["key"])
@@ -152,9 +152,9 @@ db.upsert(conn, Setting, {"key": key, "value": value}, key=["key"])
 
 - `update=None` (the default) updates every column given, except the key, from `excluded`. To update only some, pass `update=["a", "b"]`.
 - For anything else in the SET clause: `update=lambda ex: {"value": func.coalesce(ex.value, Setting.value)}` (`ex` is `excluded`; the model’s attributes are the existing row).
-- `update=[]` gives `ON CONFLICT DO NOTHING`, as does `db.insert_ignore(conn, Model, values, key=[...])` (`key=None`: any unique constraint). Don’t use SQLite’s `INSERT OR IGNORE`: it doesn’t run on Postgres.
+- `update=[]` gives `ON CONFLICT DO NOTHING`, as does `db.insert_ignore(conn, Model, values, key=[...])` (`key=None`: any unique constraint).
 - A list of dicts upserts many rows in one call.
-- For something else (`ON CONFLICT ... DO UPDATE ... WHERE`), use `stmt = db.dialect_insert(conn, Model).values(...)`, then SQLAlchemy’s own `stmt.on_conflict_do_update(index_elements=[...], set_={...}, where=...)`. Both dialects accept the same arguments.
+- For something else (`ON CONFLICT ... DO UPDATE ... WHERE`), use `stmt = db.dialect_insert(conn, Model).values(...)`, then SQLAlchemy’s own `stmt.on_conflict_do_update(index_elements=[...], set_={...}, where=...)`.
 
 ## Using the ORM Session
 
@@ -183,7 +183,6 @@ Handlers return dicts that become JSON; the frontend reads them by key.
 
 - `db.rows(conn.execute(stmt))` gives a list of dicts.
 - Dict keys are the selected columns’ names or labels. `select(Model.col)` is keyed `col`; a computed column needs `.label()`. When you change a query, check every key the frontend reads survived.
-- SQLite gives back the types it stored.
 - Keep every `ORDER BY`, and don’t rely on an order the query doesn’t ask for.
 - When you rewrite a query, compare its output before and after on the same data. Run the previous version (from `git show HEAD:waypoint/x.py`, loaded as a module) and the new one on a demo database (`demo.seed(conn)`) plus the edge cases the module handles, and compare `json.dumps(...)` of both (key order included).
 
@@ -204,26 +203,22 @@ conn.execute(text("... WHERE x = :x"), {"x": x})
 Some SQL is not a statement, on purpose:
 
 - Alembic migrations (`waypoint/storage/migrations`, with `op.execute`).
-- The driver-level setup in `db.py`’s engine functions (`dbapi_conn.execute("PRAGMA ...")`) and its schema upgrade (`exec_driver_sql` DDL).
-- Tests that set up an older schema, a column the models don’t have, or a SQLite setting. They run SQL with `exec_driver_sql` on a SQLAlchemy connection: `conn.sa.exec_driver_sql(...)` for a `db.Connection`, and a `PRAGMA` only `if not db.using_postgres()`.
+- The driver-level setup in `db.py`’s engine function and its schema upgrade (`exec_driver_sql` DDL).
+- Tests that set up an older schema or a column the models don’t have. They run SQL with `exec_driver_sql` on a SQLAlchemy connection: `conn.sa.exec_driver_sql(...)` for a `db.Connection`.
 
-## SQLite and Postgres
+## Postgres
 
-Tests run on SQLite by default; CI also runs everything on Postgres 16 (`DATABASE_URL`, see `.github/workflows/docker.yml`). To run it locally, start Postgres, then `DATABASE_URL=postgresql://user:pass@localhost/db python -m unittest discover tests` (each test gets its own schema). [Development](/Waypoint/contributing/development/) has a throwaway setup.
+Waypoint runs only on Postgres, and the tests do too (`DATABASE_URL`; `make test` starts a throwaway one, see [Development](/Waypoint/contributing/development/); each test gets its own schema).
 
-- Statements are compiled for the connection’s database, so portable constructs are portable automatically. Avoid a `func.<something>` that exists on only one:
-  - `func.instr` → `db.instr`.
-  - `func.strftime`, `func.datetime`, `func.julianday`, `func.group_concat` and `func.ifnull` are SQLite-only. Use `func.coalesce`, string comparison of ISO dates, or do it in Python.
-  - Import `sqlite_*` and `postgresql_*` constructs only through `db.dialect_insert`.
-- On Postgres, SQLAlchemy sends parameters with a cast to the column’s type (`%(x)s::VARCHAR`, `::INTEGER`), and Waypoint’s Postgres setup sends Python values as untyped text. A value that doesn’t fit the column’s type (a string of letters, or `1.5`, for an integer column) fails on Postgres where SQLite would have stored it. Pass values of the column’s type (`int(...)` for 0/1 flags).
-- `func.round(x, 2)` on a float column fails on Postgres (it needs numeric): round in Python, as the code mostly does.
-- `LIMIT -1` is SQLite-only (see `oidc.py`): use `.offset(n)` alone.
-- `GROUP BY`: Postgres requires every selected non-aggregate column to be grouped (SQLite doesn’t), so a query that relies on SQLite picking “some row” per group fails on Postgres.
+- Statements are compiled for Postgres. Import Postgres-only constructs (`postgresql_*`) only through `db.dialect_insert`.
+- SQLAlchemy sends parameters with a cast to the column’s type (`%(x)s::VARCHAR`, `::INTEGER`), and Waypoint’s Postgres setup sends Python values as untyped text. A value that doesn’t fit the column’s type (a string of letters, or `1.5`, for an integer column) fails. Pass values of the column’s type (`int(...)` for 0/1 flags).
+- `func.round(x, 2)` on a float column fails (it needs numeric): round in Python, as the code mostly does.
+- `GROUP BY`: every selected non-aggregate column must be grouped.
 - Booleans are 0/1 integers in this schema: compare with `== 1` or `== 0`, not `.is_(True)`.
 
 ## Testing a change
 
-1. `python -W ignore -m unittest discover tests`: all pass. The module’s own tests should cover the queries you changed; add a test for any query path that isn’t covered before you change it.
+1. `make test` (or the test files you changed, on a Postgres): all pass. The module’s own tests should cover the queries you changed; add a test for any query path that isn’t covered before you change it.
 2. When rewriting a query, compare its output before and after (see API responses).
 3. `ruff check .` and `mypy`.
 4. `python -m unittest tests.test_orm_guard`: it fails on SQL text anywhere in `waypoint/` or `tests/`.
@@ -236,5 +231,5 @@ Tests run on SQLite by default; CI also runs everything on Postgres 16 (`DATABAS
 - [ ] Every `conn.commit()` kept where it was; no `conn.orm.commit()`.
 - [ ] No per-row queries (use joins, `in_()` or `selectinload`).
 - [ ] A fragment two queries share lives in one helper, not in copies.
-- [ ] Nothing SQLite- or Postgres-only.
+- [ ] Nothing that depends on a function or a column order the schema doesn’t give.
 - [ ] Tests, ruff and the guard pass.
