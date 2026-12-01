@@ -622,7 +622,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
     if not os.environ.get("WAYPOINT_SECRET_KEY"):
         monitoring.log(f"Note: set WAYPOINT_SECRET_KEY. Without it, the key that encrypts your saved mailbox access and travel IDs is "
               f"{secretbox.key_file_path()}: losing that file means reconnecting them, and whoever can read the data folder has "
-              f"the key along with the database.", "warning")
+              f"the key, so keep it apart from your database backups.", "warning")
     if oidc.enabled():
         problems = oidc.check_config()
         if problems:

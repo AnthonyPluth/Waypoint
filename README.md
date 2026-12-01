@@ -35,10 +35,11 @@ A self-hosted travel app for a household. Waypoint shows each person the trips t
 ```bash
 git clone https://github.com/AnthonyPluth/Waypoint.git
 cd Waypoint
+cp .env.example .env     # then set POSTGRES_PASSWORD in it (letters and digits)
 docker compose up -d
 ```
 
-Open `http://localhost:8765`. No account, `.env` file or API key is needed to start: add people and bookings by hand, and connect Gmail, AI or live flight status later if you want them. Brand logos are bundled; maps need a MapKit key. The database and its encryption key live in `./data`; keep that folder.
+Open `http://localhost:8765`. No account or API key is needed to start, only the database password in `.env`: add people and bookings by hand, and connect Gmail, AI or live flight status later if you want them. Brand logos are bundled; maps need a MapKit key. Your data is in the `postgres` volume (`docker compose down -v` deletes it) and the encryption key stays in `./data`; keep both.
 
 The image is `ghcr.io/anthonypluth/waypoint` (Intel/AMD and ARM), tagged `latest` and by version (`2`, `2.131`, `2.131.5`). Every push to `main` that passes the tests becomes a release; update with `docker compose pull && docker compose up -d`.
 

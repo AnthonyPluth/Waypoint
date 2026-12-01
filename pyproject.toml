@@ -204,7 +204,7 @@ fix = "make verify-skill"
 [tool.fleet.no-comments]
 paths = ["waypoint", "tests", "tools", "frontend/src", "frontend/demo", "docs/src", "run.py", ".semgrep"]
 
-# The coverage floors `tools/fleet coverage-floor` holds the Python tests to (make test-parallel and CI).
+# The coverage floors `tools/fleet coverage-floor` holds the Python tests to (make test and CI).
 [tool.fleet.coverage]
 overall = 85
 modules = { "waypoint/domain/" = 90, "waypoint/providers/" = 90, "waypoint/server/api/" = 90 }
