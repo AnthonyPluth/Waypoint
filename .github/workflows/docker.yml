@@ -209,7 +209,7 @@ jobs:
   fleet-checks:
     permissions:
       contents: read
-    uses: AnthonyPluth/fleet/.github/workflows/checks.yml@00d6702d8973df89bc173f7fff3c9bfc37aa5c4c   # v7.2.0
+    uses: AnthonyPluth/fleet/.github/workflows/checks.yml@0ad4efba7e0c50ebbdc10830de8100ac01834659   # v7.3.0
     with:
       # The runner, as JSON. The key is quoted because the workflow conventions check holds every `runs-on:` line to a
       # job's form, and this one is an input.
@@ -289,7 +289,7 @@ jobs:
     permissions:
       contents: write          # the ceiling for fleet's jobs; its build job takes contents: read
       packages: write
-    uses: AnthonyPluth/fleet/.github/workflows/docker.yml@00d6702d8973df89bc173f7fff3c9bfc37aa5c4c   # v7.2.0
+    uses: AnthonyPluth/fleet/.github/workflows/docker.yml@0ad4efba7e0c50ebbdc10830de8100ac01834659   # v7.3.0
     with:
       image: waypoint
       smoke-postgres: postgres:16
@@ -304,7 +304,7 @@ jobs:
     permissions:
       contents: write          # the tag and the release
       packages: write          # the push, and the cleanup of untagged versions
-    uses: AnthonyPluth/fleet/.github/workflows/docker.yml@00d6702d8973df89bc173f7fff3c9bfc37aa5c4c   # v7.2.0
+    uses: AnthonyPluth/fleet/.github/workflows/docker.yml@0ad4efba7e0c50ebbdc10830de8100ac01834659   # v7.3.0
     with:
       image: waypoint
       publish: true
