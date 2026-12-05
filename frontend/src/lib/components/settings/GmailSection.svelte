@@ -238,7 +238,7 @@
             {#if m.scan_notice && !m.scanning && m.status !== "reconnect"}<p class="text-sm text-muted-foreground" role="status">The scan couldn’t start: {m.scan_notice}</p>{/if}
             {#if m.scan_error}<p class="text-sm text-signal-ink" role="status">The last scan stopped: {m.scan_error} What it had read is kept, and the next scan carries on.</p>{/if}
           </div>
-          <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <div class="row-actions">
             <Badge variant={m.status === "connected" ? "outline" : "secondary"}>{label(m)}</Badge>
             {#if m.status === "reconnect"}<Button disabled={connecting} onclick={connect}>Reconnect</Button>
             {:else}<Button variant="outline" disabled={m.scanning || starting === m.id} onclick={() => scan(m)}>{m.scanning ? "Scanning…" : "Scan now"}</Button>
