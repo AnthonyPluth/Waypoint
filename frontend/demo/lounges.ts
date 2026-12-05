@@ -1,0 +1,47 @@
+import type { AirportLounges, Lounge, LoungeSettings, Segment, SegmentLounges } from "../src/lib/api-types";
+
+type Listed = Omit<Lounge, "accessible" | "via">;
+const lounge = (name: string, terminal: string, side: "airside" | "landside", location: string, gates: string[], networks: string[], hours: string): Listed => ({ name, terminal, side, location, gates, networks, hours });
+
+const LISTED: Record<string, Listed[]> = {
+  LHR: [
+    lounge("Admirals Club", "3", "airside", "Past security, up the escalator by the main shops", ["A10", "A18"], ["Admirals Club"], "5:00 am to 9:30 pm"),
+    lounge("Plaza Lounge", "3", "airside", "Opposite the B gates, near the food hall", ["B32", "B40"], ["Priority Pass", "other: Plaza Premium"], "5:30 am to 10:00 pm"),
+    lounge("Skyline Lounge", "3", "airside", "Level 2, by the A gates", ["A12", "A20"], ["Amex Centurion"], "6:00 am to 9:00 pm"),
+    lounge("Garden Club", "3", "landside", "Before security, arrivals level", [], ["Priority Pass"], "6:00 am to 8:00 pm"),
+    lounge("Terminal Five Club", "5", "airside", "Mezzanine above the B gates", ["B35"], ["Priority Pass", "United Club"], "4:30 am to 10:30 pm"),
+  ],
+  JFK: [
+    lounge("Admirals Club", "8", "airside", "Beside gate 6, past the central atrium", ["6", "8"], ["Admirals Club"], "4:30 am to 11:00 pm"),
+    lounge("Terrace Lounge", "8", "airside", "Upper level, by the food court", ["2", "4"], ["Priority Pass"], "5:00 am to 10:00 pm"),
+    lounge("Summit Lounge", "4", "airside", "Concourse B, beside gate B20", ["B20", "B22"], ["Amex Centurion", "Delta Sky Club"], "5:00 am to 11:00 pm"),
+    lounge("United Club", "7", "airside", "Next to gate 7", ["7", "9"], ["United Club"], "5:00 am to 9:00 pm"),
+  ],
+  SFO: [
+    lounge("Harbor Lounge", "International", "airside", "Boarding area A, by the bay windows", ["A8", "A10"], ["Priority Pass"], "5:00 am to 10:00 pm"),
+    lounge("Centurion Lounge", "3", "airside", "Near gate F10, upper level", ["F10", "F12"], ["Amex Centurion"], "5:00 am to 10:00 pm"),
+    lounge("United Club", "3", "airside", "Concourse F, by gate F6", ["F6"], ["United Club", "Chase Sapphire Lounge"], "4:30 am to 10:30 pm"),
+  ],
+  MCO: [lounge("Sunrise Lounge", "B", "airside", "Airside 1, level 3", [], ["Priority Pass"], "5:30 am to 9:00 pm")],
+  AKL: [lounge("Southern Cross Lounge", "International", "airside", "Past duty free, up one level", [], ["Priority Pass", "other: Qantas Club"], "Open for departures")],
+  CDG: [lounge("Orangerie Salon", "2E", "airside", "Hall L, near gate L36", ["L36"], ["Priority Pass"], "6:00 am to 10:00 pm")],
+};
+
+export const KNOWN = ["Amex Centurion", "Admirals Club", "Chase Sapphire Lounge", "Priority Pass", "Capital One Lounge", "Delta Sky Club", "United Club"];
+const HOUSEHOLD = ["Priority Pass", "Admirals Club"];
+
+export const loungeSettings: LoungeSettings = { ollama_ready: true, key_saved: true, enabled: true, known: KNOWN, networks: HOUSEHOLD };
+
+export function loungesFor(segment: Segment, asOf: string): SegmentLounges {
+  const iata = (segment.origin ?? "").toUpperCase();
+  const read = new Date(Date.parse(`${asOf}T12:00:00Z`) - 2 * 86_400_000).toISOString();
+  const shown = (LISTED[iata] ?? []).map((one): Lounge => {
+    const via = one.networks.filter((n) => HOUSEHOLD.includes(n));
+    return { ...one, accessible: via.length > 0, via };
+  }).sort((a, b) => Number(b.accessible) - Number(a.accessible));
+  const airport: AirportLounges = {
+    iata, role: "departure", fetched_at: read, failed: false, refreshing: false, lounges: shown,
+    sources: [`https://example.com/lounges/${iata.toLowerCase()}`, "https://example.org/airport-guides/lounges"],
+  };
+  return { enabled: true, terminal: null, gate: null, airports: [airport], nearest: null };
+}

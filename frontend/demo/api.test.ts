@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { api, data } from "./api";
-import type { TripList, SegmentEmails, Preview } from "../src/lib/api-types";
+import type { TripList, SegmentEmails, Preview, SegmentLounges, LoungeSettings } from "../src/lib/api-types";
 
 describe("standalone demo transport", () => {
   it("rejects writes, authentication and integrations without making a request", async () => {
@@ -68,6 +68,21 @@ describe("standalone demo transport", () => {
         expect(booking.travelers?.length).toBeGreaterThan(0);
       }
     }
+  });
+
+  it("has a reply for the lounge routes a page calls", async () => {
+    const settings = await api<LoungeSettings>("/api/lounge-settings");
+    expect(settings).toMatchObject({ enabled: true, networks: ["Priority Pass", "Admirals Club"] });
+    for (const flight of data.trips.flatMap(trip=>trip.segments).filter(booking=>booking.kind === "flight")) {
+      const reply = await api<SegmentLounges>(`/api/segments/${flight.id}/lounges`);
+      expect(reply.enabled).toBe(true);
+      expect(reply.airports.map(airport=>airport.iata)).toEqual([flight.origin]);
+      expect(reply.airports[0].lounges.every(item=>item.accessible === item.via.length > 0)).toBe(true);
+    }
+    const london = await api<SegmentLounges>("/api/segments/15/lounges");
+    expect(london.airports[0].lounges[0]).toMatchObject({ name: "Admirals Club", accessible: true });
+    await expect(api("/api/segments/9999/lounges")).rejects.toMatchObject({ status: 404 });
+    await expect(api("/api/lounge-settings", { method: "POST", body: {} })).rejects.toMatchObject({ status: 403 });
   });
 
   it("keeps trip people and email aggregates consistent with the bundled bookings", () => {

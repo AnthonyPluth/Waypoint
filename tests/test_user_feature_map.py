@@ -59,7 +59,7 @@ class Reading(unittest.TestCase):
 
 
 VERIFY = '''export const OPENED_PAGES = { trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='x']"] },
-  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", follow: "article[data-kind='flight'] a[data-live-link]", ready: ["[data-testid='flight-live']", "li"] } };
+  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", expand: "button[data-booking]:has-text('LHR → JFK')", follow: "a[href*='/flight/']:has-text('Live status')", ready: ["[data-testid='flight-live']", "li"] } };
 '''
 
 
@@ -68,7 +68,8 @@ class Followed(unittest.TestCase):
         opened = ufm.opened_pages(VERIFY)
         self.assertEqual(sorted(opened), ["flight", "trip"])
         self.assertEqual(opened["flight"]["from"], "trips")
-        self.assertEqual(opened["flight"]["follow"], "article[data-kind='flight'] a[data-live-link]")
+        self.assertEqual(opened["flight"]["expand"], "button[data-booking]:has-text('LHR → JFK')")
+        self.assertEqual(opened["flight"]["follow"], "a[href*='/flight/']:has-text('Live status')")
         self.assertNotIn("follow", opened["trip"])
         self.assertEqual(ufm.opened_pages(""), {})
 
@@ -76,7 +77,7 @@ class Followed(unittest.TestCase):
         labels, inside = ufm.nav_labels(NAV), ufm.nav_inside(NAV)
         text = ufm.reach("flight", labels, ["trips"], [], inside, [], (), ufm.opened_pages(VERIFY))
         self.assertIn("URL `#trip/<id>/flight/<segment id>`", text)
-        self.assertIn("open a trip from `#trips` and click its return flight card (LHR → JFK)", text)
+        self.assertIn("open a trip from `#trips` and click its return flight card (LHR → JFK) and then its Live status button", text)
         self.assertNotIn("goto flight", text)
 
     def test_rendering_a_followed_page_does_not_tell_you_to_goto_it(self):

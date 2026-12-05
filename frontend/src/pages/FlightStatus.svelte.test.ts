@@ -8,7 +8,7 @@ vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn
 
 import { api } from "$lib/api";
 import { forgetAirportZones } from "$lib/airport-zones";
-import type { FlightStatus, FlightStatusList, Trip } from "$lib/api-types";
+import type { FlightStatus, FlightStatusList, SegmentLounges, Trip } from "$lib/api-types";
 import { app, route } from "$lib/app.svelte";
 import { flightStatus } from "$lib/flightstatus.svelte";
 import { viewport } from "$lib/phone.svelte";
@@ -50,6 +50,7 @@ const inTheAir = (now: number, extra: Partial<FlightStatus> = {}) => status(now,
 let held: Trip;
 let statuses: FlightStatusList;
 let refreshed: FlightStatusList | Error | null;
+let lounges: SegmentLounges;
 
 function serve() {
   vi.mocked(api).mockImplementation(async (path, opts) => {
@@ -61,6 +62,7 @@ function serve() {
       return (refreshed ?? statuses) as never;
     }
     if (path === "/api/trips/7") return held as never;
+    if (path.endsWith("/lounges")) return lounges as never;
     throw notFound();
   });
 }
@@ -82,6 +84,7 @@ beforeEach(() => {
   viewport.phone = false;
   app.sessionExpired = false;
   refreshed = null;
+  lounges = { enabled: false, terminal: null, gate: null, airports: [], nearest: null };
   serve();
 });
 
@@ -114,6 +117,15 @@ describe("the headline", () => {
     expect(screen.getByRole("heading", { level: 1 }).getAttribute("aria-live")).toBe("polite");
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     if (pill) expect(screen.getByText(pill, { exact: false, selector: "span[data-tone]" })).toBeTruthy();
+  });
+
+  it("lists the lounges at the airport the flight leaves from", async () => {
+    lounges = { enabled: true, terminal: null, gate: null, nearest: null, airports: [{ iata: "JFK", role: "departure", fetched_at: "2026-06-10T10:00:00+00:00", sources: [], failed: false, refreshing: false,
+      lounges: [{ name: "Admirals Club", terminal: "8", side: "airside", location: null, gates: [], networks: ["Admirals Club"], hours: null, accessible: true, via: ["Admirals Club"] }] }] };
+    open(NOW.air, listOf([]));
+    expect(await screen.findByRole("heading", { name: /Lounges at/ })).toBeTruthy();
+    expect(screen.getByText("Admirals Club")).toBeTruthy();
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toContain("/api/segments/3/lounges");
   });
 
   it("says when live status starts for a flight with none, and keeps its booked times", async () => {

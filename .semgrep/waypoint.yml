@@ -225,6 +225,18 @@ rules:
       include: ["/waypoint/"]
       exclude: ["/waypoint/providers/ollamaweb.py", "/waypoint/domain/lounges.py"]
 
+  - id: waypoint-ai-ask-text-caller
+    message: >-
+      ai.ask_text() sends any text to the household's Ollama with any system prompt, so only waypoint/domain/lounges.py calls it,
+      with fixed prompts and text built from public web pages (AGENTS.md, "Airport lounges"; "Email stays on the server"). Email
+      text goes through scan._read and ai.suggest().
+    severity: ERROR
+    languages: [python]
+    pattern-regex: \bask_text\b
+    paths:
+      include: ["/waypoint/"]
+      exclude: ["/waypoint/domain/mail/ai.py", "/waypoint/domain/lounges.py"]
+
   - id: waypoint-ai-suggest-caller
     message: >-
       Email text is asked of the AI in one place, scan._read in waypoint/domain/mail/scan.py, which every reading by the scan
