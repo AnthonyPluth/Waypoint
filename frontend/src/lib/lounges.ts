@@ -1,4 +1,4 @@
-import type { Lounge } from "./api-types";
+import type { AirportLounges, Lounge } from "./api-types";
 
 const OTHER = "other: ";
 
@@ -29,3 +29,16 @@ export function asOf(iso: string): string {
 export function hostOf(url: string): string {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
 }
+
+const FAILURES: Record<NonNullable<AirportLounges["failure"]>, string> = {
+  unreachable: "Waypoint couldn’t reach ollama.com.",
+  key: "ollama.com didn’t accept the key.",
+  payment: "ollama.com wants a paid plan or more credit for web search on this key’s account.",
+  limit: "The ollama.com key is over its limit.",
+  ollama_error: "ollama.com couldn’t answer.",
+  no_pages: "The search found no pages to read.",
+  ai: "Your AI server couldn’t be reached or didn’t answer in time.",
+  unusable: "The AI’s answer wasn’t a usable list of lounges.",
+};
+
+export const failureText = (failure: AirportLounges["failure"]): string => (failure ? FAILURES[failure] : "");

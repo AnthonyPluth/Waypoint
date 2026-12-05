@@ -40,7 +40,7 @@ export function loungesFor(segment: Segment, asOf: string): SegmentLounges {
     return { ...one, accessible: via.length > 0, via };
   }).sort((a, b) => Number(b.accessible) - Number(a.accessible));
   const airport: AirportLounges = {
-    iata, role: "departure", fetched_at: read, failed: false, refreshing: false, lounges: shown,
+    iata, role: "departure", fetched_at: read, failed: false, failure: null, refreshing: false, lounges: shown,
     sources: [`https://example.com/lounges/${iata.toLowerCase()}`, "https://example.org/airport-guides/lounges"],
   };
   return { enabled: true, terminal: null, gate: null, airports: [airport], nearest: null };

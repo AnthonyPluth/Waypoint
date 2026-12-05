@@ -17,7 +17,7 @@ const lounge = (extra: Partial<Lounge> = {}): Lounge => ({
   accessible: true, via: ["Admirals Club"], ...extra,
 });
 const airport = (extra: Partial<AirportLounges> = {}): AirportLounges => ({
-  iata: "JFK", role: "departure", fetched_at: "2026-11-18T10:00:00+00:00", sources: ["https://www.example.com/lounges/jfk"], failed: false, refreshing: false,
+  iata: "JFK", role: "departure", fetched_at: "2026-11-18T10:00:00+00:00", sources: ["https://www.example.com/lounges/jfk"], failed: false, failure: null, refreshing: false,
   lounges: [lounge(), lounge({ name: "Terrace Lounge", accessible: false, via: [], networks: ["Priority Pass"], gates: [], location: null })], ...extra,
 });
 const reply = (extra: Partial<SegmentLounges> = {}): SegmentLounges => ({ enabled: true, terminal: "8", gate: "7", airports: [airport()], nearest: lounge(), ...extra });
@@ -105,6 +105,23 @@ describe("a flight’s lounges", () => {
     render(Lounges, { segment: seg });
     expect(await screen.findByText(/The last try to read them failed\./)).toBeInTheDocument();
     expect(screen.getByText("Admirals Club")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["unreachable", "Waypoint couldn’t reach ollama.com."], ["key", "ollama.com didn’t accept the key."],
+    ["payment", "ollama.com wants a paid plan or more credit for web search on this key’s account."], ["limit", "The ollama.com key is over its limit."], ["ollama_error", "ollama.com couldn’t answer."],
+    ["no_pages", "The search found no pages to read."], ["ai", "Your AI server couldn’t be reached or didn’t answer in time."],
+    ["unusable", "The AI’s answer wasn’t a usable list of lounges."],
+  ] as const)("says why the last try failed: %s", async (failure, message) => {
+    serve(reply({ airports: [airport({ failed: true, failure })] }));
+    render(Lounges, { segment: seg });
+    expect(await screen.findByText(/The last try to read them failed\./)).toHaveTextContent(`The last try to read them failed. ${message}`);
+  });
+
+  it("says only that the last try failed when no reason was kept", async () => {
+    serve(reply({ airports: [airport({ failed: true, failure: null })] }));
+    render(Lounges, { segment: seg });
+    expect(await screen.findByText("The last try to read them failed.")).toBeInTheDocument();
   });
 
   it("waits while Waypoint reads the lounges in the background and shows them when they arrive", async () => {

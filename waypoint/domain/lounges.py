@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, get_args
 
 from sqlalchemy import select
 
@@ -71,8 +71,16 @@ class BadReply(Exception):
     pass
 
 
+Failure = Literal["unreachable", "key", "payment", "limit", "ollama_error", "no_pages", "ai", "unusable"]
+FAILURES: dict[str, Failure] = {k: k for k in get_args(Failure)}
+WEB_FAILURES: dict[str, Failure] = {"unreachable": "unreachable", "key": "key", "demo": "key", "payment": "payment", "limit": "limit",
+                                    "ollama_error": "ollama_error", "bad_reply": "ollama_error"}
+
+
 class Failed(Exception):
-    pass
+    def __init__(self, message: str, kind: Failure = "unusable") -> None:
+        super().__init__(message)
+        self.kind: Failure = kind
 
 
 def _text(value: Any, limit: int) -> str | None:
@@ -243,6 +251,7 @@ class AirportOut(TypedDict):
     fetched_at: str | None
     sources: list[str]
     failed: bool
+    failure: Failure | None
     refreshing: bool
     lounges: list[LoungeOut]
 
@@ -261,6 +270,7 @@ class Stored:
     fetched_at: float | None
     attempted_at: float | None
     failed: bool
+    failure: Failure | None
     sources: list[str]
     lounges: list[Lounge]
 
@@ -275,17 +285,18 @@ def stored(conn: db.Connection, iata: str) -> Stored | None:
         sources, lounges = [], []
     kept = parse(json.dumps({"lounges": lounges})) if isinstance(lounges, list) else []
     urls = [u for u in sources if isinstance(u, str) and ollamaweb.clean_url(u)] if isinstance(sources, list) else []
-    return Stored(row.iata, row.fetched_at, row.attempted_at, row.failed, urls, kept)
+    failure = FAILURES.get(row.failure) if row.failed and row.failure else None
+    return Stored(row.iata, row.fetched_at, row.attempted_at, row.failed, failure, urls, kept)
 
 
 def _save(conn: db.Connection, iata: str, now: float, lounges: list[Lounge], sources: list[str]) -> None:
     db.upsert(conn, AirportLounges, {"iata": iata, "fetched_at": now, "attempted_at": now, "failed": False,
-                                    "sources": json.dumps(sources), "lounges": json.dumps(lounges)}, key=["iata"])
+                                    "failure": None, "sources": json.dumps(sources), "lounges": json.dumps(lounges)}, key=["iata"])
 
 
-def _save_failure(conn: db.Connection, iata: str, now: float) -> None:
-    db.upsert(conn, AirportLounges, {"iata": iata, "attempted_at": now, "failed": True, "sources": "[]", "lounges": "[]"},
-              key=["iata"], update=["attempted_at", "failed"])
+def _save_failure(conn: db.Connection, iata: str, now: float, kind: Failure) -> None:
+    db.upsert(conn, AirportLounges, {"iata": iata, "attempted_at": now, "failed": True, "failure": kind, "sources": "[]", "lounges": "[]"},
+              key=["iata"], update=["attempted_at", "failed", "failure"])
 
 
 SYSTEM = (
@@ -334,10 +345,14 @@ def read(iata: str, key: str, cfg: ai.Config, search: Search = ollamaweb.search,
                 pages[result.url] = page.content
         text, used = text_for(iata, results, pages)
         if not used:
-            raise Failed("no pages to read")
+            raise Failed("no pages to read", "no_pages")
         return parse(ask(cfg, text, SYSTEM, ASK_TIMEOUT)), used
-    except (ollamaweb.WebError, ai.AiError, BadReply) as e:
-        raise Failed(type(e).__name__) from None
+    except ollamaweb.WebError as e:
+        raise Failed(type(e).__name__, WEB_FAILURES.get(e.kind, "ollama_error")) from None
+    except ai.AiError:
+        raise Failed("AiError", "ai") from None
+    except BadReply:
+        raise Failed("BadReply", "unusable") from None
 
 
 def refresh(conn: db.Connection, iata: str, now: float, search: Search = ollamaweb.search, fetch: Fetch = ollamaweb.fetch,
@@ -348,8 +363,8 @@ def refresh(conn: db.Connection, iata: str, now: float, search: Search = ollamaw
     cfg, key = found
     try:
         lounges, sources = read(iata, key, cfg, search, fetch, ask)
-    except Failed:
-        _save_failure(conn, iata, now)
+    except Failed as e:
+        _save_failure(conn, iata, now, e.kind)
         return False
     _save(conn, iata, now, lounges, sources)
     return True
@@ -417,8 +432,9 @@ def run_due(conn: db.Connection, today: date, now: float, search: Search = ollam
         if complete:
             db.upsert(conn, LoungeCheck, {"segment_id": segment_id, "checked_at": now}, key=["segment_id"])
             conn.commit()
-    if (failed := sum(1 for ok in asked.values() if not ok)):
-        monitoring.log(f"Lounges: {failed} of {len(asked)} airport reads failed", "warning")
+    if (failed := [iata for iata, ok in asked.items() if not ok]):
+        kinds = sorted({(have.failure if (have := stored(conn, iata)) else None) or "unknown" for iata in failed})
+        monitoring.log(f"Lounges: {len(failed)} of {len(asked)} airport reads failed ({', '.join(kinds)})", "warning")
     return len(asked)
 
 
@@ -436,7 +452,7 @@ def airport_view(conn: db.Connection, iata: str, role: Literal["departure", "con
     ranked = sorted(((order_key(lounge, via := access_via(lounge, chosen), terminal, gate), lounge, via) for lounge in have.lounges),
                     key=lambda r: r[0]) if have else []
     return {"iata": iata, "role": role, "fetched_at": _when(have.fetched_at) if have else None, "sources": have.sources if have else [],
-            "failed": bool(have and have.failed), "refreshing": refreshing(iata), "lounges": [_out(lounge, via) for _, lounge, via in ranked]}
+            "failed": bool(have and have.failed), "failure": have.failure if have else None, "refreshing": refreshing(iata), "lounges": [_out(lounge, via) for _, lounge, via in ranked]}
 
 
 def nearest(airport: AirportOut, terminal: str | None, gate: str | None) -> LoungeOut | None:

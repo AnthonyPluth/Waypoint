@@ -5,7 +5,7 @@
   import { apiCall } from "$lib/contract";
   import QrCode from "@lucide/svelte/icons/qr-code";
   import Ticket from "@lucide/svelte/icons/ticket";
-  import { accessText, asOf, detailsText, hasPriorityPass, hostOf, PRIORITY_PASS_CARD_URL } from "$lib/lounges";
+  import { accessText, asOf, detailsText, failureText, hasPriorityPass, hostOf, PRIORITY_PASS_CARD_URL } from "$lib/lounges";
   import { isMobile } from "$lib/platform";
   import { endAt, vendorLink } from "$lib/trips";
 
@@ -98,7 +98,7 @@
       {/if}
       <p class="text-caption text-muted-foreground">
         {#if airport.fetched_at}As of {asOf(airport.fetched_at)}{#if airport.sources.length}. From{" "}{#each airport.sources.slice(0, 3) as url, k (url)}{k ? ", " : ""}<a class="underline underline-offset-2" href={url} target="_blank" rel="noopener noreferrer">{hostOf(url)}</a>{/each}{/if}. Read by AI from the web: check hours before you rely on them.{/if}
-        {#if airport.failed}<span role="status"> The last try to read them failed.</span>{/if}
+        {#if airport.failed}<span role="status"> The last try to read them failed.{#if airport.failure}{" "}{failureText(airport.failure)}{/if}</span>{/if}
       </p>
     </section>
   {/each}

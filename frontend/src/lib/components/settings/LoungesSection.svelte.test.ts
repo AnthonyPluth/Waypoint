@@ -16,7 +16,7 @@ const off: LoungeSettings = { ollama_ready: false, key_saved: false, enabled: fa
 
 beforeEach(() => { vi.mocked(api).mockReset(); vi.mocked(toast.success).mockReset(); });
 
-const serve = (current: LoungeSettings, post: (b: { web_key?: string; networks?: string[] }) => LoungeSettings | Error = (b) => ({ ...current, ...(b.networks ? { networks: b.networks } : {}), ...(b.web_key !== undefined ? { key_saved: !!b.web_key, enabled: !!b.web_key && current.ollama_ready } : {}) })) =>
+const serve = (current: LoungeSettings, post: (b: { web_key?: string; networks?: string[] }) => LoungeSettings | Error = (b = {}) => ({ ...current, ...(b.networks ? { networks: b.networks } : {}), ...(b.web_key !== undefined ? { key_saved: !!b.web_key, enabled: !!b.web_key && current.ollama_ready } : {}) })) =>
   vi.mocked(api).mockImplementation(async (_p: string, opts?: { method?: string; body?: unknown }) => {
     if (opts?.method !== "POST") return current as never;
     const r = post(opts.body as { web_key?: string; networks?: string[] });
@@ -77,6 +77,51 @@ describe("Settings → Airport lounges", () => {
     await waitFor(() => expect(api).toHaveBeenCalledWith("/api/lounge-settings", { method: "POST", body: { networks: ["Priority Pass", "United Club"] } }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Priority Pass" }));
     await waitFor(() => expect(api).toHaveBeenLastCalledWith("/api/lounge-settings", { method: "POST", body: { networks: ["United Club"] } }));
+  });
+
+  it("looks up lounges now when a key and an Ollama address are saved, and says it started", async () => {
+    serve({ ...off, ollama_ready: true, key_saved: true, enabled: true });
+    render(LoungesSection);
+    const button = await screen.findByRole("button", { name: "Look up lounges now" });
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    expect(await screen.findByText("Looking up lounges for upcoming flights…")).toBeInTheDocument();
+    expect(api).toHaveBeenCalledWith("/api/lounges/refresh", { method: "POST" });
+    expect(screen.getByRole("button", { name: "Look up lounges now" })).toBeEnabled();
+  });
+
+  it("disables the lookup while it is sending", async () => {
+    let finish: () => void = () => {};
+    vi.mocked(api).mockImplementation(async (_p: string, opts?: { method?: string }) => {
+      if (opts?.method !== "POST") return { ...off, ollama_ready: true, key_saved: true, enabled: true } as never;
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return { started: true } as never;
+    });
+    render(LoungesSection);
+    await userEvent.click(await screen.findByRole("button", { name: "Look up lounges now" }));
+    expect(await screen.findByRole("button", { name: "Starting…" })).toBeDisabled();
+    finish();
+    expect(await screen.findByText("Looking up lounges for upcoming flights…")).toBeInTheDocument();
+  });
+
+  it("shows why a lookup was refused, such as one already running", async () => {
+    serve({ ...off, ollama_ready: true, key_saved: true, enabled: true });
+    const current = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (p: string, opts?: { method?: string; body?: unknown }) => {
+      if (p === "/api/lounges/refresh") throw new Error("A lounge lookup is already running.");
+      return current(p, opts as never);
+    });
+    render(LoungesSection);
+    await userEvent.click(await screen.findByRole("button", { name: "Look up lounges now" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("A lounge lookup is already running.");
+    expect(screen.queryByText("Looking up lounges for upcoming flights…")).toBeNull();
+  });
+
+  it("keeps the lookup off and says why until a key is saved", async () => {
+    serve({ ...off, ollama_ready: true });
+    render(LoungesSection);
+    expect(await screen.findByRole("button", { name: "Look up lounges now" })).toBeDisabled();
+    expect(screen.getByText("Save a key to look up lounges now.")).toBeInTheDocument();
   });
 
   it("says when the settings can’t be loaded and tries again", async () => {

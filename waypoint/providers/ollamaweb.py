@@ -22,7 +22,9 @@ IATA = re.compile(r"[A-Z]{3}")
 
 
 class WebError(Exception):
-    pass
+    def __init__(self, message: str, kind: str = "bad_reply") -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 @dataclass(frozen=True)
@@ -49,7 +51,7 @@ class Page:
 
 def query_for(iata: str) -> str:
     if not IATA.fullmatch(iata):
-        raise WebError("A lounge search takes a three-letter airport code and nothing else.")
+        raise WebError("A lounge search takes a three-letter airport code and nothing else.", "bad_reply")
     return f"lounges at {iata} airport terminals"
 
 
@@ -68,7 +70,7 @@ def clean_url(url: Any) -> str | None:
 
 def _post(key: str, path: str, body: dict[str, Any]) -> Any:
     if key == DEMO_KEY:
-        raise WebError("This is the demo’s made-up key; nothing is sent.")
+        raise WebError("This is the demo’s made-up key; nothing is sent.", "demo")
     req = urllib.request.Request(HOSTS.base + path, data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
     try:
@@ -76,23 +78,25 @@ def _post(key: str, path: str, body: dict[str, Any]) -> Any:
             raw = resp.read(MAX_REPLY)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
-            raise WebError("ollama.com didn’t accept the key.") from None
+            raise WebError("ollama.com didn’t accept the key.", "key") from None
+        if e.code == 402:
+            raise WebError("ollama.com wants a paid plan or more credit for web search on this key’s account.", "payment") from None
         if e.code == 429:
-            raise WebError("ollama.com says the key is over its limit.") from None
-        raise WebError("ollama.com couldn’t answer.") from None
+            raise WebError("ollama.com says the key is over its limit.", "limit") from None
+        raise WebError("ollama.com couldn’t answer.", "ollama_error") from None
     except tls.NETWORK_ERRORS:
-        raise WebError("Waypoint couldn’t reach ollama.com.") from None
+        raise WebError("Waypoint couldn’t reach ollama.com.", "unreachable") from None
     try:
         return json.loads(raw)
     except ValueError:
-        raise WebError("ollama.com’s answer wasn’t usable.") from None
+        raise WebError("ollama.com’s answer wasn’t usable.", "bad_reply") from None
 
 
 def search(key: str, iata: str) -> list[Result]:
     reply = _post(key, SEARCH_PATH, {"query": query_for(iata), "max_results": MAX_RESULTS})
     listed = reply.get("results") if isinstance(reply, dict) else None
     if not isinstance(listed, list):
-        raise WebError("ollama.com’s answer wasn’t usable.")
+        raise WebError("ollama.com’s answer wasn’t usable.", "bad_reply")
     found = []
     for each in listed[:MAX_RESULTS]:
         if not isinstance(each, dict):

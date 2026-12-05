@@ -577,6 +577,8 @@ class Replies(DbCase):
         _current.user = {"name": None, "email": None, "local": True}
         self.check("GET /api/lounge-settings", lounges_api.api_lounge_settings(self.c, {}, {}))
         self.check("POST /api/lounge-settings", lounges_api.api_lounge_settings_save(self.c, {}, {"web_key": "ollama-web-key-4f9a1c07", "networks": ["Priority Pass"]}))
+        with mock.patch.object(lounges_api.lounges, "ready", return_value=(object(), "k")), mock.patch.object(jobs, "refresh_lounges_now", return_value=True):
+            self.check("POST /api/lounges/refresh", lounges_api.api_lounges_refresh(self.c, {}, {}))
         seg = trips_api.api_segment_add(self.c, {}, {"kind": "flight", "origin": "AKL", "destination": "LAX",
                                                       "start_local": "2026-03-01T22:15", "end_local": "2026-03-01T15:10", "travelers": [{"name": "DOE/JANE MS"}]})
         self.check("GET /api/segments/{id}/lounges", lounges_api.api_segment_lounges(self.c, {}, {}, str(seg["id"])))
@@ -645,7 +647,7 @@ class Generated(unittest.TestCase):
                                      "GET /api/trips", "POST /api/trips", "GET /api/trips/{id}", "POST /api/trips/{id}",
                                      "DELETE /api/trips/{id}", "POST /api/trips/{id}/emails/clear", "POST /api/trips/{id}/merge", "POST /api/trips/{id}/split", "POST /api/trips/{id}/destination/suggest",
                                      "POST /api/segments", "GET /api/segments/{id}", "POST /api/segments/{id}", "POST /api/segments/{id}/code",
-                                     "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/segments/{id}/lounges", "GET /api/lounge-settings", "POST /api/lounge-settings", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
+                                     "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/segments/{id}/lounges", "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/refresh", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
                                      "POST /api/import/preview", "POST /api/import",
                                      "GET /api/stats", "GET /api/distance-unit", "POST /api/distance-unit", "GET /api/home", "POST /api/home", "DELETE /api/home", "GET /api/flight-status", "POST /api/flight-status/{id}",
                                      "GET /api/loyalty", "POST /api/loyalty", "POST /api/loyalty/{id}", "DELETE /api/loyalty/{id}",

@@ -2077,6 +2077,38 @@
         }
       }
     },
+    "/api/lounges/refresh": {
+      "post": {
+        "operationId": "api_lounges_refresh",
+        "x-handler": "waypoint/server/api/lounges.py:api_lounges_refresh",
+        "parameters": [
+          {
+            "name": "X-Waypoint",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoungeLookup"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/airports": {
       "get": {
         "operationId": "api_airport_search",
@@ -4457,6 +4489,19 @@
           "failed": {
             "type": "boolean"
           },
+          "failure": {
+            "enum": [
+              "unreachable",
+              "key",
+              "payment",
+              "limit",
+              "ollama_error",
+              "no_pages",
+              "ai",
+              "unusable",
+              null
+            ]
+          },
           "refreshing": {
             "type": "boolean"
           },
@@ -4473,6 +4518,7 @@
           "fetched_at",
           "sources",
           "failed",
+          "failure",
           "refreshing",
           "lounges"
         ],
@@ -6368,6 +6414,18 @@
           "hours",
           "accessible",
           "via"
+        ],
+        "additionalProperties": false
+      },
+      "LoungeLookup": {
+        "type": "object",
+        "properties": {
+          "started": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "started"
         ],
         "additionalProperties": false
       },

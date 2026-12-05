@@ -13,6 +13,8 @@
   let formError = $state("");
   let saving = $state(false);
   let choosing = $state(false);
+  let looking = $state(false);
+  let lookup = $state("");
 
   async function load() {
     try { saved = await apiCall<"GET /api/lounge-settings">("/api/lounge-settings"); problem = ""; }
@@ -32,6 +34,14 @@
     if (key.trim()) void save({ web_key: key.trim() }, "Key saved", (on) => (saving = on));
   }
   const removeKey = () => { formError = ""; return save({ web_key: "" }, "Key removed", (on) => (saving = on)); };
+  const lookUp = () => {
+    formError = "";
+    lookup = "";
+    return act(async () => {
+      await apiCall<"POST /api/lounges/refresh">("/api/lounges/refresh", { method: "POST" });
+      lookup = "Looking up lounges for upcoming flights…";
+    }, { busy: (on) => (looking = on), onError: (m) => (formError = m) });
+  };
   const choose = (network: string, on: boolean) => {
     if (!saved) return;
     formError = "";
@@ -60,7 +70,10 @@
         <div class="flex flex-wrap gap-2">
           <Button type="submit" disabled={saving || !key.trim()}>{saving ? "Saving…" : "Save key"}</Button>
           {#if saved.key_saved}<Button type="button" variant="outline" disabled={saving} onclick={removeKey}>Remove key</Button>{/if}
+          <Button type="button" variant="outline" disabled={looking || saving || !saved.enabled} onclick={lookUp}>{looking ? "Starting…" : "Look up lounges now"}</Button>
         </div>
+        {#if !saved.key_saved}<p class="text-sm text-muted-foreground">Save a key to look up lounges now.</p>{/if}
+        {#if lookup}<p class="text-sm text-muted-foreground" role="status">{lookup}</p>{/if}
       </form>
       <fieldset class="row flex-col items-stretch gap-1 border-0" disabled={choosing}>
         <legend class="mb-1 text-sm font-medium">Lounge networks your household belongs to</legend>

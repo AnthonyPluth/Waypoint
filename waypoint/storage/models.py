@@ -237,6 +237,7 @@ class AirportLounges(Base):
     failed: Mapped[bool]
     sources: Mapped[str]
     lounges: Mapped[str]
+    failure: Mapped[str | None]
 
 
 class LoungeCheck(Base):

@@ -4,7 +4,7 @@ from ...domain import lounges
 from ...storage import db
 from ...storage import settings_keys as sk
 from ..common import ApiError, row_id
-from ..contract import LoungeSettings, LoungeSettingsBody, SegmentLounges
+from ..contract import LoungeLookup, LoungeSettings, LoungeSettingsBody, SegmentLounges
 from .. import jobs
 from .trips import NO_SEGMENT, viewer
 
@@ -30,6 +30,14 @@ def api_lounge_settings_save(conn, _q, body: LoungeSettingsBody) -> LoungeSettin
     if chosen is not None:
         lounges.save_household(conn, chosen)
     return lounges.settings(conn)
+
+
+def api_lounges_refresh(conn, _q, _b) -> LoungeLookup:
+    if lounges.ready(conn) is None:
+        raise ApiError("Lounge lookups need an Ollama address and model (Mail & review → AI) and an ollama.com key.")
+    if not jobs.refresh_lounges_now():
+        raise ApiError("A lounge lookup is already running.", 409)
+    return {"started": True}
 
 
 def api_segment_lounges(conn, _q, _b, segment_id) -> SegmentLounges:

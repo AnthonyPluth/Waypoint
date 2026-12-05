@@ -284,7 +284,8 @@ airport_lounges = Table(
     Column('failed', Boolean, nullable=False, server_default=false()),
     Column('sources', Text, nullable=False),
     Column('lounges', Text, nullable=False),
-    info={'doc': "the lounges read for an airport by its IATA code, when they were last read, when a read was last tried, whether that try failed, the web addresses the reading came from and the validated lounges (JSON); public facts about an airport with no personal data, the only store of lounges (not part of a backup)"},
+    Column('failure', Text),
+    info={'doc': "the lounges read for an airport by its IATA code, when they were last read, when a read was last tried, whether that try failed and why (one of a fixed list of reason kinds, never an error text), the web addresses the reading came from and the validated lounges (JSON); public facts about an airport with no personal data, the only store of lounges (not part of a backup)"},
 )
 
 lounge_checks = Table(

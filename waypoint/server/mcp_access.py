@@ -25,7 +25,7 @@ BLOCKED = (
     "/api/offline", "/api/trips/{id}/destination", "/api/home", "/api/photos", "/api/trips/{id}/photos", "/api/photo-sources",
     "/api/trips/{id}/photo-sharing", "/api/trips/{id}/photo-exclusions", "/api/photo-grants", "/api/photo-sharing-prefs", "/api/mapkit",
     "/api/trips/{id}/driving-routes", "/api/driving-routes", "/api/map-snapshots", "/api/trip-summaries",
-    "/api/lounge-settings", "/api/segments/{id}/lounges",
+    "/api/lounge-settings", "/api/lounges", "/api/segments/{id}/lounges",
 )
 
 WRITE_READABLE = ("/api/people/claim-suggestions",)

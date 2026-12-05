@@ -1,4 +1,5 @@
 import json
+import threading
 import unittest
 import urllib.error
 from datetime import UTC, date, datetime, timedelta
@@ -282,6 +283,54 @@ class SentToOllamaComTests(Household):
         assert again
         self.assertFalse(again.failed)
 
+    def test_a_failed_read_stores_why_as_a_kind_and_a_good_read_clears_it(self):
+        listed = {"results": [{"title": "A", "url": "https://example.com/x", "content": "y"}]}
+        cases = (
+            (Network(search=OSError("boom " + KEY)), "unreachable"), (Network(search=http_error(401)), "key"),
+            (Network(search=http_error(403)), "key"), (Network(search=http_error(402)), "payment"), (Network(search=http_error(429)), "limit"),
+            (Network(search=http_error(500)), "ollama_error"), (Network(search=ValueError("x")), "unreachable"),
+            (Network(search={"nope": 1}), "ollama_error"), (Network(search={"results": []}), "no_pages"),
+            (Network(model=OSError("down")), "ai"), (Network(model={"message": {"content": "not json"}}), "unusable"),
+            (Network(search=listed, model={"message": {"content": '{"lounges": 4}'}}), "unusable"))
+        for net, kind in cases:
+            with self.subTest(kind=kind, net=net.search if isinstance(net.search, dict) else repr(net.search)):
+                self.assertFalse(self.refresh(net=net))
+                have = lounges.stored(self.c, "ORD")
+                assert have
+                self.assertEqual((have.failed, have.failure), (True, kind))
+                self.assertEqual(lounges.airport_view(self.c, "ORD", "departure", [], None, None)["failure"], kind)
+        self.assertTrue(self.refresh())
+        again = lounges.stored(self.c, "ORD")
+        assert again
+        self.assertEqual((again.failed, again.failure), (False, None))
+        self.assertIsNone(lounges.airport_view(self.c, "ORD", "departure", [], None, None)["failure"])
+
+    def test_the_demo_key_is_a_key_failure_and_an_unknown_stored_kind_is_dropped(self):
+        turn_on(self.c, key=ollamaweb.DEMO_KEY)
+        self.assertFalse(self.refresh())
+        have = lounges.stored(self.c, "ORD")
+        assert have
+        self.assertEqual(have.failure, "key")
+        row = self.c.orm.get(AirportLounges, "ORD")
+        assert row
+        row.failure = "<script>"
+        self.c.orm.flush()
+        stale = lounges.stored(self.c, "ORD")
+        assert stale
+        self.assertEqual((stale.failed, stale.failure), (True, None))
+
+    def test_a_web_error_carries_its_kind(self):
+        for status, kind in ((401, "key"), (403, "key"), (402, "payment"), (429, "limit"), (500, "ollama_error")):
+            with mock.patch.object(tls, "urlopen", Network(search=http_error(status))), self.assertRaises(ollamaweb.WebError) as caught:
+                ollamaweb.search(KEY, "ORD")
+            self.assertEqual(caught.exception.kind, kind)
+        with mock.patch.object(tls, "urlopen", Network(search=OSError("x"))), self.assertRaises(ollamaweb.WebError) as caught:
+            ollamaweb.search(KEY, "ORD")
+        self.assertEqual(caught.exception.kind, "unreachable")
+        with self.assertRaises(ollamaweb.WebError) as caught:
+            ollamaweb.search(ollamaweb.DEMO_KEY, "ORD")
+        self.assertEqual(caught.exception.kind, "demo")
+
     def test_a_reply_that_is_not_lounges_is_a_failure_that_keeps_what_was_there(self):
         self.refresh()
         for model in ({"message": {"content": "not json"}}, {"message": {"content": '{"lounges": 4}'}}, {"message": None}, {}):
@@ -427,7 +476,7 @@ class WhenToReadTests(Household):
         self.book(leg("ORD", "LAX", 8, details={"flight_number": "XX 123"}))
         with no_leaks(self, KEY, sent_ok=True), mock.patch.object(monitoring, "log", wraps=monitoring.log) as logged:
             self.assertEqual(self.run_day(net=Network(search=http_error(500)))[0], 1)
-        self.assertEqual([c.args for c in logged.call_args_list], [("Lounges: 1 of 1 airport reads failed", "warning")])
+        self.assertEqual([c.args for c in logged.call_args_list], [("Lounges: 1 of 1 airport reads failed (ollama_error)", "warning")])
         text = " ".join(str(a) for c in logged.call_args_list for a in c.args)
         for private in ("ORD", "LAX", "XX 123", "https://", KEY):
             self.assertNotIn(private, text)
@@ -660,6 +709,27 @@ class LoungeRouteTests(RouteCase):
         got = self.ok("ana", "GET", f"/api/segments/{seg['id']}/lounges")
         self.assertEqual((got["enabled"], got["airports"][0]["iata"], got["airports"][0]["lounges"][0]["name"]), (True, "ORD", "Admirals Club"))
 
+    def test_the_refresh_needs_a_key_and_an_ai_server(self):
+        with mock.patch.object(jobs, "refresh_lounges_now") as start:
+            for key, ai_on in ((None, False), (KEY, False), (None, True)):
+                with db.session() as conn:
+                    db.set_setting(conn, sk.LOUNGES_WEB_KEY, key)
+                    db.set_setting(conn, sk.AI_OLLAMA_URL, "http://ollama.home.example" if ai_on else None)
+                    db.set_setting(conn, sk.AI_OLLAMA_MODEL, "llama3.1" if ai_on else None)
+                status, got = self.call("ana", "POST", "/api/lounges/refresh", {})
+                self.assertEqual(status, 400, got)
+                self.assertIn("ollama.com key", got["error"])
+        start.assert_not_called()
+
+    def test_the_refresh_starts_a_lookup_and_says_when_one_is_already_running(self):
+        self.turn_on()
+        with mock.patch.object(jobs, "refresh_lounges_now", return_value=True) as start:
+            self.assertEqual(self.ok("ana", "POST", "/api/lounges/refresh", {}), {"started": True})
+        start.assert_called_once_with()
+        with mock.patch.object(jobs, "refresh_lounges_now", return_value=False):
+            status, got = self.call("ana", "POST", "/api/lounges/refresh", {})
+        self.assertEqual((status, got), (409, {"error": "A lounge lookup is already running."}))
+
     def test_a_stranger_gets_the_404_of_a_booking_that_is_not_there(self):
         seg = self.book()
         self.turn_on()
@@ -677,6 +747,56 @@ class JobTests(Household):
         with mock.patch.object(lounges, "run_due", side_effect=RuntimeError("x")), mock.patch.object(jobs.monitoring, "report") as report:
             jobs.refresh_lounges()
         report.assert_called_once()
+
+
+class RefreshNowTests(Household):
+
+    def test_it_runs_the_same_lookup_in_the_background_and_refuses_a_second_at_once(self):
+        gate, ran = threading.Event(), threading.Event()
+
+        def slow(*_a, **_k):
+            ran.set()
+            gate.wait(5)
+            return 0
+        with mock.patch.object(lounges, "run_due", side_effect=slow) as run:
+            self.assertTrue(jobs.refresh_lounges_now())
+            self.assertTrue(ran.wait(5))
+            self.assertTrue(jobs.lounges_running())
+            self.assertFalse(jobs.refresh_lounges_now())
+            jobs.refresh_lounges()
+            gate.set()
+            for t in threading.enumerate():
+                if t.name == "lounges-now":
+                    t.join(5)
+        self.assertEqual(run.call_count, 1)
+        self.assertFalse(jobs.lounges_running())
+        with mock.patch.object(lounges, "run_due", return_value=0) as run:
+            self.assertTrue(jobs.refresh_lounges_now())
+            for t in threading.enumerate():
+                if t.name == "lounges-now":
+                    t.join(5)
+        self.assertEqual(run.call_count, 1)
+
+    def test_a_crash_in_the_lookup_is_reported_and_frees_the_slot(self):
+        with mock.patch.object(lounges, "run_due", side_effect=RuntimeError("x")), mock.patch.object(jobs.monitoring, "report") as report:
+            self.assertTrue(jobs.refresh_lounges_now())
+            for t in threading.enumerate():
+                if t.name == "lounges-now":
+                    t.join(5)
+        report.assert_called_once()
+        self.assertFalse(jobs.lounges_running())
+
+    def test_it_skips_airports_read_recently_and_retries_failed_ones(self):
+        turn_on(self.c)
+        self.add(self.jane, leg("ORD", "LAX", 8), None, self.on(self.jane.person_id))
+        self.add(self.jane, leg("SFO", "LAX", 9), None, self.on(self.jane.person_id))
+        self.c.orm.add(AirportLounges(iata="ORD", fetched_at=NOW, attempted_at=NOW, failed=False, sources="[]", lounges="[]"))
+        self.c.commit()
+        net = Network()
+        with mock.patch.object(tls, "urlopen", net):
+            self.assertEqual(lounges.run_due(self.c, TODAY, NOW), 1)
+        searched = [s[2]["query"] for s in net.to("https://ollama.com") if s[0].endswith("/api/web_search")]
+        self.assertEqual(searched, ["lounges at SFO airport terminals"])
 
 
 class DemoTests(Household):

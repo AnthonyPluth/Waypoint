@@ -394,6 +394,10 @@ class LoungeSettingsBody(TypedDict):
     networks: NotRequired[list[str]]
 
 
+class LoungeLookup(TypedDict):
+    started: bool
+
+
 class Lounge(TypedDict):
     name: str
     terminal: str | None
@@ -412,6 +416,7 @@ class AirportLounges(TypedDict):
     fetched_at: str | None
     sources: list[str]
     failed: bool
+    failure: Literal["unreachable", "key", "payment", "limit", "ollama_error", "no_pages", "ai", "unusable"] | None
     refreshing: bool
     lounges: list[Lounge]
 
