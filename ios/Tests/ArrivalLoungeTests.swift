@@ -117,6 +117,29 @@ final class ArrivalLoungeTests: XCTestCase {
         XCTAssertEqual(phone.notifications.current, ["lounge-10"])
     }
 
+    func testLosingPreciseLocationDuringTheFifteenMinutesTakesTheWaitingAlertBackSoTheRegionReturnsWithThePermission() async throws {
+        let phone = await departing()
+        await enter(phone, "arrival-10", at: at(13))
+        XCTAssertEqual(try watched(phone)[0].notifiedAt, at(13, 15))
+        phone.locations.hasPreciseLocation = false
+        await phone.watch.handle(.authorizationChanged)
+        XCTAssertEqual(phone.notifications.current, [])
+        XCTAssertNil(try watched(phone)[0].notifiedAt)
+        phone.clock.date = at(13, 10)
+        phone.locations.hasPreciseLocation = true
+        await phone.watch.handle(.authorizationChanged)
+        XCTAssertEqual(phone.locations.monitoredIds, ["arrival-10"])
+    }
+
+    func testDroppingToWhileUsingDuringTheFifteenMinutesTakesTheWaitingAlertBack() async throws {
+        let phone = await departing()
+        await enter(phone, "arrival-10", at: at(13))
+        phone.locations.authorization = .whenInUse
+        await phone.watch.handle(.authorizationChanged)
+        XCTAssertEqual(phone.notifications.current, [])
+        XCTAssertNil(try watched(phone)[0].notifiedAt)
+    }
+
     func testLeavingAfterTheFifteenMinutesLeavesTheNotificationBeAndItIsNotSentAgain() async throws {
         let phone = await departing()
         await enter(phone, "arrival-10", at: at(13))

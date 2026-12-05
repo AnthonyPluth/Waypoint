@@ -470,13 +470,24 @@ def connecting(conn: db.Connection, seg: Segment) -> Segment | None:
     return after if _within_layover(seg, after) else None
 
 
+def _departs(seg: Segment) -> float:
+    if seg.start_zone:
+        try:
+            return trips.instant(seg.start_local, seg.start_zone).timestamp()
+        except (ValueError, KeyError):
+            pass
+    return datetime.fromisoformat(seg.start_local).replace(tzinfo=UTC).timestamp()
+
+
 def inbound(conn: db.Connection, seg: Segment) -> Segment | None:
     code = (seg.origin or "").strip().upper()
     if not IATA.fullmatch(code):
         return None
-    before = conn.orm.scalars(select(Segment).where(
-        Segment.trip_id == seg.trip_id, Segment.kind == "flight", Segment.status != "cancelled",
-        Segment.start_local < seg.start_local).order_by(Segment.start_local.desc(), Segment.id.desc())).first()
+    mine = _departs(seg)
+    earlier = [(when, each.id, each) for each in conn.orm.scalars(select(Segment).where(
+        Segment.trip_id == seg.trip_id, Segment.kind == "flight", Segment.status != "cancelled", Segment.id != seg.id)).all()
+        if (when := _departs(each)) < mine]
+    before = max(earlier, key=lambda found: found[:2])[2] if earlier else None
     if before is None or (before.destination or "").strip().upper() != code:
         return None
     return before if _within_layover(before, seg) else None

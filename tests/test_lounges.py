@@ -512,6 +512,19 @@ class SegmentViewTests(Household):
         assert got
         self.assertIsNone(got["nearest"])
 
+    def test_a_connection_across_the_date_line_is_found_by_instants_not_by_local_dates(self):
+        tokyo = dict(start_zone="Asia/Tokyo", end_zone="Pacific/Honolulu")
+        crossing = self.add(self.jane, {"kind": "flight", "origin": "NRT", "destination": "HNL", "start_local": "2026-12-06T00:30",
+                                        "end_local": "2026-12-05T12:30", **tokyo}, None, self.on(self.jane.person_id))
+        onward = self.add(self.jane, {"kind": "flight", "origin": "HNL", "destination": "LAX", "start_local": "2026-12-05T15:00",
+                                      "end_local": "2026-12-05T22:00", "start_zone": "Pacific/Honolulu", "end_zone": "America/Los_Angeles"},
+                          crossing["trip_id"], self.on(self.jane.person_id))
+        first, second = self.c.orm.get(Segment, crossing["id"]), self.c.orm.get(Segment, onward["id"])
+        assert first and second
+        found = lounges.inbound(self.c, second)
+        assert found
+        self.assertEqual(found.id, first.id)
+
     def test_a_flight_with_no_connection_has_only_its_departure_airport(self):
         with mock.patch.object(flightstatus, "departure_place", return_value=(None, None)):
             got = lounges.for_segment(self.c, self.jane, self.next["id"], self.now)

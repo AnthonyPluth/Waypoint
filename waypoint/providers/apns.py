@@ -55,11 +55,15 @@ def alert_body(title: str, body: str, data: dict[str, object]) -> bytes:
     return json.dumps({"aps": {"alert": {"title": title, "body": body}, "sound": "default"}, **data}).encode()
 
 
+def _expiration(now: float, expires: float | None) -> int:
+    return int(now) + TTL if expires is None else min(int(now) + TTL, int(expires))
+
+
 def push(creds: Credentials, token: str, environment: str, collapse_id: str | None = None, timeout: float = 10,
-         content: bytes = BODY) -> None:
+         content: bytes = BODY, expires: float | None = None) -> None:
     headers = {
         "authorization": f"bearer {provider_token(creds, time.time())}", "apns-topic": creds.topic, "apns-push-type": "alert",
-        "apns-priority": "10", "apns-expiration": str(int(time.time()) + TTL), "content-type": "application/json"}
+        "apns-priority": "10", "apns-expiration": str(_expiration(time.time(), expires)), "content-type": "application/json"}
     if collapse_id:
         headers["apns-collapse-id"] = collapse_id
     try:

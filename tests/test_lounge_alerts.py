@@ -184,6 +184,14 @@ class LandedTests(Alerts):
         self.push.assert_not_called()
         self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 1)
 
+    def test_the_push_expires_when_the_connecting_flight_leaves_and_only_then(self):
+        self.phone()
+        later = self.c.orm.get(Segment, self.next["id"])
+        later.start_zone = later.end_zone = "Europe/London"
+        self.c.commit()
+        self.land()
+        self.assertEqual(self.push.call_args.kwargs["expires"], datetime(2026, 11, 21, 10, 0, tzinfo=UTC).timestamp())
+
     def test_a_broken_hook_never_stops_the_status_being_recorded(self):
         with mock.patch.object(loungealerts, "landed", side_effect=RuntimeError("boom")), mock.patch("waypoint.monitoring.report") as report:
             self.land()
@@ -270,6 +278,19 @@ class PushTests(Apple):
                          {"aps": {"alert": {"title": "Lounges at LHR", "body": "EX 202: Admirals Club (3)"}, "sound": "default"},
                           "segmentId": 5, "tripId": 2, "lounge": True})
         self.assertEqual(json.loads(posted.call_args_list[1].args[2])["aps"]["alert"]["body"], "Open Waypoint to see an update.")
+        self.pushed.start()
+
+    def test_the_expiration_header_is_capped_at_the_given_instant_and_never_beyond_the_usual_day(self):
+        self.pushed.stop()
+        creds = app_push.credentials()
+        soon = time.time() + 3600
+        with mock.patch.object(apns, "post", return_value=(200, b"")) as posted:
+            apns.push(creds, TOKEN, "production", "lounge-5", expires=soon)
+            apns.push(creds, TOKEN, "production", "lounge-5", expires=time.time() + 10 * apns.TTL)
+            apns.push(creds, TOKEN, "production", "lounge-5")
+        self.assertEqual(posted.call_args_list[0].args[1]["apns-expiration"], str(int(soon)))
+        for call in posted.call_args_list[1:]:
+            self.assertAlmostEqual(int(call.args[1]["apns-expiration"]), time.time() + apns.TTL, delta=60)
         self.pushed.start()
 
     def test_an_alert_goes_only_to_the_owners_phones_and_an_unusable_tag_sends_nothing(self):

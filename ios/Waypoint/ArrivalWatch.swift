@@ -596,15 +596,13 @@ actor ArrivalWatch: ArrivalWatching {
             await withdraw(server: server)
             return
         case .whenInUse:
-            stopRegions()
-            await removeNotifications { _ in true }
+            await suspend(server: server)
             return
         case .always:
             break
         }
         guard locations.hasPreciseLocation else {
-            stopRegions()
-            await removeNotifications { _ in true }
+            await suspend(server: server)
             return
         }
         guard await protectedDataAvailable() else {
@@ -647,6 +645,22 @@ actor ArrivalWatch: ArrivalWatching {
             }
         }
         await removeNotifications { !delivered.contains($0) }
+    }
+
+    /// Stops every region and removes the notifications while the permission is missing. A departure lounge alert still waiting for its 15
+    /// minutes goes with its notification, so it is not taken for sent once the permission comes back.
+    private func suspend(server: URL) async {
+        stopRegions()
+        if var file = readFile(server: server) {
+            let current = now()
+            var changed = false
+            for index in file.watched.indices where ArrivalRules.pending(file.watched[index], at: current) {
+                file.watched[index].notifiedAt = nil
+                changed = true
+            }
+            if changed { write(file, server: server) }
+        }
+        await removeNotifications { _ in true }
     }
 
     /// With the saved trips unreadable (the phone is locked), only what the arrival file says: places whose window has ended are dropped, their

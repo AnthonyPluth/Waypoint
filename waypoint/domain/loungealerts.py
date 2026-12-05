@@ -80,6 +80,15 @@ def _departed(seg: Segment, now: datetime) -> bool:
         return False
 
 
+def _leaves_at(seg: Segment) -> float | None:
+    if not seg.start_zone:
+        return None
+    try:
+        return trips.instant(seg.start_local, seg.start_zone).timestamp()
+    except (ValueError, KeyError):
+        return None
+
+
 def landed(conn: db.Connection, flight: flightstatus.Flight, found: service.Status, now: datetime) -> int:
     if found.state != service.LANDED or not app_push.enabled() or lounges.ready(conn) is None:
         return 0
@@ -105,7 +114,8 @@ def landed(conn: db.Connection, flight: flightstatus.Flight, found: service.Stat
                 continue
             number = str(trips.decode_details(nxt.details).get("flight_number") or "")
             reached, tried = app_push.alert(conn, owner, f"lounge-{nxt.id}", message(iata, listed, number),
-                                            {"segmentId": nxt.id, "tripId": nxt.trip_id, "lounge": True})
+                                            {"segmentId": nxt.id, "tripId": nxt.trip_id, "lounge": True},
+                                            expires=_leaves_at(nxt))
             if reached or tried == 0:
                 db.insert_ignore(conn, ReminderSent, {"owner_sub": owner, "kind": KIND, "ref": ref, "sent": now.timestamp()},
                                  key=["owner_sub", "kind", "ref"])
