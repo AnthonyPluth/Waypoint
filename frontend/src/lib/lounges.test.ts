@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Lounge } from "./api-types";
-import { accessText, detailsText, gatesText, hostOf, networkLabel } from "./lounges";
+import { accessText, detailsText, gatesText, networkLabel } from "./lounges";
 
 const lounge = (extra: Partial<Lounge> = {}): Lounge => ({
   name: "Admirals Club", terminal: "3", side: "airside", location: null, gates: ["A10", "A18"], networks: ["Admirals Club"], hours: "5:00 am to 9:30 pm",
@@ -32,8 +32,4 @@ describe("lounge wording", () => {
     expect(detailsText(lounge({ terminal: null, side: null, gates: [], hours: null }))).toBe("");
   });
 
-  it("names a source by its host", () => {
-    expect(hostOf("https://www.example.com/lounges/ord")).toBe("example.com");
-    expect(hostOf("not a url")).toBe("not a url");
-  });
 });

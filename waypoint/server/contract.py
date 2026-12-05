@@ -423,6 +423,7 @@ class AirportLounges(TypedDict):
 
 class SegmentLounges(TypedDict):
     enabled: bool
+    priority_pass: bool
     terminal: str | None
     gate: str | None
     airports: list[AirportLounges]
@@ -471,6 +472,8 @@ class SegmentLinks(TypedDict):
     app: str | None
     open: str | None
     open_kind: Literal["app", "website"] | None
+    boarding: str | None
+    boarding_by: str | None
     directions: str | None
     call: str | None
 

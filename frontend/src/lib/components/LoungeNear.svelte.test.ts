@@ -18,7 +18,7 @@ const status = (gate: string | null): FlightStatus => ({
 });
 const list = (gate: string | null, enabled = true): FlightStatusList => ({ enabled, month: "2026-11", used: 1, limit: 400, paused: null, statuses: [status(gate)] });
 const lounge: Lounge = { name: "Admirals Club", terminal: "8", side: "airside", location: null, gates: ["6", "8"], networks: ["Admirals Club"], hours: null, accessible: true, via: ["Admirals Club"] };
-const reply = (extra: Partial<SegmentLounges> = {}): SegmentLounges => ({ enabled: true, terminal: "8", gate: "7", airports: [], nearest: lounge, ...extra });
+const reply = (extra: Partial<SegmentLounges> = {}): SegmentLounges => ({ enabled: true, priority_pass: false, terminal: "8", gate: "7", airports: [], nearest: lounge, ...extra });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });

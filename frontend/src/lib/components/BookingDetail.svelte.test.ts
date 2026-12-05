@@ -11,7 +11,7 @@ import { segment, state } from "../../test/fixtures";
 
 const ada = { id: 1, person_id: 1, name: "Ada Brook", seat: null };
 const june = { id: 2, person_id: 2, name: "June Brook", seat: null };
-const noLinks = { app: "https://airline.example/manage", open: "https://vendor.example/", open_kind: "website" as const, directions: "https://maps.example/dir", call: "tel:+15551234" };
+const noLinks = { app: "https://airline.example/manage", open: "https://vendor.example/", open_kind: "website" as const, boarding: null, boarding_by: null, directions: "https://maps.example/dir", call: "tel:+15551234" };
 const base = { travelers: [ada, june], links: noLinks, has_email: true, price: { amount_minor: 41200, currency: "USD", source: "manual" } as Segment["price"] };
 
 const flight = segment({ ...base, id: 1, kind: "flight", provider: "Example Air", origin: "DEN", destination: "GJT", start_local: "2025-06-12T09:40", end_local: "2025-06-12T10:52", confirmation: "K7QX2M", details: { flight_number: "214", terminal: "B", seat: "12B, 12A", cabin: "Economy" } });

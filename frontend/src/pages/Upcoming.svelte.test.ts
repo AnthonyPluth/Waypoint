@@ -34,7 +34,7 @@ const serve = (trips: unknown[], guests: unknown[] = [], mail: unknown = { confi
   vi.mocked(api).mockImplementation(async (path) => (path === "/api/people/claim-suggestions" ? { guests } : path === "/api/mailboxes" ? mail : path === "/api/state" ? { review_count: 0 } : path === "/api/mailboxes/connect" ? { url: "#upcoming" } : { trips }));
 const at = (iso: string) => vi.setSystemTime(new Date(iso));
 const openBooking = async (card: HTMLElement) => {
-  await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(card).getByRole("button", { name: "Confirmation, travellers and price" }));
+  await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(card).getByRole("button", { name: "Details" }));
   return await screen.findByRole("dialog");
 };
 
@@ -209,7 +209,7 @@ describe("Upcoming", () => {
 
   it("shows Directions and Call for the stay under way, in place of the app link", async () => {
     at("2026-11-21T08:00:00Z");
-    const here = segment({ ...stay, links: { app: "https://example.test/app", open: null, open_kind: null, directions: "https://maps.example/dir", call: "tel:+442000000000" } });
+    const here = segment({ ...stay, links: { app: "https://example.test/app", open: null, open_kind: null, boarding: null, boarding_by: null, directions: "https://maps.example/dir", call: "tel:+442000000000" } });
     serve([trip([outbound, here])]);
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: "Harbour Hotel" })).closest("section")!;
@@ -244,7 +244,7 @@ describe("Upcoming", () => {
     serve([london]);
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: "JFK → LHR" })).closest("section")!;
-    expect(within(card).getByRole("button", { name: "Confirmation, travellers and price" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Details" })).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toHaveTextContent("KQ7M2X");
     expect(within(card).getByText("JFK")).toBeInTheDocument();
     expect(within(card).getByText("LHR")).toBeInTheDocument();
@@ -1169,7 +1169,7 @@ describe("Upcoming flights: the Home card, Flights today and the booking sheet",
   });
 
   it("keeps Check in on the Next up card once check-in is open, within a day of departure", async () => {
-    const managed = segment({ id: 1, manage_url: "https://example.test/manage", links: { app: null, open: null, open_kind: null, directions: null, call: null } });
+    const managed = segment({ id: 1, manage_url: "https://example.test/manage", links: { app: null, open: null, open_kind: null, boarding: null, boarding_by: null, directions: null, call: null } });
     at("2026-11-20T09:00:00-05:00");
     serve([trip([managed, stay, home])]);
     const open = render(Upcoming);
@@ -1198,7 +1198,7 @@ describe("Upcoming flights: the Home card, Flights today and the booking sheet",
 
   it("keeps Directions and Call on the Next up card when the booking has them", async () => {
     at("2026-11-20T09:00:00-05:00");
-    const linked = segment({ id: 1, links: { app: null, open: null, open_kind: null, directions: "https://maps.example/jfk", call: "tel:+18005551234" } });
+    const linked = segment({ id: 1, links: { app: null, open: null, open_kind: null, boarding: null, boarding_by: null, directions: "https://maps.example/jfk", call: "tel:+18005551234" } });
     serve([trip([linked, stay, home])]);
     render(Upcoming);
     const mini = await card();
@@ -1208,7 +1208,7 @@ describe("Upcoming flights: the Home card, Flights today and the booking sheet",
 
   it("keeps only the airline action, Directions and Call in the Next up card's footer, and every other action in the opened booking", async () => {
     at("2026-11-20T09:00:00-05:00");
-    const rich = segment({ id: 1, price: { amount_minor: 45000, currency: "USD", source: "email" } as never, links: { app: null, open: null, open_kind: null, directions: "https://maps.example/jfk", call: "tel:+18005551234" }, travelers: [{ id: 1, person_id: 1, name: "Jane Doe", seat: null }] });
+    const rich = segment({ id: 1, price: { amount_minor: 45000, currency: "USD", source: "email" } as never, links: { app: null, open: null, open_kind: null, boarding: null, boarding_by: null, directions: "https://maps.example/jfk", call: "tel:+18005551234" }, travelers: [{ id: 1, person_id: 1, name: "Jane Doe", seat: null }] });
     serve([trip([rich, stay, home])]);
     render(Upcoming);
     const mini = await card();
@@ -1241,7 +1241,7 @@ describe("Upcoming flights: the Home card, Flights today and the booking sheet",
     render(Upcoming);
     const mini = await card();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const row = within(mini).getByRole("button", { name: "Confirmation, travellers and price" });
+    const row = within(mini).getByRole("button", { name: "Details" });
     await openBooking(mini);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1353,7 +1353,7 @@ describe("the Next up card, in detail", () => {
     at("2026-11-20T09:00:00-05:00");
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 14)");
     const lodging = segment({ id: 2, kind: "hotel", provider: "Marriott", origin: "Harbour Hotel", destination: null, start_local: "2026-11-21T15:00", start_zone: LON,
-      end_local: "2026-11-27T10:00", end_zone: LON, links: { app: null, open: "https://vendor.example/stay", open_kind: "website", directions: null, call: null } });
+      end_local: "2026-11-27T10:00", end_zone: LON, links: { app: null, open: "https://vendor.example/stay", open_kind: "website", boarding: null, boarding_by: null, directions: null, call: null } });
     serve([trip([lodging])]);
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: "Harbour Hotel", level: 2 })).closest("section")!;

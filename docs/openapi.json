@@ -9327,6 +9327,18 @@
               null
             ]
           },
+          "boarding": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "boarding_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "directions": {
             "type": [
               "string",
@@ -9344,6 +9356,8 @@
           "app",
           "open",
           "open_kind",
+          "boarding",
+          "boarding_by",
           "directions",
           "call"
         ],
@@ -9353,6 +9367,9 @@
         "type": "object",
         "properties": {
           "enabled": {
+            "type": "boolean"
+          },
+          "priority_pass": {
             "type": "boolean"
           },
           "terminal": {
@@ -9386,6 +9403,7 @@
         },
         "required": [
           "enabled",
+          "priority_pass",
           "terminal",
           "gate",
           "airports",

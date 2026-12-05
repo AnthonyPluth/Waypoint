@@ -101,7 +101,7 @@
 
   {#if ondetail}
     <button type="button" class="relative z-10 mt-3 flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border-t border-border pt-2.5 text-left text-sm font-semibold text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60" aria-expanded={detailOpen} aria-controls={detailOpen === undefined ? undefined : detailId} onclick={(e) => ondetail(e.currentTarget)} data-detail>
-      Confirmation, travellers and price{#if detailOpen === undefined}<ChevronRight class="size-4 flex-none text-label" aria-hidden="true" />{:else}<ChevronDown class={`size-4 flex-none text-label transition-transform motion-reduce:transition-none ${detailOpen ? "rotate-180" : ""}`} aria-hidden="true" />{/if}
+      Details{#if detailOpen === undefined}<ChevronRight class="size-4 flex-none text-label" aria-hidden="true" />{:else}<ChevronDown class={`size-4 flex-none text-label transition-transform motion-reduce:transition-none ${detailOpen ? "rotate-180" : ""}`} aria-hidden="true" />{/if}
     </button>
   {/if}
 

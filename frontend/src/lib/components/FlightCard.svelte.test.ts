@@ -561,7 +561,7 @@ describe("what a reader and a screen get", () => {
   it("opens the booking’s detail from a last row named Confirmation, travellers and price, at least 44 px tall, above the link", async () => {
     const ondetail = vi.fn();
     draw(CASES[0], { href: "#trip/7/flight/3", ondetail });
-    const row = await screen.findByRole("button", { name: "Confirmation, travellers and price" });
+    const row = await screen.findByRole("button", { name: "Details" });
     expect(row).toHaveClass("min-h-11", "z-10");
     row.click();
     expect(ondetail).toHaveBeenCalledWith(row);
@@ -570,21 +570,21 @@ describe("what a reader and a screen get", () => {
   it("expands the detail in place when it is given its state, naming the region it controls", async () => {
     const detail = createRawSnippet(() => ({ render: () => "<p>in place</p>" }));
     const view = draw(CASES[0], { ondetail: vi.fn(), detailOpen: false, detailId: "booking-detail-3", detail });
-    const row = await screen.findByRole("button", { name: "Confirmation, travellers and price" });
+    const row = await screen.findByRole("button", { name: "Details" });
     expect(row).toHaveAttribute("aria-expanded", "false");
     expect(row).toHaveAttribute("aria-controls", "booking-detail-3");
     expect(document.getElementById("booking-detail-3")).toHaveAttribute("hidden");
     expect(screen.queryByText("in place")).toBeNull();
     view.unmount();
     draw(CASES[0], { ondetail: vi.fn(), detailOpen: true, detailId: "booking-detail-3", detail });
-    const open = await screen.findByRole("button", { name: "Confirmation, travellers and price" });
+    const open = await screen.findByRole("button", { name: "Details" });
     expect(open).toHaveAttribute("aria-expanded", "true");
     expect(within(screen.getByRole("region", { name: "Booking detail" })).getByText("in place")).toBeInTheDocument();
   });
 
   it("leaves the detail row without aria-expanded when the page opens a sheet instead", async () => {
     draw(CASES[0], { ondetail: vi.fn() });
-    const row = await screen.findByRole("button", { name: "Confirmation, travellers and price" });
+    const row = await screen.findByRole("button", { name: "Details" });
     expect(row).not.toHaveAttribute("aria-expanded");
     expect(screen.queryByRole("region", { name: "Booking detail" })).toBeNull();
   });
@@ -592,7 +592,7 @@ describe("what a reader and a screen get", () => {
   it("has no detail row without a handler", async () => {
     draw(CASES[0]);
     await screen.findByRole("article");
-    expect(screen.queryByRole("button", { name: "Confirmation, travellers and price" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
   });
 
   it("renders what the page puts under the facts", async () => {

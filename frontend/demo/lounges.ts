@@ -43,5 +43,5 @@ export function loungesFor(segment: Segment, asOf: string): SegmentLounges {
     iata, role: "departure", fetched_at: read, failed: false, failure: null, refreshing: false, lounges: shown,
     sources: [`https://example.com/lounges/${iata.toLowerCase()}`, "https://example.org/airport-guides/lounges"],
   };
-  return { enabled: true, terminal: null, gate: null, airports: [airport], nearest: null };
+  return { enabled: true, priority_pass: HOUSEHOLD.includes("Priority Pass"), terminal: null, gate: null, airports: [airport], nearest: null };
 }
