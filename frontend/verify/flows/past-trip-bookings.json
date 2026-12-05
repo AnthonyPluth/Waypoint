@@ -44,10 +44,7 @@
       "wait_for": "[data-testid=booking-detail]"
     },
     {
-      "expect_text": {
-        "selector": "[data-testid=booking-detail]",
-        "text": "Edit"
-      }
+      "wait_for": "[data-testid=booking-detail] button[aria-label^='More options for']"
     },
     {
       "screenshot": "stay-detail"

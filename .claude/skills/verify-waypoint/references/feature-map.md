@@ -86,7 +86,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Starts at:** `#upcoming`.
 - **Widths:** phone, desktop.
 - **Touches:** `LHR → JFK`.
-- **Expects to see:** `Upcoming`, `IN THE AIR`, `CONFIRMATION`, `Landing in`.
+- **Expects to see:** `Upcoming`, `IN THE AIR`, `Confirmation`, `Landing in`.
 - **Fakes (the demo server can't):** `fake_flight_status`.
 - **Drive it:** `tools/control flow flight-rows`; or `poetry run python run.py verify --flow flight-rows`.
 
@@ -215,7 +215,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#trips`.
 - **Widths:** phone, desktop.
-- **Touches:** `Seattle`, `Edit`.
+- **Touches:** `Seattle`, `More options for`, `Edit `, `Edit`.
 - **Expects to see:** `Trips`, `Skagway`, `Sea day`.
 - **Drive it:** `tools/control flow cruise`; or `poetry run python run.py verify --flow cruise`.
 
@@ -223,7 +223,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#trips`.
 - **Widths:** phone, desktop.
-- **Touches:** `Chicago`, `View email`, `Zoom in`, `Larger view`.
+- **Touches:** `Chicago`, `More options for`, `View email`, `Zoom in`, `Larger view`.
 - **Expects to see:** `Trips`, `%`.
 - **Drive it:** `tools/control flow email-zoom`; or `poetry run python run.py verify --flow email-zoom`.
 
@@ -279,7 +279,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#trips`.
 - **Widths:** phone, desktop.
-- **Touches:** `San Francisco`, `Edit`.
+- **Touches:** `San Francisco`, `More options for`, `Edit `, `Edit`.
 - **Expects to see:** `Trips`, `Example Airport Long-Term Lot`, `ENTRY`, `Space type`.
 - **Drive it:** `tools/control flow parking`; or `poetry run python run.py verify --flow parking`.
 
@@ -298,7 +298,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Starts at:** `#trips`; goes to: `#trip/1`, `#trip/2`.
 - **Widths:** phone, desktop.
 - **Touches:** `Bookings`, `Hôtel du Parc`, `Bayview Inn`.
-- **Expects to see:** `Trip to Paris`, `Hôtel du Parc`, `Edit`, `Trip to San Francisco`, `Red Cliff Lodge`.
+- **Expects to see:** `Trip to Paris`, `Hôtel du Parc`, `Trip to San Francisco`, `Red Cliff Lodge`.
 - **Fakes (the demo server can't):** `fake_bookings`.
 - **Console errors it expects:** `Applying inline style violates the following Content Security Policy`, `Blocked script execution in`.
 - **Drive it:** `tools/control flow past-trip-bookings`; or `poetry run python run.py verify --flow past-trip-bookings`.
@@ -417,7 +417,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#trips`.
 - **Widths:** phone, desktop.
-- **Touches:** `London`, `Edit`.
+- **Touches:** `London`, `More options for`, `Edit `, `Edit`.
 - **Expects to see:** `Trips`, `31A`.
 - **Drive it:** `tools/control flow seats`; or `poetry run python run.py verify --flow seats`.
 
@@ -599,7 +599,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#trips`.
 - **Widths:** phone, desktop.
-- **Touches:** `Chicago`, `View email`.
+- **Touches:** `Chicago`, `More options for`, `View email`.
 - **Expects to see:** `Trips`, `Your itinerary: flight EX 410`.
 - **Drive it:** `tools/control flow view-email`; or `poetry run python run.py verify --flow view-email`.
 

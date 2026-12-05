@@ -13,7 +13,7 @@ import { app, backToTrips, layout, route } from "$lib/app.svelte";
 import { panes } from "$lib/panes.svelte";
 import { viewport } from "$lib/phone.svelte";
 import { segment, state, trip } from "../test/fixtures";
-import { bookingOptions, openBooking, topDialog } from "../test/menu";
+import { bookingOptions, editFrom, openBooking, topDialog } from "../test/menu";
 import Trips from "./Trips.svelte";
 
 const jane: Person = { id: 1, display_name: "Jane Doe", first_name: "Jane", legal_name: null, aliases: [], member: true, links: [] };
@@ -298,7 +298,7 @@ describe("two panes", () => {
     const pane = await screen.findByRole("region", { name: "Selected trip" });
     const u = user();
     const detail = await openBooking(u, "JFK → LHR");
-    await u.click(within(detail!).getByRole("button", { name: "Edit" }));
+    await editFrom(u, detail!);
     await u.type(screen.getByLabelText("Confirmation code"), "Z");
     const links = within(screen.getByRole("list", { name: "Upcoming trips" })).getAllByRole("link");
     const keepEditing = async () => {
@@ -473,7 +473,7 @@ describe("changing a trip in the pane", () => {
     const u = user();
     await within(pane).findByRole("heading", { level: 1, name: "Trip to London" });
     const detail = await openBooking(u, "Harbour Hotel");
-    await u.click(within(detail!).getByRole("button", { name: "Edit" }));
+    await editFrom(u, detail!);
     await u.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await within(pane).findByRole("heading", { level: 1, name: "Trip to Auckland" })).toBeInTheDocument();
     expect(within(pane).getByRole("button", { name: /Harbour Hotel/ })).toBeInTheDocument();

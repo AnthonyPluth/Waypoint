@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "$lib/app.svelte";
 import type { Segment } from "$lib/api-types";
+import BookingDetailBody from "./BookingDetailBody.svelte";
+import { bookingCards, tripTravellers } from "$lib/trips";
 import Harness from "./BookingDetailHarness.test.svelte";
 import { segment, state } from "../../test/fixtures";
 
@@ -99,10 +101,11 @@ describe("BookingDetail fields by kind", () => {
 });
 
 describe("BookingDetail header", () => {
-  it.each([[flight, /DEN to GJT/], [stay, /Red Rock Lodge/], [car, /Example Rentals/], [train, /Portland to Seattle/], [cruise, /MS Aurora/], [parking, /Airport long-term/], [visit, /United States/]])("keeps Edit visible next to Close for every kind (%#)", async (booking, name) => {
+  it.each([[flight, /DEN to GJT/], [stay, /Red Rock Lodge/], [car, /Example Rentals/], [train, /Portland to Seattle/], [cruise, /MS Aurora/], [parking, /Airport long-term/], [visit, /United States/]])("keeps Edit in the booking’s menu, with Close in the header, for every kind (%#)", async (booking, name) => {
     const onedit = vi.fn();
     const { u, dialog } = await open([booking], name, { onedit });
-    await u.click(within(dialog).getByRole("button", { name: "Edit" }));
+    await u.click(within(dialog).getByRole("button", { name: /^More options for/ }));
+    await u.click(within(dialog).getByRole("button", { name: /^Edit / }));
     expect(onedit).toHaveBeenCalledWith(expect.objectContaining({ id: booking.id }));
     expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
@@ -129,9 +132,17 @@ describe("BookingDetail header", () => {
     const second = { ...flight, id: 9, confirmation: "BBBBBB", details: { ...flight.details, flight_number: "AA0101" } };
     const { u, dialog } = await open([first, second], /DEN to GJT/);
     await u.click(within(dialog).getByRole("button", { name: /^More options/ }));
-    for (const name of ["Move DEN → GJT booking K7QX2M", "Remove DEN → GJT booking K7QX2M", "Edit DEN → GJT booking BBBBBB", "Move DEN → GJT booking BBBBBB", "Remove DEN → GJT booking BBBBBB"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
-    expect(labels(dialog).filter((l) => l === "Departs")).toHaveLength(2);
+    for (const name of ["Edit DEN → GJT booking K7QX2M", "Move DEN → GJT booking K7QX2M", "Remove DEN → GJT booking K7QX2M", "Edit DEN → GJT booking BBBBBB", "Move DEN → GJT booking BBBBBB", "Remove DEN → GJT booking BBBBBB"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
+    expect(labels(dialog).filter((l) => l === "Departs")).toHaveLength(1);
     expect(within(dialog).getAllByRole("button", { name: /^Copy confirmation code/ })).toHaveLength(2);
+  });
+});
+
+describe("BookingDetail with every grouped stay cancelled", () => {
+  const second = { ...cancelled, id: 18, confirmation: "ZZ99Q" };
+  it.each([[true, "open"], [false, "a Done trip"]])("keeps each cancelled stay's confirmation code to copy (%s)", async (canChange) => {
+    const { dialog } = await open([cancelled, second], /Canyon Rim Motel/, { canChange });
+    for (const code of ["CM48X", "ZZ99Q"]) expect(within(dialog).getByRole("button", { name: `Copy confirmation code ${code}` })).toBeInTheDocument();
   });
 });
 
@@ -141,7 +152,7 @@ describe("BookingDetail copy, costs and travellers", () => {
     const write = vi.spyOn(navigator.clipboard, "writeText");
     await u.click(within(dialog).getByRole("button", { name: "Copy confirmation code HX81Q" }));
     expect(write).toHaveBeenLastCalledWith("HX81Q");
-    await u.click(within(dialog).getByRole("button", { name: "Copy address" }));
+    await u.click(within(dialog).getByRole("button", { name: "Copy address 1500 Red Cliffs Road, Moab, UT 84532" }));
     expect(write).toHaveBeenLastCalledWith("1500 Red Cliffs Road, Moab, UT 84532");
   });
 
@@ -201,6 +212,17 @@ describe("BookingDetail seats, overnight trains and combined cancellations", () 
     expect(within(dialog).getAllByText("Cancelled, so not in the trip’s total")).toHaveLength(1);
     expect(labels(dialog).filter((l) => l === "Status")).toHaveLength(1);
     expect(dialog.querySelectorAll(".line-through").length).toBeGreaterThan(0);
+  });
+
+  it("keeps the live leg's times unstruck when a cancelled leg with the same times comes first", async () => {
+    const dead = { ...flight, id: 9, status: "cancelled" as const, confirmation: "BBBBBB", details: { ...flight.details, flight_number: "AA0101" } };
+    const live = { ...flight, id: 10, details: { ...flight.details, flight_number: "AA0101" } };
+    const { dialog } = await open([dead, live], /DEN to GJT/);
+    for (const label of ["Departs", "Arrives"]) {
+      const shown = [...dialog.querySelectorAll("dt")].filter((d) => d.textContent?.trim() === label);
+      expect(shown).toHaveLength(1);
+      expect(shown[0].nextElementSibling?.querySelector(".line-through")).toBeNull();
+    }
   });
 });
 
@@ -321,5 +343,17 @@ describe("a stay booked twice", () => {
     expect(text.indexOf("BBB222")).toBeLessThan(text.indexOf("Room 2"));
     expect(within(dialog).getByText("Price (AAA111)")).toBeInTheDocument();
     expect(within(dialog).getByText("Price (BBB222)")).toBeInTheDocument();
+  });
+});
+
+describe("BookingDetailBody with the dates shown above", () => {
+  it("keeps a timed flight's Departs and Arrives when an untimed booking of it comes first", () => {
+    const untimedFirst = { ...flight, id: 20, confirmation: "UNTIMED", details: { ...flight.details, time_unknown: "yes" } };
+    const timed = { ...flight, id: 21, confirmation: "TIMED" };
+    const [card] = bookingCards([untimedFirst, timed]);
+    const { container } = render(BookingDetailBody, { card, everyone: tripTravellers([untimedFirst, timed]), canChange: false, onedit: () => {}, onmove: () => {}, onremove: () => {}, datesShown: true });
+    const values = (label: string) => [...container.querySelectorAll("dt")].filter((d) => d.textContent?.trim() === label).map((d) => d.nextElementSibling?.textContent?.replace(/\s+/g, " ").trim());
+    expect(values("Departs")).toContain("9:40 AM · DEN");
+    expect(values("Arrives")).toContain("10:52 AM · GJT");
   });
 });

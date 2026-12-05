@@ -71,8 +71,23 @@ try {
         assert.equal(await page.locator('[data-mapkit]').count(),0,`${route}: an Apple map is drawn with no MapKit key`);
         assert.equal(await page.getByRole('button',{name:'Add booking',exact:true}).isDisabled(),true,'Trip editing enabled');
         const trip = data.trips.find(item=>item.id === Number(route.slice(5)));
-        const buttons = page.getByRole('button',{name:/^View email for/});
-        const onPage = await buttons.count();
+        const viewEmails = async scope => {
+          const mores = scope.getByRole('button',{name:/^More options for/});
+          const total = await mores.count();
+          let opened = 0;
+          for (let index = 0; index < total; index++) {
+            await mores.nth(index).click();
+            const item = page.getByRole('button',{name:/^View email for/});
+            if (await item.count()) {
+              await item.first().click();
+              opened++;
+            } else await mores.nth(index).click();
+          }
+          return opened;
+        };
+        const onPage = await viewEmails(page);
+        if (onPage) await page.getByText('SIMULATED BOOKING EMAIL',{exact:false}).first().waitFor();
+        assert.equal(await page.getByText('SIMULATED BOOKING EMAIL',{exact:false}).count(),onPage);
         const cards = page.locator('button[data-booking], button[data-detail]');
         const inDetail = await cards.count();
         let behindCards = 0;
@@ -82,12 +97,10 @@ try {
           const controls = await card.getAttribute('aria-controls');
           const detail = controls ? page.locator(`[id="${controls}"]`) : page.getByRole('dialog');
           await detail.waitFor();
-          const mail = detail.getByRole('button',{name:/^View email for/});
-          behindCards += await mail.count();
-          if (await mail.count()) {
-            await mail.first().click();
-            await detail.getByText('SIMULATED BOOKING EMAIL',{exact:false}).first().waitFor();
-          }
+          const opened = await viewEmails(detail);
+          behindCards += opened;
+          if (opened) await detail.getByText('SIMULATED BOOKING EMAIL',{exact:false}).first().waitFor();
+          assert.equal(await detail.getByText('SIMULATED BOOKING EMAIL',{exact:false}).count(),opened,`${route}: an email did not open`);
           if (controls) {
             await card.click();
             await detail.waitFor({state:'hidden'});
@@ -97,9 +110,6 @@ try {
           }
         }
         assert.equal(onPage + behindCards,trip.segments.length,`${route}: missing source emails`);
-        for (let index = 0; index < onPage; index++) await buttons.first().click();
-        if (onPage) await page.getByText('SIMULATED BOOKING EMAIL',{exact:false}).first().waitFor();
-        assert.equal(await page.getByText('SIMULATED BOOKING EMAIL',{exact:false}).count(),onPage);
         if (trip.end_date < data.asOf) assert.equal(await page.locator('[data-testid="offline-status"]').count(),0);
       }
       await page.screenshot({path:`artifacts/static-demo/${route.replace('/','-')}-${width}.png`,fullPage:true});

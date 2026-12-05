@@ -3,22 +3,20 @@
   import { app, layout, route } from "$lib/app.svelte";
   import { tick, untrack } from "svelte";
   import { apiCall } from "$lib/contract";
-  import type { LoyaltyEntry, Person, Segment, StoredEmail, Trip } from "$lib/api-types";
+  import type { LoyaltyEntry, Person, Segment, Trip } from "$lib/api-types";
   import { Alert, AlertDescription } from "$lib/components/ui/alert";
-  import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { ConfirmDialog } from "$lib/components/ui/confirm-dialog";
   import { OptionsMenu } from "$lib/components/ui/options-menu";
   import BookingCard from "$lib/components/BookingCard.svelte";
-  import BookingDetailBody from "$lib/components/BookingDetailBody.svelte";
+  import BookingChanges from "$lib/components/BookingChanges.svelte";
+  import BookingDetails from "$lib/components/BookingDetails.svelte";
   import { viewport } from "$lib/phone.svelte";
   import PastBookings from "$lib/components/PastBookings.svelte";
   import PastBookingsSheet from "$lib/components/PastBookingsSheet.svelte";
   import ArrivalOpen from "$lib/components/ArrivalOpen.svelte";
   import CopyCode from "$lib/components/CopyCode.svelte";
   import FlightCard from "$lib/components/FlightCard.svelte";
-  import GateCode from "$lib/components/GateCode.svelte";
-  import { isMobile } from "$lib/platform";
   import { Sheet } from "$lib/components/ui/sheet";
   import { dropDrafts, leave } from "$lib/drafts.svelte";
   import { flightStatus, loadFlightStatus, followFlightStatus, statusFor } from "$lib/flightstatus.svelte";
@@ -27,12 +25,9 @@
   import OfflineTrip from "$lib/components/OfflineTrip.svelte";
   import { askAboutOffline, offline, refreshOffline, saveTripCopy } from "$lib/offline.svelte";
   import { hasSavedTrip, onLock } from "$lib/offline-vault";
-  import LoyaltyNumber from "$lib/components/LoyaltyNumber.svelte";
-  import MessageView from "$lib/components/MessageView.svelte";
   import OfflineSetup from "$lib/components/OfflineSetup.svelte";
   import PastTrip from "$lib/components/PastTrip.svelte";
   import SavedTripLock from "$lib/components/SavedTripLock.svelte";
-  import PlaceTime from "$lib/components/PlaceTime.svelte";
   import RouteReplay from "$lib/components/RouteReplay.svelte";
   import SegmentForm from "$lib/components/SegmentForm.svelte";
   import TripDetails from "$lib/components/TripDetails.svelte";
@@ -42,7 +37,7 @@
   import TripSummary from "$lib/components/TripSummary.svelte";
   import { countNote, formatMoney, formatTotals } from "$lib/money";
   import { blankFor, draftOf, KINDS, type Draft } from "$lib/segment-form";
-  import { startAt, appWord, bookingCards, bookingCounts, dateLabel, dayIn, dayLabel, headline, isPast, loyaltyNumbers, nextUp, showBookingTravellers, showTripTravellers, tripPeople, tripTravellers, untimed, vendorLink, viewerZone, type Card } from "$lib/trips";
+  import { startAt, bookingCards, bookingCounts, dateLabel, dayIn, dayLabel, headline, isPast, nextUp, showBookingTravellers, showTripTravellers, tripPeople, tripTravellers, viewerZone, type Card } from "$lib/trips";
   import AvatarStack from "$lib/components/AvatarStack.svelte";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
@@ -72,8 +67,7 @@
   let bookingsOpen = $state(false);
   let peopleOpen = $state(false);
   let expandedId = $state<number | null>(null);
-  let removing = $state<Segment | null>(null);
-  let asking = $state(false);
+  let changes = $state<{ startMove: (s: Segment) => void; startRemove: (s: Segment) => void } | null>(null);
   let askOffline = $state(false);
   let lockedCopy = $state(false);
   let savedCopy = $state<Trip | null>(null);
@@ -86,13 +80,6 @@
   let confirmMergeOpen = $state(false);
   let newlySeeThisTrip = $state<string[]>([]);
   let newlySeeOtherTrip = $state<string[]>([]);
-  let moveOpen = $state(false);
-  let moving = $state<Segment | null>(null);
-  let moveTo = $state("");
-  let confirmMoveOpen = $state(false);
-  let newlySeeBooking = $state<string[]>([]);
-  let newlySeeTrip = $state<string[]>([]);
-  const moveChoices = $derived([...others].sort((a, b) => (b.start_date ?? "").localeCompare(a.start_date ?? "") || b.id - a.id));
   const namesOf = (v: unknown): string[] => (Array.isArray(v) ? v.map((p) => String((p as { name?: unknown }).name ?? "")).filter(Boolean) : []);
 
   const pick = "border-input bg-secondary w-full rounded-xl border px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:text-sm";
@@ -157,15 +144,6 @@
     lockedCopy = navigator.onLine === false && (await hasSavedTrip().catch(() => false));
   }
 
-  type Mail = { state: "loading" } | { state: "ready"; emails: StoredEmail[] } | { state: "error"; message: string };
-  let mails = $state<Record<number, Mail | undefined>>({});
-  async function toggleMail(s: Segment) {
-    if (mails[s.id]) { mails[s.id] = undefined; return; }
-    mails[s.id] = { state: "loading" };
-    try {
-      mails[s.id] = { state: "ready", emails: (await apiCall<"GET /api/segments/{id}/emails">(`/api/segments/${s.id}/emails`)).emails };
-    } catch (err) { mails[s.id] = { state: "error", message: errMsg(err) }; }
-  }
 
   let now = $state(Date.now());
   $effect(() => {
@@ -227,8 +205,9 @@
   const cards = $derived(trip ? bookingCards(trip.segments) : []);
   const toggleCard = (s: Segment) => { expandedId = expandedId === s.id ? null : s.id; };
   const editFromDetail = (s: Segment, field = "") => { bookingsOpen = false; edit(s, field); };
-  const moveFromDetail = (s: Segment) => { moving = s; moveTo = ""; moveOpen = true; void loadOthers(); };
-  const removeFromDetail = (s: Segment) => { removing = s; asking = true; };
+  const moveFromDetail = (s: Segment) => changes?.startMove(s);
+  const removeFromDetail = (s: Segment) => changes?.startRemove(s);
+  const changeActions = { onedit: editFromDetail, onmove: moveFromDetail, onremove: removeFromDetail };
   const liveOn = $derived(flightStatus.list?.enabled === true);
   const upNext = $derived(trip && !completedPage ? nextUp([trip], now) : null);
   const heroSegment = $derived(upNext?.segment ?? null);
@@ -326,35 +305,6 @@
     onchanged?.();
   });
 
-  const move = (confirm = false) => act(async () => {
-    const s = moving;
-    if (!s || !moveTo) return;
-    const body = { trip_id: moveTo === "new" ? null : Number(moveTo), ...(confirm ? { confirm: true } : {}) };
-    let into: Trip;
-    try {
-      into = await apiCall<"POST /api/segments/{id}/move">(`/api/segments/${s.id}/move`, { method: "POST", body });
-    } catch (e) {
-      const said = e as { status?: number; data?: { see_booking?: unknown; see_trip?: unknown } };
-      if (said.status === 409 && Array.isArray(said.data?.see_booking)) {
-        newlySeeBooking = namesOf(said.data.see_booking);
-        newlySeeTrip = namesOf(said.data.see_trip);
-        confirmMoveOpen = true;
-        return;
-      }
-      throw e;
-    }
-    toast.success("Moved");
-    dropDrafts();
-    if (onchanged) onchanged(into.id); else location.hash = `#trip/${into.id}`;
-  });
-
-  const remove = (s: Segment) => act(async () => {
-    await apiCall<"DELETE /api/segments/{id}">(`/api/segments/${s.id}`, { method: "DELETE" });
-    toast.success("Removed");
-    onchanged?.();
-    if (trip && trip.segments.length === 1 && trip.auto) { dropDrafts(); if (!onchanged) location.hash = "#trips"; return; }
-    await load();
-  });
 </script>
 
 <div>
@@ -457,11 +407,11 @@
       {@const s = heroSegment ?? heroCard.lead}
       <section class="min-w-0" aria-labelledby="next-up-title">
         <h2 id="next-up-title" class="eyebrow sr-only mb-3 @[52rem]:not-sr-only">Next up</h2>
-        <ul class={s.kind === "flight" ? "flex flex-col gap-3" : "divide-y divide-border overflow-hidden rounded-booking bg-card"} aria-label="Next up">
+        <ul class={"flex flex-col gap-3"} aria-label="Next up">
           {#if s.kind === "flight"}
             <li id={`segment-${heroCard.lead.id}`} class="scroll-mt-20" data-flight-card>
               <FlightCard segment={s} status={liveOn ? statusFor(s.id) : undefined} {liveOn} {now} online={typeof navigator === "undefined" || navigator.onLine !== false} highlight={wanted === String(s.id)} paused={liveOn ? flightStatus.list?.paused : null} href={`#trip/${t.id}/flight/${s.id}`} travellers={showBookingTravellers(s, everyone)} ondetail={() => toggleCard(heroCard.lead)} detailOpen={expandedId === heroCard.lead.id} detailId={`booking-detail-${heroCard.lead.id}`}>
-                {#snippet detail()}{@render cardDetail(heroCard)}{/snippet}
+                {#snippet detail()}{@render cardDetail(heroCard, true)}{/snippet}
               </FlightCard>
             </li>
           {:else}
@@ -475,7 +425,7 @@
     <section class="min-w-0" aria-label="Then">
       {#if earlierCards.length}
         <h2 class="eyebrow mb-3">Earlier</h2>
-        <ul class="mb-6 divide-y divide-border overflow-hidden rounded-booking bg-card" aria-label="Earlier bookings">
+        <ul class="mb-6 flex flex-col gap-3" aria-label="Earlier bookings">
           {#each earlierCards as card (card.id)}
             <BookingCard {card} {now} id={`segment-${card.lead.id}`} highlight={wanted === String(card.lead.id)} expanded={expandedId === card.lead.id} ontoggle={toggleCard}>
               {#snippet detail()}{@render cardDetail(card)}{/snippet}
@@ -485,7 +435,7 @@
       {/if}
       {#if heroCard && thenCards.length}<h2 class="eyebrow mb-3">Then</h2>{/if}
       {#if thenCards.length}
-        <ul class="divide-y divide-border overflow-hidden rounded-booking bg-card" aria-label="Bookings">
+        <ul class="flex flex-col gap-3" aria-label="Bookings">
           {#each thenCards as card (card.id)}
             <BookingCard {card} {now} id={`segment-${card.lead.id}`} highlight={wanted === String(card.lead.id)} expanded={expandedId === card.lead.id} ontoggle={toggleCard}>
               {#snippet detail()}{@render cardDetail(card)}{/snippet}
@@ -521,11 +471,8 @@
   {#snippet detail(card)}{@render cardDetail(card)}{/snippet}
 </PastBookingsSheet>
 
-{#snippet cardDetail(card: Card)}
-  <BookingDetailBody {card} {everyone} canChange={!done} inline withTimes={!completedPage} onedit={editFromDetail} onmove={moveFromDetail} onremove={removeFromDetail}>
-    {#snippet above()}{@render detailActions(card)}{/snippet}
-    {#snippet below()}{@render detailMore(card)}{/snippet}
-  </BookingDetailBody>
+{#snippet cardDetail(card: Card, live = false)}
+  <BookingDetails {card} {everyone} {now} {over} canChange={!done} {loyalty} changes={changeActions} onchanged={() => load()} withTimes={!completedPage} datesShown={!completedPage} timesShown={!live && !completedPage} />
 {/snippet}
 
 {#snippet pastBookings()}
@@ -553,105 +500,6 @@
   {/if}
 </Sheet>
 
-{#snippet actionRow(s: Segment, tone: "action" | "outline" = "action", name = headline(s))}
-  {@const vendor = vendorLink(s, isMobile())}
-  {@const live = s.kind === "flight" && s.status !== "cancelled" && !untimed(s) && !over}
-  {#if (!over || staticDemo) && (live || s.links.app || vendor || (s.status !== "cancelled" && (s.links.directions || s.links.call)) || s.has_email || s.gate_code)}
-    <div class="mt-2 flex flex-wrap gap-2" role="group" aria-label={`Actions for ${name}`}>
-      {#if live}<Button variant="outline" size="sm" href={`#trip/${s.trip_id}/flight/${s.id}`}>Live status</Button>{/if}
-      {#if s.links.app}<Button variant={tone} size="sm" href={s.links.app} target="_blank" rel="noopener noreferrer">{appWord(s, now, isMobile())}</Button>
-      {:else if vendor}<Button variant={tone} size="sm" href={vendor.href}>{vendor.label}</Button>{/if}
-      {#if s.status !== "cancelled" && s.links.directions}<Button variant="outline" size="sm" href={s.links.directions} target="_blank" rel="noopener noreferrer">Directions</Button>{/if}
-      {#if s.status !== "cancelled" && s.links.call}<Button variant="outline" size="sm" href={s.links.call}>Call</Button>{/if}
-      <GateCode segment={s} {now} onchanged={() => void load()} />
-      {#if s.has_email}
-        {@const mail = mails[s.id]}
-        <Button variant="outline" size="sm" aria-expanded={!!mail} aria-label={`${mail ? "Hide" : "View"} email for ${name}`} onclick={() => toggleMail(s)}>{mail ? "Hide email" : "View email"}</Button>
-      {/if}
-    </div>
-  {/if}
-  {#if (!over || staticDemo) && s.has_email}
-    {@const mail = mails[s.id]}
-    {#if mail}
-      <div class="mt-2 space-y-4" role="region" aria-label={`The email for ${name}`}>
-        {#if mail.state === "loading"}<p class="text-sm text-muted-foreground" role="status">Opening the email…</p>
-        {:else if mail.state === "error"}<p class="rounded-lg bg-signal-soft p-3 text-sm text-signal-ink" role="alert">{mail.message}</p>
-        {:else if !mail.emails.length}<p class="text-sm text-muted-foreground">This email isn’t kept any more.</p>
-        {:else}
-          {#each mail.emails as e, i (i)}
-            <div>
-              {#if e.received || e.sender_domain}<p class="mb-1 text-sm text-muted-foreground">{[e.sender_domain, e.received && `sent ${e.received}`].filter(Boolean).join(" · ")}</p>{/if}
-              <MessageView subject={e.subject} text={e.text} html={e.html} truncated={e.truncated} original={e.original} images={e.images} imagesAt={`/api/segments/${s.id}/emails/${i}/images/`} />
-            </div>
-          {/each}
-        {/if}
-      </div>
-    {/if}
-  {/if}
-{/snippet}
-
-{#snippet detailActions(card: Card)}
-  {#if card && !completedPage}
-    {#if card.timesDiffer}<p class="text-sm font-medium" data-times-differ><Badge variant="secondary">Times differ between bookings</Badge> <span class="text-muted-foreground">Each booking’s times are listed here.</span></p>{/if}
-    {#each card.segments as s (s.id)}
-      {#if (s.kind === "hotel" || s.kind === "cruise" || s.kind === "parking") && !s.details.address && s.status !== "cancelled" && !over}
-        <p class="text-sm"><button type="button" class="underline underline-offset-2 phone:min-h-11" onclick={() => editFromDetail(s, "segment-address")} aria-label={`Add address to ${headline(s)}`}>Add address</button></p>
-      {/if}
-      {@const several = card.segments.length > 1}
-      {@const label = several && s.confirmation ? `${headline(s)} booking ${s.confirmation}` : headline(s)}
-      {#if several}<p class="eyebrow" data-booking-actions>Booking {s.confirmation ?? "without a code"}</p>{/if}
-      {@render actionRow(s, "outline", label)}
-    {/each}
-  {/if}
-{/snippet}
-
-{#snippet detailMore(card: Card)}
-  {#if card}
-    {#each card.segments as s (s.id)}
-      {@render ports(s)}
-      {#if !over}{@render membershipList(s)}{/if}
-    {/each}
-  {/if}
-{/snippet}
-
-{#snippet ports(s: Segment)}
-  {#if s.days.length}
-    <div class="mt-2 text-sm" data-itinerary>
-      <p class="eyebrow">Itinerary</p>
-      <ol class="mt-1 flex flex-col gap-2">
-        {#each s.days as d (d.day)}
-          <li class="flex flex-wrap items-baseline justify-between gap-x-3" data-day={d.day}>
-            <span class="break-words"><span class="text-muted-foreground">Day {d.day} · {dayLabel(`${d.date}T00:00`)}</span>{" "}<span class="font-medium">{#if d.sea}Sea day{:else}{d.stops.map((p) => p.name).join(", ")}{/if}</span></span>
-            {#if !d.sea}
-              <span class="text-muted-foreground">
-                {#each d.stops as p, i (i)}
-                  {#if i}<br />{/if}
-                  {#if p.arrive_local}arrives <PlaceTime local={p.arrive_local} />{#if p.depart_local}, leaves <PlaceTime local={p.depart_local} />{/if}
-                  {:else if p.depart_local}leaves <PlaceTime local={p.depart_local} />
-                  {:else if p.recorded}In port
-                  {:else}Time not recorded{/if}
-                {/each}
-              </span>
-            {/if}
-          </li>
-        {/each}
-      </ol>
-    </div>
-  {/if}
-{/snippet}
-
-{#snippet membershipList(s: Segment)}
-  {@const numbers = loyaltyNumbers(s, loyalty)}
-  {#if numbers.length}
-    <h3 class="eyebrow">Loyalty</h3>
-    <ul class="flex flex-col gap-1" data-membership>
-      {#each numbers as entry (entry.id)}
-        <li class="text-sm text-muted-foreground">{entry.program} <LoyaltyNumber {entry} /></li>
-      {/each}
-    </ul>
-  {/if}
-{/snippet}
-
 <ConfirmDialog bind:open={deleting} title={`Delete ${trip?.name ?? "this trip"}?`} confirmLabel="Delete trip" busyLabel="Deleting…" destructive
   description={trip ? `${trip.segments.length === 0 ? "It has no bookings." : trip.segments.length === 1 ? "Its 1 booking is removed too." : `Its ${trip.segments.length} bookings are removed too.`} This can’t be undone.` : ""}
   onconfirm={async () => await deleteTrip()} />
@@ -677,27 +525,10 @@
   {/snippet}
 </ConfirmDialog>
 
-<ConfirmDialog bind:open={moveOpen} title={`Move ${moving ? headline(moving) : "this booking"}`} confirmLabel="Move" busyLabel="Moving…" disabled={!moveTo}
-  onconfirm={async () => await move()}>
-  {#snippet description()}
-    <label class="flex flex-col gap-1.5 text-foreground"><span class="font-medium">Move it to</span>
-      <select bind:value={moveTo} class={pick}>
-        <option value="">Choose a trip</option>
-        {#if (trip?.segments.length ?? 0) > 1}<option value="new">A new trip of its own</option>{/if}
-        {#each moveChoices as o (o.id)}<option value={String(o.id)}>{o.name} · {dates(o)}</option>{/each}
-      </select></label>
-  {/snippet}
-</ConfirmDialog>
-
-<ConfirmDialog bind:open={confirmMoveOpen} title="Move it anyway?" confirmLabel="Move anyway" busyLabel="Moving…"
-  onconfirm={async () => await move(true)}>
-  {#snippet description()}
-    <p>That trip involves different people, so this changes who sees what.</p>
-    {#if newlySeeBooking.length}<p><strong class="text-foreground">Will newly see this booking:</strong> {newlySeeBooking.join(", ")}</p>{/if}
-    {#if newlySeeTrip.length}<p><strong class="text-foreground">Will newly see that trip:</strong> {newlySeeTrip.join(", ")}</p>{/if}
-  {/snippet}
-</ConfirmDialog>
-
-<ConfirmDialog bind:open={asking} title={`Remove ${removing ? headline(removing) : "this booking"}?`} confirmLabel="Remove" busyLabel="Removing…" destructive
-  description="It’s deleted from the trip. This can’t be undone."
-  onconfirm={async () => { const s = removing; return s ? await remove(s) : true; }} />
+{#if trip}
+<BookingChanges bind:this={changes} {trip} onmoved={(into) => { if (onchanged) onchanged(into.id); else location.hash = `#trip/${into.id}`; }} onremoved={async () => {
+  onchanged?.();
+  if (trip && trip.segments.length === 1 && trip.auto) { dropDrafts(); if (!onchanged) location.hash = "#trips"; return; }
+  await load();
+}} />
+{/if}

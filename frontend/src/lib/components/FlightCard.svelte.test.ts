@@ -544,13 +544,18 @@ describe("what a reader and a screen get", () => {
     expect(card).toHaveAccessibleName("EA 214, Denver to Grand Junction, in the air, lands 10:52 am in 38 minutes");
   });
 
-  it("puts the carrier and flight number as plain grey text, never a logo or a mark tile, and leaves the duration off", async () => {
+  it("puts the carrier and flight number as plain grey text, never a logo or a mark tile, and says the flight time between the airports", async () => {
     draw({ segment: { ...booked, logo: "/api/segments/3/logo" }, now: NOW.scheduled, status: CASES[0].status });
     const card = await screen.findByRole("article");
     expect(card.querySelector("img")).toBeNull();
     expect(card.querySelector("span.bg-avatar-1")).toBeNull();
     expect(card.querySelector("[data-carrier]")).toHaveClass("text-muted-foreground");
-    expect(card.textContent).not.toMatch(/\dh \d+m/);
+    expect(card.querySelector("[data-duration]")).toHaveTextContent(/^Flight time \d+h( \d+m)?$/);
+  });
+
+  it("works the flight time out from the two zones", async () => {
+    draw({ segment: { ...booked, origin: "LAX", destination: "JFK", start_local: "2025-06-12T09:40", start_zone: "America/Los_Angeles", end_local: "2025-06-12T18:05", end_zone: "America/New_York" }, now: NOW.scheduled, status: CASES[0].status });
+    expect(await screen.findByText("5h 25m")).toHaveAttribute("data-duration");
   });
 
   it("opens the booking’s detail from a last row named Confirmation, travellers and price, at least 44 px tall, above the link", async () => {

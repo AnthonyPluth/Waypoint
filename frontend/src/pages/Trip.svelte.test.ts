@@ -14,7 +14,7 @@ import { app, layout, route } from "$lib/app.svelte";
 import { flightStatus } from "$lib/flightstatus.svelte";
 import { viewport } from "$lib/phone.svelte";
 import { membership, segment, state, trip } from "../test/fixtures";
-import { bookingOptions, closeBooking, openBooking, tripOptions, topDialog } from "../test/menu";
+import { bookingOptions, closeBooking, editFrom, fromMore, openMore, openBooking, tripOptions, topDialog } from "../test/menu";
 import TripPage from "./Trip.svelte";
 
 const jane: Person = { id: 1, display_name: "Jane Doe", first_name: "Jane", legal_name: null, aliases: [], member: true, links: [] };
@@ -32,7 +32,7 @@ const open = (name: string | RegExp) => openBooking(userEvent, name);
 const value = (dialog: HTMLElement, label: string) => [...dialog.querySelectorAll("dt")].find((d) => d.textContent?.trim() === label)?.nextElementSibling as HTMLElement;
 const editBooking = async (name: string) => {
   const detail = await open(name);
-  await userEvent.click(within(detail!).getByRole("button", { name: "Edit" }));
+  await editFrom(userEvent, detail!);
   await screen.findByRole("dialog", { name: "Edit this booking" });
 };
 const closeDetail = (detail: HTMLElement) => closeBooking(userEvent, detail);
@@ -100,6 +100,20 @@ describe("Trip", () => {
     expect(row.getAttribute("aria-controls")).toBe(within(cards[0]).getByRole("region", { name: "Booking detail" }).id);
     expect(within(cards[0]).getByTestId("booking-detail")).toHaveTextContent("KQ7M2X");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps the booked departure and arrival in the live hero card’s detail, whose times are the live ones", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 14, 30));
+    const answer = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path, opts) => (path === "/api/flight-status" ? delayed : answer(path, opts)) as never);
+    render(TripPage);
+    const cards = within(await screen.findByTestId("trip-bookings")).getAllByRole("listitem").filter(isCard);
+    await within(cards[0]).findByText("Delayed");
+    await userEvent.setup().click(within(cards[0]).getByRole("button", { name: "Confirmation, travellers and price" }));
+    const detail = within(cards[0]).getByTestId("booking-detail");
+    expect(within(detail).getByText("Departs")).toBeInTheDocument();
+    expect(within(detail).getByText("Arrives")).toBeInTheDocument();
   });
 
   it("opens the flight’s live status view from its card, and from no other booking", async () => {
@@ -407,10 +421,9 @@ describe("Trip", () => {
       expect(within(detail).getByRole("button", { name: /Copy address 1 Quay Street/ })).toBeInTheDocument();
       expect(within(detail).getByText(/£310\.00/)).toBeInTheDocument();
       expect(within(detail).getByRole("link", { name: "Directions" })).toBeInTheDocument();
+      await openMore(userEvent, within(detail));
       expect(within(detail).getByRole("link", { name: "Call" })).toBeInTheDocument();
       expect(within(detail).getByRole("button", { name: "View email for Harbour Hotel" })).toBeInTheDocument();
-      expect(within(detail).getByRole("button", { name: "Edit" })).toBeInTheDocument();
-      expect(within(detail).getByRole("button", { name: "More options for Harbour Hotel" })).toBeInTheDocument();
     });
 
     it("keeps a stay's and a parking booking's recorded times, at their place, in the opened booking, and says when a time is not recorded", async () => {
@@ -419,8 +432,8 @@ describe("Trip", () => {
       held = trip([{ ...stay, start_local: "2026-11-21T15:00", end_local: "2026-11-27T10:30" }, lot, { ...stay, id: 7, origin: "Quay Street Lodge", details: { time_unknown: "yes" } }]);
       render(TripPage);
       let detail = (await open("Harbour Hotel"))!;
-      expect(value(detail, "Check-in")).toHaveTextContent("Sat, Nov 21 · 3:00 PM");
-      expect(value(detail, "Check-out")).toHaveTextContent("Fri, Nov 27 · 10:30 AM");
+      expect(value(detail, "Check-in")).toHaveTextContent("3:00 PM");
+      expect(value(detail, "Check-out")).toHaveTextContent("10:30 AM");
       await closeDetail(detail);
       detail = (await open("Example Long-Term Lot"))!;
       expect(value(detail, "Entry")).toHaveTextContent("Fri, Nov 20 · 4:00 PM");
@@ -461,7 +474,7 @@ describe("Trip", () => {
       expect(screen.queryByRole("button", { name: "Edit Harbour Hotel" })).toBeNull();
       expect(screen.queryByRole("button", { name: "More options for Harbour Hotel" })).toBeNull();
       const detail = (await open("Harbour Hotel"))!;
-      expect(within(detail).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      expect(within(detail).getByRole("button", { name: /^More options for/ })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Move Harbour Hotel" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Remove Harbour Hotel" })).toBeNull();
       await u.click(screen.getByRole("button", { name: "More options for Harbour Hotel" }));
@@ -684,6 +697,7 @@ describe("Trip", () => {
       : answer(path, opts)) as never);
     render(TripPage);
     await open("JFK → LHR");
+    await openMore(userEvent);
     expect(screen.getAllByRole("button", { name: /email for/ })).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: /View email for/ }));
     const region = await screen.findByRole("region", { name: /The email for/ });
@@ -691,7 +705,7 @@ describe("Trip", () => {
     expect(region).toHaveTextContent("example-air.example · sent 2026-10-17");
     expect(within(region).getByTestId("preview-html").shadowRoot?.innerHTML).toContain("<b>B12</b>");
     expect(vi.mocked(api)).toHaveBeenCalledWith("/api/segments/1/emails");
-    await userEvent.click(screen.getByRole("button", { name: /Hide email for/ }));
+    await fromMore(userEvent, screen, /Hide email for/);
     expect(screen.queryByRole("region", { name: /The email for/ })).toBeNull();
   });
 
@@ -702,11 +716,11 @@ describe("Trip", () => {
     vi.mocked(api).mockImplementation(async (path, opts) => { if (path === "/api/segments/1/emails") { if (emails instanceof Error) throw emails; return emails as never; } return answer(path, opts) as never; });
     render(TripPage);
     await open("JFK → LHR");
-    await userEvent.click(await screen.findByRole("button", { name: /View email for/ }));
+    await fromMore(userEvent, screen, /View email for/);
     expect(await screen.findByRole("alert")).toHaveTextContent("Waypoint is busy.");
-    await userEvent.click(screen.getByRole("button", { name: /Hide email for/ }));
+    await fromMore(userEvent, screen, /Hide email for/);
     emails = { emails: [] };
-    await userEvent.click(screen.getByRole("button", { name: /View email for/ }));
+    await fromMore(userEvent, screen, /View email for/);
     expect(await screen.findByText("This email isn’t kept any more.")).toBeInTheDocument();
   });
 
@@ -765,6 +779,7 @@ describe("Trip", () => {
     await screen.findByRole("heading", { name: "Trip to London" });
     await open("Harbour Hotel");
     const hotel = within(screen.getByRole("group", { name: /Actions for Harbour Hotel/ }));
+    await openMore(userEvent, hotel);
     expect(hotel.getByRole("link", { name: "Directions" })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=1%20Quay%20Street%2C%20London");
     expect(hotel.getByRole("link", { name: "Call" })).toHaveAttribute("href", "tel:+442079460000");
     expect(hotel.queryByRole("link", { name: "Manage booking" })).toBeNull();
@@ -1179,10 +1194,12 @@ describe("Trip", () => {
       expect(within(detail).getByRole("button", { name: "Copy confirmation code BBBBBB" })).toBeInTheDocument();
       expect(within(detail).getAllByRole("link", { name: /Manage booking|Open in app/ }).map((l) => l.getAttribute("href"))).toContain("https://example.com/manage/b");
       expect(within(detail).queryByText("Times differ between bookings")).toBeNull();
-      await userEvent.click(within(detail).getByRole("button", { name: "More options for JFK → LHR booking KQ7M2X" }));
-      expect(screen.getByRole("button", { name: "Edit JFK → LHR booking BBBBBB" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Remove JFK → LHR booking KQ7M2X" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Remove JFK → LHR booking BBBBBB" })).toBeInTheDocument();
+      for (const code of ["KQ7M2X", "BBBBBB"]) {
+        await userEvent.click(within(detail).getByRole("button", { name: `More options for JFK → LHR booking ${code}` }));
+        expect(screen.getByRole("button", { name: `Edit JFK → LHR booking ${code}` })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: `Remove JFK → LHR booking ${code}` })).toBeInTheDocument();
+        await userEvent.click(within(detail).getByRole("button", { name: `More options for JFK → LHR booking ${code}` }));
+      }
     });
 
     it("keeps each booking’s actions in a group named for its confirmation code", async () => {
@@ -1191,6 +1208,7 @@ describe("Trip", () => {
       const detail = (await open("JFK → LHR"))!;
       for (const code of ["KQ7M2X", "BBBBBB"]) {
         const group = within(detail).getByRole("group", { name: `Actions for JFK → LHR booking ${code}` });
+        await openMore(userEvent, within(group));
         expect(within(group).getByRole("button", { name: `View email for JFK → LHR booking ${code}` })).toBeInTheDocument();
         expect(group.previousElementSibling).toHaveTextContent(`Booking ${code}`);
       }
@@ -1200,7 +1218,7 @@ describe("Trip", () => {
       render(TripPage);
       const u = userEvent.setup();
       await open("JFK → LHR");
-      await u.click(screen.getByRole("button", { name: "More options for JFK → LHR booking KQ7M2X" }));
+      await u.click(screen.getByRole("button", { name: "More options for JFK → LHR booking BBBBBB" }));
       await u.click(screen.getByRole("button", { name: "Remove JFK → LHR booking BBBBBB" }));
       await u.click(within(await topDialog()).getByRole("button", { name: "Remove" }));
       await waitFor(() => expect(api).toHaveBeenCalledWith("/api/segments/5", { method: "DELETE" }));
@@ -1335,21 +1353,21 @@ describe("Trip", () => {
       expect(screen.getByRole("link", { name: "Directions" })).toHaveAttribute("href", stay.links.directions!);
     });
 
-    it("offers the directions sheet on a tap, but only copies for a cancelled stay", async () => {
+    it("offers other maps from its menu, and for a cancelled stay only copies the address", async () => {
       Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn().mockResolvedValue(undefined) }, configurable: true });
       held = trip([{ ...stay, details: { address: "1 Quay Street\nLondon E1 0AA" } }]);
       const first = render(TripPage);
-      await open("Harbour Hotel");
-      await userEvent.click(await screen.findByRole("button", { name: /Copy address 1 Quay Street/ }));
+      const detail = (await open("Harbour Hotel"))!;
+      await fromMore(userEvent, within(detail), /Directions in other apps/);
       expect(await screen.findByRole("link", { name: "Google Maps" })).toBeTruthy();
       first.unmount();
       document.body.style.pointerEvents = "";
       held = trip([{ ...stay, status: "cancelled", details: { address: "1 Quay Street\nLondon E1 0AA" } }]);
       render(TripPage);
       await open("Harbour Hotel");
-      await userEvent.click(await screen.findByRole("button", { name: "Copy address" }));
+      await userEvent.click(await screen.findByRole("button", { name: /Copy address 1 Quay Street/ }));
       expect(screen.queryByRole("link", { name: "Google Maps" })).toBeNull();
-      expect(screen.queryByRole("button", { name: /and get directions/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Directions in other apps/ })).toBeNull();
     });
 
     it("shows no address line for a rental whose address is its pick-up, and never offers Add address for it", async () => {
@@ -1401,23 +1419,23 @@ describe("Trip", () => {
   describe("View email on the row of action buttons", () => {
     const emailed = { emails: [{ subject: "Your stay", sender_domain: "example-hotel.example", received: "2026-11-01", text: "Check in at 3", html: null, truncated: false }] };
 
-    it("puts View email in the same row as Directions and Call, after them", async () => {
+    it("keeps Directions in the row, with Call and View email in its menu", async () => {
       held = trip([{ ...stay, has_email: true }]);
       render(TripPage);
       await open("Harbour Hotel");
       const group = await screen.findByRole("group", { name: /Actions for Harbour Hotel/ });
       expect(group).toHaveClass("flex", "flex-wrap");
-      expect(Array.from(group.querySelectorAll("a, button"), (el) => el.textContent?.trim())).toEqual(["Directions", "Call", "View email"]);
-      expect(within(group).getByRole("button", { name: "View email for Harbour Hotel" })).toHaveAttribute("aria-expanded", "false");
+      expect(Array.from(group.querySelectorAll(":scope > a, :scope > button"), (el) => el.textContent?.trim())).toEqual(["Directions"]);
+      await openMore(userEvent, within(group));
+      expect(Array.from(within(group).getByRole("group", { name: /More options for/ }).querySelectorAll("a, button"), (el) => el.textContent?.trim())).toEqual(["Call", "Directions in other apps", "View email", "Edit", "Move", "Remove"]);
     });
 
-    it("renders View email on its own when the booking has no action links", async () => {
+    it("offers View email from the menu when the booking has no action links", async () => {
       held = trip([{ ...stay, has_email: true, links: { app: null, open: null, open_kind: null, directions: null, call: null } }]);
       render(TripPage);
       await open("Harbour Hotel");
-      const button = await screen.findByRole("button", { name: "View email for Harbour Hotel" });
-      expect(button).toHaveTextContent("View email");
-      expect(button).toHaveAttribute("aria-expanded", "false");
+      await openMore(userEvent);
+      expect(await screen.findByRole("button", { name: "View email for Harbour Hotel" })).toHaveTextContent("View email");
       expect(screen.queryByRole("link", { name: "Directions" })).toBeNull();
     });
 
@@ -1428,14 +1446,15 @@ describe("Trip", () => {
       render(TripPage);
       await open("Harbour Hotel");
       const group = await screen.findByRole("group", { name: /Actions for Harbour Hotel/ });
-      await userEvent.click(within(group).getByRole("button", { name: "View email for Harbour Hotel" }));
+      await fromMore(userEvent, within(group), "View email for Harbour Hotel");
       const region = await screen.findByRole("region", { name: "The email for Harbour Hotel" });
       expect(group.contains(region)).toBe(false);
       expect(group.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(within(region).getByTestId("message-subject")).toHaveTextContent("Your stay");
       expect(within(group).getByRole("link", { name: "Directions" })).toHaveAttribute("href", stay.links.directions!);
+      await openMore(userEvent, within(group));
       expect(within(group).getByRole("link", { name: "Call" })).toHaveAttribute("href", stay.links.call!);
-      expect(within(group).getByRole("button", { name: "Hide email for Harbour Hotel" })).toHaveAttribute("aria-expanded", "true");
+      expect(within(group).getByRole("button", { name: "Hide email for Harbour Hotel" })).toBeInTheDocument();
     });
   });
 
@@ -1644,14 +1663,14 @@ describe("Trip", () => {
       expect(within(dialog).queryByRole("link", { name: "Call" })).toBeNull();
       expect(within(dialog).queryByRole("button", { name: /email/i })).toBeNull();
       expect(dialog).not.toHaveTextContent(/Marriott Bonvoy|821L/);
-      expect(within(dialog).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: /^More options for/ })).toBeInTheDocument();
     });
 
     it("keeps Edit, Move and Remove on a trip that was never marked Done", async () => {
       held = past({ done_at: null });
       render(TripPage);
       const { u, dialog } = await openBooking();
-      expect(within(dialog).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: /^More options for/ })).toBeInTheDocument();
       await u.click(within(dialog).getByRole("button", { name: "More options for Harbour Hotel" }));
       for (const verb of ["Move", "Remove"]) expect(within(dialog).getByRole("button", { name: `${verb} Harbour Hotel` })).toBeInTheDocument();
     });
@@ -1678,7 +1697,7 @@ describe("Trip", () => {
       held = past();
       render(TripPage);
       const { u, dialog } = await openBooking();
-      await u.click(within(dialog).getByRole("button", { name: "Edit" }));
+      await editFrom(u, dialog);
       const form = await screen.findByRole("dialog", { name: "Edit this booking" });
       expect(within(form).getByRole("button", { name: "Save changes" })).toBeInTheDocument();
       expect(screen.queryByRole("dialog", { name: "Harbour Hotel" })).toBeNull();
@@ -1767,6 +1786,7 @@ describe("Trip", () => {
       await cardOf(hotel);
       const card = (await open("Harbour Hotel"))!;
       expect(within(card).getByRole("link", { name: "Directions" })).toBeInTheDocument();
+      await openMore(userEvent, within(card));
       expect(within(card).getByRole("link", { name: "Call" })).toBeInTheDocument();
       expect(card.querySelector("[data-membership]")).not.toBeNull();
     });
@@ -1823,18 +1843,19 @@ describe("Trip on a phone", () => {
       const u = userEvent.setup();
       await u.click(await screen.findByRole("button", { name: /^Bookings · 2/ }));
       await u.click(within(await screen.findByRole("dialog", { name: "Bookings · 2" })).getByRole("button", { name: /Harbour Hotel/ }));
-      await u.click(within(await screen.findByRole("dialog", { name: "Bookings · 2" })).getByRole("button", { name: "Edit" }));
+      await editFrom(u, await screen.findByRole("dialog", { name: "Bookings · 2" }));
       expect(await screen.findByRole("dialog", { name: "Edit this booking" })).toBeInTheDocument();
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "Bookings · 2" })).toBeNull());
     });
   });
 
-  it("opens Edit in a sheet, not under the booking, and Cancel closes it with focus back on Edit", async () => {
+  it("opens Edit in a sheet, not under the booking, and Cancel closes it with focus back on its menu", async () => {
     render(TripPage);
     const u = userEvent.setup();
     await screen.findByTestId("trip-bookings");
-    const edit = within((await open("Harbour Hotel"))!).getByRole("button", { name: "Edit" });
-    await u.click(edit);
+    const detail = (await open("Harbour Hotel"))!;
+    const edit = within(detail).getByRole("button", { name: /^More options for/ });
+    await editFrom(u, detail);
     const sheet = await screen.findByRole("dialog", { name: "Edit this booking" });
     expect(sheet).toHaveAttribute("data-side", "bottom");
     expect(within(sheet).getByLabelText("Hotel name")).toBeInTheDocument();
@@ -1920,7 +1941,7 @@ describe("Trip on a phone", () => {
     await u.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     document.body.style.pointerEvents = "";
-    await u.click(within(document.querySelector("[data-testid=booking-detail]") as HTMLElement).getByRole("button", { name: "Edit" }));
+    await editFrom(u, document.querySelector("[data-testid=booking-detail]") as HTMLElement);
     await u.click(await screen.findByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(vi.mocked(api).mock.calls.some(([, o]) => o?.method === "POST")).toBe(false);
@@ -2138,14 +2159,16 @@ describe("on its own page", () => {
       start_local: "2099-01-10T05:15", start_zone: "America/New_York", end_local: "2099-01-13T03:00", end_zone: "America/New_York", details: {},
       has_email: true, gate_code: { state: "ready", day: "2098-12-20" }, travelers: [] });
 
-    it("puts Show QR code in the booking’s row of actions, ahead of View email, and Choose another picture after it", async () => {
+    it("puts Show QR code and Choose another picture in the booking’s row of actions, with View email in its menu", async () => {
       held = trip([lot]);
       render(TripPage);
       await screen.findByTestId("trip-bookings");
       expect(screen.getByRole("button", { name: "Show code for Example Airport Long-Term Lot" })).toHaveTextContent("Show code");
       await open("Example Airport Long-Term Lot");
       const group = await screen.findByRole("group", { name: "Actions for Example Airport Long-Term Lot" });
-      expect(Array.from(group.querySelectorAll("a, button"), (el) => el.textContent?.trim())).toEqual(["Show QR code", "Choose another picture", "View email"]);
+      expect(Array.from(group.querySelectorAll(":scope > a, :scope > button"), (el) => el.textContent?.trim())).toEqual(["Show QR code", "Choose another picture", "Add address"]);
+      await openMore(userEvent, within(group));
+      expect(within(group).getByRole("button", { name: "View email for Example Airport Long-Term Lot" })).toBeInTheDocument();
     });
 
     it("offers Choose the code when several pictures qualify, and nothing for a parking booking with no code", async () => {
@@ -2235,6 +2258,7 @@ describe("Trip layout", () => {
       return document.getElementById(button.getAttribute("aria-controls")!)!;
     };
     const detail = await tap(3);
+    await openMore(userEvent, within(detail));
     expect(within(detail).getByRole("link", { name: "Live status" })).toHaveAttribute("href", "#trip/1/flight/3");
     await closeDetail(detail);
     expect(within(await tap(5)).queryByRole("link", { name: "Live status" })).toBeNull();

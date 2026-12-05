@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { Component } from "svelte";
-  export type OptionsMenuItem = { label: string; name?: string; onselect: () => void; destructive?: boolean; icon?: Component; divided?: boolean };
+  export type OptionsMenuItem = { label: string; name?: string; href?: string; external?: boolean; onselect?: () => void; destructive?: boolean; icon?: Component; divided?: boolean };
 </script>
 
 <script lang="ts">
@@ -57,7 +57,7 @@
   function choose(item: OptionsMenuItem) {
     open = false;
     button?.focus();
-    item.onselect();
+    item.onselect?.();
   }
 </script>
 
@@ -69,7 +69,12 @@
     <div bind:this={menu} {id} role={popup ? "menu" : "group"} onkeydown={onMenuKeydown} aria-label={label} class={cn("absolute z-20 flex min-w-48 max-w-[calc(100vw-2rem)] flex-col rounded-2xl border border-border bg-surface-2 p-1.5 shadow-elevation-3", up ? "bottom-full mb-2" : "top-full mt-2", align === "right" ? "right-0" : "left-0")}>
       {#each items as item (item.label)}
         {#if item.divided}<hr class="my-1 border-border" />{/if}
-        <button type="button" role={popup ? "menuitem" : undefined} tabindex={popup ? -1 : undefined} aria-label={item.name} class={cn("flex min-h-10 phone:min-h-11 w-full items-center gap-2.5 break-words rounded-xl px-3 py-2 text-left text-sm font-medium outline-none hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50", item.destructive && "text-destructive")} onclick={() => choose(item)}>{#if item.icon}{@const ItemIcon = item.icon}<ItemIcon class="size-4 shrink-0" aria-hidden="true" />{/if}{item.label}</button>
+        {@const cls = cn("flex min-h-10 phone:min-h-11 w-full items-center gap-2.5 break-words rounded-xl px-3 py-2 text-left text-sm font-medium outline-none hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50", item.destructive && "text-destructive")}
+        {#if item.href}
+          <a href={item.href} role={popup ? "menuitem" : undefined} tabindex={popup ? -1 : undefined} aria-label={item.name} class={cls} target={item.external ? "_blank" : undefined} rel={item.external ? "noopener noreferrer" : undefined} onclick={() => (open = false)}>{#if item.icon}{@const ItemIcon = item.icon}<ItemIcon class="size-4 shrink-0" aria-hidden="true" />{/if}{item.label}</a>
+        {:else}
+          <button type="button" role={popup ? "menuitem" : undefined} tabindex={popup ? -1 : undefined} aria-label={item.name} class={cls} onclick={() => choose(item)}>{#if item.icon}{@const ItemIcon = item.icon}<ItemIcon class="size-4 shrink-0" aria-hidden="true" />{/if}{item.label}</button>
+        {/if}
       {/each}
     </div>
   {/if}

@@ -14,7 +14,7 @@
     { "expect_absent": "[data-flight-home] a:has-text('Open trip')" },
     { "click": "[data-flight-home] [data-detail]" },
     { "wait_for": "[role='dialog'] [data-testid='booking-detail']" },
-    { "expect_text": { "selector": "[role='dialog']", "text": "CONFIRMATION" } },
+    { "expect_text": { "selector": "[role='dialog']", "text": "Confirmation" } },
     { "wait_for": "[role='dialog'] a:has-text('Open trip')" },
     { "screenshot": "hero-booking" },
     { "press": { "selector": "[role='dialog']", "key": "Escape" } },
@@ -27,7 +27,7 @@
     { "click": "ol[aria-label$='day by day'] a:has-text('LHR → JFK') >> visible=true" },
     { "wait_for": "[data-testid='flight-live']" },
     { "expect_absent": "[role='dialog']" },
-    { "expect_text": { "selector": "[data-testid='flight-booking']", "text": "CONFIRMATION" } },
+    { "expect_text": { "selector": "[data-testid='flight-booking']", "text": "Confirmation" } },
     { "screenshot": "flight-page" }
   ]
 }
