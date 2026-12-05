@@ -215,6 +215,17 @@ class PhoneCopyTests(Alerts):
         [trip] = self.trips_of(with_lounges=True)
         self.assertEqual(trip["lounges"], [])
 
+    def test_a_flight_that_has_not_left_in_its_own_zone_is_still_listed_when_the_servers_date_has_moved_on(self):
+        later = self.c.orm.get(Segment, self.next["id"])
+        later.start_local, later.end_local = "2026-11-21T20:00", "2026-11-21T22:00"
+        later.start_zone = later.end_zone = "America/Los_Angeles"
+        self.c.commit()
+        listed = loungealerts.for_phone(self.c, [self.out["trip_id"]], date(2026, 11, 22))
+        self.assertEqual([e["segment_id"] for e in listed], [self.next["id"]])
+        later.start_local = "2026-11-21T10:00"
+        self.c.commit()
+        self.assertEqual(loungealerts.for_phone(self.c, [self.out["trip_id"]], date(2026, 11, 22)), [])
+
     def test_a_past_flights_lounges_are_not_sent(self):
         [trip] = offline.projection(self.c, self.jane, date(2026, 11, 21), with_lounges=True)["trips"]
         self.assertEqual([e["segment_id"] for e in trip["lounges"]], [self.next["id"]])

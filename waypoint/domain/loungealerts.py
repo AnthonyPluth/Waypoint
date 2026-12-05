@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import TypedDict
 
 from sqlalchemy import select
@@ -42,6 +42,15 @@ def line(found: list[PhoneLounge]) -> str:
     return ", ".join(shown)
 
 
+def _already_left(seg: Segment, today: date) -> bool:
+    if seg.start_zone:
+        try:
+            return trips.instant(seg.start_local, seg.start_zone) < datetime.combine(today, time.min).astimezone()
+        except (ValueError, KeyError):
+            pass
+    return seg.start_local[:10] < today.isoformat()
+
+
 def for_phone(conn: db.Connection, trip_ids: list[int], today: date) -> list[PhoneAirport]:
     if lounges.ready(conn) is None:
         return []
@@ -49,7 +58,7 @@ def for_phone(conn: db.Connection, trip_ids: list[int], today: date) -> list[Pho
     for seg in conn.orm.scalars(select(Segment).where(Segment.trip_id.in_(trip_ids), Segment.kind == "flight", Segment.status != "cancelled")
                                 .order_by(Segment.start_local, Segment.id)).all():
         iata = (seg.origin or "").strip().upper()
-        if not lounges.IATA.fullmatch(iata) or seg.start_local[:10] < today.isoformat():
+        if not lounges.IATA.fullmatch(iata) or _already_left(seg, today):
             continue
         if (listed := _listed(conn, iata)):
             found.append({"segment_id": seg.id, "iata": iata, "connection": lounges.inbound(conn, seg) is not None, "lounges": listed})

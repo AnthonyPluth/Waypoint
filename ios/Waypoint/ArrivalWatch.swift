@@ -692,6 +692,7 @@ actor ArrivalWatch: ArrivalWatching {
             switch entry.place.kind {
             case .loungeDeparture:
                 let delay = ArrivalRules.departureDelay
+                guard now().addingTimeInterval(delay) < entry.place.closes else { return }
                 current.watched[position].notifiedAt = now().addingTimeInterval(delay)
                 write(current, server: server)
                 await notifications.schedule(notice, after: delay)

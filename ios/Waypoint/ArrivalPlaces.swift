@@ -229,15 +229,16 @@ actor ArrivalPlaces {
                 atAirport = true
             }
             var approach: ArrivalCircle?
-            if candidate.kind == .parking, candidate.codeReady, let airport = candidate.parkingAirport {
+            if candidate.kind == .parking, candidate.codeReady {
                 if let lot = point {
-                    // Within 3 km of the airport the airport's own circle is the approach; farther, a circle round the lot.
-                    if ArrivalHereRules.metres(from: lot, to: airport) < ArrivalKind.approachRadius {
+                    // Within 3 km of the airport the airport's own circle is the approach; otherwise a circle round the lot.
+                    if let airport = candidate.parkingAirport,
+                       ArrivalHereRules.metres(from: lot, to: airport) < ArrivalKind.approachRadius {
                         approach = ArrivalCircle(latitude: airport.latitude, longitude: airport.longitude, radius: ArrivalKind.airportRadius)
                     } else {
                         approach = ArrivalCircle(latitude: lot.latitude, longitude: lot.longitude, radius: ArrivalKind.approachRadius)
                     }
-                } else {
+                } else if let airport = candidate.parkingAirport {
                     // The lot could not be found: the airport's circle stands in for it.
                     point = airport
                     atAirport = true

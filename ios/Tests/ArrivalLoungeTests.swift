@@ -55,6 +55,15 @@ final class ArrivalLoungeTests: XCTestCase {
         XCTAssertEqual(phone.locations.exits, ["arrival-10"])
     }
 
+    func testNothingIsScheduledWhenTheFifteenMinutesWouldEndAfterTheFlightLeft() async throws {
+        let phone = await departing()
+        await enter(phone, "arrival-10", at: at(17, 50))
+        XCTAssertTrue(phone.notifications.scheduled.isEmpty)
+        XCTAssertNil(try watched(phone)[0].notifiedAt)
+        await enter(phone, "arrival-10", at: at(17, 40))
+        XCTAssertEqual(phone.notifications.scheduled.count, 1)
+    }
+
     func testAFlightWithoutLoungesOrAnAirportPointIsNotWatched() async {
         let phone = makeRig()
         phone.save([ArrivalFixtures.flight(10)], airports: [ArrivalFixtures.denver])
@@ -270,6 +279,16 @@ final class ArrivalLoungeTests: XCTestCase {
         XCTAssertEqual(phone.locations.monitoredIds, ["arrival-1"])
         XCTAssertEqual(phone.locations.radii["arrival-1"], 2_000)
         XCTAssertEqual(phone.locations.regions["arrival-1"], ArrivalFixtures.airport)
+    }
+
+    func testAParkingOnlyTripWithNoAirportPointStillGetsTheLotsApproachCircle() async {
+        let phone = makeRig()
+        phone.geocoder.answers = ["1 Main St": ArrivalFixtures.lot]
+        phone.save([ArrivalFixtures.readyParking(address: "1 Main St")])
+        await phone.watch.saved(server: phone.home)
+        XCTAssertEqual(phone.locations.monitoredIds, ["arrival-1", "arrival-approach-1"])
+        XCTAssertEqual(phone.locations.radii["arrival-approach-1"], 3_000)
+        XCTAssertEqual(phone.locations.regions["arrival-approach-1"], ArrivalFixtures.lot)
     }
 
     func testWithoutAReadyCodeThereIsNoApproachCircle() async {
