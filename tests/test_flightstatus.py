@@ -691,8 +691,28 @@ class CheckTests(Household):
         self.assertEqual([s["state"] for s in got], ["scheduled"])
         self.assertEqual(flightstatus.overview(self.c, self.jane, ARRIVES + flightstatus.LATE + timedelta(minutes=1))["statuses"], [])
         flightstatus.drop_held()
-        self.assertEqual(flightstatus.overview(self.c, self.jane, self.when("1h", timedelta(minutes=1)))["statuses"], [])
+        got = flightstatus.overview(self.c, self.jane, self.when("1h", timedelta(minutes=1)))["statuses"]
+        self.assertEqual([(s["segment_id"], s["state"], s["dep_terminal"]) for s in got], [(seg["id"], "scheduled", "7")])
+        self.assertEqual(flightstatus.overview(self.c, self.jane, ARRIVES + flightstatus.LATE + timedelta(minutes=1))["statuses"], [])
         self.assertEqual(self.stored(), [])
+
+    def test_a_week_out_status_survives_a_restart_and_goes_with_the_flights_checks(self):
+        seg = self.book(self.jane)
+        week = DEPARTS - flightstatus.WEEK_AHEAD
+        self.fake.answer = (200, fixture("on_time"))
+        self.assertEqual(flightstatus.run_due(self.c, week), 1)
+        flightstatus.drop_held()
+        other = db.connect(self.path)
+        try:
+            (shown,) = flightstatus.overview(other, self.jane, week + timedelta(days=2))["statuses"]
+            self.assertEqual((shown["segment_id"], shown["dep_terminal"], shown["dep_gate"]), (seg["id"], "7", "B22"))
+            self.assertEqual(flightstatus.departure_place(other, other.orm.get(Segment, seg["id"]), week + timedelta(days=2)), ("7", "B22"))
+            self.assertEqual(flightstatus.run_due(other, week + timedelta(days=2)), 0)
+            flightstatus.purge(other, DEPARTS + timedelta(days=flightstatus.CHECK_KEEP_DAYS + 2))
+            other.commit()
+            self.assertEqual(flightstatus.overview(other, self.jane, week + timedelta(days=2))["statuses"], [])
+        finally:
+            other.close()
 
     def test_a_restart_forgets_the_status_but_not_which_checks_were_made(self):
         self.book(self.jane)

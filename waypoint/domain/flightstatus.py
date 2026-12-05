@@ -303,6 +303,20 @@ def _fresh(number: str, day: str, now: datetime) -> tuple[service.Status, dateti
     return (entry[0], entry[1]) if entry and entry[1] <= now < entry[2] else None
 
 
+def _persisted(conn: db.Connection, flight: Flight, now: datetime) -> tuple[service.Status, datetime] | None:
+    if now > flight.arrives + LATE:
+        return None
+    row = conn.orm.get(FlightAlert, (flight.number, flight.day))
+    checked = conn.orm.get(FlightCheck, (flight.number, flight.day))
+    if not (row and row.seen and checked):
+        return None
+    try:
+        saved = json.loads(row.seen)
+        return service.Status(**{f.name: saved.get(f.name) for f in fields(service.Status)}), datetime.fromtimestamp(checked.checked_at, UTC)
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
 def _answered(conn: db.Connection, number: str, day: str, now: datetime) -> bool:
     if _final(conn, number, day) is not None:
         return True
@@ -517,7 +531,7 @@ def _statuses(conn: db.Connection, segs: Sequence[Segment], now: datetime) -> li
         if f is None:
             continue
         row = finals.get((f.number, f.day))
-        answer = (_known(row), _fetched(row)) if row else _fresh(f.number, f.day, now)
+        answer = (_known(row), _fetched(row)) if row else _fresh(f.number, f.day, now) or _persisted(conn, f, now)
         if answer and answer[0].state != service.UNKNOWN and (not (answer[0].origin and f.origin) or (answer[0].origin or "").upper() == f.origin.upper()):
             found.append(_out(seg, *answer))
     return found
