@@ -14,7 +14,7 @@ import Lounges from "./Lounges.svelte";
 
 const lounge = (extra: Partial<Lounge> = {}): Lounge => ({
   name: "Admirals Club", terminal: "8", side: "airside", location: "Past the central atrium", gates: ["6", "8"], networks: ["Admirals Club"], hours: "4:30 am to 11:00 pm",
-  accessible: true, via: ["Admirals Club"], ...extra,
+  accessible: true, via: ["Admirals Club"], other_terminal: false, security_again: false, ...extra,
 });
 const airport = (extra: Partial<AirportLounges> = {}): AirportLounges => ({
   iata: "JFK", role: "departure", fetched_at: "2026-11-18T10:00:00+00:00", sources: ["https://www.example.com/lounges/jfk"], failed: false, failure: null, refreshing: false,
@@ -80,6 +80,28 @@ describe("a flight’s lounges", () => {
     render(Lounges, { segment: seg });
     expect(await screen.findByText("Admirals Club")).toBeInTheDocument();
     expect(screen.queryByTestId("other-lounges")).toBeNull();
+  });
+
+  it("marks a lounge in another terminal and one that needs security again with labelled icons, in the usable list and the collapsed group", async () => {
+    serve(reply({ airports: [airport({ lounges: [
+      lounge({ name: "Same Club" }),
+      lounge({ name: "Across Club", terminal: "4", other_terminal: true }),
+      lounge({ name: "Garden Club", side: "landside", security_again: true }),
+      lounge({ name: "Cut Off Club", terminal: "T5", other_terminal: true, security_again: true }),
+      lounge({ name: "Closed Club", terminal: "International", accessible: false, via: [], networks: ["Priority Pass"], other_terminal: true, security_again: true }),
+    ] })] }));
+    const { container } = render(Lounges, { segment: seg });
+    await screen.findByText("Same Club");
+    const row = (name: string) => screen.getByText(name).closest("li") as HTMLElement;
+    expect(row("Same Club").querySelector("[data-icon]")).toBeNull();
+    expect(within(row("Across Club")).getByRole("img", { name: "In Terminal 4 — not your terminal" })).toHaveAttribute("title", "In Terminal 4 — not your terminal");
+    expect(within(row("Across Club")).queryByRole("img", { name: "Needs security again" })).toBeNull();
+    expect(within(row("Garden Club")).getByRole("img", { name: "Needs security again" })).toHaveAttribute("title", "Needs security again");
+    expect(within(row("Garden Club")).queryByRole("img", { name: /not your terminal/ })).toBeNull();
+    expect(within(row("Cut Off Club")).getAllByRole("img").map((i) => i.getAttribute("aria-label"))).toEqual(["In T5 — not your terminal", "Needs security again"]);
+    const others = screen.getByTestId("other-lounges");
+    expect(within(others).getAllByRole("img").map((i) => i.getAttribute("aria-label"))).toEqual(["In International — not your terminal", "Needs security again"]);
+    expect(container.querySelectorAll("svg[aria-hidden='true']").length).toBeGreaterThanOrEqual(6);
   });
 
   it("marks the nearest lounge to the gate wherever it sits", async () => {

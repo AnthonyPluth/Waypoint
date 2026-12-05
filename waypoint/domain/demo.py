@@ -473,6 +473,7 @@ DEMO_LOUNGES: dict[str, list[dict[str, object]]] = {
     "AKL": [_lounge("Southern Cross Lounge", "International", "airside", "Past duty free, up one level", [], ["Priority Pass", "other: Qantas Club"], "Open for departures")],
     "CDG": [_lounge("Orangerie Salon", "2E", "airside", "Hall L, near gate L36", ["L36"], ["Priority Pass"], "6:00 am to 10:00 pm")],
 }
+DEMO_AIRSIDE_GROUPS: dict[str, list[list[str]]] = {"LHR": [["2", "3"], ["5"]], "JFK": [["7", "8"], ["4"]]}
 DEMO_NETWORKS = ["Priority Pass", "Admirals Club"]
 
 
@@ -485,7 +486,8 @@ def _lounges(conn: db.Connection) -> None:
     for iata, listed in DEMO_LOUNGES.items():
         db.upsert(conn, AirportLounges, {"iata": iata, "fetched_at": read, "attempted_at": read, "failed": False,
                                         "sources": json.dumps([f"https://example.com/lounges/{iata.lower()}", "https://example.org/airport-guides/lounges"]),
-                                        "lounges": json.dumps(listed)}, key=["iata"])
+                                        "lounges": json.dumps(listed),
+                                        "airside_groups": json.dumps(DEMO_AIRSIDE_GROUPS[iata]) if iata in DEMO_AIRSIDE_GROUPS else None}, key=["iata"])
     for seg_id in conn.orm.scalars(select(Segment.id).where(Segment.kind == "flight")).all():
         db.upsert(conn, LoungeCheck, {"segment_id": seg_id, "checked_at": read}, key=["segment_id"])
 

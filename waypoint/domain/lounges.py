@@ -39,6 +39,9 @@ HOURS_LIMIT = 120
 MAX_LOUNGES = 40
 MAX_GATES = 12
 MAX_NETWORKS = 12
+MAX_GROUPS = 8
+MAX_GROUP_TERMINALS = 12
+TERMINAL_LIMIT = 20
 FETCHED_PAGES = 3
 NETWORK_PAGES = 1
 MAX_SOURCES = FETCHED_PAGES + NETWORK_PAGES * len(NETWORKS)
@@ -56,6 +59,7 @@ Side = Literal["airside", "landside"]
 GATE = re.compile(r"(?i)(?:gates?\s*)?([A-Z]{0,2})\s?(\d{1,3})([A-Z]?)")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ]+")
 SPACES = re.compile(r"\s+")
+TERMINAL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .\-]*")
 
 
 class Lounge(TypedDict):
@@ -126,11 +130,41 @@ def _gates(value: Any) -> list[str]:
     return list(dict.fromkeys(out))[:MAX_GATES]
 
 
-def parse(content: Any) -> list[Lounge]:
+def _decoded(content: Any) -> Any:
     try:
-        found = json.loads(content) if isinstance(content, str) else None
+        return json.loads(content) if isinstance(content, str) else None
     except ValueError:
-        found = None
+        return None
+
+
+def _airside_groups(value: Any) -> list[list[str]] | None:
+    if not isinstance(value, list):
+        return None
+    taken: set[str] = set()
+    groups: list[list[str]] = []
+    for each in value[:MAX_GROUPS]:
+        if not isinstance(each, list):
+            continue
+        group: list[str] = []
+        for item in each[:MAX_GROUP_TERMINALS]:
+            name = _text(item, TERMINAL_LIMIT)
+            key = terminal_key(name)
+            if name is None or key is None or not TERMINAL_NAME.fullmatch(name) or key in taken:
+                continue
+            taken.add(key)
+            group.append(name)
+        if group:
+            groups.append(group)
+    return groups or None
+
+
+def parse_airside_groups(content: Any) -> list[list[str]] | None:
+    found = _decoded(content)
+    return _airside_groups(found.get("airside_groups")) if isinstance(found, dict) else None
+
+
+def parse(content: Any) -> list[Lounge]:
+    found = _decoded(content)
     listed = found.get("lounges") if isinstance(found, dict) else None
     if not isinstance(listed, list):
         raise BadReply("The model’s answer wasn’t a list of lounges.")
@@ -226,11 +260,30 @@ def access_via(lounge: Lounge, chosen: list[str]) -> list[str]:
     return [n for n in lounge["networks"] if n in chosen]
 
 
-def order_key(lounge: Lounge, via: list[str], terminal: str | None, gate: str | None) -> tuple[int, int, int, int, int, str]:
+def _different_terminal(lounge: Lounge, terminal: str | None) -> bool:
+    mine, theirs = terminal_key(terminal), terminal_key(lounge["terminal"])
+    return bool(mine and theirs and mine != theirs)
+
+
+def _cut_off(groups: list[list[str]] | None, mine: str | None, theirs: str | None) -> bool:
+    if not groups:
+        return False
+    home = {terminal_key(t): i for i, group in enumerate(groups) for t in group}
+    return mine in home and theirs in home and home[mine] != home[theirs]
+
+
+def needs_security_again(lounge: Lounge, terminal: str | None, groups: list[list[str]] | None) -> bool:
+    if lounge["side"] == "landside":
+        return True
+    return _different_terminal(lounge, terminal) and _cut_off(groups, terminal_key(terminal), terminal_key(lounge["terminal"]))
+
+
+def order_key(lounge: Lounge, via: list[str], terminal: str | None, gate: str | None,
+              groups: list[list[str]] | None = None) -> tuple[int, int, int, int, int, str]:
     mine, theirs = terminal_key(terminal), terminal_key(lounge["terminal"])
     same = 1 if not (mine and theirs) else 0 if mine == theirs else 2
     apart = gates_apart(gate, lounge["gates"])
-    return (0 if via else 1, same, 1 if lounge["side"] == "landside" else 0, apart if apart is not None else 10_000,
+    return (0 if via else 1, 1 if needs_security_again(lounge, terminal, groups) else 0, same, apart if apart is not None else 10_000,
             1 if lounge["side"] is None else 0, lounge["name"].lower())
 
 
@@ -244,6 +297,8 @@ class LoungeOut(TypedDict):
     hours: str | None
     accessible: bool
     via: list[str]
+    other_terminal: bool
+    security_again: bool
 
 
 class AirportOut(TypedDict):
@@ -275,6 +330,7 @@ class Stored:
     failure: Failure | None
     sources: list[str]
     lounges: list[Lounge]
+    airside_groups: list[list[str]] | None = None
 
 
 def stored(conn: db.Connection, iata: str) -> Stored | None:
@@ -286,14 +342,20 @@ def stored(conn: db.Connection, iata: str) -> Stored | None:
     except ValueError:
         sources, lounges = [], []
     kept = parse(json.dumps({"lounges": lounges})) if isinstance(lounges, list) else []
+    try:
+        groups = _airside_groups(json.loads(row.airside_groups)) if row.airside_groups else None
+    except ValueError:
+        groups = None
     urls = [u for u in sources if isinstance(u, str) and web.clean_url(u)] if isinstance(sources, list) else []
     failure = FAILURES.get(row.failure) if row.failed and row.failure else None
-    return Stored(row.iata, row.fetched_at, row.attempted_at, row.failed, failure, urls, kept)
+    return Stored(row.iata, row.fetched_at, row.attempted_at, row.failed, failure, urls, kept, groups)
 
 
-def _save(conn: db.Connection, iata: str, now: float, lounges: list[Lounge], sources: list[str]) -> None:
-    db.upsert(conn, AirportLounges, {"iata": iata, "fetched_at": now, "attempted_at": now, "failed": False,
-                                    "failure": None, "sources": json.dumps(sources), "lounges": json.dumps(lounges)}, key=["iata"])
+def _save(conn: db.Connection, iata: str, now: float, lounges: list[Lounge], sources: list[str],
+          airside_groups: list[list[str]] | None = None) -> None:
+    db.upsert(conn, AirportLounges, {"iata": iata, "fetched_at": now, "attempted_at": now, "failed": False, "failure": None,
+                                    "sources": json.dumps(sources), "lounges": json.dumps(lounges),
+                                    "airside_groups": json.dumps(airside_groups) if airside_groups else None}, key=["iata"])
 
 
 def _save_failure(conn: db.Connection, iata: str, now: float, kind: Failure) -> None:
@@ -309,7 +371,11 @@ SYSTEM = (
     "\"gates\": [the nearest gates the text states, such as \"B12\"], "
     "\"networks\": [the programmes the text says get a traveller in, such as \"Priority Pass\", \"Amex Centurion\", \"Admirals Club\", "
     "\"Chase Sapphire Lounge\", \"Capital One Lounge\", \"Delta Sky Club\", \"United Club\", or another programme's name], "
-    "\"hours\": text or null}]}. Use null or [] where the text doesn't say; never guess. Leave out lounges that are at other airports.")
+    "\"hours\": text or null}], \"airside_groups\": [[the terminals of this airport that are connected to each other past security, "
+    "so a traveller can walk between them without going through security again, such as \"A\", \"B\", \"C\"], ...] or null}. "
+    "Put each terminal that is not connected past security to the others in a group of its own, for example [[\"1\"], [\"2\"]]; use plain short "
+    "terminal names only. Use null or [] where the text doesn't say; never guess, and use null for airside_groups unless the text says which "
+    "terminals are connected past security. Leave out lounges that are at other airports.")
 
 Search = Callable[[str, str, str | None], list[searxng.Result]]
 Fetch = Callable[[str], webpage.Page | None]
@@ -332,7 +398,7 @@ def text_for(iata: str, results: list[searxng.Result], pages: dict[str, str]) ->
 
 
 def read(iata: str, address: str, cfg: ai.Config, search: Search = searxng.search, fetch: Fetch = webpage.fetch,
-         ask: Ask = ai.ask_text) -> tuple[list[Lounge], list[str]]:
+         ask: Ask = ai.ask_text) -> tuple[list[Lounge], list[str], list[list[str]] | None]:
     if not IATA.fullmatch(iata):
         raise Failed("not an airport code")
     try:
@@ -362,7 +428,8 @@ def read(iata: str, address: str, cfg: ai.Config, search: Search = searxng.searc
         text, used = text_for(iata, results, pages)
         if not used:
             raise Failed("no pages to read", "no_pages")
-        return parse(ask(cfg, text, SYSTEM, ASK_TIMEOUT)), used
+        reply = ask(cfg, text, SYSTEM, ASK_TIMEOUT)
+        return parse(reply), used, parse_airside_groups(reply)
     except web.WebError as e:
         raise Failed(type(e).__name__, WEB_FAILURES.get(e.kind, "searxng_error")) from None
     except ai.AiError:
@@ -378,11 +445,11 @@ def refresh(conn: db.Connection, iata: str, now: float, search: Search = searxng
         return False
     cfg, address = found
     try:
-        lounges, sources = read(iata, address, cfg, search, fetch, ask)
+        lounges, sources, groups = read(iata, address, cfg, search, fetch, ask)
     except Failed as e:
         _save_failure(conn, iata, now, e.kind)
         return False
-    _save(conn, iata, now, lounges, sources)
+    _save(conn, iata, now, lounges, sources, groups)
     return True
 
 
@@ -458,17 +525,19 @@ def _when(ts: float | None) -> str | None:
     return datetime.fromtimestamp(ts, UTC).isoformat(timespec="seconds") if ts is not None else None
 
 
-def _out(lounge: Lounge, via: list[str]) -> LoungeOut:
-    return {**lounge, "accessible": bool(via), "via": via}
+def _out(lounge: Lounge, via: list[str], terminal: str | None, groups: list[list[str]] | None) -> LoungeOut:
+    return {**lounge, "accessible": bool(via), "via": via, "other_terminal": _different_terminal(lounge, terminal),
+            "security_again": needs_security_again(lounge, terminal, groups)}
 
 
 def airport_view(conn: db.Connection, iata: str, role: Literal["departure", "connection"], chosen: list[str],
                  terminal: str | None, gate: str | None) -> AirportOut:
     have = stored(conn, iata)
-    ranked = sorted(((order_key(lounge, via := access_via(lounge, chosen), terminal, gate), lounge, via) for lounge in have.lounges),
+    groups = have.airside_groups if have else None
+    ranked = sorted(((order_key(lounge, via := access_via(lounge, chosen), terminal, gate, groups), lounge, via) for lounge in have.lounges),
                     key=lambda r: r[0]) if have else []
     return {"iata": iata, "role": role, "fetched_at": _when(have.fetched_at) if have else None, "sources": have.sources if have else [],
-            "failed": bool(have and have.failed), "failure": have.failure if have else None, "refreshing": refreshing(iata), "lounges": [_out(lounge, via) for _, lounge, via in ranked]}
+            "failed": bool(have and have.failed), "failure": have.failure if have else None, "refreshing": refreshing(iata), "lounges": [_out(lounge, via, terminal, groups) for _, lounge, via in ranked]}
 
 
 def nearest(airport: AirportOut, terminal: str | None, gate: str | None) -> LoungeOut | None:
@@ -477,7 +546,7 @@ def nearest(airport: AirportOut, terminal: str | None, gate: str | None) -> Loun
     mine = terminal_key(terminal)
     for lounge in airport["lounges"]:
         theirs = terminal_key(lounge["terminal"])
-        if lounge["accessible"] and lounge["side"] != "landside" and (not (mine and theirs) or mine == theirs):
+        if lounge["accessible"] and lounge["side"] != "landside" and not lounge["security_again"] and (not (mine and theirs) or mine == theirs):
             return lounge
     return None
 

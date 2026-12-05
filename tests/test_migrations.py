@@ -738,7 +738,7 @@ class MigrationTests(unittest.TestCase):
             command.upgrade(db.alembic_config(c), "head")
         self.assertEqual(drift(self.path), [])
         self.assertEqual([col[0] for col in shape(self.path)["airport_lounges"]["columns"]],
-                         ["iata", "fetched_at", "attempted_at", "failed", "sources", "lounges", "failure"])
+                         ["iata", "fetched_at", "attempted_at", "failed", "sources", "lounges", "failure", "airside_groups"])
         self.assertEqual([col[0] for col in shape(self.path)["lounge_checks"]["columns"]], ["segment_id", "checked_at"])
         with db.engine(self.path).begin() as c:
             c.execute(insert(schema.airport_lounges).values(iata="ORD", sources="[]", lounges="[]"))
@@ -779,6 +779,22 @@ class MigrationTests(unittest.TestCase):
         with db.engine(self.path).begin() as c:
             self.assertEqual(c.execute(select(sa.column("iata"), sa.column("failed"), sa.column("failure")).select_from(sa.table("airport_lounges"))).all(), [("ORD", True, None)])
             command.downgrade(db.alembic_config(c), "0054")
+        self.assertEqual(rows_of(self.path, "airport_lounges")[0][0], "ORD")
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+
+    def test_0057_adds_the_airside_groups_empty_for_rows_that_are_there_and_takes_them_away(self):
+        from alembic import command
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "0056")
+            old = sa.table("airport_lounges", sa.column("iata"), sa.column("failed"), sa.column("sources"), sa.column("lounges"))
+            c.execute(old.insert(), [{"iata": "ORD", "failed": False, "sources": "[]", "lounges": "[]"}])
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+        with db.engine(self.path).begin() as c:
+            self.assertEqual(c.execute(select(sa.column("iata"), sa.column("airside_groups")).select_from(sa.table("airport_lounges"))).all(), [("ORD", None)])
+            command.downgrade(db.alembic_config(c), "0056")
         self.assertEqual(rows_of(self.path, "airport_lounges")[0][0], "ORD")
         with db.engine(self.path).begin() as c:
             command.upgrade(db.alembic_config(c), "head")

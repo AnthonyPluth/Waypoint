@@ -4,7 +4,7 @@ import { accessText, detailsText, gatesText, networkLabel } from "./lounges";
 
 const lounge = (extra: Partial<Lounge> = {}): Lounge => ({
   name: "Admirals Club", terminal: "3", side: "airside", location: null, gates: ["A10", "A18"], networks: ["Admirals Club"], hours: "5:00 am to 9:30 pm",
-  accessible: true, via: ["Admirals Club"], ...extra,
+  accessible: true, via: ["Admirals Club"], other_terminal: false, security_again: false, ...extra,
 });
 
 describe("lounge wording", () => {

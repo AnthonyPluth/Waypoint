@@ -3,9 +3,11 @@
   import { errMsg } from "$lib/act";
   import type { Lounge, Segment, SegmentLounges } from "$lib/api-types";
   import { apiCall } from "$lib/contract";
+  import Building2 from "@lucide/svelte/icons/building-2";
   import QrCode from "@lucide/svelte/icons/qr-code";
+  import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import Ticket from "@lucide/svelte/icons/ticket";
-  import { accessText, detailsText, failureText, PRIORITY_PASS_CARD_URL } from "$lib/lounges";
+  import { accessText, detailsText, failureText, otherTerminalLabel, PRIORITY_PASS_CARD_URL, SECURITY_AGAIN_LABEL } from "$lib/lounges";
   import { isMobile } from "$lib/platform";
   import { endAt } from "$lib/trips";
 
@@ -81,7 +83,9 @@
           {#each list as lounge, i (i)}
             {@const nearest = found?.nearest != null && airport.role === "departure" && lounge.name === found.nearest.name && lounge.terminal === found.nearest.terminal}
             <li class={`flex flex-col gap-0.5 px-3 py-2.5 ${lounge.accessible ? "" : "text-muted-foreground"}`}>
-              <p class="flex flex-wrap items-baseline justify-between gap-x-3"><span class={lounge.accessible ? "font-medium" : ""}>{lounge.name}</span>
+              <p class="flex flex-wrap items-baseline justify-between gap-x-3"><span class="flex items-center gap-1.5"><span class={lounge.accessible ? "font-medium" : ""}>{lounge.name}</span>
+                  {#if lounge.other_terminal}<span role="img" title={otherTerminalLabel(lounge)} aria-label={otherTerminalLabel(lounge)} class="text-muted-foreground" data-icon="other-terminal"><Building2 class="size-4" aria-hidden="true" /></span>{/if}
+                  {#if lounge.security_again}<span role="img" title={SECURITY_AGAIN_LABEL} aria-label={SECURITY_AGAIN_LABEL} class="text-muted-foreground" data-icon="security-again"><ShieldAlert class="size-4" aria-hidden="true" /></span>{/if}</span>
                 {#if nearest}<span class="text-caption text-muted-foreground" data-nearest>Nearest to gate {found?.gate} (approximate)</span>{/if}</p>
               <p class="text-caption text-muted-foreground">{detailsText(lounge)}</p>
               {#if lounge.location}<p class="text-caption text-muted-foreground">{lounge.location}</p>{/if}

@@ -165,6 +165,71 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(lounges.parse('{"lounges": []}'), [])
 
 
+class AirsideGroupTests(unittest.TestCase):
+    def groups(self, value):
+        return lounges.parse_airside_groups(json.dumps({"lounges": [], "airside_groups": value}))
+
+    def test_terminals_connected_past_security_are_read_in_groups(self):
+        self.assertEqual(self.groups([["A", "B", "C", "D", "E"]]), [["A", "B", "C", "D", "E"]])
+        self.assertEqual(self.groups([["1"], ["2"]]), [["1"], ["2"]])
+        self.assertEqual(self.groups([[" Terminal  3 ", "T5"], ["International"]]), [["Terminal 3", "T5"], ["International"]])
+
+    def test_a_reply_without_them_or_with_nothing_usable_has_none(self):
+        for given in (None, "A", 5, {"A": "B"}, [], [[]], [[None, 5, ""]], [["alert(1)"]], [["x" * 21]], [["A/B"]]):
+            with self.subTest(given=given):
+                self.assertIsNone(self.groups(given))
+        self.assertIsNone(lounges.parse_airside_groups("not json"))
+        self.assertIsNone(lounges.parse_airside_groups(None))
+        self.assertIsNone(lounges.parse_airside_groups('{"lounges": []}'))
+
+    def test_malformed_parts_are_dropped_and_the_rest_kept(self):
+        self.assertEqual(self.groups(["A", ["B", 5, None, "B/1", "C"], [], {"x": 1}, ["D", "d", "Terminal D"]]), [["B", "C"], ["D"]])
+
+    def test_a_terminal_is_in_one_group_only_and_sizes_are_capped(self):
+        self.assertEqual(self.groups([["A", "B"], ["B", "C"]]), [["A", "B"], ["C"]])
+        got = self.groups([[f"T{i}" for i in range(40)] for _ in range(20)] + [[f"G{i}"] for i in range(20)])
+        assert got
+        self.assertLessEqual(len(got), lounges.MAX_GROUPS)
+        self.assertTrue(all(len(g) <= lounges.MAX_GROUP_TERMINALS for g in got))
+
+    def test_parse_of_the_lounges_is_not_changed_by_them(self):
+        self.assertEqual(lounges.parse(json.dumps({"lounges": [lounge()], "airside_groups": [["A"]]})), [lounge()])
+
+
+class FlagTests(unittest.TestCase):
+    DFW = [["A", "B", "C", "D", "E"]]
+    MSP = [["1"], ["2"]]
+
+    def flags(self, terminal, there, side="airside", groups=None):
+        one = lounge(terminal=there, side=side)
+        return (lounges._different_terminal(one, terminal), lounges.needs_security_again(one, terminal, groups))
+
+    def test_the_same_terminal_has_neither_mark(self):
+        self.assertEqual(self.flags("B", "Terminal B", groups=self.DFW), (False, False))
+        self.assertEqual(self.flags("3", "T3"), (False, False))
+
+    def test_a_different_terminal_is_marked_and_needs_security_again_only_when_not_connected_past_security(self):
+        self.assertEqual(self.flags("B", "D", groups=self.DFW), (True, False))
+        self.assertEqual(self.flags("1", "2", groups=self.MSP), (True, True))
+        self.assertEqual(self.flags("1", "2", groups=[["1", "2"]]), (True, False))
+
+    def test_unknown_connectivity_never_claims_security_again_for_an_airside_lounge(self):
+        self.assertEqual(self.flags("1", "2", groups=None), (True, False))
+        self.assertEqual(self.flags("1", "2", groups=[]), (True, False))
+        self.assertEqual(self.flags("1", "3", groups=self.MSP), (True, False))
+        self.assertEqual(self.flags("9", "2", groups=self.MSP), (True, False))
+
+    def test_a_landside_lounge_needs_security_again_wherever_it_is(self):
+        self.assertEqual(self.flags("B", "B", side="landside", groups=self.DFW), (False, True))
+        self.assertEqual(self.flags("B", "E", side="landside", groups=self.DFW), (True, True))
+        self.assertEqual(self.flags(None, "E", side="landside"), (False, True))
+
+    def test_an_unknown_terminal_on_either_side_has_no_terminal_mark(self):
+        self.assertEqual(self.flags(None, "2", groups=self.MSP), (False, False))
+        self.assertEqual(self.flags("1", None, groups=self.MSP), (False, False))
+        self.assertEqual(self.flags(None, None), (False, False))
+
+
 class RankingTests(unittest.TestCase):
     def test_terminals_compare_without_their_decoration(self):
         for a, b in (("Terminal 3", "3"), ("T3", "3"), ("terminal b", "B"), (" 3 ", "3")):
@@ -194,6 +259,13 @@ class RankingTests(unittest.TestCase):
                   lounge("Unknown terminal", terminal=None, gates=("A12",))]
         self.assertEqual(self.ranked(listed, ["Admirals Club"]),
                          ["Near", "Far", "Unknown gates", "Unknown terminal", "Other terminal", "Closed to us"])
+
+    def test_lounges_that_need_security_again_come_after_those_that_do_not_and_other_terminals_after_the_same_one(self):
+        listed = [lounge("Landside", side="landside", gates=("A12",)), lounge("Cut off", terminal="5", gates=("A12",)),
+                  lounge("Linked", terminal="4", gates=("A12",)), lounge("Home", gates=("A40",))]
+        groups = [["3", "4"], ["5"]]
+        got = [e["name"] for e in sorted(listed, key=lambda e: lounges.order_key(e, lounges.access_via(e, ["Admirals Club"]), "3", "A12", groups))]
+        self.assertEqual(got, ["Home", "Linked", "Landside", "Cut off"])
 
     def test_with_no_gate_known_the_order_is_by_terminal_side_and_name(self):
         listed = [lounge("Zed"), lounge("Alpha"), lounge("Landside", side="landside")]
@@ -370,6 +442,36 @@ class SentToSearxngTests(Household):
         have = lounges.stored(self.c, "ORD")
         assert have
         self.assertFalse(have.failed)
+
+    def test_the_airside_groups_the_model_answers_are_validated_and_stored_with_the_airport(self):
+        answer = json.loads(reply({"name": "Club"}))
+        answer["airside_groups"] = [["A", "B"], ["A/1", "C", 7]]
+        net = Network(model={"message": {"content": json.dumps(answer)}})
+        self.assertTrue(self.refresh(net=net))
+        have = lounges.stored(self.c, "ORD")
+        assert have
+        self.assertEqual(have.airside_groups, [["A", "B"], ["C"]])
+        self.assertIn("airside_groups", net.to("http://ollama.home.example")[0][3]["messages"][0]["content"])
+
+    def test_an_answer_without_groups_stores_none_and_a_failed_read_keeps_the_earlier_groups(self):
+        self.assertTrue(self.refresh())
+        have = lounges.stored(self.c, "ORD")
+        assert have
+        self.assertIsNone(have.airside_groups)
+        lounges._save(self.c, "ORD", NOW, [], [], [["1"], ["2"]])
+        self.assertFalse(self.refresh(net=Network(search=http_error(500))))
+        have = lounges.stored(self.c, "ORD")
+        assert have
+        self.assertEqual(have.airside_groups, [["1"], ["2"]])
+
+    def test_stored_groups_that_are_not_valid_are_not_trusted(self):
+        for bad in ("not json", json.dumps("A"), json.dumps([["A/B"]]), json.dumps([])):
+            with self.subTest(bad=bad):
+                lounges._save(self.c, "ORD", NOW, [], [], None)
+                self.c.orm.get(AirportLounges, "ORD").airside_groups = bad
+                have = lounges.stored(self.c, "ORD")
+                assert have
+                self.assertIsNone(have.airside_groups)
 
     def test_a_failed_general_search_is_covered_by_the_network_searches(self):
         class NoGeneral(Network):
@@ -860,13 +962,38 @@ class SegmentViewTests(Household):
         assert got
         airport = got["airports"][0]
         self.assertEqual((got["enabled"], got["gate"], got["terminal"], airport["iata"], airport["role"]), (True, "A12", "3", "ORD", "departure"))
-        self.assertEqual([e["name"] for e in airport["lounges"]], ["Near Club", "Far Club", "Landside", "Other terminal", "Closed"])
+        self.assertEqual([e["name"] for e in airport["lounges"]], ["Near Club", "Far Club", "Other terminal", "Landside", "Closed"])
         self.assertEqual([(e["name"], e["accessible"], e["via"]) for e in airport["lounges"][:2]],
                          [("Near Club", True, ["Admirals Club"]), ("Far Club", True, ["Admirals Club"])])
         assert got["nearest"]
         self.assertEqual(got["nearest"]["name"], "Near Club")
         self.assertEqual((airport["fetched_at"], airport["sources"], airport["failed"], airport["refreshing"]),
                          (datetime.fromtimestamp(NOW, UTC).isoformat(timespec="seconds"), ["https://example.com/x"], False, False))
+
+    def test_each_lounge_says_whether_it_is_in_another_terminal_and_needs_security_again(self):
+        with db.session(self.path) as conn:
+            conn.orm.get(AirportLounges, "ORD").airside_groups = json.dumps([["3"], ["5"]])
+        got = self.view()
+        assert got
+        marks = {e["name"]: (e["other_terminal"], e["security_again"]) for e in got["airports"][0]["lounges"]}
+        self.assertEqual(marks, {"Near Club": (False, False), "Far Club": (False, False), "Closed": (False, False),
+                                 "Landside": (False, True), "Other terminal": (True, True)})
+        self.assertEqual([e["name"] for e in got["airports"][0]["lounges"]], ["Near Club", "Far Club", "Landside", "Other terminal", "Closed"])
+
+    def test_without_stored_connections_another_terminal_is_marked_but_does_not_claim_security_again(self):
+        got = self.view()
+        assert got
+        other = next(e for e in got["airports"][0]["lounges"] if e["name"] == "Other terminal")
+        self.assertEqual((other["other_terminal"], other["security_again"]), (True, False))
+
+    def test_a_lounge_that_needs_security_again_is_never_the_nearest(self):
+        with db.session(self.path) as conn:
+            row = conn.orm.get(AirportLounges, "ORD")
+            row.airside_groups = json.dumps([["3"], ["5"]])
+            row.lounges = json.dumps([lounge("Other terminal", terminal="5", gates=("A12",))])
+        got = self.view()
+        assert got
+        self.assertIsNone(got["nearest"])
 
     def test_the_connection_airport_is_listed_after_it_without_a_nearest_lounge(self):
         got = self.view()

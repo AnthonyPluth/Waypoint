@@ -408,6 +408,8 @@ class Lounge(TypedDict):
     hours: str | None
     accessible: bool
     via: list[str]
+    other_terminal: bool
+    security_again: bool
 
 
 class AirportLounges(TypedDict):
