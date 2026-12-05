@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -52,9 +52,42 @@ describe("a flight’s lounges", () => {
     expect(items[1]).toHaveTextContent("Not on your networks: Priority Pass");
     expect(items[1]).not.toHaveTextContent("Nearest");
     const section = screen.getByTestId("lounges");
-    expect(section).toHaveTextContent(/As of Nov 18, 2026\. From example\.com\./);
-    expect(screen.getByRole("link", { name: "example.com" })).toHaveAttribute("href", "https://www.example.com/lounges/jfk");
-    expect(screen.getByRole("link", { name: "example.com" })).toHaveAttribute("rel", "noopener noreferrer");
+    expect(section).not.toHaveTextContent(/As of|Read by AI|example\.com/);
+    expect(within(section).queryByRole("link", { name: "example.com" })).toBeNull();
+  });
+
+  it("keeps the lounges the household can't use in a collapsed section below the usable ones, counted", async () => {
+    serve(reply({ airports: [airport({ lounges: [lounge(), lounge({ name: "Terrace Lounge", accessible: false, via: [], networks: ["Priority Pass"] }),
+      lounge({ name: "Summit Lounge", accessible: false, via: [], networks: ["Delta Sky Club"] })] })] }));
+    render(Lounges, { segment: seg });
+    const others = await screen.findByTestId("other-lounges");
+    expect(others.tagName).toBe("DETAILS");
+    expect(others).not.toHaveAttribute("open");
+    expect(within(others).getByText("2 other lounges")).toBeInTheDocument();
+    expect(within(others).getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("Terrace Lounge"), expect.stringContaining("Summit Lounge")]);
+    const [usable] = screen.getAllByRole("list");
+    expect(within(usable).getAllByRole("listitem")).toHaveLength(1);
+    expect(usable).toHaveTextContent("Admirals Club");
+    expect(usable.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says '1 other lounge' for one, and lists them all openly when none is usable", async () => {
+    serve(reply({ airports: [airport({ lounges: [lounge(), lounge({ name: "Terrace Lounge", accessible: false, via: [], networks: ["Priority Pass"] })] })] }));
+    const first = render(Lounges, { segment: seg });
+    expect(await screen.findByText("1 other lounge")).toBeInTheDocument();
+    first.unmount();
+    serve(reply({ airports: [airport({ lounges: [lounge({ accessible: false, via: [], networks: ["Priority Pass"] })] })] }));
+    render(Lounges, { segment: seg });
+    expect(await screen.findByText("Admirals Club")).toBeInTheDocument();
+    expect(screen.queryByTestId("other-lounges")).toBeNull();
+  });
+
+  it("marks the nearest lounge to the gate wherever it sits", async () => {
+    const near = lounge({ name: "Terrace Lounge", accessible: false, via: [], networks: ["Priority Pass"] });
+    serve(reply({ nearest: near, airports: [airport({ lounges: [lounge(), near] })] }));
+    render(Lounges, { segment: seg });
+    const others = await screen.findByTestId("other-lounges");
+    expect(within(others).getByText("Nearest to gate 7 (approximate)")).toBeInTheDocument();
   });
 
   it("shows text as text, never as markup", async () => {

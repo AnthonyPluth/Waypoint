@@ -34,7 +34,7 @@ const serve = (trips: unknown[], guests: unknown[] = [], mail: unknown = { confi
   vi.mocked(api).mockImplementation(async (path) => (path === "/api/people/claim-suggestions" ? { guests } : path === "/api/mailboxes" ? mail : path === "/api/state" ? { review_count: 0 } : path === "/api/mailboxes/connect" ? { url: "#upcoming" } : { trips }));
 const at = (iso: string) => vi.setSystemTime(new Date(iso));
 const openBooking = async (card: HTMLElement) => {
-  await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(card).getByRole("button", { name: "Confirmation, travellers and price" }));
+  await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(card).getByRole("button", { name: "Details" }));
   return await screen.findByRole("dialog");
 };
 
@@ -244,7 +244,7 @@ describe("Upcoming", () => {
     serve([london]);
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: "JFK → LHR" })).closest("section")!;
-    expect(within(card).getByRole("button", { name: "Confirmation, travellers and price" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Details" })).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toHaveTextContent("KQ7M2X");
     expect(within(card).getByText("JFK")).toBeInTheDocument();
     expect(within(card).getByText("LHR")).toBeInTheDocument();
@@ -1241,7 +1241,7 @@ describe("Upcoming flights: the Home card, Flights today and the booking sheet",
     render(Upcoming);
     const mini = await card();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const row = within(mini).getByRole("button", { name: "Confirmation, travellers and price" });
+    const row = within(mini).getByRole("button", { name: "Details" });
     await openBooking(mini);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -20,14 +20,6 @@ export function detailsText(lounge: Lounge): string {
   return [terminal, side, lounge.gates.length ? `Gates ${gatesText(lounge.gates)}` : "", lounge.hours].filter(Boolean).join(" · ");
 }
 
-export function asOf(iso: string): string {
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date(iso));
-}
-
-export function hostOf(url: string): string {
-  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
-}
-
 const FAILURES: Record<NonNullable<AirportLounges["failure"]>, string> = {
   unreachable: "Waypoint couldn’t reach your SearXNG.",
   searxng_json: "Your SearXNG refused the search. Enable json under search.formats in its settings.yml.",

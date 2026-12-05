@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { errMsg } from "$lib/act";
-  import type { Segment, SegmentLounges } from "$lib/api-types";
+  import type { Lounge, Segment, SegmentLounges } from "$lib/api-types";
   import { apiCall } from "$lib/contract";
   import QrCode from "@lucide/svelte/icons/qr-code";
   import Ticket from "@lucide/svelte/icons/ticket";
-  import { accessText, asOf, detailsText, failureText, hostOf, PRIORITY_PASS_CARD_URL } from "$lib/lounges";
+  import { accessText, detailsText, failureText, PRIORITY_PASS_CARD_URL } from "$lib/lounges";
   import { isMobile } from "$lib/platform";
   import { endAt } from "$lib/trips";
 
@@ -76,19 +76,32 @@
           {/if}
         </div>
       {/if}
-      {#if airport.lounges.length}
+      {#snippet rows(list: Lounge[])}
         <ul class="divide-y divide-border rounded-xl border border-border bg-surface-1">
-          {#each airport.lounges as lounge, i (i)}
-            {@const nearest = found.nearest !== null && airport.role === "departure" && lounge.name === found.nearest.name && lounge.terminal === found.nearest.terminal}
+          {#each list as lounge, i (i)}
+            {@const nearest = found?.nearest != null && airport.role === "departure" && lounge.name === found.nearest.name && lounge.terminal === found.nearest.terminal}
             <li class={`flex flex-col gap-0.5 px-3 py-2.5 ${lounge.accessible ? "" : "text-muted-foreground"}`}>
               <p class="flex flex-wrap items-baseline justify-between gap-x-3"><span class={lounge.accessible ? "font-medium" : ""}>{lounge.name}</span>
-                {#if nearest}<span class="text-caption text-muted-foreground" data-nearest>Nearest to gate {found.gate} (approximate)</span>{/if}</p>
+                {#if nearest}<span class="text-caption text-muted-foreground" data-nearest>Nearest to gate {found?.gate} (approximate)</span>{/if}</p>
               <p class="text-caption text-muted-foreground">{detailsText(lounge)}</p>
               {#if lounge.location}<p class="text-caption text-muted-foreground">{lounge.location}</p>{/if}
               <p class={`text-caption ${lounge.accessible ? "text-foreground" : "text-muted-foreground"}`}>{accessText(lounge)}</p>
             </li>
           {/each}
         </ul>
+      {/snippet}
+      {#if airport.lounges.length}
+        {@const usable = airport.lounges.filter((l) => l.accessible)}
+        {@const others = airport.lounges.filter((l) => !l.accessible)}
+        {#if usable.length}{@render rows(usable)}{/if}
+        {#if others.length && usable.length}
+          <details class="text-sm" data-testid="other-lounges">
+            <summary class="cursor-pointer py-1 text-muted-foreground">{others.length} other {others.length === 1 ? "lounge" : "lounges"}</summary>
+            <div class="mt-1">{@render rows(others)}</div>
+          </details>
+        {:else if others.length}
+          {@render rows(others)}
+        {/if}
       {:else if waiting}
         <p class="text-sm text-muted-foreground" role="status">Reading the lounges at {airport.iata}…</p>
       {:else if airport.fetched_at}
@@ -96,10 +109,9 @@
       {:else}
         <p class="text-sm text-muted-foreground">Lounges at {airport.iata} haven’t been read yet.</p>
       {/if}
-      <p class="text-caption text-muted-foreground">
-        {#if airport.fetched_at}As of {asOf(airport.fetched_at)}{#if airport.sources.length}. From{" "}{#each airport.sources.slice(0, 3) as url, k (url)}{k ? ", " : ""}<a class="underline underline-offset-2" href={url} target="_blank" rel="noopener noreferrer">{hostOf(url)}</a>{/each}{/if}. Read by AI from the web: check hours before you rely on them.{/if}
-        {#if airport.failed}<span role="status"> The last try to read them failed.{#if airport.failure}{" "}{failureText(airport.failure)}{/if}</span>{/if}
-      </p>
+      {#if airport.failed}
+        <p class="text-caption text-muted-foreground" role="status">The last try to read them failed.{#if airport.failure}{" "}{failureText(airport.failure)}{/if}</p>
+      {/if}
     </section>
   {/each}
 {:else if shown && problem && wasEnabled}

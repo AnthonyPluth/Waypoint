@@ -92,7 +92,7 @@ describe("Trip", () => {
     render(TripPage);
     const cards = within(await screen.findByTestId("trip-bookings")).getAllByRole("listitem").filter(isCard);
     await within(cards[0]).findByText("Delayed");
-    const row = within(cards[0]).getByRole("button", { name: "Confirmation, travellers and price" });
+    const row = within(cards[0]).getByRole("button", { name: "Details" });
     expect(row).toHaveAttribute("aria-expanded", "false");
     await userEvent.setup().click(row);
     expect(row).toHaveAttribute("aria-expanded", "true");
@@ -110,7 +110,7 @@ describe("Trip", () => {
     render(TripPage);
     const cards = within(await screen.findByTestId("trip-bookings")).getAllByRole("listitem").filter(isCard);
     await within(cards[0]).findByText("Delayed");
-    await userEvent.setup().click(within(cards[0]).getByRole("button", { name: "Confirmation, travellers and price" }));
+    await userEvent.setup().click(within(cards[0]).getByRole("button", { name: "Details" }));
     const detail = within(cards[0]).getByTestId("booking-detail");
     expect(within(detail).getByText("Departs")).toBeInTheDocument();
     expect(within(detail).getByText("Arrives")).toBeInTheDocument();
