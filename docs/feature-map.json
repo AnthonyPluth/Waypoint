@@ -1157,7 +1157,9 @@
       "method": "POST",
       "path": "/api/lounges/refresh",
       "handler": "waypoint/server/api/lounges.py:api_lounges_refresh",
-      "web": [],
+      "web": [
+        "frontend/src/lib/components/settings/LoungesSection.svelte"
+      ],
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_lounges.py"
