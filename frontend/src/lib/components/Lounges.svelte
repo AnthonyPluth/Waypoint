@@ -65,7 +65,7 @@
           {#if boardingHref}
             <a href={boardingHref} target="_blank" rel="noopener noreferrer" class="flex min-h-11 items-center gap-2.5 rounded-xl bg-action px-3 py-2 text-action-foreground transition-colors hover:bg-action/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
               <Ticket class="size-5 shrink-0" aria-hidden="true" />
-              <span class="flex min-w-0 flex-col"><span class="text-sm font-semibold">Boarding pass</span><span class="text-caption opacity-80">{boardingCaption}</span></span>
+              <span class="flex min-w-0 flex-col"><span class="text-sm font-semibold">Boarding pass</span><span class="text-caption">{boardingCaption}</span></span>
             </a>
           {/if}
           {#if hasPriorityPass(airport.lounges)}

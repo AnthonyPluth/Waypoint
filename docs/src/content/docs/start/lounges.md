@@ -7,6 +7,8 @@ sidebar:
 
 A flight’s page lists the lounges at the airport it leaves from, and at a connection airport when the next flight leaves the same airport within a day: the lounges your household can get into first, each with its terminal, whether it is before or after security, where it is, its nearest gates, the networks that let you in and its hours. On Upcoming, once a flight’s gate is known, the nearest lounge you can get into shows under the flight with a link to the full list. Every list says when it was read (“as of” a date) and which web pages it came from.
 
+Above the departure airport’s list (not a connection airport’s) there are up to two buttons, side by side. **Boarding pass** opens the flight in the airline’s app on a phone, or the airline’s booking page on a computer, using the same link as the flight’s pass; it is hidden when the flight has no airline link. **Priority Pass card** (“Membership QR”) opens your account page on prioritypass.com, where your membership card is; it shows only when a lounge in the list is one you can get into with Priority Pass. Waypoint only links there: nothing about you or the trip goes to Priority Pass. With neither button to show, there is no row.
+
 There is no list of lounges inside Waypoint: lounges change too often for a list that ships with the app. Waypoint reads them from the web when a trip needs them, keeps the result for that airport in its database, and shows the date.
 
 ## Turn it on
