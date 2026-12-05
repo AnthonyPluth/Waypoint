@@ -90,7 +90,7 @@ beforeEach(() => {
   viewport.phone = false;
   app.sessionExpired = false;
   refreshed = null;
-  lounges = { enabled: false, terminal: null, gate: null, airports: [], nearest: null };
+  lounges = { enabled: false, terminal: null, gate: null, airports: [], nearest: null, priority_pass: false };
   serve();
 });
 
