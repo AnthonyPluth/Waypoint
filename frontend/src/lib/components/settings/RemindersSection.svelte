@@ -121,7 +121,7 @@
             {:else}Subscribe your calendar app to your trips.{/if}
           </p>
         </div>
-        <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div class="row-actions">
           {#if list.feed}<Badge variant="outline">On</Badge>
             <Button variant="outline" disabled={busy} onclick={() => (replacing = true)}>New address</Button>
             <Button variant="outline" disabled={busy} onclick={() => (turningOff = true)}>Turn off</Button>

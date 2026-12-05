@@ -14,6 +14,36 @@ export function tapProblems(boxes, viewport) {
   return boxes.filter((b) => b.width < MIN_TAP || b.height < MIN_TAP).map((b) => `tap-target: ${b.target} is ${Math.round(b.width)}×${Math.round(b.height)} px, under ${MIN_TAP}`);
 }
 
+export const OVERFLOW_SLACK = 1;
+export const CARD_SELECTOR = ".rows, [class*='shadow-card'], [class*='rounded-'][class*='border']";
+
+export function overflowProblems(found) {
+  return found.map((f) => (f.card ? `overflow: ${f.target} ends ${Math.round(f.right - f.edge)} px past the right edge of its card (${f.card})` : `overflow: ${f.target} ends ${Math.round(f.right - f.edge)} px past the right edge of the page`));
+}
+
+export async function overflowing(page) {
+  return page.evaluate(({ card, slack }) => {
+    const name = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${[...el.classList].slice(0, 2).map((c) => `.${c}`).join("")} "${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 24)}"`;
+    const clips = (el) => { const x = getComputedStyle(el).overflowX; return x === "auto" || x === "scroll" || x === "hidden" || x === "clip"; };
+    const out = [];
+    const root = document.documentElement;
+    if (root.scrollWidth > root.clientWidth + slack) out.push({ target: "html", right: root.scrollWidth, edge: root.clientWidth, card: null });
+    for (const el of document.querySelectorAll("body *")) {
+      const s = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || s.visibility === "hidden" || s.display === "none" || s.position === "fixed" || s.position === "absolute" || el.closest("svg, .sr-only, [aria-hidden=true]")) continue;
+      const box = el.parentElement?.closest(card);
+      if (!box) continue;
+      let clipped = false;
+      for (let p = el.parentElement; p && p !== box.parentElement; p = p.parentElement) if (clips(p)) { clipped = true; break; }
+      if (clipped) continue;
+      const edge = box.getBoundingClientRect().right;
+      if (r.right > edge + slack) out.push({ target: name(el), right: r.right, edge, card: name(box) });
+    }
+    return out;
+  }, { card: CARD_SELECTOR, slack: OVERFLOW_SLACK });
+}
+
 export function focusProblems(stops) {
   return stops.filter((s) => !s.ringed).map((s) => `focus: ${s.target} shows no focus ring`);
 }
@@ -59,7 +89,7 @@ export async function focusStops(page) {
 }
 
 export async function auditPage(page, viewport) {
-  const found = [...(await runAxe(page)), ...tapProblems(await tapBoxes(page), viewport), ...focusProblems(await focusStops(page))];
+  const found = [...(await runAxe(page)), ...tapProblems(await tapBoxes(page), viewport), ...overflowProblems(await overflowing(page)), ...focusProblems(await focusStops(page))];
   return [...new Set(found)];
 }
 
