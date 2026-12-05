@@ -64,7 +64,7 @@ VERIFY = '''export const OPENED_PAGES = { trip: { from: "trips", open: "a[href^=
 
 
 class Followed(unittest.TestCase):
-    def test_opened_pages_are_read_with_their_tap_step(self):
+    def test_opened_pages_are_read_with_their_follow_step(self):
         opened = ufm.opened_pages(VERIFY)
         self.assertEqual(sorted(opened), ["flight", "trip"])
         self.assertEqual(opened["flight"]["from"], "trips")
@@ -86,7 +86,7 @@ class Followed(unittest.TestCase):
         self.assertNotIn("tools/control goto flight", text)
         self.assertIn('make verify PAGES="flight"', text)
 
-    def test_a_tap_step_without_a_url_here_is_a_problem(self):
+    def test_a_follow_step_without_a_url_here_is_a_problem(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "frontend/verify/flows").mkdir(parents=True)
