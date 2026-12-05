@@ -77,7 +77,7 @@
       {#if outlinesFailed}<p class="text-sm text-muted-foreground" role="status">The country outlines couldn’t load, so the map shows only your airports and routes.</p>{/if}
       {/if}
     {:else if current.id === "save"}
-      <div class="grid gap-5 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] md:items-start">
+      <div class="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] md:items-start">
         <div class="space-y-2">
           {#if countries === null}
             <div class="mx-auto aspect-[4/5] w-full max-w-sm animate-pulse rounded-2xl bg-muted motion-reduce:animate-none" aria-busy="true" aria-label="Making the image"></div>
