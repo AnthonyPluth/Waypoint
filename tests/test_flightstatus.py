@@ -21,7 +21,7 @@ from waypoint.providers import flightstatus as service
 from waypoint.server import jobs
 from waypoint.storage import db
 from waypoint.storage import settings_keys as sk
-from waypoint.storage.models import FlightCheck, FlightStatus, Segment
+from waypoint.storage.models import FlightAlert, FlightCheck, FlightStatus, Segment
 
 FIXTURES = Path(__file__).parent / "fixtures" / "aerodatabox"
 KEY = "test-rapidapi-key-8f3a91c2"
@@ -34,6 +34,7 @@ HOTEL = {"kind": "hotel", "origin": "Harbour Hotel", "start_local": "2026-11-21T
 DEPARTS = datetime(2026, 11, 21, 0, 0, tzinfo=UTC)
 ARRIVES = datetime(2026, 11, 21, 7, 10, tzinfo=UTC)
 EARLY = DEPARTS - timedelta(hours=30)
+EIGHT_DAYS_OUT = DEPARTS - timedelta(days=8)
 
 
 def fixture(name: str):
@@ -69,7 +70,7 @@ def late_by(body, hours: int):
 def fly(answer) -> list[datetime]:
     calls: list[datetime] = []
     seen: service.Status | None = None
-    now = EARLY
+    now = EIGHT_DAYS_OUT
     while now < ARRIVES + timedelta(hours=40):
         state = seen.state if seen else None
         if flightstatus.due(FLIGHT, now, calls[-1] if calls else None, state, seen=seen):
@@ -264,14 +265,29 @@ class ScheduleTests(unittest.TestCase):
     def test_the_five_checks(self):
         names = [n for _, n in flightstatus.checkpoints(FLIGHT)]
         times = [t for t, _ in flightstatus.checkpoints(FLIGHT)]
-        self.assertEqual(names, ["24h", "3h", "1h", "20m", "arrival"])
-        self.assertEqual(times, [DEPARTS - timedelta(hours=24), DEPARTS - timedelta(hours=3), DEPARTS - timedelta(hours=1),
+        self.assertEqual(names, ["7d", "24h", "3h", "1h", "20m", "arrival"])
+        self.assertEqual(times, [DEPARTS - timedelta(days=7), DEPARTS - timedelta(hours=24), DEPARTS - timedelta(hours=3), DEPARTS - timedelta(hours=1),
                                  DEPARTS - timedelta(minutes=20), ARRIVES])
 
     def test_nothing_is_fetched_more_than_24_hours_out(self):
-        self.assertFalse(flightstatus.due(FLIGHT, DEPARTS - timedelta(hours=24, minutes=1), None, None))
+        at = {n: t for t, n in flightstatus.checkpoints(FLIGHT)}
+        self.assertFalse(flightstatus.due(FLIGHT, at["7d"] - timedelta(minutes=1), None, None))
         self.assertFalse(flightstatus.due(FLIGHT, DEPARTS - timedelta(days=30), None, None))
-        self.assertTrue(flightstatus.due(FLIGHT, DEPARTS - timedelta(hours=24), None, None))
+        self.assertTrue(flightstatus.due(FLIGHT, at["7d"], None, None))
+        self.assertFalse(flightstatus.due(FLIGHT, at["24h"] - timedelta(minutes=1), at["7d"], "scheduled"))
+        self.assertTrue(flightstatus.due(FLIGHT, at["24h"], at["7d"], "scheduled"))
+
+    def test_the_week_out_check_is_made_once_and_never_overdue_polled(self):
+        week = DEPARTS - flightstatus.WEEK_AHEAD
+        seen = ON_TIME
+        self.assertTrue(flightstatus.due(FLIGHT, week, None, None))
+        self.assertTrue(flightstatus.due(FLIGHT, week + timedelta(days=2), None, None))
+        for hours in (0, 1, 24, 100, 140):
+            now = week + timedelta(hours=hours)
+            self.assertFalse(flightstatus.due(FLIGHT, now, week, "scheduled", seen=seen), hours)
+        self.assertFalse(flightstatus.due(FLIGHT, week, None, None, reduced=True))
+        self.assertFalse(flightstatus.due(FLIGHT, week + timedelta(days=3), None, None, reduced=True))
+        self.assertTrue(flightstatus.due(FLIGHT, DEPARTS - timedelta(hours=1), None, None, reduced=True))
 
     def test_each_check_is_made_once(self):
         at = {n: t for t, n in flightstatus.checkpoints(FLIGHT)}
@@ -286,27 +302,27 @@ class ScheduleTests(unittest.TestCase):
 
     def test_an_on_time_flight_costs_six_calls_however_often_the_scheduler_asks(self):
         calls = fly(lambda now: ON_TIME if now < DEPARTS else DEPARTED if now < ARRIVES else LANDED)
-        self.assertEqual(calls, [*[t for t, _ in flightstatus.checkpoints(FLIGHT)][:4], DEPARTS, ARRIVES])
+        self.assertEqual(calls, [*[t for t, _ in flightstatus.checkpoints(FLIGHT)][:5], DEPARTS, ARRIVES])
 
     def test_a_flight_past_its_booked_departure_and_not_departed_is_rechecked_every_15_minutes_until_it_leaves(self):
         leaves = DEPARTS + timedelta(minutes=70)
         calls = fly(lambda now: ON_TIME if now < leaves else DEPARTED if now < ARRIVES else LANDED)
-        self.assertEqual(calls[4:], [*(DEPARTS + timedelta(minutes=m) for m in (0, 15, 30, 45, 60, 75)), ARRIVES])
+        self.assertEqual(calls[5:], [*(DEPARTS + timedelta(minutes=m) for m in (0, 15, 30, 45, 60, 75)), ARRIVES])
 
     def test_after_two_hours_late_the_rechecks_slow_to_hourly_and_stop_six_hours_after_the_arrival(self):
         calls = fly(lambda now: ON_TIME)
-        late = [t - DEPARTS for t in calls[4:]]
+        late = [t - DEPARTS for t in calls[5:]]
         self.assertEqual(late[:8], [timedelta(minutes=m) for m in range(0, 106, 15)])
         self.assertEqual(late[8:10], [timedelta(hours=2, minutes=45), timedelta(hours=3, minutes=45)])
         self.assertLessEqual(calls[-1], ARRIVES + flightstatus.LATE)
-        self.assertEqual(len(calls), 29)
+        self.assertEqual(len(calls), 30)
 
     def test_a_delay_announced_after_the_last_checkpoint_is_picked_up_and_rechecked_as_the_new_time_nears(self):
         told = DEPARTS - timedelta(minutes=10)
         late = delayed(hours=3)
         calls = fly(lambda now: ON_TIME if now < told else late if now < DEPARTS + timedelta(hours=3)
                     else replace(DEPARTED, dep_actual="2026-11-20T22:02", arr_estimated="2026-11-21T10:10") if now < ARRIVES + timedelta(hours=3) else LANDED)
-        self.assertEqual(calls[4:], [DEPARTS, DEPARTS + timedelta(hours=2), DEPARTS + timedelta(hours=2, minutes=40),
+        self.assertEqual(calls[5:], [DEPARTS, DEPARTS + timedelta(hours=2), DEPARTS + timedelta(hours=2, minutes=40),
                                      DEPARTS + timedelta(hours=3), ARRIVES + timedelta(hours=3)])
 
     def test_a_known_delay_moves_the_checks_to_the_new_time(self):
@@ -314,7 +330,7 @@ class ScheduleTests(unittest.TestCase):
         names = {n: t for t, n in flightstatus.checkpoints(FLIGHT, late)}
         self.assertEqual((names["1h late"], names["20m late"], names["arrival"]),
                          (DEPARTS + timedelta(hours=1), DEPARTS + timedelta(hours=1, minutes=40), ARRIVES + timedelta(hours=2)))
-        self.assertEqual([n for _, n in flightstatus.checkpoints(FLIGHT, delayed(minutes=10))], ["24h", "3h", "1h", "20m", "arrival"])
+        self.assertEqual([n for _, n in flightstatus.checkpoints(FLIGHT, delayed(minutes=10))], ["7d", "24h", "3h", "1h", "20m", "arrival"])
         self.assertEqual(flightstatus.expected(FLIGHT, delayed(hours=40)),
                          (DEPARTS + flightstatus.MOST_LATE, ARRIVES + flightstatus.MOST_LATE))
         self.assertEqual(flightstatus.expected(FLIGHT, replace(late, dep_zone="Not/AZone")), (DEPARTS, ARRIVES + timedelta(hours=2)))
@@ -323,7 +339,7 @@ class ScheduleTests(unittest.TestCase):
     def test_a_flight_not_landed_by_its_arrival_is_rechecked_until_it_lands(self):
         lands = ARRIVES + timedelta(minutes=40)
         calls = fly(lambda now: ON_TIME if now < DEPARTS else DEPARTED if now < lands else LANDED)
-        self.assertEqual(calls[5:], [ARRIVES, ARRIVES + timedelta(minutes=15), ARRIVES + timedelta(minutes=30),
+        self.assertEqual(calls[6:], [ARRIVES, ARRIVES + timedelta(minutes=15), ARRIVES + timedelta(minutes=30),
                                      ARRIVES + timedelta(minutes=45)])
 
     def test_with_nothing_held_only_the_checkpoints_are_made(self):
@@ -427,7 +443,7 @@ class CheckTests(Household):
     def test_one_call_answers_for_every_traveller_and_segment_on_a_flight(self):
         self.book(self.jane, OUT, travelers=[self.jane.person_id, self.sam.person_id, self.mia])
         self.book(self.sam, {**OUT, "confirmation": "ZZ9PLU"})
-        self.book(self.jane, BACK)
+        self.book(self.jane, {**BACK, "start_local": "2026-12-04T11:30", "end_local": "2026-12-04T14:35"})
         self.assertEqual([f.number for f in flightstatus.watching(self.c, self.when("3h"))], ["EX101"])
         self.assertEqual(flightstatus.run_due(self.c, self.when("3h")), 1)
         self.assertEqual(len(self.fake.calls), 1)
@@ -481,7 +497,7 @@ class CheckTests(Household):
 
     def fly(self, answer, until: datetime = ARRIVES + timedelta(hours=8)) -> list[datetime]:
         calls: list[datetime] = []
-        now = EARLY
+        now = EIGHT_DAYS_OUT
         while now < until:
             self.fake.answer = (200, answer(now))
             if flightstatus.run_due(self.c, now):
@@ -492,15 +508,63 @@ class CheckTests(Household):
     def test_every_check_from_a_day_out_to_the_arrival_is_made_and_no_more(self):
         self.book(self.jane)
         calls = self.fly(lambda now: fixture("on_time") if now < DEPARTS else fixture("departed") if now < ARRIVES else fixture("landed"))
-        self.assertEqual(calls, [*[t for t, _ in flightstatus.checkpoints(FLIGHT)][:4], DEPARTS, ARRIVES])
-        self.assertEqual(self.used(ARRIVES), 6)
+        self.assertEqual(calls, [*[t for t, _ in flightstatus.checkpoints(FLIGHT)][:5], DEPARTS, ARRIVES])
+        self.assertEqual(self.used(ARRIVES), 7)
         self.assertEqual(self.stored(), [("EX101", "landed")])
+
+    def test_a_flight_a_week_out_is_watched_looked_up_once_and_shows_its_terminal(self):
+        seg = self.book(self.jane)
+        week = DEPARTS - flightstatus.WEEK_AHEAD
+        self.fake.answer = (200, fixture("on_time"))
+        self.assertEqual([f.number for f in flightstatus.watching(self.c, week)], ["EX101"])
+        self.assertEqual([f.number for f in flightstatus.watching(self.c, week - timedelta(days=4))], [])
+        self.assertEqual(flightstatus.run_due(self.c, week - timedelta(minutes=5)), 0)
+        self.assertEqual(flightstatus.run_due(self.c, week), 1)
+        for hours in (1, 6, 30, 100, 140):
+            self.assertEqual(flightstatus.run_due(self.c, week + timedelta(hours=hours)), 0, hours)
+        self.assertEqual(len(self.fake.calls), 1)
+        self.assertEqual(self.used(week), 1)
+        (shown,) = flightstatus.overview(self.c, self.jane, week + timedelta(hours=2))["statuses"]
+        self.assertEqual((shown["segment_id"], shown["dep_terminal"], shown["arr_terminal"]), (seg["id"], "7", "5"))
+        self.assertEqual(flightstatus.departure_place(self.c, self.c.orm.get(Segment, seg["id"]), week + timedelta(hours=2)), ("7", "B22"))
+        self.assertEqual(flightstatus.run_due(self.c, self.when("24h")), 1)
+        self.assertEqual(len(self.fake.calls), 2)
+
+    def test_a_flight_booked_inside_the_week_gets_one_early_lookup_then_the_normal_checks(self):
+        self.book(self.jane)
+        self.fake.answer = (200, fixture("on_time"))
+        now = DEPARTS - timedelta(days=3)
+        self.assertEqual(flightstatus.run_due(self.c, now), 1)
+        self.assertEqual(flightstatus.run_due(self.c, now + timedelta(hours=5)), 0)
+        self.assertEqual(flightstatus.run_due(self.c, self.when("24h")), 1)
+        self.assertEqual(len(self.fake.calls), 2)
+
+    def test_the_week_out_check_is_skipped_from_90_percent(self):
+        self.book(self.jane)
+        self.set_used(int(flightstatus.limit() * 0.9))
+        week = DEPARTS - flightstatus.WEEK_AHEAD
+        self.assertTrue(flightstatus.usage(self.c, week).reduced)
+        self.assertEqual(flightstatus.run_due(self.c, week), 0)
+        self.assertEqual(flightstatus.run_due(self.c, self.when("24h")), 0)
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual(flightstatus.run_due(self.c, self.when("1h")), 1)
+
+    def test_the_week_out_check_announces_nothing_but_the_later_ones_do(self):
+        self.book(self.jane)
+        week = DEPARTS - flightstatus.WEEK_AHEAD
+        self.fake.answer = (200, fixture("delayed_gate_change"))
+        with mock.patch.object(flightstatus, "_announce", return_value=0) as announce:
+            self.assertEqual(flightstatus.run_due(self.c, week, lambda: mock.Mock()), 1)
+            announce.assert_not_called()
+            self.assertEqual(flightstatus.run_due(self.c, self.when("3h"), lambda: mock.Mock()), 1)
+            self.assertEqual(announce.call_count, 1)
+            self.assertEqual(announce.call_args.args[2].state, "delayed")
 
     def test_a_flight_past_its_booked_departure_is_rechecked_until_it_departs(self):
         seg = self.book(self.jane)
         leaves = DEPARTS + timedelta(minutes=50)
         calls = self.fly(lambda now: fixture("on_time") if now < leaves else fixture("departed"), until=ARRIVES)
-        self.assertEqual(calls[4:], [DEPARTS + timedelta(minutes=m) for m in (0, 15, 30, 45, 60)])
+        self.assertEqual(calls[5:], [DEPARTS + timedelta(minutes=m) for m in (0, 15, 30, 45, 60)])
         shown = flightstatus.overview(self.c, self.jane, ARRIVES - timedelta(minutes=5))["statuses"]
         self.assertEqual([(s["segment_id"], s["state"]) for s in shown], [(seg["id"], "departed")])
 
@@ -509,7 +573,7 @@ class CheckTests(Household):
         late = late_by(fixture("on_time"), hours=3)
         told = DEPARTS - timedelta(minutes=10)
         calls = self.fly(lambda now: fixture("on_time") if now < told else late, until=DEPARTS + timedelta(hours=2, minutes=50))
-        self.assertEqual(calls[4:], [DEPARTS, DEPARTS + timedelta(hours=2), DEPARTS + timedelta(hours=2, minutes=40)])
+        self.assertEqual(calls[5:], [DEPARTS, DEPARTS + timedelta(hours=2), DEPARTS + timedelta(hours=2, minutes=40)])
         for now in (DEPARTS + timedelta(hours=2, minutes=45), DEPARTS + timedelta(hours=5)):
             (s,) = flightstatus.overview(self.c, self.jane, now)["statuses"]
             self.assertEqual((s["segment_id"], s["state"], s["delay_minutes"], s["dep_estimated"]),
@@ -518,7 +582,7 @@ class CheckTests(Household):
 
     def test_an_outage_after_a_good_answer_falls_back_to_the_scheduled_checks_and_keeps_the_answer(self):
         seg = self.book(self.jane)
-        now = EARLY
+        now = EIGHT_DAYS_OUT
         calls = []
         while now < ARRIVES + timedelta(hours=8):
             self.fake.answer = (500, {"message": "down"}) if now >= DEPARTS else (200, fixture("on_time"))
@@ -527,8 +591,8 @@ class CheckTests(Household):
             if len(self.fake.calls) > before:
                 calls.append(now)
             now += timedelta(minutes=5)
-        self.assertEqual(calls, [*[t for t, _ in flightstatus.checkpoints(FLIGHT)][:4], DEPARTS, ARRIVES])
-        self.assertEqual(self.used(ARRIVES), 6)
+        self.assertEqual(calls, [*[t for t, _ in flightstatus.checkpoints(FLIGHT)][:5], DEPARTS, ARRIVES])
+        self.assertEqual(self.used(ARRIVES), 7)
         shown = flightstatus.overview(self.c, self.jane, ARRIVES + timedelta(hours=1))["statuses"]
         self.assertEqual([(s["segment_id"], s["state"]) for s in shown], [(seg["id"], "scheduled")])
 
@@ -538,7 +602,7 @@ class CheckTests(Household):
             if now < DEPARTS:
                 return 200, fixture("on_time")
             return (500, {"message": "down"}) if now < ARRIVES else (200, fixture("departed"))
-        now = EARLY
+        now = EIGHT_DAYS_OUT
         calls = []
         while now < ARRIVES + timedelta(minutes=50):
             self.fake.answer = answer(now)
@@ -547,7 +611,7 @@ class CheckTests(Household):
             if len(self.fake.calls) > before:
                 calls.append(now)
             now += timedelta(minutes=5)
-        self.assertEqual(calls[4:], [DEPARTS, ARRIVES, ARRIVES + timedelta(minutes=15), ARRIVES + timedelta(minutes=30),
+        self.assertEqual(calls[5:], [DEPARTS, ARRIVES, ARRIVES + timedelta(minutes=15), ARRIVES + timedelta(minutes=30),
                                      ARRIVES + timedelta(minutes=45)])
 
     def test_a_failure_is_forgotten_with_the_flights_checks(self):
@@ -627,8 +691,64 @@ class CheckTests(Household):
         self.assertEqual([s["state"] for s in got], ["scheduled"])
         self.assertEqual(flightstatus.overview(self.c, self.jane, ARRIVES + flightstatus.LATE + timedelta(minutes=1))["statuses"], [])
         flightstatus.drop_held()
-        self.assertEqual(flightstatus.overview(self.c, self.jane, self.when("1h", timedelta(minutes=1)))["statuses"], [])
+        got = flightstatus.overview(self.c, self.jane, self.when("1h", timedelta(minutes=1)))["statuses"]
+        self.assertEqual([(s["segment_id"], s["state"], s["dep_terminal"]) for s in got], [(seg["id"], "scheduled", "7")])
+        self.assertEqual(flightstatus.overview(self.c, self.jane, ARRIVES + flightstatus.LATE + timedelta(minutes=1))["statuses"], [])
         self.assertEqual(self.stored(), [])
+
+    def test_a_week_out_status_survives_a_restart_and_goes_with_the_flights_checks(self):
+        seg = self.book(self.jane)
+        week = DEPARTS - flightstatus.WEEK_AHEAD
+        self.fake.answer = (200, fixture("on_time"))
+        self.assertEqual(flightstatus.run_due(self.c, week), 1)
+        flightstatus.drop_held()
+        other = db.connect(self.path)
+        try:
+            (shown,) = flightstatus.overview(other, self.jane, week + timedelta(days=2))["statuses"]
+            self.assertEqual((shown["segment_id"], shown["dep_terminal"], shown["dep_gate"]), (seg["id"], "7", "B22"))
+            self.assertEqual(flightstatus.departure_place(other, other.orm.get(Segment, seg["id"]), week + timedelta(days=2)), ("7", "B22"))
+            self.assertEqual(flightstatus.run_due(other, week + timedelta(days=2)), 0)
+            flightstatus.purge(other, DEPARTS + timedelta(days=flightstatus.CHECK_KEEP_DAYS + 2))
+            other.commit()
+            self.assertEqual(flightstatus.overview(other, self.jane, week + timedelta(days=2))["statuses"], [])
+        finally:
+            other.close()
+
+    def test_a_restored_status_keeps_the_time_of_the_answer_not_of_a_later_failed_attempt(self):
+        self.book(self.jane)
+        week = DEPARTS - flightstatus.WEEK_AHEAD
+        self.fake.answer = (200, fixture("on_time"))
+        self.assertEqual(flightstatus.run_due(self.c, week), 1)
+        (flight,) = flightstatus.watching(self.c, week)
+        flightstatus._touch(self.c, flight, week + timedelta(days=2))
+        self.c.commit()
+        flightstatus.drop_held()
+        later = week + timedelta(days=3)
+        (shown,) = flightstatus.overview(self.c, self.jane, later)["statuses"]
+        self.assertEqual(shown["fetched_at"], week.isoformat(timespec="seconds"))
+        row = self.c.orm.get(FlightAlert, ("EX101", "2026-11-20"))
+        row.seen = json.dumps({k: v for k, v in json.loads(row.seen).items() if k != flightstatus.SEEN_AT})
+        self.c.commit()
+        (shown,) = flightstatus.overview(self.c, self.jane, later)["statuses"]
+        self.assertEqual(shown["fetched_at"], datetime.fromtimestamp(0, UTC).isoformat(timespec="seconds"))
+
+    def test_a_cancellation_found_a_week_out_is_announced_once_the_day_before_without_another_call(self):
+        self.book(self.jane)
+        week = DEPARTS - flightstatus.WEEK_AHEAD
+        self.fake.answer = (200, fixture("cancelled"))
+        send = mock.Mock()
+        with mock.patch.object(flightstatus, "_announce", return_value=0) as announce:
+            self.assertEqual(flightstatus.run_due(self.c, week, lambda: send), 1)
+            self.assertEqual(self.stored(), [("EX101", "cancelled")])
+            flightstatus.run_due(self.c, week + timedelta(days=3), lambda: send)
+            announce.assert_not_called()
+            flightstatus.run_due(self.c, self.when("24h"), lambda: send)
+            self.assertEqual(announce.call_count, 1)
+            (_, _, before, after, _, _) = announce.call_args.args
+            self.assertEqual((before.state, after.state), ("scheduled", "cancelled"))
+            flightstatus.run_due(self.c, self.when("3h"), lambda: send)
+            self.assertEqual(announce.call_count, 1)
+        self.assertEqual(len(self.fake.calls), 1)
 
     def test_a_restart_forgets_the_status_but_not_which_checks_were_made(self):
         self.book(self.jane)
@@ -757,12 +877,12 @@ class BudgetTests(Household):
 
     def test_a_long_outage_costs_no_more_than_the_five_checks_and_survives_a_restart(self):
         self.fake.answer = (500, {"message": "down"})
-        now = EARLY
+        now = EIGHT_DAYS_OUT
         while now < ARRIVES + timedelta(hours=8):
             _captured(lambda at=now: flightstatus.run_due(self.c, at))
             now += timedelta(minutes=5)
-        self.assertEqual(len(self.fake.calls), 5)
-        self.assertEqual(self.used(ARRIVES), 5)
+        self.assertEqual(len(self.fake.calls), 6)
+        self.assertEqual(self.used(ARRIVES), 6)
 
 
 def _captured(fn):
