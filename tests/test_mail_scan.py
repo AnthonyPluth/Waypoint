@@ -994,6 +994,55 @@ class MergeTests(ScanCase):
         [seg] = self.segments()
         self.assertEqual((seg["start_local"], seg["status"], seg["details"]["seat"]), ("2026-11-20T21:30", "changed", "30D"))
 
+    def test_each_traveller_gets_their_own_seat_and_a_later_email_moves_it(self):
+        self.put("flight_jsonld_two_seats")
+        self.scan()
+        [seg] = self.segments()
+        self.assertEqual(seg["details"], {"flight_number": "EX 202", "cabin": "Comfort+"})
+        self.assertEqual({t["name"]: t["seat"] for t in seg["travelers"]}, {"Pat Roe": "14C", "Lee Roe": "14D"})
+        later = (eml("flight_jsonld_two_seats").replace(b"Seat 14C", b"22A").replace(b'"14D"', b'"22B"')
+                 .replace(b"Date: Mon, 12 Oct 2026", b"Date: Tue, 13 Oct 2026"))
+        self.add_mail("later", later)
+        self.scan(now=NOW + 3600)
+        [after] = self.segments()
+        self.assertEqual((after["id"], {t["name"]: t["seat"] for t in after["travelers"]}), (seg["id"], {"Pat Roe": "22A", "Lee Roe": "22B"}))
+
+    def test_a_traveller_seat_a_person_edited_is_not_overwritten_by_a_later_email(self):
+        self.put("flight_jsonld_two_seats")
+        self.scan()
+        [seg] = self.segments()
+        mine = [{"person_id": t["person_id"], "name": t["name"], "seat": "1A" if t["name"] == "Pat Roe" else t["seat"]} for t in seg["travelers"]]
+        edited = self.read(lambda conn: trips.edit_segment(conn, self.jane, seg["id"], {"travelers": mine}))
+        assert edited is not None
+        self.assertIn("travelers", edited["locked_fields"])
+        later = (eml("flight_jsonld_two_seats").replace(b"Seat 14C", b"22A").replace(b'"14D"', b'"22B"')
+                 .replace(b"Date: Mon, 12 Oct 2026", b"Date: Tue, 13 Oct 2026"))
+        self.add_mail("later", later)
+        self.scan(now=NOW + 3600)
+        [after] = self.segments()
+        self.assertEqual({t["name"]: t["seat"] for t in after["travelers"]}, {"Pat Roe": "1A", "Lee Roe": "14D"})
+
+    def test_a_seat_change_email_with_the_same_times_updates_the_seat_and_a_hand_edit_wins(self):
+        self.put("flight_jsonld")
+        self.scan()
+        later = eml("flight_jsonld").replace(b'"21C"', b'"30D"').replace(b"Date: Mon, 12 Oct 2026", b"Date: Tue, 13 Oct 2026")
+        self.add_mail("later", later)
+        self.scan(now=NOW + 3600)
+        [seg] = self.segments()
+        self.assertEqual((seg["details"]["seat"], seg["status"], seg["start_local"]), ("30D", "confirmed", "2026-11-20T19:00"))
+        self.read(lambda conn: trips.edit_segment(conn, self.jane, seg["id"], {"details": {**seg["details"], "seat": "1A"}}))
+        again = eml("flight_jsonld").replace(b'"21C"', b'"12F"').replace(b"Date: Mon, 12 Oct 2026", b"Date: Wed, 14 Oct 2026")
+        self.add_mail("again", again)
+        self.scan(now=NOW + 7200)
+        [after] = self.segments()
+        self.assertEqual(after["details"]["seat"], "1A")
+
+    def test_a_seat_that_is_not_a_seat_is_never_stored(self):
+        self.add_mail("only", eml("flight_jsonld").replace(b'"21C"', b'"Not assigned"'))
+        self.scan()
+        [seg] = self.segments()
+        self.assertEqual(seg["details"], {"flight_number": "EX 101", "terminal": "7", "cabin": "Economy"})
+
     def test_the_same_email_again_changes_nothing(self):
         self.put("flight_jsonld")
         self.scan()

@@ -1206,7 +1206,28 @@ def same_booking(seg: Segment, values: Mapping[str, str | None], details: Mappin
 def find_same_booking(conn: db.Connection, viewer: Viewer, fields: SegmentIn) -> Segment | None:
     values = check(conn, fields)
     details = fields.get("details") or {}
-    return next((s for s in visibility.visible_segments(conn, viewer) if same_booking(s, values, details)), None)
+    return next((s for s in visibility.visible_segments(conn, viewer)
+                 if same_booking(s, values, details) and not _new_seat(conn, s, fields)), None)
+
+
+def _reseated(old: Sequence[TravelerIn], mentioned: Sequence[TravelerIn], fill_only: bool) -> list[TravelerIn]:
+    said = {_who(t): t["seat"] for t in mentioned if t.get("seat")}
+    return [cast(TravelerIn, {**o, "seat": said[_who(o)]}) if _who(o) in said and o.get("seat") != said[_who(o)]
+            and not (fill_only and o.get("seat")) else o for o in old]
+
+
+def _new_seat(conn: db.Connection, seg: Segment, fields: SegmentIn) -> bool:
+    """An email that gives a seat other than the one saved, where a person hasn't fixed the seat by hand."""
+    locked = decode_locked(seg.locked_fields)
+    stored = decode_details(seg.details).get("seat")
+    said = (fields.get("details") or {}).get("seat")
+    held = {_who(t): t.get("seat") for t in effective_travelers(conn, seg)}
+    mentioned = fields.get("travelers") or []
+    if "details" not in locked and stored and said and said != stored and all(_who(t) in held for t in mentioned):
+        return True
+    if "travelers" in locked:
+        return False
+    return any(_who(t) in held and held[_who(t)] and t.get("seat") and t["seat"] != held[_who(t)] for t in fields.get("travelers") or [])
 
 
 def find_same_reservation(conn: db.Connection, viewer: Viewer, fields: SegmentIn, sure: bool = False, cancelled: bool = False) -> Segment | None:
@@ -1344,11 +1365,14 @@ def merge_email_segment(conn: db.Connection, viewer: Viewer, fields: SegmentIn, 
         changed.append("check_times")
     if "travelers" not in locked:
         have = {_who(t) for t in old}
-        extra = [t for t in _unbarred(conn, seg.trip_id, _travelers(conn, fields.get("travelers") or []), seg.id) if _who(t) not in have
+        mentioned = _travelers(conn, fields.get("travelers") or [])
+        extra = [t for t in _unbarred(conn, seg.trip_id, mentioned, seg.id) if _who(t) not in have
                  and not (t["person_id"] is None and any(o["person_id"] is None and (o["name"] or "").casefold() == (t["name"] or "").casefold()
                                                          for o in old))]
-        if extra:
-            _set_travelers(conn, seg.id, [*old, *extra])
+        with_seats = _reseated(old, mentioned, fill_only)
+        reseated = with_seats != list(old)
+        if extra or reseated:
+            _set_travelers(conn, seg.id, [*with_seats, *extra])
             trippeople.keep_lists_inside(conn, seg.trip_id)
             changed.append("travelers")
     wanted = email_price(fields.get("price"))

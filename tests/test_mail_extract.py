@@ -333,3 +333,43 @@ class ForwardTests(unittest.TestCase):
                                "---------- Forwarded message ---------\nFrom: B <b@two.example>\nSubject: Two\n\nbody")
         self.assertEqual((inner.sender_domain, inner.subject), ("one.example", "One"))
         self.assertIn("Forwarded message", inner.rest)
+
+
+class SeatValidationTests(unittest.TestCase):
+    def flight(self, tickets: str, under: str = '{"name":"Jane Doe"}') -> extract.Booking:
+        node = FLIGHT.replace('"underName":{"name":"Jane Doe"}', f'"underName":{under},"reservedTicket":{tickets}')
+        [b] = extract.read(message(ld(node))).bookings
+        return b
+
+    def test_free_text_is_never_a_seat(self):
+        for text in ("Not assigned", "TBD", "Seat selection available", "Window", "14", "14CD", "1234A", "Check in to choose"):
+            with self.subTest(text=text):
+                b = self.flight('{"ticketedSeat":{"seatNumber":"%s","seatingType":"Main Cabin"}}' % text)
+                self.assertEqual(dict(b.details), {"flight_number": "EX 7", "cabin": "Main Cabin"})
+
+    def test_a_seat_with_its_word_or_in_lower_case_is_a_seat(self):
+        for text, seat in (("Seat 14c", "14C"), ("Seat: 9 A", "9A"), ("seat no. 102F", "102F"), ("23K", "23K")):
+            with self.subTest(text=text):
+                b = self.flight('{"ticketedSeat":{"seatNumber":"%s"}}' % text)
+                self.assertEqual(dict(b.details)["seat"], seat)
+
+    def test_a_cabin_that_is_not_a_short_name_is_dropped(self):
+        b = self.flight('{"ticketedSeat":{"seatNumber":"14C","seatingType":"%s"}}' % ("Comfort+ " * 10))
+        self.assertEqual(dict(b.details), {"flight_number": "EX 7", "seat": "14C"})
+        for cabin in ("Comfort+", "First", "Business", "Main Cabin"):
+            self.assertEqual(dict(self.flight('{"ticketedSeat":{"seatNumber":"3A","seatingType":"%s"}}' % cabin).details)["cabin"], cabin)
+
+    def test_each_passenger_gets_the_seat_of_their_own_ticket(self):
+        b = self.flight('[{"underName":{"name":"Jane Doe"},"ticketedSeat":{"seatNumber":"Seat 14C","seatingType":"Economy"}},'
+                        '{"underName":{"name":"Sam Doe"},"ticketedSeat":{"seatNumber":"14D","seatingType":"Economy"}}]',
+                        '[{"name":"Jane Doe"},{"name":"Sam Doe"}]')
+        self.assertEqual(b.passengers, (extract.Passenger("Jane Doe", None, "14C"), extract.Passenger("Sam Doe", None, "14D")))
+        self.assertEqual(dict(b.details), {"flight_number": "EX 7", "cabin": "Economy"})
+
+    def test_a_seat_with_no_one_to_give_it_to_is_not_guessed(self):
+        b = self.flight('{"ticketedSeat":{"seatNumber":"14C"}}', '[{"name":"Jane Doe"},{"name":"Sam Doe"}]')
+        self.assertEqual((dict(b.details), [p.seat for p in b.passengers]), ({"flight_number": "EX 7"}, [None, None]))
+        both = self.flight('[{"underName":{"name":"Jane Doe"},"ticketedSeat":{"seatNumber":"14C"}},'
+                           '{"underName":{"name":"Jane Doe"},"ticketedSeat":{"seatNumber":"14D"}}]',
+                           '[{"name":"Jane Doe"},{"name":"Sam Doe"}]')
+        self.assertEqual([p.seat for p in both.passengers], [None, None])
