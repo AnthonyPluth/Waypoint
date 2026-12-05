@@ -46,6 +46,13 @@ def opened_pages(verify: str) -> dict[str, dict[str, str]]:
     return out
 
 
+def section_page(page: str, opened: dict[str, dict[str, str]] | None, signed: tuple[str, ...] = ()) -> str | None:
+    """The address of the section an opened page is, when make verify opens it by a link to an address (a page that is no route of its own)."""
+    step = (opened or {}).get(page, {})
+    found = re.fullmatch(r"a\[href='#([^']+)'\].*", step.get("open", ""))
+    return found.group(1) if found and not step.get("tap") and page not in signed else None
+
+
 def reach(page: str, labels: dict[str, str], tabs: list[str], more: list[str], inside: dict[str, str], own: list[str], signed: tuple[str, ...] = (),
           opened: dict[str, dict[str, str]] | None = None) -> str:
     step = (opened or {}).get(page, {})
@@ -54,6 +61,11 @@ def reach(page: str, labels: dict[str, str], tabs: list[str], more: list[str], i
         source = step["from"]
         return (f"not in the navigation; open a trip from `#{source}` and click {card}; URL `{url}`; "
                 f"control `tools/control goto {source}`, then `click` a trip and `click` {card}")
+    section = section_page(page, opened, signed)
+    if section:
+        source = step["from"]
+        return (f"a section of {labels.get(source, source)}, not a route of its own: open `#{section}`; "
+                f"control `tools/control goto {source}`, then `click` the link to `#{section}`")
     if page in signed and page in inside:
         lit = labels.get(inside[page], inside[page])
         return (f"not in the navigation (it keeps {lit} lit); URL `#{page}/<id>`, opened by clicking an item on `#{inside[page]}`; "
@@ -194,7 +206,7 @@ def render(page_names: list[str], labels: dict[str, str], tabs: list[str], more:
                          f"`tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check "
                          f"`make verify PAGES=\"{page}\"` (it starts the signed-in demo server and opens the item `OPENED_PAGES` in "
                          f"frontend/verify/verify.mjs names).")
-        elif (opened or {}).get(page, {}).get("tap") and page in FOLLOWED:
+        elif ((opened or {}).get(page, {}).get("tap") and page in FOLLOWED) or section_page(page, opened, signed):
             lines.append(f"- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; "
                          f"`tools/control viewport phone|desktop`; batch check `make verify PAGES=\"{page}\"`.")
         elif page not in own:
