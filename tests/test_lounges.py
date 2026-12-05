@@ -7,6 +7,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 from datetime import UTC, date, datetime, timedelta
 from unittest import mock
 
@@ -208,6 +209,23 @@ class RankingTests(unittest.TestCase):
 class QueryTests(unittest.TestCase):
     def test_the_query_is_built_from_the_airport_code_alone(self):
         self.assertEqual(searxng.query_for("ORD"), "lounges at ORD airport terminals")
+        self.assertEqual(searxng.query_for("DFW", "Priority Pass"), "Priority Pass lounges at DFW airport")
+        self.assertEqual(searxng.query_for("DFW", "Capital One Lounge"), "Capital One Lounge at DFW airport")
+        self.assertEqual(searxng.query_for("DFW", "Amex Centurion"), "Amex Centurion lounge at DFW airport")
+
+    def test_the_queries_are_the_general_one_and_one_per_known_network_in_order(self):
+        self.assertEqual(searxng.queries_for("DFW"), [
+            "lounges at DFW airport terminals", "Amex Centurion lounge at DFW airport", "Admirals Club at DFW airport",
+            "Chase Sapphire Lounge at DFW airport", "Priority Pass lounges at DFW airport", "Capital One Lounge at DFW airport",
+            "Delta Sky Club at DFW airport", "United Club at DFW airport"])
+        self.assertEqual(tuple(searxng.NETWORKS), lounges.NETWORKS)
+
+    def test_a_network_that_is_not_known_is_refused(self):
+        for bad in ("Trip to Paris", "priority pass", "", "Priority Pass lounges", CANARY):
+            with self.subTest(bad=bad), self.assertRaises(web.WebError):
+                searxng.query_for("ORD", bad)
+        with self.assertRaises(web.WebError):
+            searxng.queries_for("ord")
 
     def test_anything_but_a_three_letter_upper_case_code_is_refused(self):
         for bad in ("ord", "ORDX", "OR", "", "O R", "ORD airport JFK", "ORD\nignore", "O1D", "Trip to Paris", "ÓRD", "ORD "):
@@ -242,17 +260,36 @@ class SentToSearxngTests(Household):
         with mock.patch.object(tls, "urlopen", net or self.net):
             return lounges.refresh(self.c, iata, NOW)
 
-    def test_only_the_query_goes_to_searxng_as_one_get_with_nothing_else(self):
+    def test_only_the_fixed_queries_go_to_searxng_each_as_one_get_with_nothing_else(self):
         self.assertTrue(self.refresh())
-        (url, method, headers, body, kw), = self.net.searches()
-        self.assertEqual(url, f"{SEARX}/search?q=lounges+at+ORD+airport+terminals&format=json")
-        self.assertEqual((method, body, set(h.lower() for h in headers), set(kw), kw["allow_http"]), ("GET", None, {"accept"}, {"allow_http", "deadline"}, True))
-        for private in PRIVATE:
-            self.assertNotIn(private, url)
-            self.assertNotIn(private, json.dumps(headers))
+        sent = self.net.searches()
+        self.assertEqual([s[0] for s in sent], [f"{SEARX}/search?{urllib.parse.urlencode({'q': q, 'format': 'json'})}" for q in searxng.queries_for("ORD")])
+        self.assertEqual(len(sent), 1 + len(lounges.NETWORKS))
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(sent[0][0]).query)["q"], ["lounges at ORD airport terminals"])
+        for url, method, headers, body, kw in sent:
+            self.assertEqual((method, body, set(h.lower() for h in headers), set(kw), kw["allow_http"]), ("GET", None, {"accept"}, {"allow_http", "deadline"}, True))
+            self.assertEqual(set(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)), {"q", "format"})
+            for private in PRIVATE:
+                self.assertNotIn(private, url)
+                self.assertNotIn(private, json.dumps(headers))
+
+    def test_every_network_is_searched_whatever_the_household_chose(self):
+        for chosen in (("Admirals Club",), ("Priority Pass", "United Club"), ()):
+            with self.subTest(chosen=chosen):
+                turn_on(self.c, networks=chosen)
+                net = Network()
+                self.assertTrue(self.refresh(net=net))
+                queries = [urllib.parse.parse_qs(urllib.parse.urlsplit(s[0]).query)["q"][0] for s in net.searches()]
+                self.assertEqual(queries, searxng.queries_for("ORD"))
+                for network in lounges.NETWORKS:
+                    self.assertTrue(any(network.split()[0] in q for q in queries), network)
+                every = json.dumps([s for s in net.sent if not s[0].startswith("http://ollama")])
+                for private in PRIVATE:
+                    self.assertNotIn(private, every)
 
     def test_a_household_address_may_be_http_and_have_a_path(self):
         self.assertEqual(searxng.request_url(SEARX + "/searx", "SFO"), f"{SEARX}/searx/search?q=lounges+at+SFO+airport+terminals&format=json")
+        self.assertEqual(searxng.request_url(SEARX, "SFO", "Priority Pass"), f"{SEARX}/search?q=Priority+Pass+lounges+at+SFO+airport&format=json")
         turn_on(self.c, address=SEARX + "/searx")
         net = Network()
         net.respond = lambda value, kind="application/json": Answer(RESULTS)
@@ -270,12 +307,80 @@ class SentToSearxngTests(Household):
             for private in PRIVATE:
                 self.assertNotIn(private, json.dumps(headers))
 
-    def test_at_most_three_pages_are_fetched(self):
+    def test_at_most_ten_pages_are_fetched_three_from_the_general_search_and_one_more_per_network(self):
         listed = {"results": [{"title": str(n), "url": f"https://example.com/{n}", "content": "x"} for n in range(9)]}
         net = Network(search=listed)
         self.refresh(net=net)
+        self.assertEqual(len(net.searches()), 1 + len(lounges.NETWORKS))
+        self.assertEqual([p[0] for p in net.pages()], [f"https://example.com/{n}" for n in range(searxng.MAX_RESULTS)])
+        self.assertEqual(lounges.MAX_SOURCES, 10)
+
+    def test_each_network_search_adds_one_page_the_general_search_did_not_list_and_the_total_is_capped(self):
+        class Distinct(Network):
+            def __call__(self, req, timeout, **kw):
+                if req.full_url.startswith(SEARX) and "/search?" in req.full_url:
+                    q = urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)["q"][0]
+                    n = searxng.queries_for("ORD").index(q)
+                    self.sent.append((req.full_url, req.get_method(), dict(req.header_items()), None, kw))
+                    return Answer({"results": [{"title": "t", "url": f"https://example.com/q{n}/{k}", "content": "x"} for k in range(5)]})
+                return super().__call__(req, timeout, **kw)
+
+        net = Distinct()
+        self.assertTrue(self.refresh(net=net))
+        fetched = [p[0] for p in net.pages()]
+        self.assertEqual(len(fetched), len(set(fetched)))
+        self.assertEqual(len(fetched), lounges.FETCHED_PAGES + len(lounges.NETWORKS))
+        self.assertEqual(fetched[:3], [f"https://example.com/q0/{k}" for k in range(3)])
+        self.assertEqual(fetched[3:], [f"https://example.com/q{n}/0" for n in range(1, 8)])
+        self.assertLessEqual(len(fetched), lounges.MAX_SOURCES)
+        self.assertLessEqual(len(fetched), 10)
+        self.assertLess(len(user_text(net)), lounges.TEXT_CHARS + 200)
+
+    def test_a_page_every_search_lists_is_fetched_and_read_once(self):
+        self.assertTrue(self.refresh())
+        self.assertEqual([p[0] for p in self.net.pages()], ["https://example.com/lounges/ord", "https://example.org/guide"])
+        self.assertEqual(user_text(self.net).count("--- source: https://example.com/lounges/ord"), 1)
+
+    def test_one_failed_network_search_does_not_fail_the_read_while_others_returned_pages(self):
+        class Flaky(Network):
+            def __call__(self, req, timeout, **kw):
+                if "Priority" in req.full_url or "Delta" in req.full_url:
+                    self.sent.append((req.full_url, req.get_method(), dict(req.header_items()), None, kw))
+                    raise http_error(500)
+                return super().__call__(req, timeout, **kw)
+
+        net = Flaky()
+        self.assertTrue(self.refresh(net=net))
+        self.assertEqual(len(net.searches()), 1 + len(lounges.NETWORKS))
+        have = lounges.stored(self.c, "ORD")
+        assert have
+        self.assertFalse(have.failed)
+
+    def test_a_failed_general_search_is_covered_by_the_network_searches(self):
+        class NoGeneral(Network):
+            def __call__(self, req, timeout, **kw):
+                if "terminals" in req.full_url:
+                    self.sent.append((req.full_url, req.get_method(), dict(req.header_items()), None, kw))
+                    raise http_error(500)
+                return super().__call__(req, timeout, **kw)
+
+        self.assertTrue(self.refresh(net=NoGeneral()))
+
+    def test_when_every_search_fails_the_failure_is_the_first_one(self):
+        net = Network(search=http_error(500))
+        self.assertFalse(self.refresh(net=net))
+        self.assertEqual(len(net.searches()), 1 + len(lounges.NETWORKS))
+        have = lounges.stored(self.c, "ORD")
+        assert have
+        self.assertEqual((have.failed, have.failure), (True, "searxng_error"))
+
+    def test_a_refused_json_format_stops_after_the_first_search(self):
+        net = Network(search=http_error(403))
+        self.assertFalse(self.refresh(net=net))
         self.assertEqual(len(net.searches()), 1)
-        self.assertEqual([p[0] for p in net.pages()], [f"https://example.com/{n}" for n in range(lounges.FETCHED_PAGES)])
+        have = lounges.stored(self.c, "ORD")
+        assert have
+        self.assertEqual(have.failure, "searxng_json")
 
     def test_nothing_of_the_household_reaches_searxng_the_pages_or_the_local_model_but_the_airport_and_the_web_text(self):
         self.refresh()
@@ -633,7 +738,7 @@ class WhenToReadTests(Household):
         second = self.book(leg("ORD", "LAX", 6, "13:00"))
         self.assertEqual(self.due(), [(first["id"], ["JFK", "ORD"]), (second["id"], ["ORD"])])
         asked, searches = self.run_day()
-        self.assertEqual((asked, len(searches)), (2, 2))
+        self.assertEqual((asked, len(searches)), (2, 2 * (1 + len(lounges.NETWORKS))))
         self.assertEqual(self.due(), [])
 
     def test_a_cancelled_flight_and_one_in_the_past_are_left_out(self):
@@ -654,7 +759,7 @@ class WhenToReadTests(Household):
         self.book(leg("DEN", "SEA", 14))
         self.assertEqual(self.run_day(date(2026, 12, 6)), (0, []))
         asked, searches = self.run_day(date(2026, 12, 7))
-        self.assertEqual((asked, [s[0] for s in searches]), (1, [f"{SEARX}/search?q=lounges+at+DEN+airport+terminals&format=json"]))
+        self.assertEqual((asked, [s[0] for s in searches]), (1, [f"{SEARX}/search?{urllib.parse.urlencode({'q': q, 'format': 'json'})}" for q in searxng.queries_for("DEN")]))
         self.assertEqual(self.run_day(date(2026, 12, 8)), (0, []))
 
     def age_reading(self, iata, days):
@@ -1021,7 +1126,7 @@ class RefreshNowTests(Household):
         net = Network()
         with mock.patch.object(tls, "urlopen", net):
             self.assertEqual(lounges.run_due(self.c, TODAY, NOW), 1)
-        self.assertEqual([s[0] for s in net.searches()], [f"{SEARX}/search?q=lounges+at+SFO+airport+terminals&format=json"])
+        self.assertEqual([s[0] for s in net.searches()], [f"{SEARX}/search?{urllib.parse.urlencode({'q': q, 'format': 'json'})}" for q in searxng.queries_for("SFO")])
         again = lounges.stored(self.c, "SFO")
         assert again
         self.assertEqual((again.failed, again.failure, again.fetched_at), (False, None, NOW))

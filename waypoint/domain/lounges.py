@@ -39,11 +39,12 @@ HOURS_LIMIT = 120
 MAX_LOUNGES = 40
 MAX_GATES = 12
 MAX_NETWORKS = 12
-MAX_SOURCES = 8
 FETCHED_PAGES = 3
-PAGE_CHARS = 6000
+NETWORK_PAGES = 1
+MAX_SOURCES = FETCHED_PAGES + NETWORK_PAGES * len(NETWORKS)
+PAGE_CHARS = 4500
 SNIPPET_CHARS = 1200
-TEXT_CHARS = 24000
+TEXT_CHARS = 45000
 ASK_TIMEOUT = 900
 WINDOW_DAYS = 7
 REUSE_FOR = timedelta(days=365).total_seconds()
@@ -310,7 +311,7 @@ SYSTEM = (
     "\"Chase Sapphire Lounge\", \"Capital One Lounge\", \"Delta Sky Club\", \"United Club\", or another programme's name], "
     "\"hours\": text or null}]}. Use null or [] where the text doesn't say; never guess. Leave out lounges that are at other airports.")
 
-Search = Callable[[str, str], list[searxng.Result]]
+Search = Callable[[str, str, str | None], list[searxng.Result]]
 Fetch = Callable[[str], webpage.Page | None]
 Ask = Callable[[ai.Config, str, str, float | None], Any]
 
@@ -335,15 +336,29 @@ def read(iata: str, address: str, cfg: ai.Config, search: Search = searxng.searc
     if not IATA.fullmatch(iata):
         raise Failed("not an airport code")
     try:
-        results = search(address, iata)
+        results: list[searxng.Result] = []
         pages: dict[str, str] = {}
-        for result in results[:FETCHED_PAGES]:
+        seen: set[str] = set()
+        failed: list[web.WebError] = []
+        for network, limit in ((None, FETCHED_PAGES), *((n, NETWORK_PAGES) for n in NETWORKS)):
             try:
-                page = fetch(result.url)
-            except web.WebError:
+                found = search(address, iata, network)
+            except web.WebError as e:
+                failed.append(e)
+                if e.kind in ("demo", "searxng_json"):
+                    break
                 continue
-            if page and page.content.strip():
-                pages[result.url] = page.content
+            for result in [r for r in found if r.url not in seen][:limit]:
+                seen.add(result.url)
+                results.append(result)
+                try:
+                    page = fetch(result.url)
+                except web.WebError:
+                    continue
+                if page and page.content.strip():
+                    pages[result.url] = page.content
+        if failed and not results:
+            raise failed[0]
         text, used = text_for(iata, results, pages)
         if not used:
             raise Failed("no pages to read", "no_pages")
