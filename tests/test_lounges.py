@@ -571,19 +571,22 @@ class WebPageTests(unittest.TestCase):
     def test_a_private_loopback_or_link_local_address_is_refused_without_connecting(self):
         refused = ("https://127.0.0.1/", "https://localhost/x", "https://10.0.0.5/admin", "https://192.168.1.1/", "https://172.16.0.9/",
                    "https://169.254.169.254/latest/meta-data/", "https://[::1]/", "https://[fd00::1]/", "https://[::ffff:127.0.0.1]/")
-        with mock.patch.object(socket, "create_connection") as connect:
+        with mock.patch.object(socket, "create_connection") as connect, mock.patch.object(socket, "socket") as opened:
             for url in refused:
                 with self.subTest(url=url), self.assertRaises(web.WebError) as caught:
                     webpage.fetch(url)
                 self.assertEqual(caught.exception.kind, "unreachable")
         connect.assert_not_called()
+        opened.assert_not_called()
 
     def test_a_name_that_resolves_to_a_private_address_is_refused_too(self):
         answer = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.1.2.3", 443))]
-        with mock.patch.object(socket, "getaddrinfo", return_value=answer), mock.patch.object(socket, "create_connection") as connect:
+        with (mock.patch.object(socket, "getaddrinfo", return_value=answer), mock.patch.object(socket, "create_connection") as connect,
+              mock.patch.object(socket, "socket") as opened):
             with self.assertRaises(web.WebError):
                 webpage.fetch("https://rebinding.example.com/")
         connect.assert_not_called()
+        opened.assert_not_called()
 
 
 class QueryAddressTests(unittest.TestCase):
