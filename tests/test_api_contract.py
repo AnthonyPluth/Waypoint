@@ -576,7 +576,7 @@ class Replies(DbCase):
     def test_lounges(self):
         _current.user = {"name": None, "email": None, "local": True}
         self.check("GET /api/lounge-settings", lounges_api.api_lounge_settings(self.c, {}, {}))
-        self.check("POST /api/lounge-settings", lounges_api.api_lounge_settings_save(self.c, {}, {"web_key": "ollama-web-key-4f9a1c07", "networks": ["Priority Pass"]}))
+        self.check("POST /api/lounge-settings", lounges_api.api_lounge_settings_save(self.c, {}, {"searxng_url": "http://searxng.home.example:8080", "networks": ["Priority Pass"]}))
         with mock.patch.object(lounges_api.lounges, "ready", return_value=(object(), "k")), mock.patch.object(jobs, "refresh_lounges_now", return_value=True):
             self.check("POST /api/lounges/refresh", lounges_api.api_lounges_refresh(self.c, {}, {}))
         seg = trips_api.api_segment_add(self.c, {}, {"kind": "flight", "origin": "AKL", "destination": "LAX",

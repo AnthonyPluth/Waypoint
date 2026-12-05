@@ -141,12 +141,14 @@ URL = "https://openrouter.ai/api/v1/chat/completions"
 # ruleid: waypoint-ai-hosts
 LOCAL = "http://127.0.0.1:11434/api/chat"
 # ok: waypoint-ai-hosts
-# ruleid: waypoint-ollama-web-host
-SEARCH = "https://ollama.com/api/web_search"
-# ruleid: waypoint-ollama-web-caller
-found = ollamaweb.search(key, query)
-# ok: waypoint-ollama-web-host
-NAME = "an ollama.com key"
+# ruleid: waypoint-lounge-search-host
+SEARCH = "http://searxng.local:8080/search?q=lounges&format=json"
+# ruleid: waypoint-lounge-web-caller
+found = searxng.search(address, query)
+# ruleid: waypoint-lounge-web-caller
+page = webpage.fetch(url)
+# ok: waypoint-lounge-search-host
+NAME = "a SearXNG address"
 # ruleid: waypoint-ai-suggest-caller
 suggestion = ai.suggest(conn, item)
 

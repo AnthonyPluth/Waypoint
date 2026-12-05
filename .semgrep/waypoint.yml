@@ -184,13 +184,14 @@ rules:
       Only waypoint/providers/mailimages.py downloads the images of a kept email, once, when the message is kept, with
       the limits it enforces (https only, public addresses only, size and time caps, PNG, JPEG, GIF and WebP only, no
       cookies) so the browser never contacts the sender (AGENTS.md, "Email stays on the server"): call it rather than
-      opening a public address yourself.
+      opening a public address yourself. The one other public-address download is waypoint/providers/webpage.py, which
+      fetches the https pages a lounge search listed (AGENTS.md, "Airport lounges").
     severity: ERROR
     languages: [python]
     pattern-regex: \bpublic_only\b
     paths:
       include: ["/waypoint/", "/run.py"]
-      exclude: ["/waypoint/providers/mailimages.py", "/waypoint/tls.py"]
+      exclude: ["/waypoint/providers/mailimages.py", "/waypoint/providers/webpage.py", "/waypoint/tls.py"]
 
   - id: waypoint-ai-hosts
     message: >-
@@ -203,27 +204,27 @@ rules:
       include: ["/waypoint/", "/run.py"]
       exclude: ["/waypoint/domain/mail/ai.py"]
 
-  - id: waypoint-ollama-web-host
+  - id: waypoint-lounge-search-host
     message: >-
-      ollama.com's web search and web fetch are reached only from waypoint/providers/ollamaweb.py (AGENTS.md, "Airport lounges":
-      the only thing that goes to ollama.com is an airport's IATA code in a fixed query, and the page addresses its answer lists).
+      The household's SearXNG search request (/search?q=...&format=json) is built only in waypoint/providers/searxng.py (AGENTS.md,
+      "Airport lounges": the only thing sent to SearXNG is an airport's IATA code in a fixed query).
     severity: ERROR
     languages: [python]
-    pattern-regex: (https?://(?:[\w-]+\.)*ollama\.com|/api/web_search\b|/api/web_fetch\b)
+    pattern-regex: /search\?(?:q|format)=
     paths:
       include: ["/waypoint/", "/run.py"]
-      exclude: ["/waypoint/providers/ollamaweb.py"]
+      exclude: ["/waypoint/providers/searxng.py"]
 
-  - id: waypoint-ollama-web-caller
+  - id: waypoint-lounge-web-caller
     message: >-
-      ollamaweb.search() and ollamaweb.fetch() are called only by waypoint/domain/lounges.py, which builds the query from an
-      airport's IATA code alone (AGENTS.md, "Airport lounges").
+      searxng.search() and webpage.fetch() are called only by waypoint/domain/lounges.py, which builds the query from an airport's
+      IATA code alone and fetches only pages that search listed (AGENTS.md, "Airport lounges").
     severity: ERROR
     languages: [python]
-    pattern-regex: \bollamaweb\.(?:search|fetch)\b
+    pattern-regex: \b(?:searxng\.search|webpage\.fetch)\b
     paths:
       include: ["/waypoint/"]
-      exclude: ["/waypoint/providers/ollamaweb.py", "/waypoint/domain/lounges.py"]
+      exclude: ["/waypoint/providers/searxng.py", "/waypoint/providers/webpage.py", "/waypoint/domain/lounges.py"]
 
   - id: waypoint-ai-ask-text-caller
     message: >-

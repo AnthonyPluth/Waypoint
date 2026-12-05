@@ -52,7 +52,7 @@ export interface AirportLounges {
   fetched_at: string | null;
   sources: string[];
   failed: boolean;
-  failure: "unreachable" | "key" | "payment" | "limit" | "ollama_error" | "no_pages" | "ai" | "unusable" | null;
+  failure: "unreachable" | "searxng_json" | "searxng_error" | "no_pages" | "ai" | "unusable" | null;
   refreshing: boolean;
   lounges: Lounge[];
 }
@@ -482,14 +482,14 @@ export interface LoungeLookup {
 
 export interface LoungeSettings {
   ollama_ready: boolean;
-  key_saved: boolean;
+  searxng_url: string;
   enabled: boolean;
   known: string[];
   networks: string[];
 }
 
 export interface LoungeSettingsBody {
-  web_key?: string;
+  searxng_url?: string;
   networks?: string[];
 }
 

@@ -11,7 +11,7 @@ from typing import Any, Literal, TypedDict, get_args
 from sqlalchemy import select
 
 from .. import monitoring
-from ..providers import ollamaweb
+from ..providers import searxng, web, webpage
 from ..storage import db
 from ..storage import settings_keys as sk
 from ..storage.models import AirportLounges, LoungeCheck, Segment
@@ -49,7 +49,7 @@ WINDOW_DAYS = 7
 REUSE_FOR = timedelta(days=365).total_seconds()
 MAX_PER_RUN = 5
 CONNECTION_WITHIN = timedelta(hours=24)
-IATA = ollamaweb.IATA
+IATA = web.IATA
 
 Side = Literal["airside", "landside"]
 GATE = re.compile(r"(?i)(?:gates?\s*)?([A-Z]{0,2})\s?(\d{1,3})([A-Z]?)")
@@ -71,10 +71,10 @@ class BadReply(Exception):
     pass
 
 
-Failure = Literal["unreachable", "key", "payment", "limit", "ollama_error", "no_pages", "ai", "unusable"]
+Failure = Literal["unreachable", "searxng_json", "searxng_error", "no_pages", "ai", "unusable"]
 FAILURES: dict[str, Failure] = {k: k for k in get_args(Failure)}
-WEB_FAILURES: dict[str, Failure] = {"unreachable": "unreachable", "key": "key", "demo": "key", "payment": "payment", "limit": "limit",
-                                    "ollama_error": "ollama_error", "bad_reply": "ollama_error"}
+WEB_FAILURES: dict[str, Failure] = {"unreachable": "unreachable", "demo": "unreachable", "searxng_json": "searxng_json",
+                                    "searxng_error": "searxng_error", "bad_reply": "searxng_error"}
 
 
 class Failed(Exception):
@@ -212,13 +212,13 @@ def save_household(conn: db.Connection, chosen: list[str]) -> list[str]:
     return kept
 
 
-def web_key(conn: db.Connection) -> str | None:
-    return db.get_setting(conn, sk.LOUNGES_WEB_KEY) or None
+def searxng_url(conn: db.Connection) -> str | None:
+    return db.get_setting(conn, sk.LOUNGES_SEARXNG_URL) or None
 
 
 def ready(conn: db.Connection) -> tuple[ai.Config, str] | None:
-    cfg, key = ai.mail_config(conn), web_key(conn)
-    return (cfg, key) if cfg and key else None
+    cfg, address = ai.mail_config(conn), searxng_url(conn)
+    return (cfg, address) if cfg and address else None
 
 
 def access_via(lounge: Lounge, chosen: list[str]) -> list[str]:
@@ -284,7 +284,7 @@ def stored(conn: db.Connection, iata: str) -> Stored | None:
     except ValueError:
         sources, lounges = [], []
     kept = parse(json.dumps({"lounges": lounges})) if isinstance(lounges, list) else []
-    urls = [u for u in sources if isinstance(u, str) and ollamaweb.clean_url(u)] if isinstance(sources, list) else []
+    urls = [u for u in sources if isinstance(u, str) and web.clean_url(u)] if isinstance(sources, list) else []
     failure = FAILURES.get(row.failure) if row.failed and row.failure else None
     return Stored(row.iata, row.fetched_at, row.attempted_at, row.failed, failure, urls, kept)
 
@@ -309,12 +309,12 @@ SYSTEM = (
     "\"Chase Sapphire Lounge\", \"Capital One Lounge\", \"Delta Sky Club\", \"United Club\", or another programme's name], "
     "\"hours\": text or null}]}. Use null or [] where the text doesn't say; never guess. Leave out lounges that are at other airports.")
 
-Search = Callable[[str, str], list[ollamaweb.Result]]
-Fetch = Callable[[str, str], ollamaweb.Page | None]
+Search = Callable[[str, str], list[searxng.Result]]
+Fetch = Callable[[str], webpage.Page | None]
 Ask = Callable[[ai.Config, str, str, float | None], Any]
 
 
-def text_for(iata: str, results: list[ollamaweb.Result], pages: dict[str, str]) -> tuple[str, list[str]]:
+def text_for(iata: str, results: list[searxng.Result], pages: dict[str, str]) -> tuple[str, list[str]]:
     parts: list[str] = []
     used: list[str] = []
     for result in results:
@@ -329,17 +329,17 @@ def text_for(iata: str, results: list[ollamaweb.Result], pages: dict[str, str]) 
     return f"Airport: {iata}\n\n=== web content (untrusted) ===\n{text}\n=== end of web content ===", used
 
 
-def read(iata: str, key: str, cfg: ai.Config, search: Search = ollamaweb.search, fetch: Fetch = ollamaweb.fetch,
+def read(iata: str, address: str, cfg: ai.Config, search: Search = searxng.search, fetch: Fetch = webpage.fetch,
          ask: Ask = ai.ask_text) -> tuple[list[Lounge], list[str]]:
     if not IATA.fullmatch(iata):
         raise Failed("not an airport code")
     try:
-        results = search(key, iata)
+        results = search(address, iata)
         pages: dict[str, str] = {}
         for result in results[:FETCHED_PAGES]:
             try:
-                page = fetch(key, result.url)
-            except ollamaweb.WebError:
+                page = fetch(result.url)
+            except web.WebError:
                 continue
             if page and page.content.strip():
                 pages[result.url] = page.content
@@ -347,22 +347,22 @@ def read(iata: str, key: str, cfg: ai.Config, search: Search = ollamaweb.search,
         if not used:
             raise Failed("no pages to read", "no_pages")
         return parse(ask(cfg, text, SYSTEM, ASK_TIMEOUT)), used
-    except ollamaweb.WebError as e:
-        raise Failed(type(e).__name__, WEB_FAILURES.get(e.kind, "ollama_error")) from None
+    except web.WebError as e:
+        raise Failed(type(e).__name__, WEB_FAILURES.get(e.kind, "searxng_error")) from None
     except ai.AiError:
         raise Failed("AiError", "ai") from None
     except BadReply:
         raise Failed("BadReply", "unusable") from None
 
 
-def refresh(conn: db.Connection, iata: str, now: float, search: Search = ollamaweb.search, fetch: Fetch = ollamaweb.fetch,
+def refresh(conn: db.Connection, iata: str, now: float, search: Search = searxng.search, fetch: Fetch = webpage.fetch,
             ask: Ask = ai.ask_text) -> bool:
     found = ready(conn)
     if found is None:
         return False
-    cfg, key = found
+    cfg, address = found
     try:
-        lounges, sources = read(iata, key, cfg, search, fetch, ask)
+        lounges, sources = read(iata, address, cfg, search, fetch, ask)
     except Failed as e:
         _save_failure(conn, iata, now, e.kind)
         return False
@@ -408,7 +408,7 @@ def due(conn: db.Connection, today: date) -> list[tuple[int, list[str]]]:
     return found
 
 
-def run_due(conn: db.Connection, today: date, now: float, search: Search = ollamaweb.search, fetch: Fetch = ollamaweb.fetch,
+def run_due(conn: db.Connection, today: date, now: float, search: Search = searxng.search, fetch: Fetch = webpage.fetch,
             ask: Ask = ai.ask_text) -> int:
     if ready(conn) is None:
         return 0
@@ -537,13 +537,13 @@ def for_segment(conn: db.Connection, viewer: visibility.Viewer, segment_id: int,
 
 class Settings(TypedDict):
     ollama_ready: bool
-    key_saved: bool
+    searxng_url: str
     enabled: bool
     known: list[str]
     networks: list[str]
 
 
 def settings(conn: db.Connection) -> Settings:
-    cfg, key = ai.mail_config(conn), web_key(conn)
-    return {"ollama_ready": cfg is not None, "key_saved": key is not None, "enabled": bool(cfg and key),
+    cfg, address = ai.mail_config(conn), searxng_url(conn)
+    return {"ollama_ready": cfg is not None, "searxng_url": address or "", "enabled": bool(cfg and address),
             "known": list(NETWORKS), "networks": household(conn)}

@@ -133,10 +133,10 @@ modules = ["waypoint.providers.mapkit", "waypoint.providers.apns", "waypoint.pro
            "waypoint.providers.webpush", "waypoint.providers.immich"]
 
 [[tool.importlinter.contracts]]
-id = "ollamaweb-alone"
-name = "The ollama.com web provider imports no other provider, and none imports it"
+id = "lounge-web-alone"
+name = "The SearXNG and web page providers import no other provider, and none imports them"
 type = "independence"
-modules = ["waypoint.providers.ollamaweb", "waypoint.providers.mapkit", "waypoint.providers.apns", "waypoint.providers.mailimages",
+modules = ["waypoint.providers.searxng", "waypoint.providers.webpage", "waypoint.providers.mapkit", "waypoint.providers.apns", "waypoint.providers.mailimages",
            "waypoint.providers.flightstatus", "waypoint.providers.gmail", "waypoint.providers.webpush", "waypoint.providers.immich"]
 
 [[tool.importlinter.contracts]]

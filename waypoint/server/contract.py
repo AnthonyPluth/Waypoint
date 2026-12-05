@@ -383,14 +383,14 @@ class AiBody(TypedDict):
 
 class LoungeSettings(TypedDict):
     ollama_ready: bool
-    key_saved: bool
+    searxng_url: str
     enabled: bool
     known: list[str]
     networks: list[str]
 
 
 class LoungeSettingsBody(TypedDict):
-    web_key: NotRequired[str]
+    searxng_url: NotRequired[str]
     networks: NotRequired[list[str]]
 
 
@@ -416,7 +416,7 @@ class AirportLounges(TypedDict):
     fetched_at: str | None
     sources: list[str]
     failed: bool
-    failure: Literal["unreachable", "key", "payment", "limit", "ollama_error", "no_pages", "ai", "unusable"] | None
+    failure: Literal["unreachable", "searxng_json", "searxng_error", "no_pages", "ai", "unusable"] | None
     refreshing: bool
     lounges: list[Lounge]
 

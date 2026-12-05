@@ -4492,10 +4492,8 @@
           "failure": {
             "enum": [
               "unreachable",
-              "key",
-              "payment",
-              "limit",
-              "ollama_error",
+              "searxng_json",
+              "searxng_error",
               "no_pages",
               "ai",
               "unusable",
@@ -6435,8 +6433,8 @@
           "ollama_ready": {
             "type": "boolean"
           },
-          "key_saved": {
-            "type": "boolean"
+          "searxng_url": {
+            "type": "string"
           },
           "enabled": {
             "type": "boolean"
@@ -6456,7 +6454,7 @@
         },
         "required": [
           "ollama_ready",
-          "key_saved",
+          "searxng_url",
           "enabled",
           "known",
           "networks"
@@ -6466,7 +6464,7 @@
       "LoungeSettingsBody": {
         "type": "object",
         "properties": {
-          "web_key": {
+          "searxng_url": {
             "type": "string"
           },
           "networks": {

@@ -11,7 +11,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select, update
 
 from ..providers import flightstatus as service
-from ..providers import ollamaweb
 from ..storage import db, secretbox, stored_mail
 from ..storage import settings_keys as sk
 from ..storage.models import (AirportLounges, BrandLogo, DrivingRoute, FlightStatus, LoungeCheck, LoyaltyId, Mailbox, Person, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, ReviewItem,
@@ -478,7 +477,7 @@ DEMO_NETWORKS = ["Priority Pass", "Admirals Club"]
 
 
 def _lounges(conn: db.Connection) -> None:
-    for key, value in ((sk.AI_OLLAMA_URL, "http://ollama.home.invalid"), (sk.AI_OLLAMA_MODEL, "demo-model"), (sk.LOUNGES_WEB_KEY, ollamaweb.DEMO_KEY),
+    for key, value in ((sk.AI_OLLAMA_URL, "http://ollama.home.invalid"), (sk.AI_OLLAMA_MODEL, "demo-model"), (sk.LOUNGES_SEARXNG_URL, "http://searxng.home.invalid"),
                        (sk.LOUNGES_NETWORKS, json.dumps(DEMO_NETWORKS))):
         if db.get_setting(conn, key) is None:
             db.set_setting(conn, key, value)

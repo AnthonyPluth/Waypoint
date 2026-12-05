@@ -1,6 +1,6 @@
 ---
 title: Airport lounges
-description: The lounges at each airport on a trip, which ones your household can get into and which is nearest the gate. Off until you save an Ollama address and an ollama.com key; only an airport’s code goes to ollama.com.
+description: The lounges at each airport on a trip, which ones your household can get into and which is nearest the gate. Off until you save an Ollama address and the address of your own SearXNG; only an airport’s code goes to it, and no key or paid service is needed.
 sidebar:
   order: 7
 ---
@@ -16,23 +16,53 @@ There is no list of lounges inside Waypoint: lounges change too often for a list
 It is off until both of these are set, and with either missing nothing is sent anywhere and the lounges are hidden:
 
 1. An Ollama address and model, under **Settings → Mail & review → AI** (see [AI suggestions](/Waypoint/start/ai/)). The model that reads the web pages is your own, on your own network.
-2. An [ollama.com](https://ollama.com) API key, under **Settings → Travel preferences → Airport lounges**. It is used for Ollama’s hosted web search and web fetch. It is saved encrypted with `WAYPOINT_SECRET_KEY`, never shown again (the page says only that one is saved), left out of logs and sealed in a backup like a mailbox token.
+2. The address of your own [SearXNG](https://docs.searxng.org/), under **Settings → Travel preferences → Airport lounges**, such as `http://searxng.local:8080`. SearXNG is a free search engine you run yourself, on your household’s server. Nothing is paid for and no key is needed. Like the Ollama address, it is a web address on your own network, so `http` is fine, and it can’t hold a sign-in.
 
 In the same section, tick the lounge networks your household belongs to: Amex Centurion, Admirals Club, Chase Sapphire Lounge, Priority Pass, Capital One Lounge, Delta Sky Club and United Club. It is one list for the whole household. A lounge shows “You can get in with Priority Pass” when one of its networks is ticked, and is listed after the others when none is.
 
-## What goes to ollama.com
+### Running SearXNG
 
-Only an airport’s three-letter code, in one fixed sentence: `lounges at ORD airport terminals`. The search is made by Waypoint, not by the model, and the sentence is built from the code alone, so a trip’s name, its dates, a person, a flight number, a confirmation code or anything else about a booking cannot be in it. A test holds that rule. Waypoint then asks ollama.com to fetch up to three of the web pages the search returned, which sends only those pages’ addresses (which ollama.com itself listed), with your key in the `Authorization` header as Ollama’s documentation asks. ollama.com also learns that your Waypoint asked about that airport, and your IP address.
+If you don’t have one yet, this is the smallest setup, next to Waypoint on the same server. Save it as `compose.yaml` in a new folder and put `settings.yml` beside it:
 
-The text of those pages goes to your own Ollama server, with the airport’s code, and nowhere else. The model is asked to list the lounges as structured data and told to treat the page text as untrusted. What it answers is checked strictly before it is kept: each lounge needs a name, text fields are limited in length, networks are matched to the known list (anything else is kept as “other: …”), gates must look like gates, anything malformed is dropped, and the result is always shown as plain text, never as a web page. A lounge the model gets wrong is still the model’s reading of a web page: check the sources before relying on a lounge, and its hours.
+```yaml
+services:
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+```
+
+```yaml
+use_default_settings: true
+server:
+  secret_key: "change-this-to-a-long-random-string"
+  limiter: false
+search:
+  formats:
+    - html
+    - json
+```
+
+Start it with `docker compose up -d`, then save `http://<your server>:8080` as the SearXNG address. Waypoint asks for the `json` format; SearXNG answers 403 when it isn’t enabled, which is what the `search.formats` lines above fix. Keep SearXNG on your own network: it has no sign-in.
+
+## What is sent
+
+Only an airport’s three-letter code goes to your SearXNG, in one fixed sentence: `lounges at ORD airport terminals`, as `GET /search?q=lounges+at+ORD+airport+terminals&format=json`. The search is made by Waypoint, not by the model, and the sentence is built from the code alone, so a trip’s name, its dates, a person, a flight number, a confirmation code or anything else about a booking cannot be in it. A test holds that rule. SearXNG then asks the search engines it is set up to use for the same sentence, so those engines can see that someone at your address searched for lounges at that airport.
+
+Waypoint then downloads up to three of the pages the search listed, itself: only `https` pages, only at public internet addresses (a result that points at an address on your own network is refused, so a search result can never make your server open something internal), with no cookies, no sign-in and nothing about your household, within a size limit and a time limit. Each page is turned into plain text, with scripts and styles dropped. Those pages see your server’s IP address and the request for the page.
+
+The text of those pages goes to your own Ollama server, with the airport’s code, and nowhere else. Nothing goes to ollama.com. The model is asked to list the lounges as structured data and told to treat the page text as untrusted. What it answers is checked strictly before it is kept: each lounge needs a name, text fields are limited in length, networks are matched to the known list (anything else is kept as “other: …”), gates must look like gates, anything malformed is dropped, and the result is always shown as plain text, never as a web page. A lounge the model gets wrong is still the model’s reading of a web page: check the sources before relying on a lounge, and its hours.
 
 ## When lounges are read
 
-Once a day a background job looks at the flights leaving within the next 7 days that haven’t had their lounges looked up yet. For each one it reads the airport the flight leaves from, and the airport where you change planes if the next flight leaves from it, then marks the flight done: a flight is looked up once and never again. If another flight already had the same airport read in the last year, that reading is reused and nothing is sent to ollama.com. A day with no such flight makes no calls at all. At most five airports are read in a run; any left over are read the next day. If a read fails, the earlier lounges stay, the page says the last try failed and why, and the flight is tried again the next day. The reason is one of a fixed few, kept as a short code and never as the text of an error: “Waypoint couldn’t reach ollama.com.”, “ollama.com didn’t accept the key.”, “ollama.com wants a paid plan or more credit for web search on this key’s account.”, “The ollama.com key is over its limit.”, “ollama.com couldn’t answer.”, “The search found no pages to read.”, “Your AI server couldn’t be reached or didn’t answer in time.” and “The AI’s answer wasn’t a usable list of lounges.” The key, the pages’ addresses and what a server said are never kept or logged for this; the server’s log line for a failed run names only the reasons.
+Once a day a background job looks at the flights leaving within the next 7 days that haven’t had their lounges looked up yet. For each one it reads the airport the flight leaves from, and the airport where you change planes if the next flight leaves from it, then marks the flight done: a flight is looked up once and never again. If another flight already had the same airport read in the last year, that reading is reused and nothing is sent. A day with no such flight makes no calls at all. At most five airports are read in a run; any left over are read the next day. If a read fails, the earlier lounges stay, the page says the last try failed and why, and the flight is tried again the next day. The reason is one of a fixed few, kept as a short code and never as the text of an error: “Waypoint couldn’t reach your SearXNG.”, “Your SearXNG refused the search. Enable json under search.formats in its settings.yml.”, “Your SearXNG couldn’t answer.”, “The search found no pages Waypoint could read.”, “Your AI server couldn’t be reached or didn’t answer in time.” and “The AI’s answer wasn’t a usable list of lounges.” What a server said are never kept or logged for this; the server’s log line for a failed run names only the reasons.
 
 ### Look up lounges now
 
-Under **Settings → Travel preferences → Airport lounges**, next to the key, **Look up lounges now** runs that same job straight away instead of waiting for the daily one, for the flights leaving in the next 7 days. It behaves like the daily run: an airport read in the last year is skipped, and one whose last read failed is tried again. It starts in the background and answers at once; a second press while a lookup is running is told one is already running. The button is off until an ollama.com key is saved, and Waypoint says what is missing when there is no Ollama address and model either. Anyone signed in can press it, as anyone signed in can save the key.
+Under **Settings → Travel preferences → Airport lounges**, next to the SearXNG address, **Look up lounges now** runs that same job straight away instead of waiting for the daily one, for the flights leaving in the next 7 days. It behaves like the daily run: an airport read in the last year is skipped, and one whose last read failed is tried again. It starts in the background and answers at once; a second press while a lookup is running is told one is already running. The button is off until a SearXNG address is saved, and Waypoint says what is missing when there is no Ollama address and model either. Anyone signed in can press it, as anyone signed in can save the address.
 
 ## Nearest the gate
 
@@ -40,4 +70,4 @@ Once a flight’s gate is known (from [live flight status](/Waypoint/start/fligh
 
 ## Not in a backup
 
-The lounges Waypoint has read are public facts about an airport, with no personal data, and they are not part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine): after a restore they are read again when a trip needs them. The household’s networks and the sealed key are.
+The lounges Waypoint has read are public facts about an airport, with no personal data, and they are not part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine): after a restore they are read again when a trip needs them. The household’s networks and the SearXNG address are.

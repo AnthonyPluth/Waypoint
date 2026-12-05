@@ -7,7 +7,7 @@ sidebar:
 
 **Settings → Mail & review → AI** is off until you save an Ollama address. That is the whole choice: there is no mode to pick, no hosted provider and no second setting for reading mail automatically. Leave the address empty and nothing is ever sent. Once an address is saved, Waypoint sends the text of booking emails it couldn’t read fully to that [Ollama](https://ollama.com) server to fill the gaps. A booking Waypoint read completely is never sent.
 
-The same Ollama address and model also read the web pages for [airport lounges](/Waypoint/start/lounges/), when you add an ollama.com key there. That reads public web pages and never an email or a trip.
+The same Ollama address and model also read the web pages for [airport lounges](/Waypoint/start/lounges/), when you add the address of your own SearXNG there. That reads public web pages and never an email or a trip.
 
 ## Your Ollama server
 

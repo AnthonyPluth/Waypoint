@@ -108,9 +108,10 @@ describe("a flight’s lounges", () => {
   });
 
   it.each([
-    ["unreachable", "Waypoint couldn’t reach ollama.com."], ["key", "ollama.com didn’t accept the key."],
-    ["payment", "ollama.com wants a paid plan or more credit for web search on this key’s account."], ["limit", "The ollama.com key is over its limit."], ["ollama_error", "ollama.com couldn’t answer."],
-    ["no_pages", "The search found no pages to read."], ["ai", "Your AI server couldn’t be reached or didn’t answer in time."],
+    ["unreachable", "Waypoint couldn’t reach your SearXNG."],
+    ["searxng_json", "Your SearXNG refused the search. Enable json under search.formats in its settings.yml."],
+    ["searxng_error", "Your SearXNG couldn’t answer."],
+    ["no_pages", "The search found no pages Waypoint could read."], ["ai", "Your AI server couldn’t be reached or didn’t answer in time."],
     ["unusable", "The AI’s answer wasn’t a usable list of lounges."],
   ] as const)("says why the last try failed: %s", async (failure, message) => {
     serve(reply({ airports: [airport({ failed: true, failure })] }));
