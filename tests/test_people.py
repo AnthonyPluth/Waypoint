@@ -4,7 +4,7 @@ from waypoint import oidc
 from waypoint.domain import demo, loyalty, people
 from waypoint.server.api import people as api
 from waypoint.server.common import ApiError, _current
-from waypoint.storage.models import (DrivingRoute, FlightStatus, Person, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, Segment, SegmentCode, SegmentMessage, SegmentPort, SegmentRecipient, SegmentTraveler, StoredMessage,
+from waypoint.storage.models import (AirportLounges, DrivingRoute, LoungeCheck, FlightStatus, Person, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, Segment, SegmentCode, SegmentMessage, SegmentPort, SegmentRecipient, SegmentTraveler, StoredMessage,
                                      Trip, TripPerson, User)
 from tests.privacy import no_leaks
 from tests.shared import DbCase, ServerCase
@@ -87,10 +87,10 @@ class PeopleTests(DbCase):
     def test_the_demo_household(self):
         added = demo.seed(self.c)
         shown = people.everyone(self.c)
-        self.assertEqual(added, 2 + len(shown) + len(demo.MEMBERSHIPS) + len(demo.DEMO_LOGO_COLORS) + 3 + len(demo.UNREAD) + len(demo.SAME_RESERVATION) + len(demo.SHARED_UNREAD) + 4
+        self.assertEqual(added, 2 + len(shown) + len(demo.MEMBERSHIPS) + len(demo.DEMO_LOGO_COLORS) + 3 + len(demo.UNREAD) + len(demo.SAME_RESERVATION) + len(demo.SHARED_UNREAD) + 4 + 4
                          + sum(self.c.orm.scalar(select(func.count()).select_from(m)) or 0 for m in (Trip, TripPerson, Segment, SegmentPort, SegmentTraveler, FlightStatus,
                                                                                               StoredMessage, SegmentMessage, SegmentCode,
-                                                                                              PhotoSource, Photo, PhotoGrant, PhotoExclusion, PhotoTripSync, DrivingRoute)))
+                                                                                              PhotoSource, Photo, PhotoGrant, PhotoExclusion, PhotoTripSync, DrivingRoute, AirportLounges, LoungeCheck)))
         self.assertEqual([p["member"] for p in shown], [True, True, False, False])
         self.assertEqual(self.c.orm.scalar(select(func.count()).select_from(User)), 2)
 
