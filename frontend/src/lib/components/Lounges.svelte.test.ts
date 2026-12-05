@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+import { render, screen, waitFor } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
+vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+
+import { api } from "$lib/api";
+import type { AirportLounges, Lounge, SegmentLounges } from "$lib/api-types";
+import { segment } from "../../test/fixtures";
+import Lounges from "./Lounges.svelte";
+
+const lounge = (extra: Partial<Lounge> = {}): Lounge => ({
+  name: "Admirals Club", terminal: "8", side: "airside", location: "Past the central atrium", gates: ["6", "8"], networks: ["Admirals Club"], hours: "4:30 am to 11:00 pm",
+  accessible: true, via: ["Admirals Club"], ...extra,
+});
+const airport = (extra: Partial<AirportLounges> = {}): AirportLounges => ({
+  iata: "JFK", role: "departure", fetched_at: "2026-11-18T10:00:00+00:00", sources: ["https://www.example.com/lounges/jfk"], failed: false, refreshing: false,
+  lounges: [lounge(), lounge({ name: "Terrace Lounge", accessible: false, via: [], networks: ["Priority Pass"], gates: [], location: null })], ...extra,
+});
+const reply = (extra: Partial<SegmentLounges> = {}): SegmentLounges => ({ enabled: true, terminal: "8", gate: "7", airports: [airport()], nearest: lounge(), ...extra });
+
+const serve = (...replies: SegmentLounges[]) => {
+  const queue = [...replies];
+  vi.mocked(api).mockImplementation(async (path: string, opts?: { method?: string }) => {
+    if (opts?.method === "POST") return { iata: "JFK", started: true } as never;
+    expect(path).toBe("/api/segments/7/lounges");
+    return (queue.length > 1 ? queue.shift() : queue[0]) as never;
+  });
+};
+
+const seg = segment({ id: 7 });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(new Date("2026-11-20T09:00:00-05:00"));
+  vi.mocked(api).mockReset();
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe("a flight’s lounges", () => {
+  it("lists them with how the household gets in, marks the one nearest the gate as approximate and dates the reading", async () => {
+    serve(reply());
+    render(Lounges, { segment: seg });
+    expect(await screen.findByRole("heading", { name: "Lounges at JFK" })).toBeInTheDocument();
+    const items = screen.getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Admirals Club");
+    expect(items[0]).toHaveTextContent("Terminal 8 · After security · Gates 6–8 · 4:30 am to 11:00 pm");
+    expect(items[0]).toHaveTextContent("You can get in with Admirals Club");
+    expect(items[0]).toHaveTextContent("Nearest to gate 7 (approximate)");
+    expect(items[1]).toHaveTextContent("Not on your networks: Priority Pass");
+    expect(items[1]).not.toHaveTextContent("Nearest");
+    const section = screen.getByTestId("lounges");
+    expect(section).toHaveTextContent(/As of Nov 18, 2026\. From example\.com\./);
+    expect(screen.getByRole("link", { name: "example.com" })).toHaveAttribute("href", "https://www.example.com/lounges/jfk");
+    expect(screen.getByRole("link", { name: "example.com" })).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("shows text as text, never as markup", async () => {
+    serve(reply({ airports: [airport({ lounges: [lounge({ name: "<img src=x onerror=alert(1)>Club", location: "<b>bold</b>" })] })] }));
+    const { container } = render(Lounges, { segment: seg });
+    expect(await screen.findByText(/onerror=alert/)).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("b")).toBeNull();
+  });
+
+  it("lists a connection airport after the departure one", async () => {
+    serve(reply({ airports: [airport(), airport({ iata: "ORD", role: "connection", lounges: [lounge({ name: "Mile High", terminal: null })] })] }));
+    render(Lounges, { segment: seg });
+    expect(await screen.findByRole("heading", { name: "Lounges at ORD, where you change" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("lounges")).toHaveLength(2);
+    expect(screen.getAllByText(/Nearest to gate/)).toHaveLength(1);
+  });
+
+  it("shows nothing at all while the feature is off", async () => {
+    serve(reply({ enabled: false, airports: [] }));
+    const { container } = render(Lounges, { segment: seg });
+    await waitFor(() => expect(api).toHaveBeenCalled());
+    expect(container.textContent?.trim()).toBe("");
+  });
+
+  it("asks nothing for a flight that is over, cancelled or not a flight, or while offline", async () => {
+    serve(reply());
+    render(Lounges, { segment: segment({ id: 7, end_local: "2026-11-18T07:10", start_local: "2026-11-17T19:00" }) });
+    render(Lounges, { segment: segment({ id: 7, status: "cancelled" }) });
+    render(Lounges, { segment: segment({ id: 7, kind: "hotel" }) });
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    render(Lounges, { segment: seg });
+    await Promise.resolve();
+    expect(api).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("says when nothing has been read, when no lounges were found and when the last try failed", async () => {
+    serve(reply({ airports: [airport({ lounges: [], fetched_at: null, sources: [] })] }));
+    const first = render(Lounges, { segment: seg });
+    expect(await screen.findByText("Lounges at JFK haven’t been read yet.")).toBeInTheDocument();
+    first.unmount();
+    serve(reply({ airports: [airport({ lounges: [] })] }));
+    const second = render(Lounges, { segment: seg });
+    expect(await screen.findByText("No lounges found at JFK.")).toBeInTheDocument();
+    second.unmount();
+    serve(reply({ airports: [airport({ failed: true })] }));
+    render(Lounges, { segment: seg });
+    expect(await screen.findByText(/The last try to read them failed\./)).toBeInTheDocument();
+    expect(screen.getByText("Admirals Club")).toBeInTheDocument();
+  });
+
+  it("refreshes on demand, waits while Waypoint reads and shows the new lounges", async () => {
+    serve(reply(), reply({ airports: [airport({ refreshing: true })] }), reply({ airports: [airport({ lounges: [lounge({ name: "Fresh Lounge" })] })] }));
+    render(Lounges, { segment: seg });
+    await screen.findByText("Terrace Lounge");
+    const click = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await click.click(screen.getByRole("button", { name: "Refresh lounges" }));
+    expect(api).toHaveBeenCalledWith("/api/airports/JFK/lounges/refresh", expect.objectContaining({ method: "POST" }));
+    expect(await screen.findByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    await vi.advanceTimersByTimeAsync(3_100);
+    expect(await screen.findByText("Fresh Lounge")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh lounges" })).toBeEnabled();
+  });
+
+  it("says it couldn’t load, and tries again when asked", async () => {
+    vi.mocked(api).mockRejectedValueOnce(new Error("down"));
+    serve(reply());
+    vi.mocked(api).mockReset();
+    vi.mocked(api).mockRejectedValueOnce(new Error("down")).mockResolvedValue(reply() as never);
+    render(Lounges, { segment: seg });
+    expect(await screen.findByTestId("lounges-problem")).toHaveTextContent("Lounges couldn’t be loaded.");
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Terrace Lounge")).toBeInTheDocument();
+  });
+});

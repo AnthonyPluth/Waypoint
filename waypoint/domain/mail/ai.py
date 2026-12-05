@@ -579,3 +579,7 @@ def clean_destination(content: Any) -> str:
 
 def destination(cfg: Config, facts: regions.Facts, known: tuple[str, ...] = ()) -> str:
     return clean_destination(_ask(cfg, destination_prompt(facts, known), SYSTEM_DESTINATION, BAD_DESTINATION))
+
+
+def ask_text(cfg: Config, text: str, system: str, timeout: float | None = None) -> Any:
+    return _ask(cfg, text, system, timeout=timeout)

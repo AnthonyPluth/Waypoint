@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 
 from .. import monitoring, oidc
-from ..domain import flightalerts, flightstatus, photogrants, photoqueue, photosources, photosync, reminders, route_warming
+from ..domain import flightalerts, flightstatus, lounges, photogrants, photoqueue, photosources, photosync, reminders, route_warming
 from ..domain.mail import scan
 from ..providers import gmail
 from ..storage import db
@@ -19,6 +19,8 @@ SCAN_EVERY = 4 * 3600
 SCAN_FIRST = 300
 PHOTO_SYNC_EVERY = 6 * 3600
 PHOTO_SYNC_FIRST = 600
+LOUNGES_EVERY = 6 * 3600
+LOUNGES_FIRST = 900
 
 
 def warm_driving_routes(stop: threading.Event, given: route_warming.Memory) -> bool:
@@ -145,6 +147,34 @@ def scan_now(mailbox_id: int, again: bool = False, backfill: bool = False, sende
     return True
 
 
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+def refresh_lounges() -> None:
+    try:
+        with db.session() as conn:
+            lounges.run_due(conn, date.today(), time.time())
+    except Exception as e:
+        monitoring.report(e, values=False)
+
+
+def refresh_lounges_now(iata: str) -> bool:
+    if not lounges.begin(iata):
+        return False
+
+    def run() -> None:
+        try:
+            with db.session() as conn:
+                lounges.refresh(conn, iata, time.time())
+        except Exception as e:
+            monitoring.report(e, values=False)
+        finally:
+            lounges.finish(iata)
+    threading.Thread(target=run, daemon=True, name="lounges-now").start()
+    return True
+
+
 def start(stop: threading.Event) -> list[threading.Thread]:
     def every(seconds: int, job, first: int = 0) -> None:
         if first and stop.wait(first):
@@ -163,7 +193,8 @@ def start(stop: threading.Event) -> list[threading.Thread]:
                threading.Thread(target=every, args=(REMINDERS_EVERY, send_reminders), daemon=True, name="reminders"),
                threading.Thread(target=every, args=(SCAN_EVERY, scan_mailboxes, SCAN_FIRST), daemon=True, name="mail-scan"),
                threading.Thread(target=keep_routes_warm, args=(stop,), daemon=True, name="driving-routes"),
-               threading.Thread(target=every, args=(PHOTO_SYNC_EVERY, sync_photos, PHOTO_SYNC_FIRST), daemon=True, name="photo-sync")]
+               threading.Thread(target=every, args=(PHOTO_SYNC_EVERY, sync_photos, PHOTO_SYNC_FIRST), daemon=True, name="photo-sync"),
+               threading.Thread(target=every, args=(LOUNGES_EVERY, refresh_lounges, LOUNGES_FIRST), daemon=True, name="lounges")]
     photoqueue.enable(photosync.start)
     for t in threads:
         t.start()

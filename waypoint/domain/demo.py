@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import time
 from datetime import UTC, date, datetime, timedelta
@@ -10,10 +11,12 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select, update
 
 from ..providers import flightstatus as service
+from ..providers import ollamaweb
 from ..storage import db, secretbox, stored_mail
-from ..storage.models import (BrandLogo, DrivingRoute, FlightStatus, LoyaltyId, Mailbox, Person, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, ReviewItem,
-                              Segment, SegmentCode, SegmentMessage, SegmentPort, SegmentTraveler, StoredMessage, Trip, TripPerson, User)
-from . import driving_routes, flightstatus, logos, loyalty, people, photoqueue, photos, pixels, tripmap, trips
+from ..storage import settings_keys as sk
+from ..storage.models import (AirportLounges, BrandLogo, DrivingRoute, FlightStatus, LoyaltyId, Mailbox, Person, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, ReviewItem,
+                              Segment, Setting, SegmentCode, SegmentMessage, SegmentPort, SegmentTraveler, StoredMessage, Trip, TripPerson, User)
+from . import driving_routes, flightstatus, logos, lounges, loyalty, people, photoqueue, photos, pixels, tripmap, trips
 from .mail import ai, review, scan
 from .visibility import Viewer
 
@@ -438,8 +441,51 @@ def seed(conn: db.Connection, today: date | None = None) -> int:
     assert jane.person_id is not None and sam.person_id is not None
     _photo_library(conn, {JANE: jane.person_id, SAM: sam.person_id})
     _keep_a_road(conn, jane)
+    _lounges(conn)
     hold_status(today)
     return _rows(conn) - before
+
+
+def _lounge(name: str, terminal: str, side: str, location: str, gates: list[str], networks: list[str], hours: str) -> dict[str, object]:
+    return {"name": name, "terminal": terminal, "side": side, "location": location, "gates": gates, "networks": networks, "hours": hours}
+
+
+DEMO_LOUNGES: dict[str, list[dict[str, object]]] = {
+    "LHR": [
+        _lounge("Admirals Club", "3", "airside", "Past security, up the escalator by the main shops", ["A10", "A18"], ["Admirals Club"], "5:00 am to 9:30 pm"),
+        _lounge("Plaza Lounge", "3", "airside", "Opposite the B gates, near the food hall", ["B32", "B40"], ["Priority Pass", "other: Plaza Premium"], "5:30 am to 10:00 pm"),
+        _lounge("Skyline Lounge", "3", "airside", "Level 2, by the A gates", ["A12", "A20"], ["Amex Centurion"], "6:00 am to 9:00 pm"),
+        _lounge("Garden Club", "3", "landside", "Before security, arrivals level", [], ["Priority Pass"], "6:00 am to 8:00 pm"),
+        _lounge("Terminal Five Club", "5", "airside", "Mezzanine above the B gates", ["B35"], ["Priority Pass", "United Club"], "4:30 am to 10:30 pm"),
+    ],
+    "JFK": [
+        _lounge("Admirals Club", "8", "airside", "Beside gate 6, past the central atrium", ["6", "8"], ["Admirals Club"], "4:30 am to 11:00 pm"),
+        _lounge("Terrace Lounge", "8", "airside", "Upper level, by the food court", ["2", "4"], ["Priority Pass"], "5:00 am to 10:00 pm"),
+        _lounge("Summit Lounge", "4", "airside", "Concourse B, beside gate B20", ["B20", "B22"], ["Amex Centurion", "Delta Sky Club"], "5:00 am to 11:00 pm"),
+        _lounge("United Club", "7", "airside", "Next to gate 7", ["7", "9"], ["United Club"], "5:00 am to 9:00 pm"),
+    ],
+    "SFO": [
+        _lounge("Harbor Lounge", "International", "airside", "Boarding area A, by the bay windows", ["A8", "A10"], ["Priority Pass"], "5:00 am to 10:00 pm"),
+        _lounge("Centurion Lounge", "3", "airside", "Near gate F10, upper level", ["F10", "F12"], ["Amex Centurion"], "5:00 am to 10:00 pm"),
+        _lounge("United Club", "3", "airside", "Concourse F, by gate F6", ["F6"], ["United Club", "Chase Sapphire Lounge"], "4:30 am to 10:30 pm"),
+    ],
+    "MCO": [_lounge("Sunrise Lounge", "B", "airside", "Airside 1, level 3", [], ["Priority Pass"], "5:30 am to 9:00 pm")],
+    "AKL": [_lounge("Southern Cross Lounge", "International", "airside", "Past duty free, up one level", [], ["Priority Pass", "other: Qantas Club"], "Open for departures")],
+    "CDG": [_lounge("Orangerie Salon", "2E", "airside", "Hall L, near gate L36", ["L36"], ["Priority Pass"], "6:00 am to 10:00 pm")],
+}
+DEMO_NETWORKS = ["Priority Pass", "Admirals Club"]
+
+
+def _lounges(conn: db.Connection) -> None:
+    db.set_setting(conn, sk.AI_OLLAMA_URL, "http://ollama.home.invalid")
+    db.set_setting(conn, sk.AI_OLLAMA_MODEL, "demo-model")
+    db.set_setting(conn, sk.LOUNGES_WEB_KEY, ollamaweb.DEMO_KEY)
+    lounges.save_household(conn, DEMO_NETWORKS)
+    read = (datetime.now(UTC) - timedelta(days=2)).timestamp()
+    for iata, listed in DEMO_LOUNGES.items():
+        db.upsert(conn, AirportLounges, {"iata": iata, "fetched_at": read, "attempted_at": read, "failed": False,
+                                        "sources": json.dumps([f"https://example.com/lounges/{iata.lower()}", "https://example.org/airport-guides/lounges"]),
+                                        "lounges": json.dumps(listed)}, key=["iata"])
 
 
 def _keep_a_road(conn: db.Connection, viewer: Viewer) -> None:
@@ -559,4 +605,4 @@ def restore_status(conn: db.Connection) -> None:
 def _rows(conn: db.Connection) -> int:
     return sum(conn.orm.scalar(select(func.count()).select_from(m)) or 0
                for m in (User, Person, LoyaltyId, BrandLogo, Trip, TripPerson, Segment, SegmentPort, SegmentTraveler, FlightStatus, Mailbox, ReviewItem, StoredMessage, SegmentMessage, SegmentCode,
-                PhotoSource, Photo, PhotoGrant, PhotoExclusion, PhotoTripSync, DrivingRoute))
+                PhotoSource, Photo, PhotoGrant, PhotoExclusion, PhotoTripSync, DrivingRoute, AirportLounges, Setting))

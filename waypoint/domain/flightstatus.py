@@ -506,6 +506,13 @@ def _overview(conn: db.Connection, now: datetime, statuses: list[StatusOut]) -> 
             "paused": paused, "statuses": statuses if service.configured() else []}
 
 
+def departure_place(conn: db.Connection, seg: Segment, now: datetime) -> tuple[str | None, str | None]:
+    if not service.configured():
+        return None, None
+    found = _statuses(conn, [seg], now)
+    return (found[0]["dep_terminal"], found[0]["dep_gate"]) if found else (None, None)
+
+
 def overview(conn: db.Connection, viewer: Viewer, now: datetime) -> Overview:
     return _overview(conn, now, _statuses(conn, visibility.visible_segments(conn, viewer), now))
 

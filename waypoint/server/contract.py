@@ -368,6 +368,54 @@ class AiBody(TypedDict):
     ollama_model: NotRequired[str]
 
 
+class LoungeSettings(TypedDict):
+    ollama_ready: bool
+    key_saved: bool
+    enabled: bool
+    known: list[str]
+    networks: list[str]
+
+
+class LoungeSettingsBody(TypedDict):
+    web_key: NotRequired[str]
+    networks: NotRequired[list[str]]
+
+
+class Lounge(TypedDict):
+    name: str
+    terminal: str | None
+    side: Literal["airside", "landside"] | None
+    location: str | None
+    gates: list[str]
+    networks: list[str]
+    hours: str | None
+    accessible: bool
+    via: list[str]
+
+
+class AirportLounges(TypedDict):
+    iata: str
+    role: Literal["departure", "connection"]
+    fetched_at: str | None
+    sources: list[str]
+    failed: bool
+    refreshing: bool
+    lounges: list[Lounge]
+
+
+class SegmentLounges(TypedDict):
+    enabled: bool
+    terminal: str | None
+    gate: str | None
+    airports: list[AirportLounges]
+    nearest: Lounge | None
+
+
+class LoungeRefresh(TypedDict):
+    iata: str
+    started: bool
+
+
 class Person(TypedDict):
     id: int
     display_name: str

@@ -11,6 +11,7 @@
   import HomeSection from "$lib/components/settings/HomeSection.svelte";
   import GmailSection from "$lib/components/settings/GmailSection.svelte";
   import ImportSection from "$lib/components/settings/ImportSection.svelte";
+  import LoungesSection from "$lib/components/settings/LoungesSection.svelte";
   import McpSection from "$lib/components/settings/McpSection.svelte";
   import { clearRouteCache } from "$lib/driving-routes";
   import { clearSnapshots } from "$lib/map-snapshots";
@@ -50,7 +51,7 @@
     { id: "account", label: "Account", icon: UserRound, about: "Your profile and app information." },
     { id: "mail", label: "Mail & review", icon: Mail, about: "Connected mailboxes, email preferences and AI booking extraction." },
     { id: "photos", label: "Photos", icon: Images, about: "Immich libraries whose photos show on the trips their people were on." },
-    { id: "travel", label: "Travel preferences", icon: SlidersHorizontal, about: "Home, distances and trip costs." },
+    { id: "travel", label: "Travel preferences", icon: SlidersHorizontal, about: "Home, distances, trip costs and airport lounges." },
     { id: "offline", label: "Offline & notifications", icon: Bell, about: "Saved trips, travel reminders and your calendar subscription." },
     { id: "assistants", label: "Connected assistants", icon: Bot, about: "Manage your assistants and choose what they can access." },
     { id: "backup", label: "Backup & import", icon: Archive, about: "Keep a backup, restore your data or bring in past flights." },
@@ -158,6 +159,8 @@
     <DistanceSection />
 
     <CostsSection />
+
+    <LoungesSection />
 
   {:else if group.id === "offline"}
     <OfflineSection />

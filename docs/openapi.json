@@ -1985,6 +1985,138 @@
         }
       }
     },
+    "/api/segments/{id}/lounges": {
+      "get": {
+        "operationId": "api_segment_lounges",
+        "x-handler": "waypoint/server/api/lounges.py:api_segment_lounges",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SegmentLounges"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/lounge-settings": {
+      "get": {
+        "operationId": "api_lounge_settings",
+        "x-handler": "waypoint/server/api/lounges.py:api_lounge_settings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoungeSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "api_lounge_settings_save",
+        "x-handler": "waypoint/server/api/lounges.py:api_lounge_settings_save",
+        "parameters": [
+          {
+            "name": "X-Waypoint",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoungeSettingsBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoungeSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/airports/{id}/lounges/refresh": {
+      "post": {
+        "operationId": "api_airport_lounges_refresh",
+        "x-handler": "waypoint/server/api/lounges.py:api_airport_lounges_refresh",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Waypoint",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoungeRefresh"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/airports": {
       "get": {
         "operationId": "api_airport_search",
@@ -4338,6 +4470,54 @@
         ],
         "additionalProperties": false
       },
+      "AirportLounges": {
+        "type": "object",
+        "properties": {
+          "iata": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "departure",
+              "connection"
+            ]
+          },
+          "fetched_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "refreshing": {
+            "type": "boolean"
+          },
+          "lounges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Lounge"
+            }
+          }
+        },
+        "required": [
+          "iata",
+          "role",
+          "fetched_at",
+          "sources",
+          "failed",
+          "refreshing",
+          "lounges"
+        ],
+        "additionalProperties": false
+      },
       "AirportMatches": {
         "type": "object",
         "properties": {
@@ -6163,6 +6343,138 @@
         "required": [
           "labels"
         ],
+        "additionalProperties": false
+      },
+      "Lounge": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "terminal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "side": {
+            "enum": [
+              "airside",
+              "landside",
+              null
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hours": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accessible": {
+            "type": "boolean"
+          },
+          "via": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "terminal",
+          "side",
+          "location",
+          "gates",
+          "networks",
+          "hours",
+          "accessible",
+          "via"
+        ],
+        "additionalProperties": false
+      },
+      "LoungeRefresh": {
+        "type": "object",
+        "properties": {
+          "iata": {
+            "type": "string"
+          },
+          "started": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "iata",
+          "started"
+        ],
+        "additionalProperties": false
+      },
+      "LoungeSettings": {
+        "type": "object",
+        "properties": {
+          "ollama_ready": {
+            "type": "boolean"
+          },
+          "key_saved": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "known": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ollama_ready",
+          "key_saved",
+          "enabled",
+          "known",
+          "networks"
+        ],
+        "additionalProperties": false
+      },
+      "LoungeSettingsBody": {
+        "type": "object",
+        "properties": {
+          "web_key": {
+            "type": "string"
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [],
         "additionalProperties": false
       },
       "LoyaltyBody": {
@@ -8975,6 +9287,50 @@
           "open_kind",
           "directions",
           "call"
+        ],
+        "additionalProperties": false
+      },
+      "SegmentLounges": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "terminal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "airports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AirportLounges"
+            }
+          },
+          "nearest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Lounge"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "terminal",
+          "gate",
+          "airports",
+          "nearest"
         ],
         "additionalProperties": false
       },

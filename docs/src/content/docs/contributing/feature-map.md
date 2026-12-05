@@ -7,7 +7,7 @@ description: Every API route, with its handler, the web app files that call it, 
 
 Where each feature lives. Every route in `waypoint/server/routes.py` is listed with its handler, the web app files that call it, the tests that exercise it and the docs page that describes it. The same data, for tools and agents, is in [`docs/feature-map.json`](https://github.com/AnthonyPluth/waypoint/blob/main/docs/feature-map.json). `make feature-map` regenerates both; `make check` and CI fail when they are out of date, or when a route has no test and isn't on `tools/feature_map_allowlist.txt` (a list that only shrinks).
 
-126 routes; 0 have no test yet.
+130 routes; 0 have no test yet.
 
 A route counts as tested when a file in `tests/` names its handler, or calls its address (with its method, when the test writes one). A web app caller is an `api(` or `apiCall(` call with a literal address; one built in a variable isn't seen.
 
@@ -64,8 +64,8 @@ A route counts as tested when a file in `tests/` names its handler, or calls its
 | `GET /api/trips/{id}/photo-exclusions/{id}/thumbnail` | `photos.py:api_photo_removed_thumbnail` | - | `test_mcp_routes.py`, `test_photo_proxy.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/photo-grants` | `photos.py:api_photo_grants` | `lib/components/settings/PhotoSharingSettings.svelte`, `lib/components/settings/PhotosSection.svelte`, `lib/trip-sharing.svelte.ts` | `test_api_contract.py`, `test_mcp_routes.py`, `test_photo_access.py`, `test_photo_sources.py`, `test_photos_api.py` | [start/photos](/Waypoint/start/photos/) |
 | `POST /api/photo-sharing-prefs/{id}` | `photos.py:api_photo_prefs_set` | `lib/components/settings/PhotoSharingSettings.svelte`, `lib/trip-sharing.svelte.ts` | `test_api_contract.py`, `test_mcp_routes.py`, `test_photo_access.py`, `test_photo_sources.py`, `test_photos_api.py` | [start/photos](/Waypoint/start/photos/) |
-| `POST /api/segments` | `trips.py:api_segment_add` | `lib/components/SegmentForm.svelte`, `pages/Review.svelte` | `test_api_contract.py`, `test_gate_codes.py`, `test_mail_scan.py`, `test_mcp.py`, `test_mcp_routes.py`, `test_offline.py`, `test_onboarding.py`, `test_photo_access.py`, `test_reminders.py`, `test_trip_emails_clear.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
-| `GET /api/segments/{id}` | `trips.py:api_segment` | - | `test_api_contract.py`, `test_gate_codes.py`, `test_logos.py`, `test_mail_scan.py`, `test_mcp.py`, `test_offline.py`, `test_trip_emails_clear.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
+| `POST /api/segments` | `trips.py:api_segment_add` | `lib/components/SegmentForm.svelte`, `pages/Review.svelte` | `test_api_contract.py`, `test_gate_codes.py`, `test_lounges.py`, `test_mail_scan.py`, `test_mcp.py`, `test_mcp_routes.py`, `test_offline.py`, `test_onboarding.py`, `test_photo_access.py`, `test_reminders.py`, `test_trip_emails_clear.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
+| `GET /api/segments/{id}` | `trips.py:api_segment` | - | `test_api_contract.py`, `test_gate_codes.py`, `test_logos.py`, `test_lounges.py`, `test_mail_scan.py`, `test_mcp.py`, `test_offline.py`, `test_trip_emails_clear.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/segments/{id}/logo` | `logos.py:api_segment_logo` | - | `test_logos.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/segments/{id}/emails` | `trips.py:api_segment_emails` | `lib/components/GateCode.svelte`, `pages/Trip.svelte` | `test_api_contract.py`, `test_mail_scan.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/segments/{id}/emails/{id}/images/{id}` | `trips.py:api_segment_email_image` | - | `test_mail_scan.py`, `test_mcp_routes.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
@@ -74,6 +74,10 @@ A route counts as tested when a file in `tests/` names its handler, or calls its
 | `POST /api/segments/{id}` | `trips.py:api_segment_edit` | `lib/components/SegmentForm.svelte` | `test_api_contract.py`, `test_gate_codes.py`, `test_logos.py`, `test_mail_scan.py`, `test_mcp.py`, `test_mcp_routes.py`, `test_offline.py`, `test_photo_sources.py`, `test_photos_api.py`, `test_route_cache.py`, `test_trip_destination.py`, `test_trip_removal.py`, `test_trip_summary.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `DELETE /api/segments/{id}` | `trips.py:api_segment_remove` | `pages/Trip.svelte` | `test_api_contract.py`, `test_logos.py`, `test_mail_scan.py`, `test_mcp.py`, `test_mcp_routes.py`, `test_route_cache.py`, `test_trip_destination.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `POST /api/segments/{id}/move` | `trips.py:api_segment_move` | `pages/Trip.svelte` | `test_api_contract.py`, `test_mcp.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
+| `GET /api/segments/{id}/lounges` | `lounges.py:api_segment_lounges` | `lib/components/LoungeNear.svelte`, `lib/components/Lounges.svelte` | `test_lounges.py` | [start/trips](/Waypoint/start/trips/) |
+| `GET /api/lounge-settings` | `lounges.py:api_lounge_settings` | `lib/components/settings/LoungesSection.svelte` | `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
+| `POST /api/lounge-settings` | `lounges.py:api_lounge_settings_save` | `lib/components/settings/LoungesSection.svelte` | `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
+| `POST /api/airports/{id}/lounges/refresh` | `lounges.py:api_airport_lounges_refresh` | `lib/components/Lounges.svelte` | `test_lounges.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/airports` | `trips.py:api_airport_search` | `lib/airport-zones.ts` | `test_api_contract.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/airports/{id}` | `trips.py:api_airport` | `lib/airport-zones.ts` | `test_api_contract.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `POST /api/import/preview` | `flight_import.py:api_import_preview` | `lib/components/settings/ImportSection.svelte` | `test_api_contract.py`, `test_flight_import.py` | [start/import](/Waypoint/start/import/) |

@@ -23,6 +23,7 @@ A self-hosted travel app for a household. Waypoint shows each person the trips t
 - **Before and during a trip.** Upcoming leads with what’s next. Live flight status, check-in and day-of reminders and a private calendar feed are optional, and your upcoming trips open offline: encrypted on the device in a browser, in the iPhone app’s private storage under iOS Data Protection.
 - **Stats.** Flights, distance, airlines, hotel nights, rental days, cruises and the places you’ve been, on a map.
 - **Optional AI.** Off by default. Save the address of a local Ollama on your own network and it fills in the booking in an email Waypoint couldn’t read fully (email never goes to a hosted AI; leave the address empty to not use AI); what it can’t complete waits in Review for you to check. Claude and other assistants can connect over MCP to read your trips and, if you allow it, change them.
+- **Optional airport lounges.** Off by default. With your local Ollama and an ollama.com key, a flight’s page lists the lounges at its airports, which ones your household can get into and the nearest to the gate; only the airport’s code goes to ollama.com.
 - **Your own infrastructure.** Postgres, downloadable and restorable backups, and optional OpenID Connect sign-in with the provider you already run (Authentik, Keycloak, Pocket ID, Google, …).
 
 <p>

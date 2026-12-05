@@ -17,6 +17,9 @@ FLIGHT_ALERT_CREDITS = "flight_alert_credits"
 AI_OLLAMA_URL = "ai_ollama_url"
 AI_OLLAMA_MODEL = "ai_ollama_model"
 
+LOUNGES_WEB_KEY = "lounges_web_key"
+LOUNGES_NETWORKS = "lounges_networks"
+
 MCP_ALLOW_WRITES = "mcp_allow_writes"
 
 PHOTOS_LAST_RELIST = "photos_last_relist"
@@ -26,4 +29,4 @@ PHOTOS_RELIST_GEN = "photos_relist_gen"
 
 VAPID_PRIVATE_KEY = "vapid_private_key"
 
-SECRETS = frozenset({VAPID_PRIVATE_KEY, FLIGHT_ALERT_TOKEN})
+SECRETS = frozenset({VAPID_PRIVATE_KEY, FLIGHT_ALERT_TOKEN, LOUNGES_WEB_KEY})

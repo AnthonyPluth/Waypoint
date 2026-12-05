@@ -16,6 +16,7 @@
   import DayTime from "$lib/components/DayTime.svelte";
   import ArrivalCard from "$lib/components/ArrivalCard.svelte";
   import GateCode from "$lib/components/GateCode.svelte";
+  import LoungeNear from "$lib/components/LoungeNear.svelte";
   import { takeEarlyTrips } from "$lib/early";
   import BookingDetail from "$lib/components/BookingDetail.svelte";
   import { flightCardView, flightsToday, nextFlightShown } from "$lib/flightcard";
@@ -130,7 +131,7 @@
     if (!next) return false;
     const s = next.segment;
     const linked = !!(s.links.directions || s.links.call);
-    return (next.bookings.length > 1 && timesDiffer(next.bookings)) || (!linked && !!(s.links.app ?? s.manage_url ?? vendorLink(s, isMobile()))) || linked;
+    return (next.bookings.length > 1 && timesDiffer(next.bookings)) || (!linked && !!(s.links.app ?? s.manage_url ?? vendorLink(s, isMobile()))) || linked || (liveOn && !!statusFor(s.id)?.dep_gate);
   });
   const todays = $derived(trips ? flightsToday(trips, now, viewerZone()) : []);
   const happened = (i: DayItem) => dayIn(i.role === "end" ? endAt(i.segment) : startAt(i.segment), viewerZone()) < today;
@@ -177,6 +178,7 @@
   {#if next}
     {@const s = next.segment}
     {@render differing(next.bookings)}
+    <LoungeNear segment={s} />
     {@const manage = s.links.app ?? s.manage_url}
     {@const vendor = vendorLink(s, isMobile())}
     {#if !(s.links.directions || s.links.call) && manage}
@@ -312,7 +314,7 @@
       <FlightHome segment={s} status={liveOn ? statusFor(s.id) : undefined} {liveOn} {now} {online} {eyebrow} tripName={next.trip.name} codes={[...new Set(next.bookings.flatMap((b) => (b.confirmation ? [b.confirmation] : [])))]} paused={liveOn ? flightStatus.list?.paused : null} ondetail={openHeroDetail} footer={heroFooter ? heroFooterContent : undefined} class="mb-6" />
     {:else}
       <NextBooking segment={s} bookings={next.bookings} {now} class="mb-6" tripName={next.trip.name} {eyebrow}>
-        {#snippet live()}{#if s.kind === "flight" && s.status !== "cancelled" && !untimed(s)}<FlightStatus segment={s} />{/if}{/snippet}
+        {#snippet live()}{#if s.kind === "flight" && s.status !== "cancelled" && !untimed(s)}<FlightStatus segment={s} /><LoungeNear segment={s} />{/if}{/snippet}
         {#snippet footer()}<span class="contents">
           {#if s.status !== "cancelled" && s.links.directions}<Button href={s.links.directions} target="_blank" rel="noopener noreferrer" variant="action">Directions</Button>{/if}
           {#if s.status !== "cancelled" && s.links.call}<Button href={s.links.call} variant="secondary">Call</Button>{/if}
@@ -418,6 +420,7 @@
       <div class="mb-4 flex flex-col gap-3">
         <FlightBooking segment={d.segment} status={liveOn ? statusFor(d.segment.id) : undefined} {liveOn} {now} {online} paused={liveOn ? flightStatus.list?.paused : null} showTimes={!(d.bookings.length > 1 && timesDiffer(d.bookings))} onopen={() => (detail = null)} />
         {@render differing(d.bookings)}
+        <LoungeNear segment={d.segment} />
         {#if d.bookings.some((b) => b.confirmation)}<p class="flex flex-wrap gap-x-4">{#each d.bookings.filter((b) => b.confirmation) as b (b.id)}<CopyCode code={b.confirmation ?? ""} class="mono min-h-11 max-w-full break-all text-left text-heading font-semibold" />{/each}</p>{/if}
         <span class="flex flex-wrap gap-2"><GateCode segment={d.segment} {now} onchanged={load} /><Button href={`#trip/${d.segment.trip_id}?segment=${d.segment.id}`} variant="outline" size="sm" onclick={() => (detail = null)}>Open trip</Button></span>
       </div>
