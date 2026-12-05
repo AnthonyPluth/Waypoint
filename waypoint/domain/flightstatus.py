@@ -21,7 +21,10 @@ from .visibility import Viewer
 
 DEFAULT_LIMIT = 400
 REDUCED_FROM = 0.9
-CHECKS = (("24h", timedelta(hours=24)), ("3h", timedelta(hours=3)), ("1h", timedelta(hours=1)),
+WEEK_AHEAD = timedelta(days=7)
+FIRST_ANNOUNCED = timedelta(hours=24)
+WATCH_DAYS_AHEAD = 9
+CHECKS = (("7d", WEEK_AHEAD), ("24h", FIRST_ANNOUNCED), ("3h", timedelta(hours=3)), ("1h", timedelta(hours=1)),
           ("20m", timedelta(minutes=20)))
 ONE_HOUR = "1h"
 AHEAD_OF_DELAY = (("1h late", timedelta(hours=1)), ("20m late", timedelta(minutes=20)))
@@ -245,7 +248,7 @@ def watching(conn: db.Connection, now: datetime) -> list[Flight]:
     today = now.astimezone().date()
     near = conn.orm.scalars(select(Segment).where(
         Segment.kind == "flight", Segment.start_local >= (today - timedelta(days=2)).isoformat(),
-        Segment.start_local < (today + timedelta(days=3)).isoformat()).order_by(Segment.id)).all()
+        Segment.start_local < (today + timedelta(days=WATCH_DAYS_AHEAD)).isoformat()).order_by(Segment.id)).all()
     found: dict[tuple[str, str], Flight] = {}
     for seg in near:
         if (f := _flight(seg)) and (f.number, f.day) not in found:
@@ -435,6 +438,8 @@ def _tell_landed(conn: db.Connection, flight: Flight, found: service.Status, now
 def _check(conn: db.Connection, flight: Flight, now: datetime,
            sender_for: Callable[[], reminders.Send] | None = None) -> None:
     spend(conn, now)
+    if now < flight.departs - FIRST_ANNOUNCED:
+        sender_for = None
     try:
         found = service.fetch(flight.number, flight.day, flight.origin)
     except service.FlightStatusError as e:
