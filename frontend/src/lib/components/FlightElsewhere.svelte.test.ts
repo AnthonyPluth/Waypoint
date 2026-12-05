@@ -9,7 +9,6 @@ import { forgetAirportZones } from "$lib/airport-zones";
 import type { FlightStatus } from "$lib/api-types";
 import { instant } from "$lib/trips";
 import { segment } from "../../test/fixtures";
-import FlightBooking from "./FlightBooking.svelte";
 import FlightHome from "./FlightHome.svelte";
 import FlightRow from "./FlightRow.svelte";
 
@@ -97,7 +96,7 @@ describe("what the cards keep from the ones they replace", () => {
     details: { flight_number: "EA 214" },
   });
 
-  it("says live updates are paused on the Home card and the booking, whether or not a status is stored, and says nothing otherwise", async () => {
+  it("says live updates are paused on the Home card, whether or not a status is stored, and says nothing otherwise", async () => {
     const home = render(FlightHome, { segment: booked, status: delayed, liveOn: true, now: EARLY, eyebrow: "Next up", tripName: "Loop", paused });
     expect(await screen.findByRole("status")).toHaveTextContent(/^Live updates paused until .* \(monthly limit\)$/);
     home.unmount();
@@ -108,30 +107,13 @@ describe("what the cards keep from the ones they replace", () => {
     await screen.findByRole("link");
     expect(none.container.querySelector("[data-paused]")).toBeNull();
     none.unmount();
-    render(FlightBooking, { segment: booked, status: flying, liveOn: true, now: AIR, paused });
-    expect(await screen.findByRole("status")).toHaveTextContent("Live updates paused until");
   });
 
-  it("shows the arrival day beside the arrival time of an overnight flight, on the card and in the booking", async () => {
+  it("shows the arrival day beside the arrival time of an overnight flight, on the card", async () => {
     const home = render(FlightHome, { segment: overnight, liveOn: true, now: at("2025-06-12T20:00"), eyebrow: "Next up", tripName: "Loop" });
     const later = await waitFor(() => { const el = home.container.querySelector("[data-later]"); expect(el).not.toBeNull(); return el!; });
     expect(later).toHaveTextContent("+1 day");
     expect(later.querySelector(".sr-only")).toHaveTextContent(", 1 day later on the calendar than departure");
-    home.unmount();
-    render(FlightBooking, { segment: overnight, liveOn: true, now: at("2025-06-12T20:00") });
-    expect(await screen.findByText("Lands 12:40 am MDT +1 day")).toBeInTheDocument();
-  });
-
-  it("keeps both times of the compact booking, with their zones, in the accessibility tree", async () => {
-    render(FlightBooking, { segment: booked, status: flying, liveOn: true, now: AIR });
-    await screen.findByRole("link");
-    for (const text of ["Departed 9:46 am MDT", "Lands 10:52 am MDT"]) expect(screen.getByText(text).closest("[aria-hidden='true']")).toBeNull();
-  });
-
-  it("leaves the times out when told to, for bookings that disagree", async () => {
-    render(FlightBooking, { segment: booked, status: flying, liveOn: true, now: AIR, showTimes: false });
-    await screen.findByRole("link");
-    expect(screen.queryByText(/^Lands /)).toBeNull();
   });
 });
 
@@ -158,32 +140,5 @@ describe("a flight row", () => {
     render(FlightRow, { segment: booked, status: flying, liveOn: true, now: AIR });
     expect(await screen.findByText("Lands 10:52 am MDT")).toBeInTheDocument();
     expect(screen.getByText("In the air")).toBeInTheDocument();
-  });
-});
-
-describe("the compact booking", () => {
-  it("shows a one-line progress bar named Flight progress, when it left and when it lands", async () => {
-    render(FlightBooking, { segment: booked, status: flying, liveOn: true, now: AIR });
-    const link = await screen.findByRole("link", { name: "EA 214, Denver to Grand Junction, in the air, lands 10:52 am in 38 minutes" });
-    expect(link).toHaveAttribute("href", "#trip/7/flight/3");
-    const booking = link.closest("[data-flight-booking]") as HTMLElement;
-    const bar = within(booking).getByRole("progressbar", { name: "Flight progress" });
-    expect(bar).toHaveAttribute("aria-valuemin", "0");
-    expect(bar).toHaveAttribute("aria-valuemax", "100");
-    expect(Number(bar.getAttribute("aria-valuenow"))).toBe(Math.round(((AIR - at("2025-06-12T09:46")) / (at("2025-06-12T10:52") - at("2025-06-12T09:46"))) * 100));
-    expect(within(booking).getByText("Departed 9:46 am MDT")).toBeInTheDocument();
-    expect(within(booking).getByText("Lands 10:52 am MDT")).toBeInTheDocument();
-    expect(within(booking).getByText("In the air")).toBeInTheDocument();
-  });
-
-  it("says Departs before takeoff and Landed after landing, with the bar empty or full", async () => {
-    const first = render(FlightBooking, { segment: booked, status: delayed, liveOn: true, now: EARLY });
-    await waitFor(() => expect(screen.getByText("Departs 10:15 am MDT")).toBeInTheDocument());
-    expect(screen.getByRole("progressbar", { name: "Flight progress" })).toHaveAttribute("aria-valuenow", "0");
-    first.unmount();
-    const landed = status(at("2025-06-12T10:55"), 1, { state: "landed", dep_actual: "2025-06-12T09:46", arr_actual: "2025-06-12T10:49" });
-    render(FlightBooking, { segment: booked, status: landed, liveOn: true, now: at("2025-06-12T10:55") });
-    await waitFor(() => expect(screen.getByText("Landed 10:49 am MDT")).toBeInTheDocument());
-    expect(screen.getByRole("progressbar", { name: "Flight progress" })).toHaveAttribute("aria-valuenow", "100");
   });
 });

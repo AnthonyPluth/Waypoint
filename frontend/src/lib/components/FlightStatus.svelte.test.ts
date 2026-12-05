@@ -7,12 +7,12 @@ vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/
 vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 import { api } from "$lib/api";
+import { toast } from "svelte-sonner";
 import type { FlightStatus as Status, FlightStatusList } from "$lib/api-types";
 import { flightStatus } from "$lib/flightstatus.svelte";
-import { toast } from "svelte-sonner";
 import { segment } from "../../test/fixtures";
 import FlightStatus from "./FlightStatus.svelte";
-import { buttonVariants } from "./ui/button";
+import LiveRefresh from "./LiveRefresh.svelte";
 
 const seg = segment({ id: 7 });
 const status = (extra: Partial<Status> = {}): Status => ({
@@ -42,7 +42,7 @@ describe("a flight’s live status", () => {
     expect(card).toHaveTextContent("Arrives 8:05 AM");
     expect(card).toHaveTextContent("Arrival terminal 5 · gate a10");
     expect(card).toHaveTextContent(/as of \d?\d:\d\d [AP]M/);
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("says which baggage claim once there is one, and not for a cancelled or diverted flight", () => {
@@ -56,15 +56,6 @@ describe("a flight’s live status", () => {
     flightStatus.list = list({ statuses: [status({ state: "diverted", arr_baggage: "7" })] });
     render(FlightStatus, { segment: seg });
     expect(screen.getByTestId("flight-status")).not.toHaveTextContent("Baggage claim");
-  });
-
-  it("draws Refresh and Check live status as outlined buttons, like the booking’s other actions", async () => {
-    const { unmount } = render(FlightStatus, { segment: seg });
-    expect(screen.getByRole("button", { name: "Refresh" })).toHaveClass(...buttonVariants({ variant: "outline", size: "sm" }).split(" "));
-    unmount();
-    flightStatus.list = list({ statuses: [] });
-    render(FlightStatus, { segment: seg });
-    expect(screen.getByRole("button", { name: "Check live status" })).toHaveClass(...buttonVariants({ variant: "outline", size: "sm" }).split(" "));
   });
 
   it("says on time, departed, landed, cancelled and diverted in words", () => {
@@ -97,7 +88,7 @@ describe("a flight’s live status", () => {
     expect(screen.getByTestId("flight-status")).not.toHaveTextContent("13:03");
   });
 
-  it("shows nothing without the key, and nothing for a flight with no status but a way to ask", async () => {
+  it("shows nothing without the key, and nothing for a flight with no status", () => {
     flightStatus.list = list({ enabled: false });
     const { unmount } = render(FlightStatus, { segment: seg });
     expect(screen.queryByTestId("flight-status")).toBeNull();
@@ -106,7 +97,7 @@ describe("a flight’s live status", () => {
     render(FlightStatus, { segment: seg });
     expect(screen.queryByTestId("flight-status")).toBeNull();
     flightStatus.list = list({ statuses: [] });
-    expect(await screen.findByRole("button", { name: "Check live status" })).toBeInTheDocument();
+    expect(screen.queryByTestId("flight-status")).toBeNull();
   });
 
   it("asks for nothing, and shows only what it has, once the flight landed hours ago", () => {
@@ -128,17 +119,17 @@ describe("a flight’s live status", () => {
       flightStatus.list = list({ paused: { until, reason } });
       const { unmount } = render(FlightStatus, { segment: seg });
       expect(screen.getByRole("status")).toHaveTextContent(text);
-      expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
       expect(screen.getByTestId("flight-status")).toHaveTextContent("Delayed 50 min");
       unmount();
     }
   });
+  const both = () => { const live = render(FlightStatus, { segment: seg }); const refresh = render(LiveRefresh, { segment: seg }); return () => { live.unmount(); refresh.unmount(); }; };
 
   it("refreshes: asks for this segment, then shows the new answer and the month’s count", async () => {
     vi.mocked(api).mockResolvedValue(list({ used: 13, statuses: [status({ state: "departed", dep_actual: "2026-11-20T19:55", delay_minutes: 55 })] }));
     flightStatus.list = list({ statuses: [status(), status({ segment_id: 8, state: "landed" })] });
-    render(FlightStatus, { segment: seg });
-    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    both();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh live status" }));
     expect(api).toHaveBeenCalledWith("/api/flight-status/7", { method: "POST", failed: "Couldn’t refresh the status" });
     await waitFor(() => expect(screen.getByTestId("flight-status")).toHaveTextContent("Departed"));
     expect(flightStatus.list?.used).toBe(13);
@@ -148,25 +139,39 @@ describe("a flight’s live status", () => {
   it("says so when the service has no status for the flight", async () => {
     vi.mocked(api).mockResolvedValue(list({ statuses: [] }));
     flightStatus.list = list({ statuses: [] });
-    render(FlightStatus, { segment: seg });
-    await userEvent.click(screen.getByRole("button", { name: "Check live status" }));
+    both();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh live status" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("No live status found for this flight yet."));
   });
 
   it("reloads the list after a refused refresh, so a pause shows", async () => {
     const paused = list({ paused: { until: "2026-11-20T10:00:00-05:00", reason: "rate" } });
     vi.mocked(api).mockImplementation(async (path: string) => { if (path === "/api/flight-status") return paused; throw new Error("too many requests"); });
-    render(FlightStatus, { segment: seg });
-    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    both();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh live status" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("(rate limit)"));
   });
 
   it("says what went wrong when the refresh fails, and keeps what it had", async () => {
     vi.mocked(api).mockRejectedValue(new Error("Couldn’t reach the flight status service."));
-    render(FlightStatus, { segment: seg });
-    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    both();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh live status" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn’t reach the flight status service."));
     expect(screen.getByTestId("flight-status")).toHaveTextContent("Delayed 50 min");
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Refresh live status" })).toBeEnabled();
+  });
+
+  it("shows nothing without the key, and nothing for a flight with no status but a way to ask", async () => {
+    flightStatus.list = list({ enabled: false });
+    const off = both();
+    expect(screen.queryByTestId("flight-status")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    off();
+    flightStatus.list = null;
+    both();
+    expect(screen.queryByTestId("flight-status")).toBeNull();
+    flightStatus.list = list({ statuses: [] });
+    expect(await screen.findByRole("button", { name: "Refresh live status" })).toBeInTheDocument();
+    expect(screen.queryByTestId("flight-status")).toBeNull();
   });
 });

@@ -29,7 +29,7 @@ describe("the pickup confirmation (frame B3a)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Pickup" });
     const number = within(dialog).getByTestId("confirmation-number");
     expect(number).toHaveTextContent("SR-7Q2K9");
-    expect(number).toHaveClass("mono");
+    expect(within(number).getByRole("button")).toHaveClass("mono");
     const rows = within(dialog).getByTestId("confirmation-rows");
     expect(rows).toHaveTextContent("CompanyExample Rent");
     expect(rows).toHaveTextContent("Pickup Tue, Dec 1, 1:30 PM");
@@ -81,7 +81,7 @@ describe("Copy and Close", () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(ConfirmationCode, { segment: rental, open: true });
-    await user.click(await screen.findByRole("button", { name: "Copy confirmation SR-7Q2K9" }));
+    await user.click(await screen.findByRole("button", { name: "Copy confirmation code SR-7Q2K9" }));
     expect(writeText).toHaveBeenCalledWith("SR-7Q2K9");
     expect(toast.success).toHaveBeenCalledWith("Copied");
   });

@@ -191,8 +191,10 @@ describe("flowProblems", () => {
     expect(OPENED_PAGES.trip.from).toBe("trips");
     expect(OPENED_PAGES.trip.ready).toContain("[data-testid='trip-hero'] img");
     expect(OPENED_PAGES.flight.from).toBe("trips");
-    expect(OPENED_PAGES.flight.expand).toBe("button[data-booking]:has-text('LHR → JFK')");
-    expect(OPENED_PAGES.flight.follow).toBe("a[href*='/flight/']:has-text('Live status')");
+    expect(OPENED_PAGES.flight.tap).toBe("a[data-flight-link]:has-text('LHR → JFK')");
+    expect(OPENED_PAGES.flight.expand).toBeUndefined();
+    expect(OPENED_PAGES.flight.follow).toBeUndefined();
+    expect(OPENED_PAGES.flight.ready).toContain("[data-testid='flight-booking']");
     expect(OPENED_PAGES.flight.ready).toContain("[data-testid='flight-live']");
     expect(OPENED_PAGES.flight.ready).toContain("[data-testid='lounges'][data-airport='LHR'] li");
     expect(pageBase({ base: "http://a", signedBase: "http://b" }, "trip")).toBe("http://b");

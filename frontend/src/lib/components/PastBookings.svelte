@@ -4,8 +4,9 @@
   import KindTile from "$lib/components/KindTile.svelte";
   import StatusChip from "$lib/components/StatusChip.svelte";
   import { bookingChip } from "$lib/status";
-  import { bookingDetail, bookingGroups, bookingName, type Card } from "$lib/trips";
+  import { bookingDetail, bookingGroups, bookingName, flightPage, hasFlightPage, type Card } from "$lib/trips";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
 
   type Props = { segments: Segment[]; grouped?: boolean; expanded?: number | null; ontoggle: (segment: Segment) => void; detail?: Snippet<[Card]> };
   let { segments, grouped = true, expanded = null, ontoggle, detail }: Props = $props();
@@ -18,6 +19,25 @@
   {@const s = card.lead}
   {@const open = expanded === s.id}
   <li id={`segment-${s.id}`} class="scroll-mt-20">
+    {#snippet title()}
+      <KindTile kind={s.kind} decorative size={34} />
+      <span class="flex min-w-0 flex-1 flex-col">
+        <b class="truncate text-sm font-semibold">{bookingName(s)}</b>
+        <span class="text-caption text-muted-foreground">{bookingDetail(card, !grouped)}</span>
+      </span>
+      {#if card.changed}<StatusChip chip={bookingChip("changed")} small />{/if}
+    {/snippet}
+    {#if hasFlightPage(s)}
+      <div class={`flex items-center ${open ? "bg-surface-3" : ""}`}>
+        <a class="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left hover:bg-surface-3 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none" href={flightPage(s)} data-flight-link>
+          {@render title()}
+          <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </a>
+        <button type="button" class="grid size-11 shrink-0 cursor-pointer place-items-center text-muted-foreground hover:bg-surface-3 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none" id={`${uid}-button-${s.id}`} aria-expanded={open} aria-controls={`${uid}-panel-${s.id}`} aria-label={`Booking details for ${bookingName(s)}`} data-booking={s.id} onclick={() => ontoggle(s)}>
+          <ChevronDown class={`size-4 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+        </button>
+      </div>
+    {:else}
     <button
       type="button"
       class={`flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-surface-3 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${open ? "bg-surface-3" : ""}`}
@@ -27,14 +47,10 @@
       data-booking={s.id}
       onclick={() => ontoggle(s)}
     >
-      <KindTile kind={s.kind} decorative size={34} />
-      <span class="flex min-w-0 flex-1 flex-col">
-        <b class="truncate text-sm font-semibold">{bookingName(s)}</b>
-        <span class="text-caption text-muted-foreground">{bookingDetail(card, !grouped)}</span>
-      </span>
-      {#if card.changed}<StatusChip chip={bookingChip("changed")} small />{/if}
+      {@render title()}
       <ChevronDown class={`size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
+    {/if}
     <div id={`${uid}-panel-${s.id}`} role="region" aria-labelledby={`${uid}-button-${s.id}`} hidden={!open} class="border-t border-border px-4 py-3" data-booking-panel>
       {#if open}{@render detail?.(card)}{/if}
     </div>

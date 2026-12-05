@@ -4,6 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
+vi.mock("$lib/offline.svelte", async (original) => {
+  const real = await original<typeof import("$lib/offline.svelte")>();
+  return { ...real, refreshOffline: vi.fn(async () => {}), saveTripCopy: vi.fn(async () => {}) };
+});
 vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 import { api } from "$lib/api";
@@ -11,6 +15,7 @@ import { forgetAirportZones } from "$lib/airport-zones";
 import type { FlightStatus, FlightStatusList, SegmentLounges, Trip } from "$lib/api-types";
 import { app, route } from "$lib/app.svelte";
 import { flightStatus } from "$lib/flightstatus.svelte";
+import { offline, saveTripCopy } from "$lib/offline.svelte";
 import { viewport } from "$lib/phone.svelte";
 import { instant } from "$lib/trips";
 import { segment, trip } from "../test/fixtures";
@@ -63,6 +68,7 @@ function serve() {
     }
     if (path === "/api/trips/7") return held as never;
     if (path.endsWith("/lounges")) return lounges as never;
+    if (path === "/api/segments/3" && opts?.method === "POST") return booked as never;
     throw notFound();
   });
 }
@@ -128,10 +134,10 @@ describe("the headline", () => {
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toContain("/api/segments/3/lounges");
   });
 
-  it("says when live status starts for a flight with none, and keeps its booked times", async () => {
+  it("keeps a flight with no live status to its booked times and says nothing about when live status starts", async () => {
     open(NOW.none, listOf([]));
     await headline();
-    expect(screen.getByText("Live status starts 1 day before departure. Until then these are the times on your booking.")).toBeTruthy();
+    expect(screen.queryByText(/Live status starts/)).toBeNull();
     expect(screen.queryByText(/Updated/)).toBeNull();
   });
 
@@ -457,5 +463,39 @@ describe("Refresh", () => {
     refreshed = listOf([]);
     await userEvent.setup({ advanceTimers: () => {} }).click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("No live status found for this flight yet."));
+  });
+});
+
+describe("the Booking section", () => {
+  const codes = trip([{ ...booked, confirmation: "WGOXTW" }], { id: 7, name: "Four Corners loop" });
+
+  it("shows the confirmation code to tap and copy, the travellers and Edit, so the booking is reachable from the flight page", async () => {
+    open(NOW.scheduled, listOf([]), codes);
+    const section = await screen.findByRole("region", { name: "Booking" });
+    expect(await within(section).findByRole("button", { name: "Copy confirmation code WGOXTW" })).toBeInTheDocument();
+    expect(within(section).getByText("Cabin")).toBeInTheDocument();
+    expect(within(section).getByText(/Ada Brook/)).toBeInTheDocument();
+    expect(within(section).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(within(section).getByRole("button", { name: /More options/ })).toBeInTheDocument();
+  });
+
+  it("refreshes the saved offline copy after a booking is edited here", async () => {
+    offline.setUp = true;
+    try {
+      open(NOW.scheduled, listOf([]), codes);
+      const section = await screen.findByRole("region", { name: "Booking" });
+      const user = userEvent.setup({ advanceTimers: () => {} });
+      await user.click(await within(section).findByRole("button", { name: "Edit" }));
+      await user.click(await screen.findByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(saveTripCopy).toHaveBeenCalled());
+    } finally {
+      offline.setUp = false;
+    }
+  });
+
+  it("offers no Edit once the trip is done", async () => {
+    open(NOW.scheduled, listOf([]), { ...codes, done_at: 1 } as Trip);
+    const section = await screen.findByRole("region", { name: "Booking" });
+    expect(within(section).queryByRole("button", { name: "Edit" })).toBeNull();
   });
 });

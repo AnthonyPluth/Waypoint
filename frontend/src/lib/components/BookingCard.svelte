@@ -6,8 +6,9 @@
   import KindTile from "$lib/components/KindTile.svelte";
   import { Button } from "$lib/components/ui/button";
   import { showsCode } from "$lib/gate-code";
-  import { bookingName, cardFacts, dayLabel, endAt, headline, placeOf, type Card } from "$lib/trips";
+  import { bookingName, cardFacts, dayLabel, endAt, flightPage, hasFlightPage, headline, placeOf, type Card } from "$lib/trips";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
 
   type Props = { card: Card; now: number; id?: string; highlight?: boolean; expanded?: boolean; ontoggle: (segment: Segment) => void; detail?: Snippet };
   let { card, now, id, highlight = false, expanded = false, ontoggle, detail }: Props = $props();
@@ -15,6 +16,7 @@
   const buttonId = $derived(`booking-button-${card.lead.id}`);
 
   const s = $derived(card.lead);
+  const toFlight = $derived(hasFlightPage(s));
   const KIND_WORD = { flight: "Flight", hotel: "Stay", car: "Car", train: "Train", cruise: "Cruise", parking: "Parking", visit: "Past visit" } as const;
   const name = $derived(s.kind === "train" ? bookingName(s) : headline(s));
   const where = $derived(s.kind === "hotel" ? placeOf(s.details.address) || s.destination : dayLabel(s.start_local));
@@ -29,23 +31,38 @@
 </script>
 
 <li {id} class="scroll-mt-20 px-4 pb-4 text-card-foreground" class:ring-2={highlight} class:ring-inset={highlight} class:ring-ring={highlight} data-booking-card={s.kind} data-cancelled={struck ? "" : undefined}>
-  <button
-    type="button"
-    class="flex min-h-16 w-full cursor-pointer items-center gap-3 rounded-xl text-left focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-    id={buttonId}
-    aria-expanded={expanded}
-    aria-controls={panelId}
-    data-booking={s.id}
-    onclick={() => ontoggle(s)}
-  >
+  {#snippet title()}
     <span class={struck ? "opacity-55" : ""}><KindTile kind={s.kind} outline /></span>
     <span class="flex min-w-0 flex-1 flex-col">
       <b class={`truncate text-[17px] font-bold ${struck ? "text-muted-foreground" : ""}`}>{name}</b>
       <span class="text-sm text-muted-foreground">{subtitle}{#if status}{" · "}<span class={`font-semibold ${status.tone}`}>{status.word}</span>{/if}</span>
     </span>
     <BrandLogo src={s.logo} size={32} />
-    <ChevronDown class={`size-[18px] shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
-  </button>
+  {/snippet}
+  {#if toFlight}
+    <div class="flex items-center gap-1">
+      <a class="flex min-h-16 min-w-0 flex-1 items-center gap-3 rounded-xl text-left focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none" href={flightPage(s)} data-flight-link>
+        {@render title()}
+        <ChevronRight class="size-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
+      </a>
+      <button type="button" class="grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none" id={buttonId} aria-expanded={expanded} aria-controls={panelId} aria-label={`Booking details for ${name}`} data-booking={s.id} onclick={() => ontoggle(s)}>
+        <ChevronDown class={`size-[18px] transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
+      </button>
+    </div>
+  {:else}
+    <button
+      type="button"
+      class="flex min-h-16 w-full cursor-pointer items-center gap-3 rounded-xl text-left focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+      id={buttonId}
+      aria-expanded={expanded}
+      aria-controls={panelId}
+      data-booking={s.id}
+      onclick={() => ontoggle(s)}
+    >
+      {@render title()}
+      <ChevronDown class={`size-[18px] shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
+    </button>
+  {/if}
   <div class="mb-3 mt-1 h-px bg-border"></div>
   <dl class="grid grid-cols-3 gap-2.5">
     {#each facts as [label, value], i (label)}

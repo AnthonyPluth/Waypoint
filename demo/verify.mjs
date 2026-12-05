@@ -57,7 +57,7 @@ try {
       if (route === 'upcoming') {
         assert.equal(await page.getByText('Nothing coming up:',{exact:false}).count(),0,'Upcoming itinerary expired');
         await page.locator('[data-next-booking], [data-flight-home]').first().waitFor();
-        assert.ok(await page.locator('[data-next-booking] a[href^="#trip/"]').count(),'Upcoming trip action missing');
+        assert.ok(await page.locator('[data-next-booking] a[href^="#trip/"]:not([data-live-link])').count(),'Upcoming trip action missing');
         assert.equal(await page.getByRole('link',{name:'Camden Guesthouse',exact:true}).count(),1,'Duplicate Camden stay');
       }
       assert.ok(await page.locator('main').evaluate(element=>parseFloat(getComputedStyle(element).paddingLeft) >= 16),`${route}: app styles missing`);

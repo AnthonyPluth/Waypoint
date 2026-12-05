@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Segment } from "$lib/api-types";
-  import CopyButton from "$lib/components/CopyButton.svelte";
+  import CopyCode from "$lib/components/CopyCode.svelte";
   import PlaceTime from "$lib/components/PlaceTime.svelte";
   import { Button } from "$lib/components/ui/button";
   import { dayOf, headline, untimed } from "$lib/trips";
@@ -37,8 +37,7 @@
       <div class="flex min-h-0 flex-1 items-center justify-center overflow-y-auto">
         <div class="flex w-full max-w-md flex-col items-center gap-2.5 rounded-[22px] border border-border bg-surface-1 px-4 py-5">
           <p class="eyebrow">Confirmation</p>
-          <p class="mono break-all text-center text-[2.5rem] font-semibold leading-tight tracking-[0.08em]" data-testid="confirmation-number">{code}</p>
-          <CopyButton text={code} name={`Copy confirmation ${code}`} />
+          <p class="text-center" data-testid="confirmation-number"><CopyCode {code} class="mono max-w-full break-all text-[2.5rem] font-semibold leading-tight tracking-[0.08em]" /></p>
           <dl class="mt-2 grid w-full grid-cols-[auto_1fr] gap-x-3.5 gap-y-1.5 text-left text-sm" data-testid="confirmation-rows">
             {#if stay}
               <dt class="text-muted-foreground">Hotel</dt><dd class="break-words">{name}</dd>

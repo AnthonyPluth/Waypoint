@@ -7,6 +7,7 @@
   import { Alert, AlertDescription } from "$lib/components/ui/alert";
   import { Button } from "$lib/components/ui/button";
   import FlightArc from "$lib/components/FlightArc.svelte";
+  import FlightBookingSection from "$lib/components/FlightBookingSection.svelte";
   import Lounges from "$lib/components/Lounges.svelte";
   import SourceDot from "$lib/components/SourceDot.svelte";
   import StatusChip from "$lib/components/StatusChip.svelte";
@@ -14,6 +15,7 @@
   import { flightLiveView } from "$lib/flightlive";
   import { flightStatus, followFlightStatus, loadFlightStatus, refreshFlightStatus, statusFor } from "$lib/flightstatus.svelte";
   import { flightRoute } from "$lib/nav";
+  import { offline, refreshOffline, saveTripCopy } from "$lib/offline.svelte";
   import { viewport } from "$lib/phone.svelte";
   import { endAt, untimed } from "$lib/trips";
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
@@ -55,6 +57,12 @@
   followFlightStatus(() => (segment ? [segment] : []), () => app.sessionExpired);
 
   let latest = 0;
+  async function afterChange() {
+    await load();
+    await refreshOffline();
+    if (offline.setUp && trip) await saveTripCopy(trip);
+  }
+
   async function load() {
     const mine = ++latest;
     loadError = "";
@@ -229,5 +237,6 @@
       </div>
     </div>
     <Lounges {segment} />
+    <FlightBookingSection {trip} {segment} {now} onchanged={afterChange} />
   </div>
 {/if}
