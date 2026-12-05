@@ -805,7 +805,22 @@ class SegmentViewTests(Household):
         with db.session(self.path) as conn:
             db.set_setting(conn, sk.LOUNGES_SEARXNG_URL, None)
         got = self.view()
-        self.assertEqual(got, {"enabled": False, "terminal": None, "gate": None, "airports": [], "nearest": None})
+        self.assertEqual(got, {"enabled": False, "priority_pass": False, "terminal": None, "gate": None, "airports": [], "nearest": None})
+
+    def test_it_says_whether_the_household_chose_priority_pass_whatever_the_listed_lounges(self):
+        lounges.save_household(self.c, ["Admirals Club"])
+        self.c.commit()
+        self.assertFalse(self.view()["priority_pass"])
+        lounges.save_household(self.c, ["Admirals Club", "Priority Pass"])
+        self.c.commit()
+        got = self.view()
+        assert got
+        self.assertTrue(got["priority_pass"])
+        with db.session(self.path) as conn:
+            conn.orm.query(AirportLounges).delete()
+        got = self.view()
+        assert got
+        self.assertEqual((got["priority_pass"], got["airports"][0]["lounges"]), (True, []))
 
     def test_a_person_who_cannot_see_the_trip_gets_nothing(self):
         self.assertIsNone(self.view(self.sam))

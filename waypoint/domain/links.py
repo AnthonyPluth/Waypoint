@@ -29,6 +29,7 @@ class Links(TypedDict):
     app: str | None
     open: str | None
     open_kind: Literal["app", "website"] | None
+    boarding: str | None
     directions: str | None
     call: str | None
 
@@ -61,6 +62,17 @@ def https_only(url: str | None) -> str | None:
     return url.strip() if parts.scheme == "https" and parts.hostname else None
 
 
+def on_domains(url: str | None, domains: Sequence[str]) -> bool:
+    host = (urlsplit(url).hostname or "").casefold() if url else ""
+    return any(host == d or host.endswith("." + d) for d in domains)
+
+
+def boarding_link(provider: str | None, airline_page: str | None, manage_url: str | None) -> str | None:
+    vendor = app_links.vendor_for("flight", provider)
+    own = https_only(manage_url) if vendor and on_domains(manage_url, vendor["domains"]) else None
+    return own or airline_page or (https_only(vendor["url"]) if vendor else None)
+
+
 def directions_link(place: str | None) -> str | None:
     place = " ".join((place or "").split())
     return f"https://www.google.com/maps/search/?api=1&query={quote(place, safe='')}" if place else None
@@ -89,5 +101,6 @@ def segment_links(kind: str, provider: str | None, confirmation: str | None, las
     opening = https_only(vendor["url"]) if vendor else None
     where = airport_query(origin) if kind == "flight" else details.get("address") or origin if stay else None
     return {"app": mine, "open": opening, "open_kind": vendor["kind"] if opening and vendor else None,
+            "boarding": boarding_link(provider, airline_page, manage_url) if kind == "flight" else None,
             "directions": directions_link(where),
             "call": call_link(details.get("phone"))}

@@ -79,7 +79,7 @@ describe("a flight pass", () => {
   it("has the code as the first focusable control and copies it on tap", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText");
-    render(PassCard, { ...goes({ links: { app: "https://example.com/manage", open: null, open_kind: null, directions: null, call: null } }) });
+    render(PassCard, { ...goes({ links: { app: "https://example.com/manage", open: null, open_kind: null, boarding: null, directions: null, call: null } }) });
     await user.tab();
     expect(screen.getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -87,7 +87,7 @@ describe("a flight pass", () => {
     expect(toast.success).toHaveBeenCalledWith("Copied");
   });
   it("offers a phone the vendor's app, or its website, without opening a new tab, and a computer nothing", () => {
-    const vendor = (open_kind: "app" | "website") => ({ links: { app: null, open: "https://www.example-vendor.example/", open_kind, directions: null, call: null } });
+    const vendor = (open_kind: "app" | "website") => ({ links: { app: null, open: "https://www.example-vendor.example/", open_kind, boarding: null, directions: null, call: null } });
     const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)");
     const first = render(PassCard, { ...goes(vendor("app")), now: dep - 25 * HOUR });
     const app = screen.getByRole("link", { name: "Open in app" });
@@ -100,7 +100,7 @@ describe("a flight pass", () => {
   });
   it("offers a computer no vendor button", () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
-    render(PassCard, { ...goes({ links: { app: null, open: "https://www.example-vendor.example/", open_kind: "app", directions: null, call: null } }), now: dep - 25 * HOUR });
+    render(PassCard, { ...goes({ links: { app: null, open: "https://www.example-vendor.example/", open_kind: "app", boarding: null, directions: null, call: null } }), now: dep - 25 * HOUR });
     expect(screen.queryByRole("link", { name: /Open in app|Open website|Manage booking/ })).toBeNull();
   });
   it("offers the booking’s link", () => {
@@ -556,7 +556,7 @@ describe("the boarding-pass variant", () => {
   });
   it("shows the app link as the filled primary action before the page's own buttons", () => {
     const footer = createRawSnippet(() => ({ render: () => "<a href='#trip/1'>Open trip</a>" }));
-    render(PassCard, board({ footer }, { links: { app: "https://example.test/app", open: null, open_kind: null, directions: null, call: null } }));
+    render(PassCard, board({ footer }, { links: { app: "https://example.test/app", open: null, open_kind: null, boarding: null, directions: null, call: null } }));
     const primary = screen.getByRole("link", { name: "Check in" });
     expect(primary).toHaveClass("bg-action");
     expect(primary.compareDocumentPosition(screen.getByRole("link", { name: "Open trip" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

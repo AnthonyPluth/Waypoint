@@ -108,11 +108,37 @@ class Others(unittest.TestCase):
 
     def test_segment_links(self):
         hotel = links.segment_links("hotel", "Hilton", "H1", "Doe", "https://example.com/m", {"address": "1 Quay St", "phone": "+1 555 010 0100"}, "Harbour")
-        self.assertEqual(hotel, {"app": "https://example.com/m", "open": None, "open_kind": None, "directions": "https://www.google.com/maps/search/?api=1&query=1%20Quay%20St", "call": "tel:+15550100100"})
+        self.assertEqual(hotel, {"app": "https://example.com/m", "open": None, "open_kind": None, "boarding": None, "directions": "https://www.google.com/maps/search/?api=1&query=1%20Quay%20St", "call": "tel:+15550100100"})
         flight = links.segment_links("flight", "Example Air", "ABC123", "Doe", "http://example.com/m", {}, "JFK")
-        self.assertEqual(flight, {"app": None, "open": None, "open_kind": None, "directions": links.directions_link(links.airport_query("JFK")), "call": None})
+        self.assertEqual(flight, {"app": None, "open": None, "open_kind": None, "boarding": None, "directions": links.directions_link(links.airport_query("JFK")), "call": None})
         car = links.segment_links("car", "Hertz", "C1", None, None, {}, "SFO airport")
         self.assertEqual(car["directions"], "https://www.google.com/maps/search/?api=1&query=SFO%20airport")
+
+
+class BoardingLinkTests(unittest.TestCase):
+    def build(self, provider, manage_url, confirmation="ABC123"):
+        return links.segment_links("flight", provider, confirmation, "Doe", manage_url, {}, "JFK")
+
+    def test_an_agencys_manage_link_never_becomes_the_boarding_pass_link(self):
+        built = self.build("American Airlines", "https://www.perk.com/trips/1")
+        self.assertEqual(built["app"], "https://www.perk.com/trips/1")
+        self.assertEqual(built["boarding"], "https://www.aa.com/reservation/view/find-your-reservation")
+
+    def test_a_manage_link_on_the_airlines_own_site_or_a_subdomain_is_kept(self):
+        for url in ("https://www.aa.com/manage/XYZ", "https://AA.com/manage", "https://book.aa.com/x"):
+            self.assertEqual(self.build("American Airlines", url)["boarding"], url)
+
+    def test_a_lookalike_host_is_not_the_airline(self):
+        for url in ("https://aa.com.evil.example/m", "https://notaa.com/m", "https://evil.example/aa.com"):
+            self.assertEqual(self.build("American Airlines", url)["boarding"], "https://www.aa.com/reservation/view/find-your-reservation", url)
+
+    def test_an_airline_without_a_manage_page_falls_back_to_its_own_website(self):
+        self.assertEqual(self.build("JetBlue Airways", "https://www.perk.com/t")["boarding"], "https://www.jetblue.com/")
+
+    def test_an_unknown_airline_or_a_non_flight_has_no_boarding_link(self):
+        self.assertIsNone(self.build("Nobody Air", "https://www.perk.com/t")["boarding"])
+        self.assertIsNone(self.build(None, None)["boarding"])
+        self.assertIsNone(links.segment_links("hotel", "Marriott", "H1", "Doe", "https://www.marriott.com/m", {}, "Harbour")["boarding"])
 
 
 class VendorLinkTests(unittest.TestCase):

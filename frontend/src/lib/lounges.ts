@@ -5,8 +5,6 @@ const OTHER = "other: ";
 export const PRIORITY_PASS = "Priority Pass";
 export const PRIORITY_PASS_CARD_URL = "prioritypass://";
 
-export const hasPriorityPass = (lounges: Lounge[]): boolean => lounges.some((l) => l.accessible && l.via.includes(PRIORITY_PASS));
-
 export const networkLabel = (network: string): string => (network.startsWith(OTHER) ? network.slice(OTHER.length) : network);
 
 export const gatesText = (gates: string[]): string => (gates.length === 2 ? `${gates[0]}–${gates[1]}` : gates.join(", "));

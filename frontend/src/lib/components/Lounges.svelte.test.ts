@@ -20,7 +20,7 @@ const airport = (extra: Partial<AirportLounges> = {}): AirportLounges => ({
   iata: "JFK", role: "departure", fetched_at: "2026-11-18T10:00:00+00:00", sources: ["https://www.example.com/lounges/jfk"], failed: false, failure: null, refreshing: false,
   lounges: [lounge(), lounge({ name: "Terrace Lounge", accessible: false, via: [], networks: ["Priority Pass"], gates: [], location: null })], ...extra,
 });
-const reply = (extra: Partial<SegmentLounges> = {}): SegmentLounges => ({ enabled: true, terminal: "8", gate: "7", airports: [airport()], nearest: lounge(), ...extra });
+const reply = (extra: Partial<SegmentLounges> = {}): SegmentLounges => ({ enabled: true, priority_pass: false, terminal: "8", gate: "7", airports: [airport()], nearest: lounge(), ...extra });
 
 const serve = (...replies: SegmentLounges[]) => {
   const queue = [...replies];
@@ -161,20 +161,21 @@ describe("a flight’s lounges", () => {
   });
 
   describe("the boarding pass and Priority Pass buttons", () => {
-    const withApp = segment({ id: 7, links: { app: "https://example.com/manage/KQ7M2X", open: null, open_kind: null, directions: null, call: null } });
+    const withApp = segment({ id: 7, links: { app: "https://www.perk.com/trips/KQ7M2X", open: null, open_kind: null, boarding: "https://www.aa.com/reservation/view/find-your-reservation", directions: null, call: null } });
     const ppLounge = lounge({ name: "Terrace Lounge", via: ["Priority Pass"], networks: ["Priority Pass"] });
     const realUA = navigator.userAgent;
     const asPhone = () => Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", configurable: true });
     beforeEach(asPhone);
     afterEach(() => Object.defineProperty(navigator, "userAgent", { value: realUA, configurable: true }));
 
-    it("shows both above the departure lounges, as real links", async () => {
-      serve(reply({ airports: [airport({ lounges: [ppLounge] })] }));
+    it("shows both above the departure lounges, as real links, the boarding pass going to the airline and never the agency in links.app", async () => {
+      serve(reply({ priority_pass: true, airports: [airport({ lounges: [ppLounge] })] }));
       render(Lounges, { segment: withApp });
       const boarding = await screen.findByRole("link", { name: /Boarding pass/ });
-      expect(boarding).toHaveAttribute("href", "https://example.com/manage/KQ7M2X");
+      expect(boarding).toHaveAttribute("href", "https://www.aa.com/reservation/view/find-your-reservation");
       expect(boarding).toHaveAttribute("rel", "noopener noreferrer");
       expect(boarding).toHaveTextContent("In the American Airlines app");
+      expect(boarding.getAttribute("href")).not.toContain("perk.com");
       const card = screen.getByRole("link", { name: /Priority Pass card/ });
       expect(card).toHaveAttribute("href", PRIORITY_PASS_CARD_URL);
       expect(card).toHaveTextContent("In the Priority Pass app");
@@ -182,24 +183,41 @@ describe("a flight’s lounges", () => {
 
     it("hides Priority Pass on a computer, where its app can't open", async () => {
       Object.defineProperty(navigator, "userAgent", { value: realUA, configurable: true });
-      serve(reply({ airports: [airport({ lounges: [ppLounge] })] }));
+      serve(reply({ priority_pass: true, airports: [airport({ lounges: [ppLounge] })] }));
       render(Lounges, { segment: withApp });
       await screen.findByRole("link", { name: /Boarding pass/ });
       expect(screen.queryByRole("link", { name: /Priority Pass card/ })).toBeNull();
     });
 
     it("hides the boarding pass when the flight has no airline link", async () => {
-      serve(reply({ airports: [airport({ lounges: [ppLounge] })] }));
+      serve(reply({ priority_pass: true, airports: [airport({ lounges: [ppLounge] })] }));
       render(Lounges, { segment: seg });
       await screen.findByRole("link", { name: /Priority Pass card/ });
       expect(screen.queryByRole("link", { name: /Boarding pass/ })).toBeNull();
     });
 
-    it("hides Priority Pass when no listed lounge is open to the household through it", async () => {
-      serve(reply({ airports: [airport({ lounges: [lounge(), lounge({ name: "Terrace Lounge", accessible: false, via: [], networks: ["Priority Pass"] })] })] }));
+    it("hides Priority Pass when the household didn't choose it", async () => {
+      serve(reply({ priority_pass: false, airports: [airport({ lounges: [ppLounge] })] }));
       render(Lounges, { segment: withApp });
       await screen.findByRole("link", { name: /Boarding pass/ });
       expect(screen.queryByRole("link", { name: /Priority Pass card/ })).toBeNull();
+    });
+
+    it("shows Priority Pass when the household chose it even though no listed lounge takes it, or none are found yet", async () => {
+      serve(reply({ priority_pass: true, airports: [airport({ lounges: [lounge()] })] }));
+      const first = render(Lounges, { segment: withApp });
+      expect(await screen.findByRole("link", { name: /Priority Pass card/ })).toHaveAttribute("href", PRIORITY_PASS_CARD_URL);
+      first.unmount();
+      serve(reply({ priority_pass: true, airports: [airport({ lounges: [], fetched_at: null, sources: [] })] }));
+      render(Lounges, { segment: withApp });
+      expect(await screen.findByRole("link", { name: /Priority Pass card/ })).toBeInTheDocument();
+    });
+
+    it("shows no boarding pass link rather than an agency's when the airline has no link of its own", async () => {
+      serve(reply({ priority_pass: true, airports: [airport()] }));
+      render(Lounges, { segment: segment({ id: 7, links: { app: "https://www.perk.com/trips/1", open: null, open_kind: null, boarding: null, directions: null, call: null } }) });
+      await screen.findByRole("link", { name: /Priority Pass card/ });
+      expect(screen.queryByRole("link", { name: /Boarding pass/ })).toBeNull();
     });
 
     it("shows no row when neither applies", async () => {
@@ -210,7 +228,7 @@ describe("a flight’s lounges", () => {
     });
 
     it("shows the row only at the departure airport", async () => {
-      serve(reply({ airports: [airport({ lounges: [ppLounge] }), airport({ iata: "ORD", role: "connection", lounges: [ppLounge] })] }));
+      serve(reply({ priority_pass: true, airports: [airport({ lounges: [ppLounge] }), airport({ iata: "ORD", role: "connection", lounges: [ppLounge] })] }));
       render(Lounges, { segment: withApp });
       await screen.findByRole("heading", { name: "Lounges at ORD, where you change" });
       expect(screen.getAllByTestId("lounge-actions")).toHaveLength(1);

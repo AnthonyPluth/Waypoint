@@ -687,7 +687,7 @@ describe("seatsInOrder", () => {
 
 describe("vendorLink", () => {
   const withOpen = (open: string | null, open_kind: "app" | "website" | null, app: string | null = null) =>
-    segment({ links: { app, open, open_kind, directions: null, call: null } });
+    segment({ links: { app, open, open_kind, boarding: null, directions: null, call: null } });
   it("is Open in app for an app link and Open website for a website one, on a phone", () => {
     expect(vendorLink(withOpen("https://www.marriott.com/", "app"), true)).toEqual({ href: "https://www.marriott.com/", label: "Open in app" });
     expect(vendorLink(withOpen("https://www.avis.com/", "website"), true)).toEqual({ href: "https://www.avis.com/", label: "Open website" });

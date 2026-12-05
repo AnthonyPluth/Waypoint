@@ -1143,12 +1143,14 @@ export interface SegmentLinks {
   app: string | null;
   open: string | null;
   open_kind: "app" | "website" | null;
+  boarding: string | null;
   directions: string | null;
   call: string | null;
 }
 
 export interface SegmentLounges {
   enabled: boolean;
+  priority_pass: boolean;
   terminal: string | null;
   gate: string | null;
   airports: AirportLounges[];

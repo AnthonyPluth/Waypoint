@@ -258,6 +258,7 @@ class AirportOut(TypedDict):
 
 class SegmentLounges(TypedDict):
     enabled: bool
+    priority_pass: bool
     terminal: str | None
     gate: str | None
     airports: list[AirportOut]
@@ -519,7 +520,7 @@ def for_segment(conn: db.Connection, viewer: visibility.Viewer, segment_id: int,
     seg = visibility.visible_segment(conn, viewer, segment_id)
     if seg is None:
         return None
-    off: SegmentLounges = {"enabled": False, "terminal": None, "gate": None, "airports": [], "nearest": None}
+    off: SegmentLounges = {"enabled": False, "priority_pass": False, "terminal": None, "gate": None, "airports": [], "nearest": None}
     if seg.kind != "flight" or ready(conn) is None:
         return off
     chosen = household(conn)
@@ -532,7 +533,7 @@ def for_segment(conn: db.Connection, viewer: visibility.Viewer, segment_id: int,
     if (hub := _connection(conn, seg)):
         airports.append(airport_view(conn, hub, "connection", chosen, None, None))
     near = nearest(airports[0], terminal, gate) if airports and airports[0]["role"] == "departure" else None
-    return {"enabled": True, "terminal": terminal, "gate": gate, "airports": airports, "nearest": near}
+    return {"enabled": True, "priority_pass": "Priority Pass" in chosen, "terminal": terminal, "gate": gate, "airports": airports, "nearest": near}
 
 
 class Settings(TypedDict):
