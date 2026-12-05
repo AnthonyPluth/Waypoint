@@ -46,7 +46,7 @@ SNIPPET_CHARS = 1200
 TEXT_CHARS = 24000
 ASK_TIMEOUT = 900
 WINDOW_DAYS = 7
-REUSE_FOR = timedelta(days=7).total_seconds()
+REUSE_FOR = timedelta(days=365).total_seconds()
 MAX_PER_RUN = 5
 CONNECTION_WITHIN = timedelta(hours=24)
 IATA = ollamaweb.IATA
