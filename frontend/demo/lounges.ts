@@ -1,6 +1,9 @@
 import type { AirportLounges, Lounge, LoungeSettings, Segment, SegmentLounges } from "../src/lib/api-types";
 
-type Listed = Omit<Lounge, "accessible" | "via">;
+const AIRSIDE: Record<string, string[][]> = { LHR: [["2", "3"], ["5"]], JFK: [["7", "8"], ["4"]] };
+const key = (terminal: string | null | undefined): string => (terminal ?? "").toLowerCase().replace(/terminal|[\s.]/g, "");
+
+type Listed = Omit<Lounge, "accessible" | "via" | "other_terminal" | "security_again">;
 const lounge = (name: string, terminal: string, side: "airside" | "landside", location: string, gates: string[], networks: string[], hours: string): Listed => ({ name, terminal, side, location, gates, networks, hours });
 
 const LISTED: Record<string, Listed[]> = {
@@ -35,13 +38,20 @@ export const loungeSettings: LoungeSettings = { ollama_ready: true, searxng_url:
 export function loungesFor(segment: Segment, asOf: string): SegmentLounges {
   const iata = (segment.origin ?? "").toUpperCase();
   const read = new Date(Date.parse(`${asOf}T12:00:00Z`) - 2 * 86_400_000).toISOString();
+  const terminal = segment.details?.terminal ?? null;
+  const mine = key(terminal);
+  const groups = AIRSIDE[iata] ?? [];
+  const home = (t: string): number => groups.findIndex((g) => g.some((each) => key(each) === t));
   const shown = (LISTED[iata] ?? []).map((one): Lounge => {
     const via = one.networks.filter((n) => HOUSEHOLD.includes(n));
-    return { ...one, accessible: via.length > 0, via };
-  }).sort((a, b) => Number(b.accessible) - Number(a.accessible));
+    const theirs = key(one.terminal);
+    const other = mine !== "" && theirs !== "" && mine !== theirs;
+    const apart = home(mine) >= 0 && home(theirs) >= 0 && home(mine) !== home(theirs);
+    return { ...one, accessible: via.length > 0, via, other_terminal: other, security_again: one.side === "landside" || (other && apart) };
+  }).sort((a, b) => Number(b.accessible) - Number(a.accessible) || Number(a.security_again) - Number(b.security_again) || Number(a.other_terminal) - Number(b.other_terminal));
   const airport: AirportLounges = {
     iata, role: "departure", fetched_at: read, failed: false, failure: null, refreshing: false, lounges: shown,
     sources: [`https://example.com/lounges/${iata.toLowerCase()}`, "https://example.org/airport-guides/lounges"],
   };
-  return { enabled: true, priority_pass: HOUSEHOLD.includes("Priority Pass"), terminal: null, gate: null, airports: [airport], nearest: null };
+  return { enabled: true, priority_pass: HOUSEHOLD.includes("Priority Pass"), terminal, gate: null, airports: [airport], nearest: null };
 }

@@ -474,6 +474,8 @@ export interface Lounge {
   hours: string | null;
   accessible: boolean;
   via: string[];
+  other_terminal: boolean;
+  security_again: boolean;
 }
 
 export interface LoungeLookup {

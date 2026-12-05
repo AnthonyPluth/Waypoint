@@ -6400,6 +6400,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "other_terminal": {
+            "type": "boolean"
+          },
+          "security_again": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -6411,7 +6417,9 @@
           "networks",
           "hours",
           "accessible",
-          "via"
+          "via",
+          "other_terminal",
+          "security_again"
         ],
         "additionalProperties": false
       },

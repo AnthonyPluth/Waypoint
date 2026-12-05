@@ -14,9 +14,15 @@ export function accessText(lounge: Lounge): string {
   return lounge.networks.length ? `Not on your networks: ${lounge.networks.map(networkLabel).join(", ")}` : "How to get in isn’t stated";
 }
 
+const terminalText = (lounge: Lounge): string => (lounge.terminal ? (/^\d|^[A-Z]$/i.test(lounge.terminal) ? `Terminal ${lounge.terminal}` : lounge.terminal) : "");
+
+export const otherTerminalLabel = (lounge: Lounge): string => `In ${terminalText(lounge) || "another terminal"} — not your terminal`;
+
+export const SECURITY_AGAIN_LABEL = "Needs security again";
+
 export function detailsText(lounge: Lounge): string {
   const side = lounge.side === "airside" ? "After security" : lounge.side === "landside" ? "Before security" : "";
-  const terminal = lounge.terminal ? (/^\d|^[A-Z]$/i.test(lounge.terminal) ? `Terminal ${lounge.terminal}` : lounge.terminal) : "";
+  const terminal = terminalText(lounge);
   return [terminal, side, lounge.gates.length ? `Gates ${gatesText(lounge.gates)}` : "", lounge.hours].filter(Boolean).join(" · ");
 }
 

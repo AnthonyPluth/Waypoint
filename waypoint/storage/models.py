@@ -238,6 +238,7 @@ class AirportLounges(Base):
     sources: Mapped[str]
     lounges: Mapped[str]
     failure: Mapped[str | None]
+    airside_groups: Mapped[str | None]
 
 
 class LoungeCheck(Base):

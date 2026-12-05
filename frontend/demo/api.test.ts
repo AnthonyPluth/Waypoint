@@ -80,7 +80,9 @@ describe("standalone demo transport", () => {
       expect(reply.airports[0].lounges.every(item=>item.accessible === item.via.length > 0)).toBe(true);
     }
     const london = await api<SegmentLounges>("/api/segments/15/lounges");
-    expect(london.airports[0].lounges[0]).toMatchObject({ name: "Admirals Club", accessible: true });
+    expect(london.airports[0].lounges[0]).toMatchObject({ name: "Admirals Club", accessible: true, other_terminal: false, security_again: false });
+    const marks = Object.fromEntries(london.airports[0].lounges.map(item=>[item.name, [item.other_terminal, item.security_again]]));
+    expect(marks).toMatchObject({ "Garden Club": [false, true], "Terminal Five Club": [true, true] });
     await expect(api("/api/segments/9999/lounges")).rejects.toMatchObject({ status: 404 });
     await expect(api("/api/lounge-settings", { method: "POST", body: {} })).rejects.toMatchObject({ status: 403 });
   });
