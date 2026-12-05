@@ -1,4 +1,5 @@
 import base64
+import json
 import unittest
 from pathlib import Path
 
@@ -344,20 +345,20 @@ class SeatValidationTests(unittest.TestCase):
     def test_free_text_is_never_a_seat(self):
         for text in ("Not assigned", "TBD", "Seat selection available", "Window", "14", "14CD", "1234A", "Check in to choose"):
             with self.subTest(text=text):
-                b = self.flight('{"ticketedSeat":{"seatNumber":"%s","seatingType":"Main Cabin"}}' % text)
+                b = self.flight(json.dumps({"ticketedSeat": {"seatNumber": text, "seatingType": "Main Cabin"}}))
                 self.assertEqual(dict(b.details), {"flight_number": "EX 7", "cabin": "Main Cabin"})
 
     def test_a_seat_with_its_word_or_in_lower_case_is_a_seat(self):
         for text, seat in (("Seat 14c", "14C"), ("Seat: 9 A", "9A"), ("seat no. 102F", "102F"), ("23K", "23K")):
             with self.subTest(text=text):
-                b = self.flight('{"ticketedSeat":{"seatNumber":"%s"}}' % text)
+                b = self.flight(json.dumps({"ticketedSeat": {"seatNumber": text}}))
                 self.assertEqual(dict(b.details)["seat"], seat)
 
     def test_a_cabin_that_is_not_a_short_name_is_dropped(self):
         b = self.flight('{"ticketedSeat":{"seatNumber":"14C","seatingType":"%s"}}' % ("Comfort+ " * 10))
         self.assertEqual(dict(b.details), {"flight_number": "EX 7", "seat": "14C"})
         for cabin in ("Comfort+", "First", "Business", "Main Cabin"):
-            self.assertEqual(dict(self.flight('{"ticketedSeat":{"seatNumber":"3A","seatingType":"%s"}}' % cabin).details)["cabin"], cabin)
+            self.assertEqual(dict(self.flight(json.dumps({"ticketedSeat": {"seatNumber": "3A", "seatingType": cabin}})).details)["cabin"], cabin)
 
     def test_each_passenger_gets_the_seat_of_their_own_ticket(self):
         b = self.flight('[{"underName":{"name":"Jane Doe"},"ticketedSeat":{"seatNumber":"Seat 14C","seatingType":"Economy"}},'
