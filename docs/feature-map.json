@@ -929,6 +929,7 @@
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
+        "tests/test_lounges.py",
         "tests/test_mail_scan.py",
         "tests/test_mcp.py",
         "tests/test_mcp_routes.py",
@@ -952,6 +953,7 @@
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
         "tests/test_logos.py",
+        "tests/test_lounges.py",
         "tests/test_mail_scan.py",
         "tests/test_mcp.py",
         "tests/test_offline.py",
@@ -1097,6 +1099,63 @@
         "tests/test_api_contract.py",
         "tests/test_mcp.py",
         "tests/test_trips.py"
+      ],
+      "docs": [
+        "start/trips"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/segments/{id}/lounges",
+      "handler": "waypoint/server/api/lounges.py:api_segment_lounges",
+      "web": [
+        "frontend/src/lib/components/LoungeNear.svelte",
+        "frontend/src/lib/components/Lounges.svelte"
+      ],
+      "tests": [
+        "tests/test_lounges.py"
+      ],
+      "docs": [
+        "start/trips"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/lounge-settings",
+      "handler": "waypoint/server/api/lounges.py:api_lounge_settings",
+      "web": [
+        "frontend/src/lib/components/settings/LoungesSection.svelte"
+      ],
+      "tests": [
+        "tests/test_lounges.py"
+      ],
+      "docs": [
+        "start/lounges"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/lounge-settings",
+      "handler": "waypoint/server/api/lounges.py:api_lounge_settings_save",
+      "web": [
+        "frontend/src/lib/components/settings/LoungesSection.svelte"
+      ],
+      "tests": [
+        "tests/test_lounges.py"
+      ],
+      "docs": [
+        "start/lounges"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/airports/{id}/lounges/refresh",
+      "handler": "waypoint/server/api/lounges.py:api_airport_lounges_refresh",
+      "web": [
+        "frontend/src/lib/components/Lounges.svelte"
+      ],
+      "tests": [
+        "tests/test_lounges.py"
       ],
       "docs": [
         "start/trips"

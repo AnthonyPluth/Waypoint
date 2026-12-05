@@ -25,7 +25,7 @@ from .models import LoyaltyId, Mailbox, PhotoSource, Setting
 
 FORMAT = "waypoint-backup"
 VERSION = 1
-SKIP = {"auth_sessions", "auth_pending", "mailbox_pending", "airports", "airlines", "flight_status", "flight_checks", "flight_alerts", "brand_logos", "push_devices", "app_devices", "calendar_feeds",
+SKIP = {"auth_sessions", "auth_pending", "mailbox_pending", "airports", "airlines", "flight_status", "flight_checks", "flight_alerts", "airport_lounges", "brand_logos", "push_devices", "app_devices", "calendar_feeds",
         "reminders_sent", "oauth_clients", "oauth_grants", "oauth_codes", "oauth_tokens", "oauth_consents"}
 ASSISTANT_TABLES = ("oauth_tokens", "oauth_codes", "oauth_consents", "oauth_grants", "oauth_clients")
 NEWER = "That backup is from a newer version of Waypoint. Update Waypoint first."
@@ -227,6 +227,7 @@ PHOTO_SOURCES_LABEL = "Immich library keys (enter them again in Settings → Pho
 SECRET_LABELS = {
     sk.VAPID_PRIVATE_KEY: "notifications' signing key (devices sign up for notifications again)",
     sk.FLIGHT_ALERT_TOKEN: "flight alerts' secret address (flight alerts start again on their own)",
+    sk.LOUNGES_WEB_KEY: "the ollama.com key for airport lounges (enter it again in Settings → Travel preferences)",
 }
 
 

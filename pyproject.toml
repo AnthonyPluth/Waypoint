@@ -133,6 +133,13 @@ modules = ["waypoint.providers.mapkit", "waypoint.providers.apns", "waypoint.pro
            "waypoint.providers.webpush", "waypoint.providers.immich"]
 
 [[tool.importlinter.contracts]]
+id = "ollamaweb-alone"
+name = "The ollama.com web provider imports no other provider, and none imports it"
+type = "independence"
+modules = ["waypoint.providers.ollamaweb", "waypoint.providers.mapkit", "waypoint.providers.apns", "waypoint.providers.mailimages",
+           "waypoint.providers.flightstatus", "waypoint.providers.gmail", "waypoint.providers.webpush", "waypoint.providers.immich"]
+
+[[tool.importlinter.contracts]]
 id = "storage-at-the-bottom"
 name = "Storage imports nothing from the domain, the providers or the server"
 type = "forbidden"

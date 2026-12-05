@@ -729,6 +729,28 @@ class MigrationTests(unittest.TestCase):
             command.upgrade(db.alembic_config(c), "head")
         self.assertEqual(drift(self.path), [])
 
+    def test_0053_adds_the_airport_lounges_cache_and_downgrading_drops_it(self):
+        from alembic import command
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "0052")
+        self.assertNotIn("airport_lounges", shape(self.path))
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+        self.assertEqual([col[0] for col in shape(self.path)["airport_lounges"]["columns"]],
+                         ["iata", "fetched_at", "attempted_at", "failed", "sources", "lounges"])
+        with db.engine(self.path).begin() as c:
+            c.execute(insert(schema.airport_lounges).values(iata="ORD", sources="[]", lounges="[]"))
+        self.assertEqual(rows_of(self.path, "airport_lounges")[0][3], False)
+        with self.assertRaises(sa.exc.IntegrityError), db.engine(self.path).begin() as c:
+            c.execute(insert(schema.airport_lounges).values(iata="ORD", sources="[]", lounges="[]"))
+        with db.engine(self.path).begin() as c:
+            command.downgrade(db.alembic_config(c), "0052")
+        self.assertNotIn("airport_lounges", shape(self.path))
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+
 
 if __name__ == "__main__":
     unittest.main()

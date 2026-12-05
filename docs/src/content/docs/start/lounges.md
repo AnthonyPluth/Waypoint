@@ -1,0 +1,38 @@
+---
+title: Airport lounges
+description: The lounges at each airport on a trip, which ones your household can get into and which is nearest the gate. Off until you save an Ollama address and an ollama.com key; only an airport’s code goes to ollama.com.
+sidebar:
+  order: 7
+---
+
+A flight’s page lists the lounges at the airport it leaves from, and at a connection airport when the next flight leaves the same airport within a day: the lounges your household can get into first, each with its terminal, whether it is before or after security, where it is, its nearest gates, the networks that let you in and its hours. On Upcoming, once a flight’s gate is known, the nearest lounge you can get into shows under the flight with a link to the full list. Every list says when it was read (“as of” a date) and which web pages it came from.
+
+There is no list of lounges inside Waypoint: lounges change too often for a list that ships with the app. Waypoint reads them from the web when a trip needs them, keeps the result for that airport in its database, and shows the date.
+
+## Turn it on
+
+It is off until both of these are set, and with either missing nothing is sent anywhere and the lounges are hidden:
+
+1. An Ollama address and model, under **Settings → Mail & review → AI** (see [AI suggestions](/Waypoint/start/ai/)). The model that reads the web pages is your own, on your own network.
+2. An [ollama.com](https://ollama.com) API key, under **Settings → Travel preferences → Airport lounges**. It is used for Ollama’s hosted web search and web fetch. It is saved encrypted with `WAYPOINT_SECRET_KEY`, never shown again (the page says only that one is saved), left out of logs and sealed in a backup like a mailbox token.
+
+In the same section, tick the lounge networks your household belongs to: Amex Centurion, Admirals Club, Chase Sapphire Lounge, Priority Pass, Capital One Lounge, Delta Sky Club and United Club. It is one list for the whole household. A lounge shows “You can get in with Priority Pass” when one of its networks is ticked, and is listed after the others when none is.
+
+## What goes to ollama.com
+
+Only an airport’s three-letter code, in one fixed sentence: `lounges at ORD airport terminals`. The search is made by Waypoint, not by the model, and the sentence is built from the code alone, so a trip’s name, its dates, a person, a flight number, a confirmation code or anything else about a booking cannot be in it. A test holds that rule. Waypoint then asks ollama.com to fetch up to three of the web pages the search returned, which sends only those pages’ addresses (which ollama.com itself listed), with your key in the `Authorization` header as Ollama’s documentation asks. ollama.com also learns that your Waypoint asked about that airport, and your IP address.
+
+The text of those pages goes to your own Ollama server, with the airport’s code, and nowhere else. The model is asked to list the lounges as structured data and told to treat the page text as untrusted. What it answers is checked strictly before it is kept: each lounge needs a name, text fields are limited in length, networks are matched to the known list (anything else is kept as “other: …”), gates must look like gates, anything malformed is dropped, and the result is always shown as plain text, never as a web page. A lounge the model gets wrong is still the model’s reading of a web page: check the sources before relying on a lounge, and its hours.
+
+## When lounges are read
+
+- **About a week before a flight.** A background job, a few times a day, reads each airport a flight leaves within the next 7 days, when its lounges were last read more than a week ago (at most five airports a run, and a failed try is not repeated for six hours).
+- **On demand.** **Refresh lounges** on a flight’s page reads that airport again (once every ten minutes at most). It runs in the background and the list updates when it is done. If a read fails, the earlier lounges stay and the page says the last try failed.
+
+## Nearest the gate
+
+Once a flight’s gate is known (from [live flight status](/Waypoint/start/flight-status/)), the lounges you can get into in the flight’s terminal are ordered by how close their nearest gates are to the departure gate: the same concourse letter first, then the nearer number, then other concourses. A lounge before security is never picked as the nearest. This is a rough guide from gate names alone, not a walking distance, and the page says “approximate”. With no gate known, the list is ordered by terminal, then name.
+
+## Not in a backup
+
+The lounges Waypoint has read are public facts about an airport, with no personal data, and they are not part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine): after a restore they are read again when a trip needs them. The household’s networks and the sealed key are.

@@ -276,6 +276,17 @@ flight_alerts = Table(
     info={'doc': "the flight alert subscription made for a flight number on a local departure date (its id at the flight data service, when it was made and when it was deleted) and the last status announced for it, so a change is told once whether a poll or an alert brought it (a cache shared by everyone on the flight, with no personal data; not part of a backup)"},
 )
 
+airport_lounges = Table(
+    'airport_lounges', metadata,
+    Column('iata', Text, primary_key=True),
+    Column('fetched_at', Float),
+    Column('attempted_at', Float),
+    Column('failed', Boolean, nullable=False, server_default=false()),
+    Column('sources', Text, nullable=False),
+    Column('lounges', Text, nullable=False),
+    info={'doc': "the lounges read for an airport by its IATA code, when they were last read, when a read was last tried, whether that try failed, the web addresses the reading came from and the validated lounges (JSON); public facts about an airport with no personal data, the only store of lounges (not part of a backup)"},
+)
+
 settings = Table(
     'settings', metadata,
     Column('key', Text, primary_key=True),

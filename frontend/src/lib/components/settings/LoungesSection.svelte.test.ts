@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { render, screen, waitFor } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
+vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+
+import { api } from "$lib/api";
+import type { LoungeSettings } from "$lib/api-types";
+import { toast } from "svelte-sonner";
+import LoungesSection from "./LoungesSection.svelte";
+
+const known = ["Amex Centurion", "Admirals Club", "Chase Sapphire Lounge", "Priority Pass", "Capital One Lounge", "Delta Sky Club", "United Club"];
+const off: LoungeSettings = { ollama_ready: false, key_saved: false, enabled: false, known, networks: [] };
+
+beforeEach(() => { vi.mocked(api).mockReset(); vi.mocked(toast.success).mockReset(); });
+
+const serve = (current: LoungeSettings, post: (b: { web_key?: string; networks?: string[] }) => LoungeSettings | Error = (b) => ({ ...current, ...(b.networks ? { networks: b.networks } : {}), ...(b.web_key !== undefined ? { key_saved: !!b.web_key, enabled: !!b.web_key && current.ollama_ready } : {}) })) =>
+  vi.mocked(api).mockImplementation(async (_p: string, opts?: { method?: string; body?: unknown }) => {
+    if (opts?.method !== "POST") return current as never;
+    const r = post(opts.body as { web_key?: string; networks?: string[] });
+    if (r instanceof Error) throw r;
+    return r as never;
+  });
+
+describe("Settings → Airport lounges", () => {
+  it("says exactly what goes to ollama.com and that it needs an Ollama address first", async () => {
+    serve(off);
+    render(LoungesSection);
+    expect(await screen.findByLabelText(/ollama.com API key/)).toHaveValue("");
+    expect(screen.getByText(/The only thing sent to ollama.com is an airport’s three-letter code/)).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("Lounges also need an Ollama address and model");
+    expect(screen.getByLabelText(/ollama.com API key/)).toHaveAttribute("type", "password");
+    expect(screen.queryByRole("button", { name: "Remove key" })).toBeNull();
+  });
+
+  it("saves a key, never shows it back and clears the field", async () => {
+    serve({ ...off, ollama_ready: true });
+    render(LoungesSection);
+    const field = await screen.findByLabelText(/ollama.com API key/);
+    expect(screen.getByRole("button", { name: "Save key" })).toBeDisabled();
+    await userEvent.type(field, "  secret-key-1  ");
+    await userEvent.click(screen.getByRole("button", { name: "Save key" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Key saved"));
+    expect(api).toHaveBeenCalledWith("/api/lounge-settings", { method: "POST", body: { web_key: "secret-key-1" } });
+    expect(field).toHaveValue("");
+    expect(screen.getByText("A key is saved, encrypted. It is never shown again.")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("secret-key-1")).toBeNull();
+    expect(screen.getByText("Lounges are on.")).toBeInTheDocument();
+  });
+
+  it("removes a saved key", async () => {
+    serve({ ...off, ollama_ready: true, key_saved: true, enabled: true });
+    render(LoungesSection);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove key" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Key removed"));
+    expect(api).toHaveBeenCalledWith("/api/lounge-settings", { method: "POST", body: { web_key: "" } });
+  });
+
+  it("shows a refused key", async () => {
+    serve(off, () => new Error("The ollama.com key can’t hold spaces"));
+    render(LoungesSection);
+    await userEvent.type(await screen.findByLabelText(/ollama.com API key/), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Save key" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("can’t hold spaces");
+  });
+
+  it("lists the networks with the household’s ticked and saves a change at once", async () => {
+    serve({ ...off, networks: ["Priority Pass"] });
+    render(LoungesSection);
+    const boxes = await screen.findAllByRole("checkbox");
+    expect(boxes).toHaveLength(7);
+    expect(screen.getByRole("checkbox", { name: "Priority Pass" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Amex Centurion" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "United Club" }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/api/lounge-settings", { method: "POST", body: { networks: ["Priority Pass", "United Club"] } }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Priority Pass" }));
+    await waitFor(() => expect(api).toHaveBeenLastCalledWith("/api/lounge-settings", { method: "POST", body: { networks: ["United Club"] } }));
+  });
+
+  it("says when the settings can’t be loaded and tries again", async () => {
+    vi.mocked(api).mockRejectedValueOnce(new Error("down")).mockResolvedValue(off as never);
+    render(LoungesSection);
+    expect(await screen.findByRole("status")).toHaveTextContent("down");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByLabelText(/ollama.com API key/)).toBeInTheDocument();
+  });
+});

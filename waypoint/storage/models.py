@@ -229,6 +229,16 @@ class FlightAlert(Base):
     seen: Mapped[str | None]
 
 
+class AirportLounges(Base):
+    __table__ = schema.airport_lounges
+    iata: Mapped[str]
+    fetched_at: Mapped[float | None]
+    attempted_at: Mapped[float | None]
+    failed: Mapped[bool]
+    sources: Mapped[str]
+    lounges: Mapped[str]
+
+
 class Setting(Base):
     __table__ = schema.settings
     key: Mapped[str]

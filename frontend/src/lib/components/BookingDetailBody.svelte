@@ -5,6 +5,7 @@
   import AddressLink from "$lib/components/AddressLink.svelte";
   import AvatarStack from "$lib/components/AvatarStack.svelte";
   import CopyButton from "$lib/components/CopyButton.svelte";
+  import Lounges from "$lib/components/Lounges.svelte";
   import StatusChip from "$lib/components/StatusChip.svelte";
   import { Button } from "$lib/components/ui/button";
   import { OptionsMenu } from "$lib/components/ui/options-menu";
@@ -20,6 +21,18 @@
     above?: Snippet; below?: Snippet; withTimes?: boolean; inline?: boolean;
   };
   let { card, everyone, canChange, onedit, onmove, onremove, above, below, withTimes = false, inline = false }: Props = $props();
+
+  const MAX_FLIGHTS = 4;
+  const loungeFlights = $derived.by(() => {
+    const seen = new Set<string>();
+    return card.segments.filter((s) => {
+      if (s.kind !== "flight" || s.status === "cancelled") return false;
+      const key = `${s.origin}|${s.destination}|${s.start_local}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, MAX_FLIGHTS);
+  });
 
   type Row = { label: string; value?: string; lines?: boolean; strike?: boolean; address?: string; link?: boolean; code?: string; codes?: string[]; people?: { id: number | null; name: string; notes: string[] }[] };
 
@@ -135,6 +148,7 @@
       </div>
     {/each}
   </dl>
+  {#each loungeFlights as flight (flight.id)}<Lounges segment={flight} />{/each}
   {@render below?.()}
   {#if inline && canChange}
     <div class="flex flex-wrap gap-2">

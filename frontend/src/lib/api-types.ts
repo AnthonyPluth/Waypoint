@@ -46,6 +46,16 @@ export interface Airport {
   zone: string;
 }
 
+export interface AirportLounges {
+  iata: string;
+  role: "departure" | "connection";
+  fetched_at: string | null;
+  sources: string[];
+  failed: boolean;
+  refreshing: boolean;
+  lounges: Lounge[];
+}
+
 export interface AirportMatches {
   airports: Airport[];
 }
@@ -451,6 +461,36 @@ export interface Imported {
 
 export interface LabelsBody {
   labels: string[];
+}
+
+export interface Lounge {
+  name: string;
+  terminal: string | null;
+  side: "airside" | "landside" | null;
+  location: string | null;
+  gates: string[];
+  networks: string[];
+  hours: string | null;
+  accessible: boolean;
+  via: string[];
+}
+
+export interface LoungeRefresh {
+  iata: string;
+  started: boolean;
+}
+
+export interface LoungeSettings {
+  ollama_ready: boolean;
+  key_saved: boolean;
+  enabled: boolean;
+  known: string[];
+  networks: string[];
+}
+
+export interface LoungeSettingsBody {
+  web_key?: string;
+  networks?: string[];
 }
 
 export interface LoyaltyBody {
@@ -1092,6 +1132,14 @@ export interface SegmentLinks {
   call: string | null;
 }
 
+export interface SegmentLounges {
+  enabled: boolean;
+  terminal: string | null;
+  gate: string | null;
+  airports: AirportLounges[];
+  nearest: Lounge | null;
+}
+
 export interface ShareBody {
   share: boolean;
 }
@@ -1559,6 +1607,10 @@ export interface Endpoints {
   "GET /api/segments/{id}/emails": { body: never; reply: SegmentEmails };
   "POST /api/segments/{id}/code": { body: GateCodeBody; reply: Segment };
   "POST /api/segments/{id}/move": { body: MoveBody; reply: Trip };
+  "GET /api/segments/{id}/lounges": { body: never; reply: SegmentLounges };
+  "GET /api/lounge-settings": { body: never; reply: LoungeSettings };
+  "POST /api/lounge-settings": { body: LoungeSettingsBody; reply: LoungeSettings };
+  "POST /api/airports/{id}/lounges/refresh": { body: never; reply: LoungeRefresh };
   "GET /api/airports": { body: never; reply: AirportMatches };
   "GET /api/airports/{id}": { body: never; reply: Airport };
   "POST /api/import/preview": { body: never; reply: ImportPreview };
