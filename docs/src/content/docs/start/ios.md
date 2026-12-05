@@ -52,11 +52,11 @@ When you get near a parking lot, rental pickup or hotel on your saved trips, the
 
 | In iOS Settings → Waypoint, or in the app | What stops | What is deleted |
 | --- | --- | --- |
-| Location → Never (or Ask Next Time) | Everything: the watched places are dropped and every arrival notification is removed | The arrival file and the looked-up coordinates. Never a saved trip or the QR picture |
+| Location → Never (or Ask Next Time) | Everything: the watched places are dropped and every arrival notification the app posted is removed; a lounge push from your server that has already arrived stays until you sign out | The arrival file and the looked-up coordinates. Never a saved trip or the QR picture |
 | Location → While Using (from Always) | The watching and the notification | Nothing |
 | Precise Location off | The watching and the notification | Nothing; turning it on again resumes |
 | Notifications off | The notification only | Nothing |
-| Sign out, a 401 or 403, a changed server address, no server | Everything | The arrival file and the coordinates, with the saved trips |
+| Sign out, a 401 or 403, a changed server address, no server | Everything, a lounge push from your server included | The arrival file and the coordinates, with the saved trips |
 | **Save my upcoming trips** off | Everything | The saved copy, and with it the arrival file and the coordinates |
 
 Turning location back on in iOS Settings resumes watching the next time the app is opened or saves your trips, with no new ask. The app keeps an arrival file beside the saved trips so iOS can wake it for a place while the phone is locked: for each watched booking only its ids, kind, window, circle, the lot’s or hotel’s name, an airport’s code and its lounges’ names and terminals, and when its alert last fired, never an address, confirmation number or code, readable after the first unlock since the phone started, and, like the saved trips, can be part of your iCloud and computer backups. The permission texts iOS shows are the two in the app's `Info.plist`. Region monitoring's wake-up while the phone is locked, its behaviour with Precise Location off and how late it fires have not been confirmed on a phone.

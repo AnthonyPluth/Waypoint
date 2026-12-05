@@ -138,19 +138,24 @@ class LandedTests(Alerts):
 
     def test_a_push_that_failed_at_landing_is_tried_again_for_three_hours_whatever_the_flight_checks_are_doing(self):
         self.phone()
+        later = self.c.orm.get(Segment, self.next["id"])
+        later.start_local, later.end_local = "2026-11-21T20:00", "2026-11-21T22:00"
+        self.c.commit()
         self.push.side_effect = RuntimeError("couldn't reach Apple's push service")
         with mock.patch("waypoint.monitoring.report"):
             self.land()
         self.assertEqual(self.c.execute(select(ReminderSent.id).where(ReminderSent.kind == "lounge")).fetchall(), [])
-        self.push.side_effect = None
         flightstatus._pause(self.c, LANDED_AT, "rate")
         self.assertFalse(service.configured())
+        with mock.patch("waypoint.monitoring.report"):
+            flightstatus.retry_landed(self.c, LANDED_AT + timedelta(minutes=20))
+        self.assertEqual(self.push.call_count, 2)
+        self.push.side_effect = None
         flightstatus.retry_landed(self.c, LANDED_AT + timedelta(hours=4))
-        self.assertEqual(self.push.call_count, 1)
-        flightstatus.retry_landed(self.c, LANDED_AT + timedelta(minutes=20))
         self.assertEqual(self.push.call_count, 2)
+        self.assertEqual(self.c.execute(select(ReminderSent.id).where(ReminderSent.kind == "lounge")).fetchall(), [])
         flightstatus.retry_landed(self.c, LANDED_AT + timedelta(minutes=40))
-        self.assertEqual(self.push.call_count, 2)
+        self.assertEqual(self.push.call_count, 3)
         sent = self.c.execute(select(ReminderSent.ref).where(ReminderSent.kind == "lounge")).scalars()
         self.assertEqual(list(sent), [str(self.next["id"])])
 
