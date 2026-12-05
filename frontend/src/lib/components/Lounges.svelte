@@ -3,8 +3,11 @@
   import { errMsg } from "$lib/act";
   import type { Segment, SegmentLounges } from "$lib/api-types";
   import { apiCall } from "$lib/contract";
-  import { accessText, asOf, detailsText, hostOf } from "$lib/lounges";
-  import { endAt } from "$lib/trips";
+  import QrCode from "@lucide/svelte/icons/qr-code";
+  import Ticket from "@lucide/svelte/icons/ticket";
+  import { accessText, asOf, detailsText, hasPriorityPass, hostOf, PRIORITY_PASS_CARD_URL } from "$lib/lounges";
+  import { isMobile } from "$lib/platform";
+  import { endAt, vendorLink } from "$lib/trips";
 
   let { segment }: { segment: Segment } = $props();
 
@@ -45,6 +48,10 @@
   });
   onDestroy(() => clearTimeout(timer));
 
+  const mobile = $derived(isMobile());
+  const boardingHref = $derived(segment.links.app ?? segment.manage_url ?? vendorLink(segment, mobile)?.href ?? null);
+  const boardingCaption = $derived(mobile ? `In the ${segment.provider ?? "airline"} app` : `On the ${segment.provider ?? "airline"} site`);
+
   const title = (role: "departure" | "connection", iata: string) => (role === "departure" ? `Lounges at ${iata}` : `Lounges at ${iata}, where you change`);
 </script>
 
@@ -53,6 +60,22 @@
     {@const waiting = airport.refreshing}
     <section class="flex flex-col gap-2" aria-labelledby={`lounges-${segment.id}-${airport.iata}`} data-testid="lounges" data-airport={airport.iata}>
       <h3 id={`lounges-${segment.id}-${airport.iata}`} class="eyebrow text-muted-foreground">{title(airport.role, airport.iata)}</h3>
+      {#if airport.role === "departure" && (boardingHref || hasPriorityPass(airport.lounges))}
+        <div class="grid grid-cols-2 gap-2" data-testid="lounge-actions">
+          {#if boardingHref}
+            <a href={boardingHref} target="_blank" rel="noopener noreferrer" class="flex min-h-11 items-center gap-2.5 rounded-xl bg-action px-3 py-2 text-action-foreground transition-colors hover:bg-action/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+              <Ticket class="size-5 shrink-0" aria-hidden="true" />
+              <span class="flex min-w-0 flex-col"><span class="text-sm font-semibold">Boarding pass</span><span class="text-caption opacity-80">{boardingCaption}</span></span>
+            </a>
+          {/if}
+          {#if hasPriorityPass(airport.lounges)}
+            <a href={PRIORITY_PASS_CARD_URL} target="_blank" rel="noopener noreferrer" class="flex min-h-11 items-center gap-2.5 rounded-xl bg-secondary px-3 py-2 text-secondary-foreground transition-colors hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+              <QrCode class="size-5 shrink-0" aria-hidden="true" />
+              <span class="flex min-w-0 flex-col"><span class="text-sm font-semibold">Priority Pass card</span><span class="truncate text-caption text-muted-foreground">Membership QR</span></span>
+            </a>
+          {/if}
+        </div>
+      {/if}
       {#if airport.lounges.length}
         <ul class="divide-y divide-border rounded-xl border border-border bg-surface-1">
           {#each airport.lounges as lounge, i (i)}

@@ -9,6 +9,7 @@ vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn
 import { api } from "$lib/api";
 import type { AirportLounges, Lounge, SegmentLounges } from "$lib/api-types";
 import { segment } from "../../test/fixtures";
+import { PRIORITY_PASS_CARD_URL } from "$lib/lounges";
 import Lounges from "./Lounges.svelte";
 
 const lounge = (extra: Partial<Lounge> = {}): Lounge => ({
@@ -139,5 +140,54 @@ describe("a flight’s lounges", () => {
     const { container } = render(Lounges, { segment: seg });
     await waitFor(() => expect(api).toHaveBeenCalled());
     expect(container.textContent?.trim()).toBe("");
+  });
+
+  describe("the boarding pass and Priority Pass buttons", () => {
+    const withApp = segment({ id: 7, links: { app: "https://example.com/manage/KQ7M2X", open: null, open_kind: null, directions: null, call: null } });
+    const ppLounge = lounge({ name: "Terrace Lounge", via: ["Priority Pass"], networks: ["Priority Pass"] });
+
+    it("shows both above the departure lounges, as real links", async () => {
+      serve(reply({ airports: [airport({ lounges: [ppLounge] })] }));
+      render(Lounges, { segment: withApp });
+      const boarding = await screen.findByRole("link", { name: /Boarding pass/ });
+      expect(boarding).toHaveAttribute("href", "https://example.com/manage/KQ7M2X");
+      expect(boarding).toHaveAttribute("rel", "noopener noreferrer");
+      expect(boarding).toHaveTextContent("On the American Airlines site");
+      const card = screen.getByRole("link", { name: /Priority Pass card/ });
+      expect(card).toHaveAttribute("href", PRIORITY_PASS_CARD_URL);
+      expect(card).toHaveAttribute("rel", "noopener noreferrer");
+      expect(card).toHaveTextContent("Membership QR");
+    });
+
+    it("hides the boarding pass when the flight has no airline link", async () => {
+      serve(reply({ airports: [airport({ lounges: [ppLounge] })] }));
+      render(Lounges, { segment: seg });
+      await screen.findByRole("link", { name: /Priority Pass card/ });
+      expect(screen.queryByRole("link", { name: /Boarding pass/ })).toBeNull();
+    });
+
+    it("hides Priority Pass when no listed lounge is open to the household through it", async () => {
+      serve(reply({ airports: [airport({ lounges: [lounge(), lounge({ name: "Terrace Lounge", accessible: false, via: [], networks: ["Priority Pass"] })] })] }));
+      render(Lounges, { segment: withApp });
+      await screen.findByRole("link", { name: /Boarding pass/ });
+      expect(screen.queryByRole("link", { name: /Priority Pass card/ })).toBeNull();
+    });
+
+    it("shows no row when neither applies", async () => {
+      serve(reply());
+      render(Lounges, { segment: seg });
+      await screen.findByRole("heading", { name: "Lounges at JFK" });
+      expect(screen.queryByTestId("lounge-actions")).toBeNull();
+    });
+
+    it("shows the row only at the departure airport", async () => {
+      serve(reply({ airports: [airport({ lounges: [ppLounge] }), airport({ iata: "ORD", role: "connection", lounges: [ppLounge] })] }));
+      render(Lounges, { segment: withApp });
+      await screen.findByRole("heading", { name: "Lounges at ORD, where you change" });
+      expect(screen.getAllByTestId("lounge-actions")).toHaveLength(1);
+      const [departure, connection] = screen.getAllByTestId("lounges");
+      expect(departure.querySelector("[data-testid=lounge-actions]")).not.toBeNull();
+      expect(connection.querySelector("[data-testid=lounge-actions]")).toBeNull();
+    });
   });
 });

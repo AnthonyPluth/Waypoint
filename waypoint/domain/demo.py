@@ -109,7 +109,8 @@ def _family_now(today: date) -> list[trips.SegmentIn]:
          "start_zone": "Europe/London", "end_zone": "Europe/London", "confirmation": "G20417", "provider": "Example Stays", "details": {"address": "9 Parkway, Camden, London NW1 7AA"},
          "price": {"amount_minor": 31000, "currency": "GBP"}},
         {"kind": "flight", "origin": "LHR", "destination": "JFK", "start_local": _at(today, 4, "11:30"), "end_local": _at(today, 4, "14:35"),
-         "confirmation": "KQ7M2X", "provider": "American Airlines", "details": {"flight_number": "AA 102", "terminal": "3"}},
+         "confirmation": "KQ7M2X", "provider": "American Airlines", "details": {"flight_number": "AA 102", "terminal": "3"},
+         "manage_url": "https://example.com/manage/KQ7M2X"},
     ]
 
 
