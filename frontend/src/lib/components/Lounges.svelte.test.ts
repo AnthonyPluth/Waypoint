@@ -168,7 +168,7 @@ describe("a flight’s lounges", () => {
     beforeEach(asPhone);
     afterEach(() => Object.defineProperty(navigator, "userAgent", { value: realUA, configurable: true }));
 
-    it("shows both above the departure lounges, as real links, the boarding pass going to the airline and never the agency in links.app", async () => {
+    it("shows both above the departure lounges, as real links", async () => {
       serve(reply({ priority_pass: true, airports: [airport({ lounges: [ppLounge] })] }));
       render(Lounges, { segment: withApp });
       const boarding = await screen.findByRole("link", { name: /Boarding pass/ });
