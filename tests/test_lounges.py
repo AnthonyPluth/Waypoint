@@ -260,7 +260,7 @@ class SentToSearxngTests(Household):
         with mock.patch.object(tls, "urlopen", net or self.net):
             return lounges.refresh(self.c, iata, NOW)
 
-    def test_only_the_fixed_queries_go_to_searxng_each_as_one_get_with_nothing_else(self):
+    def test_only_the_query_goes_to_searxng_as_one_get_with_nothing_else(self):
         self.assertTrue(self.refresh())
         sent = self.net.searches()
         self.assertEqual([s[0] for s in sent], [f"{SEARX}/search?{urllib.parse.urlencode({'q': q, 'format': 'json'})}" for q in searxng.queries_for("ORD")])
@@ -307,11 +307,26 @@ class SentToSearxngTests(Household):
             for private in PRIVATE:
                 self.assertNotIn(private, json.dumps(headers))
 
-    def test_at_most_ten_pages_are_fetched_three_from_the_general_search_and_one_more_per_network(self):
+    def test_at_most_three_pages_are_fetched(self):
+        listed = {"results": [{"title": str(n), "url": f"https://example.com/{n}", "content": "x"} for n in range(9)]}
+
+        class GeneralOnly(Network):
+            def respond(self, value, kind="application/json"):
+                return super().respond(value if "terminals" in self.last else {"results": []}, kind)
+
+            def __call__(self, req, timeout, **kw):
+                self.last = req.full_url
+                return super().__call__(req, timeout, **kw)
+
+        net = GeneralOnly(search=listed)
+        self.refresh(net=net)
+        self.assertEqual(len(net.searches()), 1 + len(lounges.NETWORKS))
+        self.assertEqual([p[0] for p in net.pages()], [f"https://example.com/{n}" for n in range(lounges.FETCHED_PAGES)])
+
+    def test_the_networks_add_pages_up_to_a_total_of_ten_from_one_shared_listing(self):
         listed = {"results": [{"title": str(n), "url": f"https://example.com/{n}", "content": "x"} for n in range(9)]}
         net = Network(search=listed)
         self.refresh(net=net)
-        self.assertEqual(len(net.searches()), 1 + len(lounges.NETWORKS))
         self.assertEqual([p[0] for p in net.pages()], [f"https://example.com/{n}" for n in range(searxng.MAX_RESULTS)])
         self.assertEqual(lounges.MAX_SOURCES, 10)
 
