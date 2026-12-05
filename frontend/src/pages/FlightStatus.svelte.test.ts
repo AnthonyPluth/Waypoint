@@ -460,22 +460,31 @@ describe("Refresh", () => {
   });
 });
 
+describe("the flight time", () => {
+  const apart = trip([{ ...booked, origin: "LAX", destination: "JFK", start_local: "2025-06-12T09:40", start_zone: "America/Los_Angeles", end_local: "2025-06-12T18:05", end_zone: "America/New_York" }], { id: 7, name: "Four Corners loop" });
+
+  it("is worked out from each end’s own zone, between the airports", async () => {
+    open(NOW.scheduled, listOf([]), apart);
+    expect(await screen.findByText("5h 25m")).toHaveAttribute("data-duration");
+  });
+});
+
 describe("the Booking section", () => {
   const codes = trip([{ ...booked, confirmation: "WGOXTW" }], { id: 7, name: "Four Corners loop" });
 
-  it("shows the confirmation code to tap and copy, the travellers and Edit, so the booking is reachable from the flight page", async () => {
+  it("shows the confirmation code to tap and copy, the travellers and Edit in its menu, so the booking is reachable from the flight page", async () => {
     open(NOW.scheduled, listOf([]), codes);
     const section = await screen.findByRole("region", { name: "Booking" });
     expect(await within(section).findByRole("button", { name: "Copy confirmation code WGOXTW" })).toBeInTheDocument();
     expect(within(section).getByText("Cabin")).toBeInTheDocument();
     expect(within(section).getByText(/Ada Brook/)).toBeInTheDocument();
-    expect(within(section).getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(within(section).getByRole("button", { name: /More options/ })).toBeInTheDocument();
+    await userEvent.click(within(section).getByRole("button", { name: /More options/ }));
+    expect(within(section).getByRole("button", { name: /^Edit / })).toBeInTheDocument();
   });
 
   it("offers no Edit once the trip is done", async () => {
     open(NOW.scheduled, listOf([]), { ...codes, done_at: 1 } as Trip);
     const section = await screen.findByRole("region", { name: "Booking" });
-    expect(within(section).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(section).queryByRole("button", { name: /^(Edit|More options)/ })).toBeNull();
   });
 });

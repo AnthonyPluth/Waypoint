@@ -30,7 +30,7 @@
   const lot = $derived(headline(s));
 </script>
 
-<li {id} class="scroll-mt-20 px-4 pb-4 text-card-foreground" class:ring-2={highlight} class:ring-inset={highlight} class:ring-ring={highlight} data-booking-card={s.kind} data-cancelled={struck ? "" : undefined}>
+<li {id} class="scroll-mt-20 rounded-booking bg-card px-4 pb-4 text-card-foreground" class:ring-2={highlight} class:ring-inset={highlight} class:ring-ring={highlight} data-booking-card={s.kind} data-cancelled={struck ? "" : undefined}>
   {#snippet title()}
     <span class={struck ? "opacity-55" : ""}><KindTile kind={s.kind} outline /></span>
     <span class="flex min-w-0 flex-1 flex-col">

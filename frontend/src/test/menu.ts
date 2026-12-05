@@ -50,3 +50,15 @@ export const topDialog = (): Promise<HTMLElement> => waitFor(() => {
   if (!asking.length) throw new Error("No dialog is open");
   return asking.at(-1)!;
 });
+
+export async function editFrom(u: Pick<UserEvent, "click">, scope: HTMLElement) {
+  await u.click(within(scope).getByRole("button", { name: /^More options for/ }));
+  await u.click(within(scope).getByRole("button", { name: /^Edit / }));
+}
+
+type Scope = Pick<typeof screen, "getByRole">;
+export const openMore = (u: Pick<UserEvent, "click">, scope: Scope = screen) => u.click(scope.getByRole("button", { name: /^More options for/ }));
+export async function fromMore(u: Pick<UserEvent, "click">, scope: Scope, item: string | RegExp) {
+  await openMore(u, scope);
+  await u.click(scope.getByRole("button", { name: item }));
+}

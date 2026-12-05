@@ -33,7 +33,10 @@
       "screenshot": "card"
     },
     {
-      "click": "[data-testid=booking-detail] button:text-is('Edit') >> visible=true"
+      "click": "[data-testid=booking-detail] button[aria-label^='More options for'] >> visible=true"
+    },
+    {
+      "click": "[data-testid=booking-detail] button[aria-label^='Edit ']:text-is('Edit') >> visible=true"
     },
     {
       "wait_for": "[aria-label='Seat of Jane Doe']"

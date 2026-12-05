@@ -9,7 +9,8 @@
   import ProgressLine from "$lib/components/ProgressLine.svelte";
   import { pausedWords, type FlightCardView, type Stamp } from "$lib/flightcard";
   import { heroView } from "$lib/flighthero";
-  import { headline } from "$lib/trips";
+  import { flightDuration } from "$lib/flight-duration";
+  import { headline, untimed } from "$lib/trips";
 
   type Props = {
     segment: Segment; view: FlightCardView; cities: Record<string, string>; now: number; paused?: FlightStatusPause | null; href?: string; linkLabel: string;
@@ -18,6 +19,7 @@
   let { segment, view, cities, now, paused = null, href, linkLabel, highlight = false, level = 2, travellers = false, codes = [], ondetail, detailOpen, detailId, detail, footer }: Props = $props();
 
   const hero = $derived(heroView(view, segment, (code) => cities[code] || code, now, travellers));
+  const length = $derived(untimed(segment) || segment.status === "cancelled" ? null : flightDuration(segment.start_local, segment.start_zone, segment.end_local, segment.end_zone));
   const TONE = { primary: "text-primary", success: "text-success", signal: "text-signal-ink" } as const;
   const ALIGN = ["text-left", "text-center", "text-right"] as const;
 </script>
@@ -64,6 +66,7 @@
     </div>
     <div class="min-w-0 pt-4">
       {#if hero.underway && hero.arc.progress !== null}<ProgressLine progress={hero.arc.progress} label="Flight progress" />{:else}<ArrowRight class="mx-auto size-5 text-label" aria-hidden="true" />{/if}
+      {#if length}<p class="mt-1.5 text-center text-xs font-medium tabular-nums text-muted-foreground" data-duration><span class="sr-only">Flight time</span>{" "}{length}</p>{/if}
     </div>
     <div class="flex min-w-[74px] flex-col items-end gap-[3px] text-right">
       {#if hero.was}<span class="font-mono text-xs font-semibold text-label line-through" data-was><span class="sr-only">Booked for </span>{hero.was}</span>{/if}

@@ -16,6 +16,7 @@
   import { flightStatus, followFlightStatus, loadFlightStatus, refreshFlightStatus, statusFor } from "$lib/flightstatus.svelte";
   import { flightRoute } from "$lib/nav";
   import { viewport } from "$lib/phone.svelte";
+  import { flightDuration } from "$lib/flight-duration";
   import { endAt, untimed } from "$lib/trips";
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import Plane from "@lucide/svelte/icons/plane";
@@ -52,6 +53,7 @@
   const view = $derived(segment ? flightLiveView({ segment, status: liveOn ? status : undefined, liveOn, now, online, city: (code) => cities[code] || code }) : null);
   const canRefresh = $derived(liveOn && !paused && !!segment && (!!status || now <= endAt(segment) + AFTER_LANDING));
   const phone = $derived(viewport.phone);
+  const length = $derived(segment && segment.status !== "cancelled" ? flightDuration(segment.start_local, segment.start_zone, segment.end_local, segment.end_zone) : null);
 
   followFlightStatus(() => (segment ? [segment] : []), () => app.sessionExpired);
 
@@ -151,7 +153,10 @@
               <span class="text-xs text-muted-foreground">{cityOf(card.origin)}</span>
               {#if !phone}{@render when(card.depart, view.scheduledDepart)}{/if}
             </div>
-            <FlightArc progress={card.progress} class="mt-1.5" box={phone ? 56 : 70} pixels={phone ? 44 : 56} plane={phone ? 20 : 22} />
+            <div class="flex flex-col items-center">
+              <FlightArc progress={card.progress} class="mt-1.5" box={phone ? 56 : 70} pixels={phone ? 44 : 56} plane={phone ? 20 : 22} />
+              {#if length}<p class="mt-1 text-xs font-medium tabular-nums text-muted-foreground" data-duration><span class="sr-only">Flight time</span>{" "}{length}</p>{/if}
+            </div>
             <div class="flex min-w-[78px] flex-col items-end gap-0.5 text-right">
               <b class="text-[44px] font-[650] leading-none tracking-[-0.03em] desktop:text-[56px]" data-code="destination">{card.destination}</b>
               <span class="text-xs text-muted-foreground">{cityOf(card.destination)}</span>

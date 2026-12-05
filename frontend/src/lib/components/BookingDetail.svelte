@@ -3,11 +3,8 @@
   import type { Segment } from "$lib/api-types";
   import BookingDetailBody from "$lib/components/BookingDetailBody.svelte";
   import KindTile from "$lib/components/KindTile.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { OptionsMenu } from "$lib/components/ui/options-menu";
   import { Sheet } from "$lib/components/ui/sheet";
-  import { legName, moreItems } from "$lib/booking-menu";
-  import { viewport } from "$lib/phone.svelte";
+    import { viewport } from "$lib/phone.svelte";
   import { bookingName, dayLabel, headline, placeOf, spanOf, type Card, type TripTraveller } from "$lib/trips";
 
   type Props = {
@@ -30,17 +27,9 @@
               : s.kind === "parking" ? ["Parking", span] : ["Visit", span];
     return parts.filter(Boolean).join(" · ");
   });
-
-  const items = $derived(moreItems(card, { onedit, onmove, onremove }));
 </script>
 
 <Sheet bind:open={() => true, (v) => { if (!v) onclose(); }} title={name} description={subtitle} panel {onCloseAutoFocus}>
   {#snippet lead()}<KindTile kind={first.kind} size={viewport.phone ? 40 : 44} decorative outline />{/snippet}
-  {#snippet actions()}
-    {#if canChange}
-      <Button variant="outline" size="sm" onclick={() => onedit(first)}>Edit</Button>
-      <OptionsMenu size="sm" align="right" label={`More options for ${legName(card, first)}`} text="More" {items} />
-    {/if}
-  {/snippet}
   <BookingDetailBody {card} {everyone} {canChange} {onedit} {onmove} {onremove} {above} {below} {withTimes} />
 </Sheet>

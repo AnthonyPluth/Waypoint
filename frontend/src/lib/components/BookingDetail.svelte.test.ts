@@ -99,10 +99,11 @@ describe("BookingDetail fields by kind", () => {
 });
 
 describe("BookingDetail header", () => {
-  it.each([[flight, /DEN to GJT/], [stay, /Red Rock Lodge/], [car, /Example Rentals/], [train, /Portland to Seattle/], [cruise, /MS Aurora/], [parking, /Airport long-term/], [visit, /United States/]])("keeps Edit visible next to Close for every kind (%#)", async (booking, name) => {
+  it.each([[flight, /DEN to GJT/], [stay, /Red Rock Lodge/], [car, /Example Rentals/], [train, /Portland to Seattle/], [cruise, /MS Aurora/], [parking, /Airport long-term/], [visit, /United States/]])("keeps Edit in the booking’s menu, with Close in the header, for every kind (%#)", async (booking, name) => {
     const onedit = vi.fn();
     const { u, dialog } = await open([booking], name, { onedit });
-    await u.click(within(dialog).getByRole("button", { name: "Edit" }));
+    await u.click(within(dialog).getByRole("button", { name: /^More options for/ }));
+    await u.click(within(dialog).getByRole("button", { name: /^Edit / }));
     expect(onedit).toHaveBeenCalledWith(expect.objectContaining({ id: booking.id }));
     expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
@@ -129,8 +130,8 @@ describe("BookingDetail header", () => {
     const second = { ...flight, id: 9, confirmation: "BBBBBB", details: { ...flight.details, flight_number: "AA0101" } };
     const { u, dialog } = await open([first, second], /DEN to GJT/);
     await u.click(within(dialog).getByRole("button", { name: /^More options/ }));
-    for (const name of ["Move DEN → GJT booking K7QX2M", "Remove DEN → GJT booking K7QX2M", "Edit DEN → GJT booking BBBBBB", "Move DEN → GJT booking BBBBBB", "Remove DEN → GJT booking BBBBBB"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
-    expect(labels(dialog).filter((l) => l === "Departs")).toHaveLength(2);
+    for (const name of ["Edit DEN → GJT booking K7QX2M", "Move DEN → GJT booking K7QX2M", "Remove DEN → GJT booking K7QX2M", "Edit DEN → GJT booking BBBBBB", "Move DEN → GJT booking BBBBBB", "Remove DEN → GJT booking BBBBBB"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
+    expect(labels(dialog).filter((l) => l === "Departs")).toHaveLength(1);
     expect(within(dialog).getAllByRole("button", { name: /^Copy confirmation code/ })).toHaveLength(2);
   });
 });
@@ -141,7 +142,7 @@ describe("BookingDetail copy, costs and travellers", () => {
     const write = vi.spyOn(navigator.clipboard, "writeText");
     await u.click(within(dialog).getByRole("button", { name: "Copy confirmation code HX81Q" }));
     expect(write).toHaveBeenLastCalledWith("HX81Q");
-    await u.click(within(dialog).getByRole("button", { name: "Copy address" }));
+    await u.click(within(dialog).getByRole("button", { name: "Copy address 1500 Red Cliffs Road, Moab, UT 84532" }));
     expect(write).toHaveBeenLastCalledWith("1500 Red Cliffs Road, Moab, UT 84532");
   });
 
