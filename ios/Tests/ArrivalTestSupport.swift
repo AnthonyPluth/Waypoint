@@ -6,6 +6,7 @@ final class FakeArrivalLocations: ArrivalLocationManaging, @unchecked Sendable {
     var hasPreciseLocation = true
     private(set) var regions: [String: PlacePoint] = [:]
     private(set) var radii: [String: Double] = [:]
+    private(set) var exits: Set<String> = []
     private(set) var requests: [String] = []
     private(set) var starts: [String] = []
 
@@ -24,15 +25,17 @@ final class FakeArrivalLocations: ArrivalLocationManaging, @unchecked Sendable {
         requests.append("always")
     }
 
-    func monitor(id: String, latitude: Double, longitude: Double, radius: Double) {
+    func monitor(id: String, latitude: Double, longitude: Double, radius: Double, notifyOnExit: Bool) {
         regions[id] = PlacePoint(latitude: latitude, longitude: longitude)
         radii[id] = radius
+        if notifyOnExit { exits.insert(id) } else { exits.remove(id) }
         starts.append(id)
     }
 
     func stopMonitoring(id: String) {
         regions[id] = nil
         radii[id] = nil
+        exits.remove(id)
     }
 }
 
@@ -41,6 +44,7 @@ final class FakeArrivalNotifications: ArrivalNotifying, @unchecked Sendable {
     var beforeAllowsAlerts: (() async -> Void)?
     private(set) var requested = 0
     private(set) var posted: [ArrivalNotice] = []
+    private(set) var scheduled: [(notice: ArrivalNotice, after: TimeInterval)] = []
     private(set) var current: [String] = []
 
     func allowsAlerts() async -> Bool {
@@ -57,8 +61,13 @@ final class FakeArrivalNotifications: ArrivalNotifying, @unchecked Sendable {
         current.append(notice.id)
     }
 
+    func schedule(_ notice: ArrivalNotice, after seconds: TimeInterval) async {
+        scheduled.append((notice, seconds))
+        current.append(notice.id)
+    }
+
     func arrivalIds() async -> [String] {
-        current.filter { $0.hasPrefix(ArrivalWatch.regionPrefix) }
+        current.filter(ArrivalWatch.isNoticeId)
     }
 
     func remove(ids: [String]) async {
@@ -190,12 +199,36 @@ enum ArrivalFixtures {
     static let lot = PlacePoint(latitude: 39.7392, longitude: -104.9903)
     static let inn = PlacePoint(latitude: 39.75, longitude: -105.0)
     static let counter = PlacePoint(latitude: 39.8, longitude: -104.8)
+    /// An airport, far from `lot`, and a lot beside it.
+    static let airport = PlacePoint(latitude: 39.8561, longitude: -104.6737)
+    static let airportLot = PlacePoint(latitude: 39.8601, longitude: -104.6701)
 
-    static func segment(_ id: Int, _ kind: String, start: String, end: String, address: String?, status: String = "confirmed") -> [String: Any] {
+    static func segment(_ id: Int, _ kind: String, start: String, end: String, address: String?, status: String = "confirmed",
+                        origin: String? = nil, gateCode: String? = nil) -> [String: Any] {
         var details: [String: Any] = ["seat": "12A", "phone": "555-0100"]
         if let address { details["address"] = address }
-        return ["id": id, "kind": kind, "status": status, "start_local": start, "start_zone": "America/Denver",
-                "end_local": end, "end_zone": "America/Denver", "confirmation": "ABC123", "details": details]
+        var made: [String: Any] = ["id": id, "kind": kind, "status": status, "start_local": start, "start_zone": "America/Denver",
+                                   "end_local": end, "end_zone": "America/Denver", "confirmation": "ABC123", "details": details]
+        if let origin { made["origin"] = origin }
+        if let gateCode { made["gate_code"] = ["state": gateCode, "day": "2026-12-01"] }
+        return made
+    }
+
+    /// A parking booking whose gate code's picture is ready, at the lot named `lotName`, for the airport `DEN` on the same trip.
+    static func readyParking(_ id: Int = 1, address: String? = "1 Main St", lotName: String? = "Lot B") -> [String: Any] {
+        segment(id, "parking", start: "2026-12-01T09:00", end: "2026-12-05T18:00", address: address, origin: lotName, gateCode: "ready")
+    }
+
+    static func flight(_ id: Int, start: String = "2026-12-01T18:00", origin: String = "DEN", destination: String = "ORD") -> [String: Any] {
+        segment(id, "flight", start: start, end: "2026-12-01T21:00", address: nil, origin: origin).merging(["destination": destination]) { _, new in new }
+    }
+
+    static let denver: [String: Any] = ["code": "DEN", "latitude": 39.8561, "longitude": -104.6737]
+
+    static func lounges(_ segmentId: Int, iata: String = "DEN", connection: Bool = false) -> [String: Any] {
+        ["segment_id": segmentId, "iata": iata, "connection": connection,
+         "lounges": [["name": "Admirals Club", "terminal": "B"], ["name": "Club Aspire", "terminal": "C"], ["name": "The Club", "terminal": NSNull()],
+                     ["name": "Sky Lounge", "terminal": "A"]]]
     }
 
     static func parking(_ id: Int = 1, address: String? = "1 Main St") -> [String: Any] {
@@ -210,10 +243,12 @@ enum ArrivalFixtures {
         segment(id, "hotel", start: "2026-12-01T15:00", end: "2026-12-05T11:00", address: address)
     }
 
-    static func tripsJSON(_ segments: [[String: Any]]) -> Data {
-        let entry: [String: Any] = ["trip": ["id": 7, "name": "Denver", "start_date": "2026-12-01", "end_date": "2026-12-08",
+    static func tripsJSON(_ segments: [[String: Any]], airports: [[String: Any]] = [], lounges: [[String: Any]] = []) -> Data {
+        var entry: [String: Any] = ["trip": ["id": 7, "name": "Denver", "start_date": "2026-12-01", "end_date": "2026-12-08",
                                              "segments": segments] as [String: Any],
                                     "messages": [] as [Any], "codes": [] as [Any]]
+        if !airports.isEmpty { entry["airports"] = airports }
+        if !lounges.isEmpty { entry["lounges"] = lounges }
         return try! JSONSerialization.data(withJSONObject: ["version": 1, "trips": [entry]])
     }
 }
@@ -274,8 +309,8 @@ final class ArrivalRig {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    func save(_ segments: [[String: Any]]) {
-        try! store.save(ArrivalFixtures.tripsJSON(segments), version: 1, for: home)
+    func save(_ segments: [[String: Any]], airports: [[String: Any]] = [], lounges: [[String: Any]] = []) {
+        try! store.save(ArrivalFixtures.tripsJSON(segments, airports: airports, lounges: lounges), version: 1, for: home)
     }
 
     func makeSync(data: Data = Data(), status: Int = 200, hasServer: Bool = true, using saves: ArrivalFakeSaves? = nil) -> OfflineSync {

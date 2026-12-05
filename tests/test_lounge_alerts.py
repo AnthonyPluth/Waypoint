@@ -1,0 +1,177 @@
+import json
+import time
+import unittest
+from datetime import UTC, date, datetime
+from unittest import mock
+
+from sqlalchemy import delete, select
+
+from tests.test_app_push import OTHER, TOKEN, Apple
+from tests.test_lounges import lounge, turn_on
+from waypoint.domain import app_push, flightstatus, loungealerts, lounges, offline, reminders
+from waypoint.providers import apns
+from waypoint.providers import flightstatus as service
+from waypoint.storage.models import AirportLounges, ReminderSent, Segment
+
+LATER_FLIGHT = {"kind": "flight", "origin": "LHR", "destination": "CDG", "start_local": "2026-11-21T10:00",
+                "end_local": "2026-11-21T12:00", "details": {"flight_number": "EX 202"}}
+LANDED = service.Status(state=service.LANDED, origin="JFK", destination="LHR")
+LANDED_AT = datetime(2026, 11, 21, 7, 15, tzinfo=UTC)
+
+
+class Alerts(Apple):
+
+    def setUp(self):
+        super().setUp()
+        self.next = self.add(self.jane, LATER_FLIGHT, self.out["trip_id"], self.on(self.jane.person_id))
+        turn_on(self.c)
+        lounges._save(self.c, "LHR", time.time(), [lounge("Club Aspire", "5", networks=("Priority Pass",)),
+                                                   lounge("Admirals Club", "3"), lounge("Plaza Premium", "2", networks=()),
+                                                   lounge("Sky Lounge", None, networks=())], [])
+        self.c.commit()
+        self.flight = flightstatus.flight_of(self.c.orm.get(Segment, self.out["id"]))
+
+    def land(self, status=LANDED, when=LANDED_AT):
+        flightstatus.record(self.c, self.flight, status, when)
+
+    def pushes(self):
+        return [(c.args[1], c.args[3], json.loads(c.kwargs["content"])) for c in self.push.call_args_list]
+
+
+class LandedTests(Alerts):
+
+    def test_landing_pushes_the_connecting_airports_lounges_once_to_the_phone_that_can_see_the_flight(self):
+        self.phone()
+        self.phone("u-sam", OTHER)
+        self.land()
+        self.assertEqual(len(self.pushes()), 1)
+        token, tag, content = self.pushes()[0]
+        self.assertEqual((token, tag), (TOKEN, f"lounge-{self.next['id']}"))
+        self.assertEqual(content["aps"]["alert"]["title"], "Lounges at LHR")
+        self.assertEqual(content["aps"]["alert"]["body"], "EX 202: Admirals Club (3), Club Aspire (5), Plaza Premium (2), 1 more")
+        self.assertEqual((content["segmentId"], content["tripId"], content["lounge"]), (self.next["id"], self.next["trip_id"], True))
+
+    def test_the_same_landing_reported_again_sends_nothing_more(self):
+        self.phone()
+        self.land()
+        self.land(when=datetime(2026, 11, 21, 7, 40, tzinfo=UTC))
+        self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 0)
+        self.assertEqual(len(self.pushes()), 1)
+        sent = self.c.execute(select(ReminderSent.ref).where(ReminderSent.kind == "lounge")).scalars()
+        self.assertEqual(list(sent), [str(self.next["id"])])
+
+    def test_only_a_landing_sends_one(self):
+        self.phone()
+        for state in (service.SCHEDULED, service.DELAYED, service.DEPARTED, service.CANCELLED, service.DIVERTED):
+            self.assertEqual(loungealerts.landed(self.c, self.flight, service.Status(state=state), LANDED_AT), 0, state)
+        self.push.assert_not_called()
+
+    def test_the_lounge_alerts_switch_applies(self):
+        self.phone()
+        self.assertTrue(reminders.lounge_on(self.c, "u-jane"))
+        self.assertFalse(reminders.set_lounge(self.c, "u-jane", False))
+        self.land()
+        self.push.assert_not_called()
+        reminders.set_lounge(self.c, "u-jane", True)
+        self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 1)
+
+    def test_the_other_reminder_choices_are_left_as_they_were(self):
+        reminders.set_prefs(self.c, "u-jane", {"check_in": False, "day_of": True, "review": False})
+        reminders.set_lounge(self.c, "u-jane", False)
+        self.assertEqual(reminders.prefs(self.c, "u-jane"), {"check_in": False, "day_of": True, "review": False})
+        reminders.set_prefs(self.c, "u-jane", {"check_in": True, "day_of": True, "review": False})
+        self.assertFalse(reminders.lounge_on(self.c, "u-jane"))
+
+    def test_nothing_is_sent_without_a_connection_a_lounge_list_or_push(self):
+        self.phone()
+        lounges._save(self.c, "LHR", time.time(), [], [])
+        self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 0)
+        lounges._save(self.c, "LHR", time.time(), [lounge()], [])
+        with mock.patch.dict("os.environ", {app_push.KEY_FILE_ENV: ""}):
+            self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 0)
+        self.push.assert_not_called()
+        alone = self.add(self.jane, {**LATER_FLIGHT, "origin": "MAN", "start_local": "2026-11-21T09:00", "details": {"flight_number": "EX 303"}},
+                         self.out["trip_id"], self.on(self.jane.person_id))
+        self.assertIsNone(lounges.connecting(self.c, self.c.orm.get(Segment, alone["id"])))
+
+    def test_a_next_flight_more_than_a_day_later_is_not_a_connection(self):
+        self.phone()
+        later = self.c.orm.get(Segment, self.next["id"])
+        later.start_local, later.end_local = "2026-11-23T10:00", "2026-11-23T12:00"
+        self.c.commit()
+        self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 0)
+
+    def test_a_failed_push_is_tried_again_at_the_next_report(self):
+        self.phone()
+        self.push.side_effect = RuntimeError("couldn't reach Apple's push service")
+        with mock.patch("waypoint.monitoring.report"):
+            self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 0)
+        self.push.side_effect = None
+        self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 1)
+
+    def test_a_broken_hook_never_stops_the_status_being_recorded(self):
+        with mock.patch.object(loungealerts, "landed", side_effect=RuntimeError("boom")), mock.patch("waypoint.monitoring.report") as report:
+            self.land()
+        report.assert_called_once()
+        self.assertIsNotNone(flightstatus.last_seen(self.c, self.flight, LANDED_AT))
+
+
+class PhoneCopyTests(Alerts):
+    TODAY = date(2026, 11, 20)
+
+    def trips_of(self, **kw):
+        return offline.projection(self.c, self.jane, self.TODAY, **kw)["trips"]
+
+    def test_the_copy_for_the_app_lists_each_flights_lounges_and_says_which_is_a_connection(self):
+        [trip] = self.trips_of(with_lounges=True)
+        self.assertEqual([(e["segment_id"], e["iata"], e["connection"]) for e in trip["lounges"]], [(self.next["id"], "LHR", True)])
+        self.assertEqual(trip["lounges"][0]["lounges"][0], {"name": "Admirals Club", "terminal": "3"})
+        self.assertIn("LHR", [a["code"] for a in trip["airports"]])
+
+    def test_a_departure_with_no_inbound_flight_is_not_a_connection(self):
+        lounges._save(self.c, "JFK", time.time(), [lounge("Sky Club", "4")], [])
+        self.c.commit()
+        [trip] = self.trips_of(with_lounges=True)
+        self.assertEqual([(e["iata"], e["connection"]) for e in trip["lounges"]], [("JFK", False), ("LHR", True)])
+
+    def test_the_copy_has_no_lounges_unless_asked_or_when_lounges_are_off(self):
+        [trip] = self.trips_of()
+        self.assertNotIn("lounges", trip)
+        self.c.execute(delete(AirportLounges))
+        self.c.commit()
+        [trip] = self.trips_of(with_lounges=True)
+        self.assertEqual(trip["lounges"], [])
+
+    def test_a_past_flights_lounges_are_not_sent(self):
+        [trip] = offline.projection(self.c, self.jane, date(2026, 11, 21), with_lounges=True)["trips"]
+        self.assertEqual([e["segment_id"] for e in trip["lounges"]], [self.next["id"]])
+        self.assertEqual(loungealerts.for_phone(self.c, [self.out["trip_id"]], date(2026, 11, 22)), [])
+
+
+class PushTests(Apple):
+
+    def test_the_push_carries_its_own_words_and_the_ids_and_is_collapsed_by_the_alerts_tag(self):
+        self.pushed.stop()
+        creds = app_push.credentials()
+        content = apns.alert_body("Lounges at LHR", "EX 202: Admirals Club (3)", {"segmentId": 5, "tripId": 2, "lounge": True})
+        with mock.patch.object(apns, "post", return_value=(200, b"")) as posted:
+            apns.push(creds, TOKEN, "production", "lounge-5", content=content)
+            apns.push(creds, TOKEN, "production")
+        self.assertEqual(posted.call_args_list[0].args[1]["apns-collapse-id"], "lounge-5")
+        self.assertEqual(json.loads(posted.call_args_list[0].args[2]),
+                         {"aps": {"alert": {"title": "Lounges at LHR", "body": "EX 202: Admirals Club (3)"}, "sound": "default"},
+                          "segmentId": 5, "tripId": 2, "lounge": True})
+        self.assertEqual(json.loads(posted.call_args_list[1].args[2])["aps"]["alert"]["body"], "Open Waypoint to see an update.")
+        self.pushed.start()
+
+    def test_an_alert_goes_only_to_the_owners_phones_and_an_unusable_tag_sends_nothing(self):
+        self.phone()
+        self.phone("u-sam", OTHER)
+        self.assertEqual(app_push.alert(self.c, "u-jane", "lounge-5", {"title": "t", "body": "b"}, {"segmentId": 5}), (1, 1))
+        self.assertEqual(self.push.call_args.args[1], TOKEN)
+        self.assertEqual(app_push.alert(self.c, "u-jane", "bad tag!", {"title": "t", "body": "b"}, {}), (0, 0))
+        self.assertEqual(self.push.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

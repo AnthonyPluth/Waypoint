@@ -16,18 +16,44 @@ enum ArrivalKind: String, Codable, Equatable {
     case parking
     case rentalPickup
     case hotel
+    /// A flight's departure airport with lounge results: the alert comes 15 minutes after entering the airport's circle.
+    case loungeDeparture
+    /// A flight that leaves the airport another flight lands at: the alert comes as the circle is entered.
+    case loungeConnection
 
-    /// Circle radius in metres (design README, point 5). A rental pickup known only by its airport's code gets the airport's circle.
+    var isLounge: Bool { self == .loungeDeparture || self == .loungeConnection }
+
+    /// Circle radius in metres (design README, point 5). A rental pickup known only by its airport's code gets the airport's circle, as
+    /// does a lounge alert and a parking booking whose lot could not be found.
     func radius(atAirport: Bool) -> Double {
         switch self {
-        case .parking: return 250
-        case .rentalPickup: return atAirport ? 2_000 : 300
+        case .parking: return atAirport ? ArrivalKind.airportRadius : 250
+        case .rentalPickup: return atAirport ? ArrivalKind.airportRadius : 300
         case .hotel: return 200
+        case .loungeDeparture, .loungeConnection: return ArrivalKind.airportRadius
         }
     }
+
+    static let airportRadius: Double = 2_000
+    /// The approach circle round a parking lot with a ready code: it is entered well before the lot's own circle, which iOS reports late.
+    static let approachRadius: Double = 3_000
 }
 
-/// One watched booking: where it is and when it counts. Holds no name, address, code or confirmation number.
+/// A circle for iOS to watch: a centre and a radius in metres.
+struct ArrivalCircle: Codable, Equatable {
+    let latitude: Double
+    let longitude: Double
+    let radius: Double
+}
+
+/// A lounge as the alert names it: public data about an airport.
+struct ArrivalLounge: Codable, Equatable {
+    let name: String
+    let terminal: String?
+}
+
+/// One watched booking: where it is and when it counts. Holds no address, confirmation number or code. A parking lot's or hotel's name, an
+/// airport's code and its lounges' names and terminals are kept so the notification can name them (owner decision, 2026-12-05).
 struct ArrivalPlace: Codable, Equatable {
     let segmentId: Int
     let tripId: Int
@@ -37,6 +63,10 @@ struct ArrivalPlace: Codable, Equatable {
     let radius: Double
     let opens: Date
     let closes: Date
+    var name: String? = nil
+    var iata: String? = nil
+    var lounges: [ArrivalLounge]? = nil
+    var approach: ArrivalCircle? = nil
 }
 
 /// A booking that qualifies, before it has a point.
@@ -48,6 +78,13 @@ struct ArrivalCandidate: Equatable {
     let airport: PlacePoint?
     let opens: Date
     let closes: Date
+    var name: String? = nil
+    var iata: String? = nil
+    var lounges: [ArrivalLounge]? = nil
+    /// A parking booking whose code is ready also gets an approach circle.
+    var codeReady = false
+    /// The airport a parking booking is for.
+    var parkingAirport: PlacePoint? = nil
 }
 
 /// Looks an address up. The only thing in the app that sends an address anywhere (to Apple, by `CLGeocoder`); it never gets the
@@ -91,6 +128,8 @@ actor ArrivalPlaces {
     static let rentalLead: TimeInterval = 2 * 3600
     static let rentalTail: TimeInterval = 4 * 3600
     static let hotelLead: TimeInterval = 3 * 3600
+    static let departureLead: TimeInterval = 6 * 3600
+    static let connectionLead: TimeInterval = 24 * 3600
 
     /// A cached lookup, with the saved trips that use it, so `OfflineStore` can drop it when they expire.
     private struct CachedPoint: Codable {
@@ -185,7 +224,25 @@ actor ArrivalPlaces {
                     }
                 }
             }
-            if point == nil, let airport = candidate.airport {
+            if candidate.kind.isLounge {
+                point = candidate.airport
+                atAirport = true
+            }
+            var approach: ArrivalCircle?
+            if candidate.kind == .parking, candidate.codeReady, let airport = candidate.parkingAirport {
+                if let lot = point {
+                    // Within 3 km of the airport the airport's own circle is the approach; farther, a circle round the lot.
+                    if ArrivalHereRules.metres(from: lot, to: airport) < ArrivalKind.approachRadius {
+                        approach = ArrivalCircle(latitude: airport.latitude, longitude: airport.longitude, radius: ArrivalKind.airportRadius)
+                    } else {
+                        approach = ArrivalCircle(latitude: lot.latitude, longitude: lot.longitude, radius: ArrivalKind.approachRadius)
+                    }
+                } else {
+                    // The lot could not be found: the airport's circle stands in for it.
+                    point = airport
+                    atAirport = true
+                }
+            } else if point == nil, let airport = candidate.airport {
                 point = airport
                 atAirport = true
             }
@@ -193,7 +250,8 @@ actor ArrivalPlaces {
             found.append(ArrivalPlace(segmentId: candidate.segmentId, tripId: candidate.tripId, kind: candidate.kind,
                                       latitude: place.latitude, longitude: place.longitude,
                                       radius: candidate.kind.radius(atAirport: atAirport),
-                                      opens: candidate.opens, closes: candidate.closes))
+                                      opens: candidate.opens, closes: candidate.closes,
+                                      name: candidate.name, iata: candidate.iata, lounges: candidate.lounges, approach: approach))
         }
         guard !Task.isCancelled else { return [] }
         guard permission.isAllowed else {
@@ -251,11 +309,50 @@ actor ArrivalPlaces {
                       let span = Self.window(of: booking, as: kind, fallback: calendar.timeZone),
                       span.closes > now else { continue }
                 let airport = kind == .rentalPickup ? booking.airportCode.flatMap { trip.airports[$0] } : nil
-                found.append(ArrivalCandidate(segmentId: booking.id, tripId: trip.id, kind: kind, address: booking.address,
-                                              airport: airport, opens: span.opens, closes: span.closes))
+                var candidate = ArrivalCandidate(segmentId: booking.id, tripId: trip.id, kind: kind, address: booking.address,
+                                                 airport: airport, opens: span.opens, closes: span.closes)
+                if kind == .parking || kind == .hotel { candidate.name = Self.clean(booking.origin) }
+                if kind == .parking, booking.codeReady {
+                    candidate.codeReady = true
+                    candidate.parkingAirport = Self.parkingAirport(of: booking, in: trip)
+                }
+                found.append(candidate)
+            }
+            for listed in trip.lounges {
+                guard let flight = trip.bookings.first(where: { $0.id == listed.segmentId && $0.kind == "flight" }), !flight.isCancelled,
+                      let point = trip.airports[listed.iata], !listed.lounges.isEmpty,
+                      let span = Self.loungeWindow(of: flight, connection: listed.connection, fallback: calendar.timeZone),
+                      span.closes > now else { continue }
+                found.append(ArrivalCandidate(segmentId: flight.id, tripId: trip.id, kind: listed.connection ? .loungeConnection : .loungeDeparture,
+                                              address: nil, airport: point, opens: span.opens, closes: span.closes,
+                                              iata: listed.iata, lounges: listed.lounges))
             }
         }
         return found.sorted { ($0.opens, $0.tripId, $0.segmentId) < ($1.opens, $1.tripId, $1.segmentId) }
+    }
+
+    /// The airport a parking booking is for: its own place when that is an airport code in the saved copy, else where the first flight after it
+    /// leaves from.
+    private static func parkingAirport(of booking: ArrivalSegment, in trip: ArrivalTrip) -> PlacePoint? {
+        if let code = booking.airportCode, let point = trip.airports[code] { return point }
+        let after = trip.bookings.filter { $0.kind == "flight" && !$0.isCancelled && $0.startLocal >= booking.startLocal }
+            .sorted { ($0.startLocal, $0.id) < ($1.startLocal, $1.id) }
+        return after.first.flatMap { $0.airportCode }.flatMap { trip.airports[$0] }
+    }
+
+    /// A flight's lounge window: from 6 hours before it leaves (a connection: from 24 hours before, the longest layover) until it leaves.
+    /// A flight with no time has the whole day.
+    private static func loungeWindow(of flight: ArrivalSegment, connection: Bool, fallback: TimeZone) -> (opens: Date, closes: Date)? {
+        guard let start = WallClock(flight.startLocal) else { return nil }
+        let startZone = zone(flight.startZone, fallback: fallback)
+        guard let leaves = instant(start, in: startZone) else { return nil }
+        if flight.hasNoTime {
+            let calendar = gregorian(startZone)
+            let dayStart = calendar.startOfDay(for: leaves)
+            guard let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return nil }
+            return (dayStart, nextDay)
+        }
+        return (leaves.addingTimeInterval(connection ? -connectionLead : -departureLead), leaves)
     }
 
     private static func kind(of text: String) -> ArrivalKind? {
@@ -350,9 +447,11 @@ private struct ArrivalTrip: Decodable {
     let bookings: [ArrivalSegment]
     /// The airports' coordinates by code. The optional `airports` list of a saved trip (#861); empty for a copy saved before it.
     let airports: [String: PlacePoint]
+    /// The lounge results of the trip's flights (an app-only list of the saved copy); empty for a copy saved before it, or with the alert off.
+    let lounges: [ArrivalListedLounges]
 
     private enum EntryKeys: String, CodingKey {
-        case trip, airports
+        case trip, airports, lounges
     }
 
     private enum TripKeys: String, CodingKey {
@@ -371,6 +470,29 @@ private struct ArrivalTrip: Decodable {
             byCode[airport.code] = airport.point
         }
         airports = byCode
+        let named: [ArrivalTolerant<ArrivalListedLounges>]? = try? entry.decodeIfPresent([ArrivalTolerant<ArrivalListedLounges>].self, forKey: .lounges)
+        lounges = (named ?? []).compactMap(\.value)
+    }
+}
+
+/// One flight's departure airport and its lounges, as the server listed them for the phone to hold before it gets there.
+private struct ArrivalListedLounges: Decodable {
+    let segmentId: Int
+    let iata: String
+    let connection: Bool
+    let lounges: [ArrivalLounge]
+
+    private enum Keys: String, CodingKey {
+        case segmentId = "segment_id", iata, connection, lounges
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: Keys.self)
+        segmentId = try values.decode(Int.self, forKey: .segmentId)
+        iata = try values.decode(String.self, forKey: .iata).trimmingCharacters(in: .whitespaces).uppercased()
+        connection = (try? values.decodeIfPresent(Bool.self, forKey: .connection)) ?? false
+        let items: [ArrivalTolerant<ArrivalLounge>]? = try? values.decodeIfPresent([ArrivalTolerant<ArrivalLounge>].self, forKey: .lounges)
+        lounges = (items ?? []).compactMap(\.value)
     }
 }
 
@@ -385,13 +507,20 @@ private struct ArrivalSegment: Decodable {
     let origin: String?
     let address: String?
     let timeUnknown: Bool
+    /// A parking booking's gate code is ready (`gate_code.state`; the picture is in the app's saved copy).
+    let codeReady: Bool
 
     private enum Keys: String, CodingKey {
         case id, kind, status, origin, details
+        case gateCode = "gate_code"
         case startLocal = "start_local"
         case startZone = "start_zone"
         case endLocal = "end_local"
         case endZone = "end_zone"
+    }
+
+    private enum GateKeys: String, CodingKey {
+        case state
     }
 
     private enum DetailKeys: String, CodingKey {
@@ -409,6 +538,8 @@ private struct ArrivalSegment: Decodable {
         endLocal = (try? values.decodeIfPresent(String.self, forKey: .endLocal)) ?? startLocal
         endZone = try? values.decodeIfPresent(String.self, forKey: .endZone)
         origin = try? values.decodeIfPresent(String.self, forKey: .origin)
+        let gate = try? values.nestedContainer(keyedBy: GateKeys.self, forKey: .gateCode)
+        codeReady = (try? gate?.decodeIfPresent(String.self, forKey: .state)) == "ready"
         if values.contains(.details), let details = try? values.nestedContainer(keyedBy: DetailKeys.self, forKey: .details) {
             address = try? details.decodeIfPresent(String.self, forKey: .address)
             let flag: String? = try? details.decodeIfPresent(String.self, forKey: .timeUnknown)

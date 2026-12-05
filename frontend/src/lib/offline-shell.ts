@@ -41,16 +41,16 @@ function readStatus(reply: unknown): ShellStatus {
   return { version: BRIDGE_VERSION, saving: r.saving, syncing: r.syncing === true, lastSaveFailed: r.lastSaveFailed === true, savedAt: r.savedAt, trips: trips.map((t) => ({ id: t.id, name: t.name })) };
 }
 
-export type ShellArrival = { segmentId: number; tripId: number };
+export type ShellArrival = { segmentId: number; tripId: number; lounge?: true };
 
 const isId = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
 function readArrival(reply: unknown): ShellArrival | null {
-  const r = reply as { version?: unknown; segmentId?: unknown; tripId?: unknown } | null;
+  const r = reply as { version?: unknown; segmentId?: unknown; tripId?: unknown; lounge?: unknown } | null;
   if (!r || typeof r !== "object" || r.version !== BRIDGE_VERSION) throw new Error("The app sent an unreadable arrival.");
   if (r.segmentId === null && r.tripId === null) return null;
   if (!isId(r.segmentId) || !isId(r.tripId)) throw new Error("The app sent an unreadable arrival.");
-  return { segmentId: r.segmentId, tripId: r.tripId };
+  return r.lounge === true ? { segmentId: r.segmentId, tripId: r.tripId, lounge: true } : { segmentId: r.segmentId, tripId: r.tripId };
 }
 
 export const shellPendingArrival = async (): Promise<ShellArrival | null> => readArrival(await ask({ type: "pendingArrival" }));

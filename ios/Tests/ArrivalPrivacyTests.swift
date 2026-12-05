@@ -56,7 +56,7 @@ final class ArrivalPrivacyTests: XCTestCase {
         if let body = request.httpBody, let text = String(data: body, encoding: .utf8) {
             haystack += " " + text
         }
-        let points = [ArrivalFixtures.lot, ArrivalFixtures.inn, ArrivalFixtures.counter]
+        let points = [ArrivalFixtures.lot, ArrivalFixtures.inn, ArrivalFixtures.counter, ArrivalFixtures.airport]
         let numbers = points.flatMap { [String($0.latitude), String($0.longitude)] }
         return numbers.contains { haystack.contains($0) }
     }
@@ -127,7 +127,7 @@ final class ArrivalPrivacyTests: XCTestCase {
         XCTAssertEqual(ArrivalRecordingProtocol.seen.filter(carriesACoordinate).count, 0)
     }
 
-    func testTheNotificationAndTheArrivalFileCarryNoCoordinateOutsideTheFile() async throws {
+    func testTheNotificationNamesThePlaceButCarriesNoCoordinateAddressOrCode() async throws {
         let phone = ArrivalRig()
         rig = phone
         phone.geocoder.answers = ["1 Main St": ArrivalFixtures.lot]
@@ -141,6 +141,28 @@ final class ArrivalPrivacyTests: XCTestCase {
         for coordinate in [String(ArrivalFixtures.lot.latitude), String(ArrivalFixtures.lot.longitude), "Main St", "ABC123"] {
             XCTAssertFalse(visible.contains(coordinate), coordinate)
         }
+        XCTAssertEqual(Set(content.userInfo.keys.compactMap { $0 as? String }), ["segmentId", "tripId"])
+    }
+
+    func testLoungeAndApproachEventsSendNothingToTheServerAndNoCoordinateAnywhere() async throws {
+        let phone = ArrivalRig()
+        rig = phone
+        phone.geocoder.answers = ["1 Main St": ArrivalFixtures.lot]
+        phone.save([ArrivalFixtures.readyParking(), ArrivalFixtures.flight(10), ArrivalFixtures.flight(11, start: "2026-12-01T20:00")],
+                   airports: [ArrivalFixtures.denver], lounges: [ArrivalFixtures.lounges(10), ArrivalFixtures.lounges(11, connection: true)])
+        await phone.watch.saved(server: phone.home)
+        ArrivalRecordingProtocol.reset()
+        for (id, hour, minute) in [("arrival-approach-1", 13, 0), ("arrival-10", 13, 1), ("arrival-11", 13, 2)] {
+            phone.clock.date = ArrivalFixtures.moment(2026, 12, 1, hour, minute)
+            await phone.watch.handle(.entered(id))
+        }
+        phone.clock.date = ArrivalFixtures.moment(2026, 12, 1, 13, 5)
+        await phone.watch.handle(.exited("arrival-10"))
+        phone.locations.authorization = .denied
+        await phone.watch.handle(.authorizationChanged)
+        await phone.watch.cleared()
+        XCTAssertEqual(ArrivalRecordingProtocol.seen.count, 0)
+        XCTAssertEqual(ArrivalRecordingProtocol.seen.filter(carriesACoordinate).count, 0)
     }
 
     func testTheRecorderSeesARequest() async {

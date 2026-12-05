@@ -16,6 +16,8 @@ Waypoint sends four kinds of notification, and each person chooses which they ge
 - **Day-of summary**, from 7:00 on Waypoint’s clock (`TZ`) on any day something starts: your flights, hotel check-ins, car pickups, trains, cruises and parking entries, each with its own local time.
 - **Booking emails to review**, after a mail scan that finds a booking email you need to settle in [Review](/Waypoint/start/review/): a booking Waypoint couldn’t finish (**Some details missing**), a match to confirm or a suggestion from the [AI](/Waypoint/start/ai/) to check. An email Waypoint couldn’t read at all, or that the AI read and found no booking in, only might be a booking, so it doesn’t send one. It says only how many (“2 booking emails need your review”) and opens Review. It is one notification per person per scan, goes to the people who can see those items, and an email is never announced twice. If sending it fails (the push service or the phone couldn’t be reached), the email stays unannounced and is counted in the next scan’s notification.
 
+- **Lounge alerts**, in the iPhone app only: when the flight you arrive on lands where you connect, a push lists the lounges at that airport (see [the iPhone app](/Waypoint/start/ios/#lounge-alerts-and-parking-on-the-way)). On by default; turn it off here and the app stops getting lounge lists too.
+
 Reminders cover only the trips you can see, the ones you’re on and the ones you booked. They never carry a loyalty or Known Traveler number or a confirmation code, and the one about Review carries no subject, sender or text, only a count.
 
 To get them on a phone or computer, open Settings there and choose **Register this device**; your browser asks for permission. On an iPhone or iPad, add Waypoint to the Home Screen first (iOS 16.4 or later). **Remove device** unregisters it. A person can have up to 10 devices.
@@ -29,6 +31,8 @@ Notifications go through your browser’s own push service (Google’s, Apple’
 The iPhone app gets the same three reminders as a push from Apple, if the person who runs this Waypoint sets the four `WAYPOINT_APNS_` values (see [Configuration](/Waypoint/reference/configuration/)). It is off until then, and the app is told there is nothing to turn on. Apple only accepts pushes signed with the key of the app’s publisher, so a Waypoint run by someone else can’t push to the app.
 
 Waypoint sends Apple the phone’s token and a fixed “Open Waypoint to see an update.” with the reminder’s tag, a short label such as `check-in-12` (a booking’s number), `day-of-2026-11-20` (the date), `flight-12` (a [flight alert](/Waypoint/start/flight-status/#flight-alerts) for a booking) or `review`. The text of the reminder never leaves this server: the app opens, asks this Waypoint what is due and shows it. Apple can’t read your trips, but the tag and the time of each push show that a member has a flight within a day, or something starting today, and the number of that booking.
+
+The exception is the lounge alert for a landing: its push carries its own words, the airport’s code, the flight’s number and a few lounge names with their terminals, and the booking’s and trip’s numbers the app opens on a tap, because the phone never tells the server where it is and so can’t ask. The owner decided what goes to Apple in that push is not limited (2026-12-05).
 
 An iPhone ends when its owner can no longer sign in, and none of it is in a backup. Waypoint forgets a phone when Apple says its token is no longer valid.
 

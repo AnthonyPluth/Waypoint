@@ -109,7 +109,7 @@ final class ArrivalWatchTests: XCTestCase {
         XCTAssertEqual(phone.locations.monitoredIds, [])
     }
 
-    func testTheArrivalFileHoldsOnlyIdsKindWindowCentreAndRadius() async throws {
+    func testTheArrivalFileOfABookingWithNoNameHoldsOnlyIdsKindWindowCentreAndRadius() async throws {
         let phone = makeRig()
         answers(phone.geocoder)
         phone.save([ArrivalFixtures.parking()])
@@ -143,12 +143,15 @@ final class ArrivalWatchTests: XCTestCase {
 
     // MARK: The notification, window and frequency
 
-    func testTheNotificationNamesTheKindOnly() {
+    func testTheNotificationNamesTheKindAndThePlaceWhenItHasAName() {
         let window = (opens: Date(timeIntervalSince1970: 0), closes: Date(timeIntervalSince1970: 100))
-        func notice(_ kind: ArrivalKind) -> ArrivalNotice {
+        func notice(_ kind: ArrivalKind, name: String? = nil) -> ArrivalNotice {
             ArrivalNotice(ArrivalPlace(segmentId: 5, tripId: 7, kind: kind, latitude: 1, longitude: 2, radius: 250,
-                                       opens: window.opens, closes: window.closes))
+                                       opens: window.opens, closes: window.closes, name: name))
         }
+        XCTAssertEqual(notice(.parking, name: "Lot B").body, "You’re near Lot B. Tap to show the QR code.")
+        XCTAssertEqual(notice(.hotel, name: "Harbour Hotel").title, "You’re near Harbour Hotel")
+        XCTAssertEqual(notice(.parking, name: "Lot B").title, "Your parking code is ready")
         XCTAssertEqual(notice(.parking).title, "Your parking code is ready")
         XCTAssertEqual(notice(.parking).body, "You’re near your parking booking. Tap to show the QR code.")
         XCTAssertEqual(notice(.rentalPickup).title, "Your rental pickup is near")

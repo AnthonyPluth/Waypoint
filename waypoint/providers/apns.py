@@ -51,14 +51,19 @@ def post(url: str, headers: dict[str, str], content: bytes, timeout: float) -> t
     return tls.post_http2(url, headers, content, timeout)
 
 
-def push(creds: Credentials, token: str, environment: str, collapse_id: str | None = None, timeout: float = 10) -> None:
+def alert_body(title: str, body: str, data: dict[str, object]) -> bytes:
+    return json.dumps({"aps": {"alert": {"title": title, "body": body}, "sound": "default"}, **data}).encode()
+
+
+def push(creds: Credentials, token: str, environment: str, collapse_id: str | None = None, timeout: float = 10,
+         content: bytes = BODY) -> None:
     headers = {
         "authorization": f"bearer {provider_token(creds, time.time())}", "apns-topic": creds.topic, "apns-push-type": "alert",
         "apns-priority": "10", "apns-expiration": str(int(time.time()) + TTL), "content-type": "application/json"}
     if collapse_id:
         headers["apns-collapse-id"] = collapse_id
     try:
-        status, raw = post(f"{HOSTS[environment]}/3/device/{token}", headers, BODY, timeout)
+        status, raw = post(f"{HOSTS[environment]}/3/device/{token}", headers, content, timeout)
     except ConnectionError as e:
         raise RuntimeError("couldn't reach Apple's push service") from e
     if status == 200:

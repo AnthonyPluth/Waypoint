@@ -417,6 +417,14 @@ def record(conn: db.Connection, flight: Flight, found: service.Status | None, no
             except Exception as e:
                 conn.rollback()
                 monitoring.report(e, values=False)
+        if found is not None and found.state == service.LANDED:
+            from . import loungealerts
+            try:
+                loungealerts.landed(conn, flight, found, now)
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                monitoring.report(e, values=False)
 
 
 def _check(conn: db.Connection, flight: Flight, now: datetime,

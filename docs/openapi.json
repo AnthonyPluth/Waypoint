@@ -7003,6 +7003,52 @@
         ],
         "additionalProperties": false
       },
+      "OfflineLounge": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "terminal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "terminal"
+        ],
+        "additionalProperties": false
+      },
+      "OfflineLoungeAirport": {
+        "type": "object",
+        "properties": {
+          "segment_id": {
+            "type": "integer"
+          },
+          "iata": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "boolean"
+          },
+          "lounges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfflineLounge"
+            }
+          }
+        },
+        "required": [
+          "segment_id",
+          "iata",
+          "connection",
+          "lounges"
+        ],
+        "additionalProperties": false
+      },
       "OfflineMessages": {
         "type": "object",
         "properties": {
@@ -7064,6 +7110,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OfflineAirport"
+            }
+          },
+          "lounges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfflineLoungeAirport"
             }
           },
           "codes": {
@@ -8089,6 +8141,9 @@
           "review": {
             "type": "boolean"
           },
+          "lounge": {
+            "type": "boolean"
+          },
           "devices": {
             "type": "array",
             "items": {
@@ -8104,6 +8159,7 @@
           "check_in",
           "day_of",
           "review",
+          "lounge",
           "devices",
           "feed"
         ],
@@ -8119,6 +8175,9 @@
             "type": "boolean"
           },
           "review": {
+            "type": "boolean"
+          },
+          "lounge": {
             "type": "boolean"
           }
         },

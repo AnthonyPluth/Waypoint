@@ -450,7 +450,15 @@ def nearest(airport: AirportOut, terminal: str | None, gate: str | None) -> Loun
     return None
 
 
-def _connection(conn: db.Connection, seg: Segment) -> str | None:
+def _within_layover(inbound: Segment, outbound: Segment) -> bool:
+    try:
+        gap = trips.instant(outbound.start_local, outbound.start_zone) - trips.instant(inbound.end_local, inbound.end_zone)
+    except (ValueError, KeyError):
+        return False
+    return timedelta(0) <= gap <= CONNECTION_WITHIN
+
+
+def connecting(conn: db.Connection, seg: Segment) -> Segment | None:
     code = (seg.destination or "").strip().upper()
     if not IATA.fullmatch(code):
         return None
@@ -459,11 +467,23 @@ def _connection(conn: db.Connection, seg: Segment) -> str | None:
         Segment.start_local > seg.start_local).order_by(Segment.start_local, Segment.id)).first()
     if after is None or (after.origin or "").strip().upper() != code:
         return None
-    try:
-        gap = trips.instant(after.start_local, after.start_zone) - trips.instant(seg.end_local, seg.end_zone)
-    except (ValueError, KeyError):
+    return after if _within_layover(seg, after) else None
+
+
+def inbound(conn: db.Connection, seg: Segment) -> Segment | None:
+    code = (seg.origin or "").strip().upper()
+    if not IATA.fullmatch(code):
         return None
-    return code if timedelta(0) <= gap <= CONNECTION_WITHIN else None
+    before = conn.orm.scalars(select(Segment).where(
+        Segment.trip_id == seg.trip_id, Segment.kind == "flight", Segment.status != "cancelled",
+        Segment.start_local < seg.start_local).order_by(Segment.start_local.desc(), Segment.id.desc())).first()
+    if before is None or (before.destination or "").strip().upper() != code:
+        return None
+    return before if _within_layover(before, seg) else None
+
+
+def _connection(conn: db.Connection, seg: Segment) -> str | None:
+    return (seg.destination or "").strip().upper() if connecting(conn, seg) else None
 
 
 def for_segment(conn: db.Connection, viewer: visibility.Viewer, segment_id: int, now: datetime) -> SegmentLounges | None:

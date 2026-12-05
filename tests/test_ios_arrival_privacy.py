@@ -77,7 +77,10 @@ class ArrivalPrivacyTests(unittest.TestCase):
 
         places = (IOS / "Waypoint" / "ArrivalPlaces.swift").read_text()
         watch = WATCH_FILE.read_text()
-        self.assertEqual(fields(places, "ArrivalPlace"), ["segmentId", "tripId", "kind", "latitude", "longitude", "radius", "opens", "closes"])
+        self.assertEqual(fields(places, "ArrivalPlace"), ["segmentId", "tripId", "kind", "latitude", "longitude", "radius", "opens", "closes",
+                                                   "name", "iata", "lounges", "approach"])
+        self.assertEqual(fields(places, "ArrivalCircle"), ["latitude", "longitude", "radius"])
+        self.assertEqual(fields(places, "ArrivalLounge"), ["name", "terminal"])
         self.assertEqual(fields(watch, "ArrivalWatched"), ["place", "notifiedAt"])
         self.assertEqual(fields(watch, "ArrivalFileContent"), ["version", "watched"])
         root = IOS.parent
@@ -90,6 +93,28 @@ class ArrivalPrivacyTests(unittest.TestCase):
             text = path.read_text()
             for match in ARRIVAL_RECORD_DENIALS.finditer(text):
                 self.fail(f"{path.name} says {match.group(0)!r}: the arrival file keeps when each alert last fired, so arrivals are not unrecorded")
+
+    def test_a_notification_may_name_the_place_and_the_lounges_but_never_holds_a_coordinate_an_address_or_a_code(self):
+        text = WATCH_FILE.read_text()
+        start = text.index("struct ArrivalNotice")
+        notice = text[start : text.index("protocol ArrivalNotifying", start)]
+        code = "\n".join(line for line in notice.splitlines() if not line.strip().startswith("///"))
+        self.assertIn("place.name", code)
+        self.assertIn("place.lounges", code)
+        self.assertIsNone(re.search(r"\b(latitude|longitude|radius|address|gateCode|codeReady)\b", code))
+        self.assertIn('content.userInfo = ["segmentId": segmentId, "tripId": tripId]', code)
+        for name in ("AGENTS.md", "SECURITY.md"):
+            doc = (IOS.parent / name).read_text()
+            self.assertIn("2026-12-05", doc, name)
+            self.assertNotIn("names the kind of booking and no place", doc, name)
+
+    def test_the_lounge_alerts_watch_only_with_region_events_and_the_server_never_hears_of_them(self):
+        watch = WATCH_FILE.read_text()
+        self.assertIn("didExitRegion", watch)
+        self.assertIn("UNTimeIntervalNotificationTrigger", watch)
+        for path in swift_files(IOS / "Waypoint"):
+            if path.name.startswith("Arrival"):
+                self.assertIsNone(re.search(r"\bsegments?/\d+/lounges\b|api/segments", path.read_text()), f"{path.name} asks the server about a lounge")
 
     def test_the_signed_off_phrase_about_the_location_is_allowed_and_the_denial_of_arrivals_is_not(self):
         allowed = "Your location is never sent anywhere and is not recorded."
