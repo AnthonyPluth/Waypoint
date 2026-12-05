@@ -113,7 +113,7 @@ class Others(unittest.TestCase):
         self.assertIsNone(links.segment_links("hotel", "Delta", "H1", "Doe", None, {}, "Harbour")["app"])
         self.assertIsNone(links.segment_links("flight", "Nobody Air", "ABC123", "Doe", None, {}, "JFK")["app"])
 
-    def test_a_parameter_free_airline_page_carries_nothing_from_the_booking(self):
+    def test_the_airlines_page_carries_nothing_from_the_booking(self):
         code, name = "ZQXJ7K", "Quillfeather"
         for provider in ("united", "alaska airlines", "southwest airlines"):
             built = links.segment_links("flight", provider, code, name, None, {}, "JFK", "Wren")["app"]
