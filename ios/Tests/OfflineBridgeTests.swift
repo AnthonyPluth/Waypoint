@@ -38,6 +38,16 @@ enum TripFixtures {
     }
 }
 
+private final class BridgeFetching: OfflineFetching, @unchecked Sendable {
+    var data = Data()
+    private(set) var calls = 0
+
+    func fetch(server: URL, bearer: String?) async throws -> (data: Data, status: Int) {
+        calls += 1
+        return (data, 200)
+    }
+}
+
 final class OfflineBridgeTests: XCTestCase {
     private var root: URL!
     private var defaults: UserDefaults!
@@ -46,6 +56,7 @@ final class OfflineBridgeTests: XCTestCase {
     private var pages: OfflinePages!
     private var settings: OfflineSettings!
     private var sync: OfflineSync!
+    private var fetching: BridgeFetching!
     private var bridge: OfflineBridge!
     private var pending: PendingArrival!
     private var here: FakeArrivalHere!
@@ -59,7 +70,8 @@ final class OfflineBridgeTests: XCTestCase {
         store = TripFixtures.store(at: root.appendingPathComponent("trips"))
         pages = OfflinePages(root: root.appendingPathComponent("pages"))
         settings = OfflineSettings(defaults: defaults)
-        sync = OfflineSync(store: store, settings: settings, pages: pages, server: { [home] in home }, bearer: { nil })
+        fetching = BridgeFetching()
+        sync = OfflineSync(store: store, settings: settings, fetching: fetching, pages: pages, server: { [home] in home }, bearer: { nil })
         pending = PendingArrival()
         here = FakeArrivalHere()
         bridge = OfflineBridge(store: store, sync: sync, settings: settings, pending: pending, here: here)
@@ -89,11 +101,28 @@ final class OfflineBridgeTests: XCTestCase {
         XCTAssertTrue(trips(reply).isEmpty)
     }
 
-    func testSyncAnswersWithTheStatusAfterTheAppFetchesAgain() async throws {
+    func testSyncFetchesAgainAndAnswersWithTheStatusAfterTheFetch() async throws {
+        fetching.data = TripFixtures.reply(["Lisbon", "Oslo"])
         let reply = try await ask(["type": "sync"])
+        XCTAssertEqual(fetching.calls, 1)
         XCTAssertEqual(reply["version"] as? Int, 1)
         XCTAssertEqual(reply["saving"] as? Bool, true)
         XCTAssertEqual(reply["syncing"] as? Bool, false)
+        XCTAssertEqual(reply["lastSaveFailed"] as? Bool, false)
+        XCTAssertEqual(reply["savedAt"] as? Int, Int((TripFixtures.now.timeIntervalSince1970 * 1000).rounded()))
+        XCTAssertEqual(trips(reply).map { $0["name"] as? String }, ["Lisbon", "Oslo"])
+        XCTAssertEqual(store.tripNames(server: home), ["Lisbon", "Oslo"])
+    }
+
+    func testSyncWithSavingOffMakesNoFetchAndSavesNothing() async throws {
+        settings.set(false)
+        fetching.data = TripFixtures.reply(["Lisbon"])
+        let reply = try await ask(["type": "sync"])
+        XCTAssertEqual(fetching.calls, 0)
+        XCTAssertEqual(reply["saving"] as? Bool, false)
+        XCTAssertTrue(reply["savedAt"] is NSNull)
+        XCTAssertTrue(trips(reply).isEmpty)
+        XCTAssertNil(store.load(server: home))
     }
 
     func testStatusReportsSavingOffAfterItIsSwitchedOff() async throws {
@@ -186,7 +215,7 @@ final class OfflineBridgeTests: XCTestCase {
     func testLoadDropsTripsThatEndedMoreThanThreeDaysAgo() async throws {
         try store.save(TripFixtures.reply(["Lisbon"], end: "2026-11-05"), version: 1, for: home)
         let later = TripFixtures.store(at: root.appendingPathComponent("trips"), now: TripFixtures.utc.date(from: DateComponents(year: 2026, month: 11, day: 9, hour: 12))!)
-        let sync = OfflineSync(store: later, settings: settings, pages: pages, server: { [home] in home }, bearer: { nil })
+        let sync = OfflineSync(store: later, settings: settings, fetching: fetching, pages: pages, server: { [home] in home }, bearer: { nil })
         let answered = try await OfflineBridge(store: later, sync: sync, settings: settings).answer(["type": "load"], server: home)
         XCTAssertTrue(trips(answered).isEmpty)
     }

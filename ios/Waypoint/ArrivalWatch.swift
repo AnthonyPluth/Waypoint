@@ -617,7 +617,11 @@ actor ArrivalWatch: ArrivalWatching {
             .sorted { ($0.opens, $0.tripId, $0.segmentId) < ($1.opens, $1.tripId, $1.segmentId) }
         let history = upcoming.map { place -> ArrivalWatched in
             let same = earlier.first { $0.place.segmentId == place.segmentId && $0.place.opens == place.opens && $0.place.closes == place.closes }
-            return ArrivalWatched(place: place, notifiedAt: same?.notifiedAt)
+            let waiting = earlier.first { old in
+                ArrivalRules.pending(old, at: current) && old.place.segmentId == place.segmentId && old.place.kind == place.kind
+                    && (old.notifiedAt.map { $0 >= place.opens && $0 < place.closes } ?? false)
+            }
+            return ArrivalWatched(place: place, notifiedAt: same?.notifiedAt ?? waiting?.notifiedAt)
         }
         // At most 15 circles, soonest window first: a parking booking with a ready code takes two.
         var chosen: [ArrivalWatched] = []
@@ -632,7 +636,8 @@ actor ArrivalWatch: ArrivalWatching {
         write(ArrivalFileContent(version: Self.fileVersion, watched: chosen + finished), server: server)
         let circles = chosen.flatMap(Self.circles(for:))
         let wanted = Set(circles.map(\.id))
-        // A departure alert still waiting whose window was edited has lost its history above, so its notification goes too.
+        // A departure alert still waiting whose window was edited keeps its history above while its time is still inside the new window; otherwise it
+        // has lost it, so its notification goes too.
         let reset = Set(earlier.filter { old in
             ArrivalRules.pending(old, at: current) && !history.contains { $0.place.segmentId == old.place.segmentId && $0.notifiedAt != nil }
         }.map { Self.noticeId($0.place) })

@@ -165,12 +165,25 @@ final class ArrivalLoungeTests: XCTestCase {
         XCTAssertFalse(phone.locations.monitoredIds.contains("arrival-10"))
     }
 
-    func testEditingTheDepartureTimeDuringTheFifteenMinutesTakesTheWaitingNotificationBack() async throws {
+    func testEditingTheDepartureToALaterTimeDuringTheFifteenMinutesKeepsTheWaitingNotification() async throws {
         let phone = await departing()
         await enter(phone, "arrival-10", at: at(13))
         XCTAssertEqual(phone.notifications.current, ["lounge-10"])
         phone.clock.date = at(13, 5)
         phone.save([ArrivalFixtures.flight(10, start: "2026-12-01T19:00")], airports: [ArrivalFixtures.denver],
+                   lounges: [ArrivalFixtures.lounges(10)])
+        await phone.watch.saved(server: phone.home)
+        XCTAssertEqual(phone.notifications.current, ["lounge-10"])
+        XCTAssertEqual(try watched(phone)[0].notifiedAt, at(13, 15))
+        XCTAssertTrue(phone.locations.monitoredIds.contains("arrival-10"))
+    }
+
+    func testEditingTheDepartureToAnEarlierTimeThanTheWaitingAlertTakesTheWaitingNotificationBack() async throws {
+        let phone = await departing()
+        await enter(phone, "arrival-10", at: at(13))
+        XCTAssertEqual(phone.notifications.current, ["lounge-10"])
+        phone.clock.date = at(13, 5)
+        phone.save([ArrivalFixtures.flight(10, start: "2026-12-01T13:10")], airports: [ArrivalFixtures.denver],
                    lounges: [ArrivalFixtures.lounges(10)])
         await phone.watch.saved(server: phone.home)
         XCTAssertEqual(phone.notifications.current, [])

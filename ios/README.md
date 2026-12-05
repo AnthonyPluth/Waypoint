@@ -106,6 +106,7 @@ How the web app reads saved trips from the shell (offline epic #734; the web sid
 | --- | --- | --- |
 | `{ "type": "status" }` | Reads the saving flag and what is saved. | Status. |
 | `{ "type": "load" }` | Reads the saved trips from `OfflineStore` (expired trips already dropped). | Load. |
+| `{ "type": "sync" }` | Fetches `GET /api/offline` again when saving is on and does nothing when saving is off. An older app without this request rejects it as an unknown request, which the web app logs and otherwise ignores. | Status after the fetch. |
 | `{ "type": "setSaving", "on": true \| false }` | Sets the `offlineSaving` flag. Turning it off purges the saved copy and is how the settings card deletes it. Turning it on lets sync fill the store at the next opportunity. | Status after the change. |
 | `{ "type": "remove" }` | Purges the saved copy for the current server. Leaves the saving flag alone. The settings card does not offer it (switching saving off is the only way to delete); the web app sends it when it is told 401 or 403. | Status after the purge. |
 | `{ "type": "pendingArrival" }` | Takes the booking an arrival notification was tapped for from `PendingArrival` (answered once, forgotten after two minutes). Reads nothing from the saved trips. | Arrival. |
