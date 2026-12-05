@@ -3,7 +3,7 @@ import type { Lounge } from "./api-types";
 const OTHER = "other: ";
 
 export const PRIORITY_PASS = "Priority Pass";
-export const PRIORITY_PASS_CARD_URL = "https://www.prioritypass.com/my-account";
+export const PRIORITY_PASS_CARD_URL = "prioritypass://";
 
 export const hasPriorityPass = (lounges: Lounge[]): boolean => lounges.some((l) => l.accessible && l.via.includes(PRIORITY_PASS));
 

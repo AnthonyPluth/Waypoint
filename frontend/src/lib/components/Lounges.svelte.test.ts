@@ -145,6 +145,10 @@ describe("a flight’s lounges", () => {
   describe("the boarding pass and Priority Pass buttons", () => {
     const withApp = segment({ id: 7, links: { app: "https://example.com/manage/KQ7M2X", open: null, open_kind: null, directions: null, call: null } });
     const ppLounge = lounge({ name: "Terrace Lounge", via: ["Priority Pass"], networks: ["Priority Pass"] });
+    const realUA = navigator.userAgent;
+    const asPhone = () => Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", configurable: true });
+    beforeEach(asPhone);
+    afterEach(() => Object.defineProperty(navigator, "userAgent", { value: realUA, configurable: true }));
 
     it("shows both above the departure lounges, as real links", async () => {
       serve(reply({ airports: [airport({ lounges: [ppLounge] })] }));
@@ -152,11 +156,18 @@ describe("a flight’s lounges", () => {
       const boarding = await screen.findByRole("link", { name: /Boarding pass/ });
       expect(boarding).toHaveAttribute("href", "https://example.com/manage/KQ7M2X");
       expect(boarding).toHaveAttribute("rel", "noopener noreferrer");
-      expect(boarding).toHaveTextContent("On the American Airlines site");
+      expect(boarding).toHaveTextContent("In the American Airlines app");
       const card = screen.getByRole("link", { name: /Priority Pass card/ });
       expect(card).toHaveAttribute("href", PRIORITY_PASS_CARD_URL);
-      expect(card).toHaveAttribute("rel", "noopener noreferrer");
-      expect(card).toHaveTextContent("Membership QR");
+      expect(card).toHaveTextContent("In the Priority Pass app");
+    });
+
+    it("hides Priority Pass on a computer, where its app can't open", async () => {
+      Object.defineProperty(navigator, "userAgent", { value: realUA, configurable: true });
+      serve(reply({ airports: [airport({ lounges: [ppLounge] })] }));
+      render(Lounges, { segment: withApp });
+      await screen.findByRole("link", { name: /Boarding pass/ });
+      expect(screen.queryByRole("link", { name: /Priority Pass card/ })).toBeNull();
     });
 
     it("hides the boarding pass when the flight has no airline link", async () => {
