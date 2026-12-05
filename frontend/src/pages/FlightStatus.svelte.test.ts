@@ -503,6 +503,13 @@ describe("the Booking section", () => {
     }
   });
 
+  it("keeps the booked departure and arrival beside a live schedule that differs from them", async () => {
+    open(NOW.delayed, listOf([]), codes);
+    const section = await screen.findByRole("region", { name: "Booking" });
+    expect(within(section).getByText("Departs")).toBeInTheDocument();
+    expect(within(section).getByText("Arrives")).toBeInTheDocument();
+  });
+
   it("offers no Edit once the trip is done", async () => {
     open(NOW.scheduled, listOf([]), { ...codes, done_at: 1 } as Trip);
     const section = await screen.findByRole("region", { name: "Booking" });

@@ -46,7 +46,7 @@
 {#if card}
   <section class="flex flex-col gap-3 rounded-booking bg-card p-4 phone:p-3.5" aria-label="Booking" data-testid="flight-booking">
     <h2 class="text-[17px] font-semibold tracking-tight">Booking</h2>
-    <BookingDetails {card} {everyone} {now} {over} canChange={!done} {loyalty} changes={actions} {onchanged} withTimes={!over} datesShown lounges={false} status={false} />
+    <BookingDetails {card} {everyone} {now} {over} canChange={!done} {loyalty} changes={actions} {onchanged} withTimes={!over} datesShown timesShown={false} lounges={false} status={false} />
   </section>
 {/if}
 

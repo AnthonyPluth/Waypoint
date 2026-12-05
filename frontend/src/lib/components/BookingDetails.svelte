@@ -10,15 +10,15 @@
 
   type Props = {
     card: Card; everyone: TripTraveller[]; now: number; over: boolean; canChange: boolean; loyalty: LoyaltyEntry[]; changes: Changes;
-    onchanged: () => Promise<void> | void; withTimes?: boolean; datesShown?: boolean; lounges?: boolean; status?: boolean;
+    onchanged: () => Promise<void> | void; withTimes?: boolean; datesShown?: boolean; timesShown?: boolean; lounges?: boolean; status?: boolean;
   };
-  let { card, everyone, now, over, canChange, loyalty, changes, onchanged, withTimes = false, datesShown = false, lounges = true, status = true }: Props = $props();
+  let { card, everyone, now, over, canChange, loyalty, changes, onchanged, withTimes = false, datesShown = false, timesShown = datesShown, lounges = true, status = true }: Props = $props();
 
   const staticDemo = import.meta.env.MODE === "demo";
   const links = $derived(!over || staticDemo);
 </script>
 
-<BookingDetailBody {card} {everyone} {canChange} {withTimes} {datesShown} {lounges} onedit={changes.onedit} onmove={changes.onmove} onremove={changes.onremove}>
+<BookingDetailBody {card} {everyone} {canChange} {withTimes} {datesShown} {timesShown} {lounges} onedit={changes.onedit} onmove={changes.onmove} onremove={changes.onremove}>
   {#snippet above()}
     {#if links && card.timesDiffer}<p class="text-sm font-medium" data-times-differ><Badge variant="secondary">Times differ between bookings</Badge> <span class="text-muted-foreground">Each booking’s times are listed here.</span></p>{/if}
   {/snippet}
