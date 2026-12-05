@@ -295,7 +295,7 @@ describe("two panes", () => {
     serveTrips();
     heroFlight.leave = async () => { serveTrips([{ ...london, end_date: "2026-12-31" }, auckland, orlando]); cleanup(); vi.setSystemTime(new Date("2026-11-22T12:00:00Z")); render(Trips); };
     render(Trips);
-    const pane = await screen.findByRole("region", { name: "Selected trip" });
+    await screen.findByRole("region", { name: "Selected trip" });
     const u = user();
     const detail = await openBooking(u, "JFK → LHR");
     await editFrom(u, detail!);
