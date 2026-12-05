@@ -108,7 +108,7 @@
     });
   };
   const rows = $derived<Row[]>(once([
-    ...card.segments.flatMap((s): Row[] => [...(perBooking && s.status !== "cancelled" ? [s.confirmation ? { label: "Booking", codes: [s.confirmation] } : { label: "Booking", value: "No confirmation code" }] : []), ...rowsOf(s)]),
+    ...card.segments.flatMap((s): Row[] => [...(perBooking && (s.status !== "cancelled" || card.cancelled) ? [s.confirmation ? { label: "Booking", codes: [s.confirmation] } : { label: "Booking", value: "No confirmation code" }] : []), ...rowsOf(s)]),
     ...(codes.length && !perBooking ? [{ label: codes.length > 1 ? "Confirmations" : "Confirmation", codes }] : []),
     ...(shownTravellers ? [{ label: "Travellers", people }] : []),
     ...(showCosts ? card.segments.filter((s) => s.price).map((s): Row => ({ label: combined && first.kind === "hotel" && s.confirmation ? `Price (${s.confirmation})` : "Price", value: formatMoney(s.price!.amount_minor, s.price!.currency), strike: s.status === "cancelled" })) : []),

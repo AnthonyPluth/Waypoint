@@ -136,6 +136,14 @@ describe("BookingDetail header", () => {
   });
 });
 
+describe("BookingDetail with every grouped stay cancelled", () => {
+  const second = { ...cancelled, id: 18, confirmation: "ZZ99Q" };
+  it.each([[true, "open"], [false, "a Done trip"]])("keeps each cancelled stay's confirmation code to copy (%s)", async (canChange) => {
+    const { dialog } = await open([cancelled, second], /Canyon Rim Motel/, { canChange });
+    for (const code of ["CM48X", "ZZ99Q"]) expect(within(dialog).getByRole("button", { name: `Copy confirmation code ${code}` })).toBeInTheDocument();
+  });
+});
+
 describe("BookingDetail copy, costs and travellers", () => {
   it("copies the confirmation code and the address under their own names", async () => {
     const { u, dialog } = await open([stay], /Red Rock Lodge/);
