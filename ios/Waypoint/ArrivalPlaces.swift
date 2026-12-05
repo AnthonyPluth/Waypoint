@@ -53,7 +53,7 @@ struct ArrivalLounge: Codable, Equatable {
 }
 
 /// One watched booking: where it is and when it counts. Holds no address, confirmation number or code. A parking lot's or hotel's name, an
-/// airport's code and its lounges' names and terminals are kept so the notification can name them (owner decision, 2026-12-05).
+/// airport's code and its lounges' names and terminals are kept so the notification can name them (owner decision, #980, 2026-12-05).
 struct ArrivalPlace: Codable, Equatable {
     let segmentId: Int
     let tripId: Int

@@ -1,14 +1,17 @@
 import json
 import time
 import unittest
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from unittest import mock
 
 from sqlalchemy import delete, select
 
+from tests.privacy import no_leaks
 from tests.test_app_push import OTHER, TOKEN, Apple
+from tests.test_reminders import LOYALTY_CANARY
 from tests.test_lounges import lounge, turn_on
-from waypoint.domain import app_push, flightstatus, loungealerts, lounges, offline, reminders
+from waypoint import tls
+from waypoint.domain import app_push, flightstatus, loungealerts, lounges, loyalty, offline, reminders, trips
 from waypoint.providers import apns
 from waypoint.providers import flightstatus as service
 from waypoint.storage.models import AirportLounges, ReminderSent, Segment
@@ -108,6 +111,45 @@ class LandedTests(Alerts):
             self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 0)
         self.push.side_effect = None
         self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 1)
+
+    def test_the_push_to_apple_carries_no_code_name_or_loyalty_number(self):
+        code, name = "CANARY-CONF-93Q7X", "CANARY TRAVELLER LINDQVIST"
+        program = loyalty.PROGRAMS["airline"][0]
+        loyalty.add(self.c, {"person_id": self.jane.person_id, "kind": "airline", "program": program, "number": LOYALTY_CANARY,
+                             "expiry": None, "notes": None})
+        travelers = [{"person_id": None, "name": name}, {"person_id": self.jane.person_id, "name": None}]
+        trips.edit_segment(self.c, self.jane, self.next["id"], {"confirmation": code, "travelers": travelers})
+        self.c.commit()
+        self.phone()
+        self.pushed.stop()
+        with mock.patch.object(tls, "post_http2", return_value=(200, b"")) as posted:
+            with no_leaks(self, code, name, "LINDQVIST", LOYALTY_CANARY):
+                self.land()
+        posted.assert_called_once()
+        url, headers, content = posted.call_args.args[:3]
+        sent = json.loads(content)
+        self.assertEqual(set(sent), {"aps", "segmentId", "tripId", "lounge"})
+        self.assertEqual(set(sent["aps"]), {"alert", "sound"})
+        self.assertEqual(set(sent["aps"]["alert"]), {"title", "body"})
+        self.assertEqual(headers["apns-collapse-id"], f"lounge-{self.next['id']}")
+        self.assertEqual(url, f"{apns.HOSTS['production']}/3/device/{TOKEN}")
+
+    def test_a_push_that_failed_at_landing_is_tried_again_by_the_flight_check_for_three_hours_then_given_up(self):
+        self.phone()
+        self.push.side_effect = RuntimeError("couldn't reach Apple's push service")
+        with mock.patch("waypoint.monitoring.report"):
+            self.land()
+        self.assertEqual(self.c.execute(select(ReminderSent.id).where(ReminderSent.kind == "lounge")).fetchall(), [])
+        self.push.side_effect = None
+        with mock.patch.object(service, "configured", return_value=True):
+            flightstatus.run_due(self.c, LANDED_AT + timedelta(hours=4))
+            self.assertEqual(self.push.call_count, 1)
+            flightstatus.run_due(self.c, LANDED_AT + timedelta(minutes=20))
+            self.assertEqual(self.push.call_count, 2)
+            flightstatus.run_due(self.c, LANDED_AT + timedelta(minutes=40))
+        self.assertEqual(self.push.call_count, 2)
+        sent = self.c.execute(select(ReminderSent.ref).where(ReminderSent.kind == "lounge")).scalars()
+        self.assertEqual(list(sent), [str(self.next["id"])])
 
     def test_a_broken_hook_never_stops_the_status_being_recorded(self):
         with mock.patch.object(loungealerts, "landed", side_effect=RuntimeError("boom")), mock.patch("waypoint.monitoring.report") as report:

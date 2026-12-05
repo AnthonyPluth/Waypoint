@@ -33,6 +33,7 @@ OVERDUE_SLOW_EVERY = timedelta(hours=1)
 MOST_LATE = timedelta(days=1)
 PAUSE = timedelta(hours=1)
 CHECK_KEEP_DAYS = 7
+LANDED_RETRY_FOR = timedelta(hours=3)
 OVER = (service.LANDED, service.CANCELLED, service.DIVERTED)
 
 Reason = Literal["limit", "rate", "key"]
@@ -418,13 +419,17 @@ def record(conn: db.Connection, flight: Flight, found: service.Status | None, no
                 conn.rollback()
                 monitoring.report(e, values=False)
         if found is not None and found.state == service.LANDED:
-            from . import loungealerts
-            try:
-                loungealerts.landed(conn, flight, found, now)
-                conn.commit()
-            except Exception as e:
-                conn.rollback()
-                monitoring.report(e, values=False)
+            _tell_landed(conn, flight, found, now)
+
+
+def _tell_landed(conn: db.Connection, flight: Flight, found: service.Status, now: datetime) -> None:
+    from . import loungealerts
+    try:
+        loungealerts.landed(conn, flight, found, now)
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        monitoring.report(e, values=False)
 
 
 def _check(conn: db.Connection, flight: Flight, now: datetime,
@@ -451,10 +456,12 @@ def run_due(conn: db.Connection, now: datetime, sender_for: Callable[[], reminde
     purge(conn, now)
     made = 0
     for flight in watching(conn, now):
+        row = _final(conn, flight.number, flight.day)
+        if row is not None and row.state == service.LANDED and now - _fetched(row) < LANDED_RETRY_FOR:
+            _tell_landed(conn, flight, _known(row), now)
         spent = usage(conn, now)
         if spent.paused:
             break
-        row = _final(conn, flight.number, flight.day)
         seen = None if row else _fresh(flight.number, flight.day, now)
         state = row.state if row else seen[0].state if seen else None
         if not due(flight, now, _last_call(conn, flight), state, spent.reduced, seen[0] if seen else None, _last_failed(flight)):

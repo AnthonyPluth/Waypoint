@@ -173,6 +173,30 @@ final class ArrivalLoungeTests: XCTestCase {
         XCTAssertEqual(phone.notifications.posted.count, 0)
     }
 
+    func testAFlightWithLoungesAloneBringsTheLocationAndNotificationAsks() async {
+        let phone = ArrivalRig(authorization: .notDetermined, at: noon)
+        rig = phone
+        phone.save([ArrivalFixtures.flight(10)], airports: [ArrivalFixtures.denver], lounges: [ArrivalFixtures.lounges(10, connection: false)])
+        await phone.watch.foregrounded()
+        await phone.watch.saved(server: phone.home)
+        XCTAssertEqual(phone.locations.requests, ["whenInUse"])
+        phone.locations.authorization = .whenInUse
+        await phone.watch.handle(.authorizationChanged)
+        XCTAssertEqual(phone.locations.requests, ["whenInUse", "always"])
+        phone.locations.authorization = .always
+        await phone.watch.handle(.authorizationChanged)
+        XCTAssertEqual(phone.notifications.requested, 1)
+    }
+
+    func testTheServersLandingPushForAFlightThePhoneIsNotWatchingIsNotRemoved() async {
+        let phone = await departing()
+        phone.notifications.leaveDelivered("lounge-99")
+        await phone.watch.saved(server: phone.home)
+        phone.locations.authorization = .denied
+        await phone.watch.handle(.authorizationChanged)
+        XCTAssertTrue(phone.notifications.current.contains("lounge-99"))
+    }
+
     func testWhenTheAirportEntryCameFirstTheLaterPushSharesItsIdentifierSoTheyReplaceEachOther() async {
         let phone = await departing(connection: true)
         await enter(phone, "arrival-10", at: at(13))

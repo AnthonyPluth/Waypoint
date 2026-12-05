@@ -124,7 +124,7 @@ final class LiveArrivalLocations: NSObject, ArrivalLocationManaging, CLLocationM
 }
 
 /// An arrival notification's content (design frames A1a and A1b). It may name the place (a parking lot or hotel by its name, an airport by its
-/// code) and an airport's lounges: owner decision, 2026-12-05. Never a coordinate, an address, a confirmation number or a code; its user info
+/// code) and an airport's lounges: owner decision, #980, 2026-12-05. Never a coordinate, an address, a confirmation number or a code; its user info
 /// holds the two ids and nothing else.
 struct ArrivalNotice: Equatable {
     let id: String
@@ -187,6 +187,8 @@ protocol ArrivalNotifying: Sendable {
     /// Posts the notice after `seconds`, by the system, so it comes even if the app is not running; `remove(ids:)` takes it back before then.
     func schedule(_ notice: ArrivalNotice, after seconds: TimeInterval) async
     func arrivalIds() async -> [String]
+    /// The ids the phone posted or scheduled itself: the server's landing push shares `lounge-<id>` and is never the phone's to remove.
+    func ownIds() async -> [String]
     func remove(ids: [String]) async
 }
 
@@ -216,6 +218,13 @@ struct LiveArrivalNotifications: ArrivalNotifying {
         let center = UNUserNotificationCenter.current()
         let pending = await center.pendingNotificationRequests().map(\.identifier)
         let delivered = await center.deliveredNotifications().map { $0.request.identifier }
+        return Array(Set(pending + delivered)).filter(ArrivalWatch.isNoticeId).sorted()
+    }
+
+    func ownIds() async -> [String] {
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests().map(\.identifier)
+        let delivered = await center.deliveredNotifications().filter { !($0.request.trigger is UNPushNotificationTrigger) }.map { $0.request.identifier }
         return Array(Set(pending + delivered)).filter(ArrivalWatch.isNoticeId).sorted()
     }
 
@@ -728,7 +737,7 @@ actor ArrivalWatch: ArrivalWatching {
     }
 
     private func removeNotifications(where matches: (String) -> Bool) async {
-        let ids = await notifications.arrivalIds().filter(matches)
+        let ids = await notifications.ownIds().filter(matches)
         if !ids.isEmpty { await notifications.remove(ids: ids) }
     }
 

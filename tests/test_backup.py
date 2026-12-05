@@ -379,6 +379,9 @@ class BackupTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 data = backup.load(raw)
                 data["revision"] = "0048"
+                prefs = data["tables"]["reminder_prefs"]
+                keep = [i for i, c in enumerate(prefs["columns"]) if c != "lounge"]
+                prefs["columns"], prefs["rows"] = [prefs["columns"][i] for i in keep], [[r[i] for i in keep] for r in prefs["rows"]]
                 cols = data["tables"]["settings"]["columns"]
                 old = {"ai_ollama_url": "http://ollama.example:11434", "ai_ollama_model": "llama3", "ai_openrouter_model": "m/x",
                        "ai_openrouter_key": "enc:v1:x", "ai_auto": "2", **({"ai_mode": mode} if mode else {})}

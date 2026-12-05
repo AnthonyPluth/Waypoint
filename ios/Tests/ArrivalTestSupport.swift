@@ -46,6 +46,7 @@ final class FakeArrivalNotifications: ArrivalNotifying, @unchecked Sendable {
     private(set) var posted: [ArrivalNotice] = []
     private(set) var scheduled: [(notice: ArrivalNotice, after: TimeInterval)] = []
     private(set) var current: [String] = []
+    private(set) var pushed: Set<String> = []
 
     func allowsAlerts() async -> Bool {
         await beforeAllowsAlerts?()
@@ -70,12 +71,17 @@ final class FakeArrivalNotifications: ArrivalNotifying, @unchecked Sendable {
         current.filter(ArrivalWatch.isNoticeId)
     }
 
+    func ownIds() async -> [String] {
+        current.filter { ArrivalWatch.isNoticeId($0) && !pushed.contains($0) }
+    }
+
     func remove(ids: [String]) async {
         current.removeAll { ids.contains($0) }
     }
 
     func leaveDelivered(_ id: String) {
         current.append(id)
+        if id.hasPrefix(ArrivalWatch.loungePrefix) { pushed.insert(id) }
     }
 }
 

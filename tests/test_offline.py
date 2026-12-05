@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from sqlalchemy import delete, insert, update
 
 from waypoint import oidc
-from waypoint.domain import loyalty, offline, people
+from waypoint.domain import loyalty, lounges, offline, people, reminders
 from waypoint.domain.visibility import Viewer
 from waypoint.server import ROUTES
 from waypoint.server.api.offline import api_offline
@@ -18,6 +18,7 @@ from waypoint.storage.models import Airport, AuthSession, Mailbox, Person, Segme
 from tests.privacy import no_leaks
 from tests.shared import DbCase, ServerCase, fetch
 from tests.test_gate_codes import png
+from tests.test_lounges import lounge, turn_on
 
 MESSAGE_CANARY = "message-canary-7c41e9"
 AIRLINE_CANARY = "AIRLINE-CANARY-82913746"
@@ -203,6 +204,30 @@ class OfflineRouteTests(ServerCase):
                 return json.loads(json.dumps(api_offline(conn, {}, {})))
         finally:
             _current.user = None
+
+    def lounge_flight(self) -> None:
+        self.trip_with("ana", days(1), days(3), flight(days(1), days(2), details={"flight_number": "AU1402"}), [{"person_id": self.person["ana"]}])
+        with db.session() as conn:
+            turn_on(conn)
+            reminders.set_lounge(conn, "sub-ana", True)
+            lounges._save(conn, "JFK", time.time(), [lounge()], [])
+
+    def test_the_apps_reply_lists_the_lounges_of_a_coming_flight(self):
+        self.lounge_flight()
+        [trip] = self.with_the_app_token("ana")["trips"]
+        self.assertEqual([(e["iata"], e["lounges"][0]["name"]) for e in trip["lounges"]], [("JFK", "Admirals Club")])
+
+    def test_a_browser_session_gets_no_lounges(self):
+        self.lounge_flight()
+        [trip] = self.ok("ana")["trips"]
+        self.assertNotIn("lounges", trip)
+
+    def test_the_apps_reply_has_no_lounges_with_the_lounge_alerts_switch_off(self):
+        self.lounge_flight()
+        with db.session() as conn:
+            reminders.set_lounge(conn, "sub-ana", False)
+        [trip] = self.with_the_app_token("ana")["trips"]
+        self.assertNotIn("lounges", trip)
 
     def test_the_saved_copy_lists_two_flights_on_one_booking_apart_and_stays_version_1(self):
         leg = {"kind": "flight", "provider": "Aurora Air", "confirmation": "QZXW74", "start_zone": None}

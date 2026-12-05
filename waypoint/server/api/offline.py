@@ -22,7 +22,6 @@ def _saved(c: offline.SavedTrip, with_codes: bool) -> OfflineTrip:
 
 
 def api_offline(conn, _q, _b) -> Offline:
-    with_codes = bool((getattr(_current, "user", None) or {}).get("app"))
     app = bool((getattr(_current, "user", None) or {}).get("app"))
-    found = offline.projection(conn, viewer(conn), date.today(), with_codes, with_lounges=app and reminders.lounge_on(conn, owner()))
-    return {"version": offline.VERSION, "trips": [_saved(c, with_codes) for c in found["trips"]]}
+    found = offline.projection(conn, viewer(conn), date.today(), app, with_lounges=app and reminders.lounge_on(conn, owner()))
+    return {"version": offline.VERSION, "trips": [_saved(c, app) for c in found["trips"]]}

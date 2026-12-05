@@ -9,7 +9,7 @@ sidebar:
 
 ## Reminders
 
-Waypoint sends four kinds of notification, and each person chooses which they get (all are on until you choose):
+Waypoint sends five kinds of notification, and each person chooses which they get (all are on until you choose):
 
 - **Check-in opens**, 24 hours before a flight leaves. It names the flight, the airports and the departure time at the airport. A flight moved to another time gets a new reminder.
 - **Flight times changed**, when a mail scan finds a newer email that moved a flight leaving within the next 24 hours ([how](/Waypoint/start/gmail/#merging-into-your-trips)). It names the flight, the airports and the new departure time, and follows the **Check-in opens** choice. It carries nothing of the email.
@@ -32,7 +32,7 @@ The iPhone app gets the same three reminders as a push from Apple, if the person
 
 Waypoint sends Apple the phone’s token and a fixed “Open Waypoint to see an update.” with the reminder’s tag, a short label such as `check-in-12` (a booking’s number), `day-of-2026-11-20` (the date), `flight-12` (a [flight alert](/Waypoint/start/flight-status/#flight-alerts) for a booking) or `review`. The text of the reminder never leaves this server: the app opens, asks this Waypoint what is due and shows it. Apple can’t read your trips, but the tag and the time of each push show that a member has a flight within a day, or something starting today, and the number of that booking.
 
-The exception is the lounge alert for a landing: its push carries its own words, the airport’s code, the flight’s number and a few lounge names with their terminals, and the booking’s and trip’s numbers the app opens on a tap, because the phone never tells the server where it is and so can’t ask. The owner decided what goes to Apple in that push is not limited (2026-12-05).
+The exception is the lounge alert for a landing: its push carries its own words, the airport’s code, the flight’s number and a few lounge names with their terminals, and the booking’s and trip’s numbers the app opens on a tap, because the phone never tells the server where it is and so can’t ask. Apple sees exactly this: the title “Lounges at” and the airport’s code, the flight’s number with up to three lounge names and their terminals, and those two numbers. It never carries a confirmation code, a traveller’s name or a loyalty number. The owner decided in [#980](https://github.com/AnthonyPluth/Waypoint/pull/980) that this data may go to Apple (2026-12-05).
 
 An iPhone ends when its owner can no longer sign in, and none of it is in a backup. Waypoint forgets a phone when Apple says its token is no longer valid.
 
