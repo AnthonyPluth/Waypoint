@@ -391,6 +391,8 @@ actor ArrivalPlaces {
             result = timed ? (first.addingTimeInterval(-rentalLead), first.addingTimeInterval(rentalTail)) : (dayStart, nextDay)
         case .hotel:
             result = timed ? (max(first.addingTimeInterval(-hotelLead), dayStart), nextDay) : (dayStart, nextDay)
+        case .loungeDeparture, .loungeConnection:
+            return nil
         }
         return result.closes > result.opens ? result : nil
     }
