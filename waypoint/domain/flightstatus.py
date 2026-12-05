@@ -450,18 +450,23 @@ def _check(conn: db.Connection, flight: Flight, now: datetime,
     record(conn, flight, found, now, sender_for)
 
 
+def retry_landed(conn: db.Connection, now: datetime) -> None:
+    since = (now - LANDED_RETRY_FOR).timestamp()
+    rows = conn.orm.scalars(select(FlightStatus).where(FlightStatus.state == service.LANDED, FlightStatus.fetched_at >= since)).all()
+    for row in rows:
+        _tell_landed(conn, Flight(number=row.flight_number, day=row.date, origin=row.origin, departs=now, arrives=now), _known(row), now)
+
+
 def run_due(conn: db.Connection, now: datetime, sender_for: Callable[[], reminders.Send] | None = None) -> int:
     if not service.configured():
         return 0
     purge(conn, now)
     made = 0
     for flight in watching(conn, now):
-        row = _final(conn, flight.number, flight.day)
-        if row is not None and row.state == service.LANDED and now - _fetched(row) < LANDED_RETRY_FOR:
-            _tell_landed(conn, flight, _known(row), now)
         spent = usage(conn, now)
         if spent.paused:
             break
+        row = _final(conn, flight.number, flight.day)
         seen = None if row else _fresh(flight.number, flight.day, now)
         state = row.state if row else seen[0].state if seen else None
         if not due(flight, now, _last_call(conn, flight), state, spent.reduced, seen[0] if seen else None, _last_failed(flight)):

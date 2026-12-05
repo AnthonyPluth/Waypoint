@@ -173,6 +173,13 @@ final class ArrivalLoungeTests: XCTestCase {
         XCTAssertEqual(phone.notifications.posted.count, 0)
     }
 
+    func testAPurgeAlsoTakesBackTheServersLandingPush() async {
+        let phone = await departing()
+        phone.notifications.leaveDelivered("lounge-99")
+        await phone.watch.cleared()
+        XCTAssertFalse(phone.notifications.current.contains("lounge-99"))
+    }
+
     func testAFlightWithLoungesAloneBringsTheLocationAndNotificationAsks() async {
         let phone = ArrivalRig(authorization: .notDetermined, at: noon)
         rig = phone

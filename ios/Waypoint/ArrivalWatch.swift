@@ -465,12 +465,12 @@ actor ArrivalWatch: ArrivalWatching {
     }
 
     /// Everything stopped and removed: a purge (sign-out, 401 or 403, saving off, server change, no server). The files are the store's to
-    /// delete; this stops the regions and takes back every arrival notification.
+    /// delete; this stops the regions and takes back every arrival notification, the server's landing push included (it names a flight).
     func cleared() async {
         epoch += 1
         for task in refreshTasks.values { task.cancel() }
         stopRegions()
-        await removeNotifications { _ in true }
+        await removeNotifications(includingPushes: true) { _ in true }
     }
 
     func handle(_ event: ArrivalLocationEvent) async {
@@ -736,8 +736,8 @@ actor ArrivalWatch: ArrivalWatching {
         }
     }
 
-    private func removeNotifications(where matches: (String) -> Bool) async {
-        let ids = await notifications.ownIds().filter(matches)
+    private func removeNotifications(includingPushes: Bool = false, where matches: (String) -> Bool) async {
+        let ids = await (includingPushes ? notifications.arrivalIds() : notifications.ownIds()).filter(matches)
         if !ids.isEmpty { await notifications.remove(ids: ids) }
     }
 

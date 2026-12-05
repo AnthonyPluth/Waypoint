@@ -111,6 +111,12 @@ class ArrivalPrivacyTests(unittest.TestCase):
             self.assertNotIn("not limited", doc, name)
             self.assertNotIn("names the kind of booking and no place", doc, name)
 
+    def test_the_ios_readme_says_what_the_arrival_files_hold_including_the_names(self):
+        readme = (IOS / "README.md").read_text()
+        self.assertNotIn("no name, address", readme)
+        self.assertIn("lounges' names and terminals", readme)
+        self.assertIn("owner decision, #980", readme)
+
     def test_the_lounge_alerts_watch_only_with_region_events_and_the_server_never_hears_of_them(self):
         watch = WATCH_FILE.read_text()
         self.assertIn("didExitRegion", watch)

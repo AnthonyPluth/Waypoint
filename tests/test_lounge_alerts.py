@@ -11,6 +11,8 @@ from tests.test_app_push import OTHER, TOKEN, Apple
 from tests.test_reminders import LOYALTY_CANARY
 from tests.test_lounges import lounge, turn_on
 from waypoint import tls
+from waypoint.server import jobs
+from waypoint.storage import db
 from waypoint.domain import app_push, flightstatus, loungealerts, lounges, loyalty, offline, reminders, trips
 from waypoint.providers import apns
 from waypoint.providers import flightstatus as service
@@ -134,22 +136,46 @@ class LandedTests(Alerts):
         self.assertEqual(headers["apns-collapse-id"], f"lounge-{self.next['id']}")
         self.assertEqual(url, f"{apns.HOSTS['production']}/3/device/{TOKEN}")
 
-    def test_a_push_that_failed_at_landing_is_tried_again_by_the_flight_check_for_three_hours_then_given_up(self):
+    def test_a_push_that_failed_at_landing_is_tried_again_for_three_hours_whatever_the_flight_checks_are_doing(self):
         self.phone()
         self.push.side_effect = RuntimeError("couldn't reach Apple's push service")
         with mock.patch("waypoint.monitoring.report"):
             self.land()
         self.assertEqual(self.c.execute(select(ReminderSent.id).where(ReminderSent.kind == "lounge")).fetchall(), [])
         self.push.side_effect = None
-        with mock.patch.object(service, "configured", return_value=True):
-            flightstatus.run_due(self.c, LANDED_AT + timedelta(hours=4))
-            self.assertEqual(self.push.call_count, 1)
-            flightstatus.run_due(self.c, LANDED_AT + timedelta(minutes=20))
-            self.assertEqual(self.push.call_count, 2)
-            flightstatus.run_due(self.c, LANDED_AT + timedelta(minutes=40))
+        flightstatus._pause(self.c, LANDED_AT, "rate")
+        self.assertFalse(service.configured())
+        flightstatus.retry_landed(self.c, LANDED_AT + timedelta(hours=4))
+        self.assertEqual(self.push.call_count, 1)
+        flightstatus.retry_landed(self.c, LANDED_AT + timedelta(minutes=20))
+        self.assertEqual(self.push.call_count, 2)
+        flightstatus.retry_landed(self.c, LANDED_AT + timedelta(minutes=40))
         self.assertEqual(self.push.call_count, 2)
         sent = self.c.execute(select(ReminderSent.ref).where(ReminderSent.kind == "lounge")).scalars()
         self.assertEqual(list(sent), [str(self.next["id"])])
+
+    def test_the_retry_runs_from_the_flight_check_job_with_no_status_key(self):
+        self.phone()
+        self.push.side_effect = RuntimeError("down")
+        with mock.patch("waypoint.monitoring.report"):
+            self.land()
+        self.push.side_effect = None
+        self.assertEqual(flightstatus.run_due(self.c, LANDED_AT + timedelta(minutes=20)), 0)
+        self.assertEqual(self.push.call_count, 1)
+        with mock.patch.object(jobs, "datetime") as clock, mock.patch.object(db, "session") as session:
+            clock.now.return_value = LANDED_AT + timedelta(minutes=20)
+            session.return_value.__enter__.return_value = self.c
+            jobs.check_flights()
+        self.assertEqual(self.push.call_count, 2)
+
+    def test_a_connection_that_has_already_left_gets_no_late_push(self):
+        self.phone()
+        later = self.c.orm.get(Segment, self.next["id"])
+        later.start_zone = later.end_zone = "UTC"
+        self.c.commit()
+        self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, datetime(2026, 11, 21, 10, 30, tzinfo=UTC)), 0)
+        self.push.assert_not_called()
+        self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 1)
 
     def test_a_broken_hook_never_stops_the_status_being_recorded(self):
         with mock.patch.object(loungealerts, "landed", side_effect=RuntimeError("boom")), mock.patch("waypoint.monitoring.report") as report:

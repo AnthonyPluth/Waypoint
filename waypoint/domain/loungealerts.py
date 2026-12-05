@@ -62,6 +62,15 @@ def message(iata: str, found: list[PhoneLounge], number: str) -> dict[str, str]:
     return {"title": f"Lounges at {iata}", "body": f"{where}{line(found)}"}
 
 
+def _departed(seg: Segment, now: datetime) -> bool:
+    if not seg.start_zone:
+        return False
+    try:
+        return trips.instant(seg.start_local, seg.start_zone) <= now
+    except (ValueError, KeyError):
+        return False
+
+
 def landed(conn: db.Connection, flight: flightstatus.Flight, found: service.Status, now: datetime) -> int:
     if found.state != service.LANDED or not app_push.enabled() or lounges.ready(conn) is None:
         return 0
@@ -75,6 +84,8 @@ def landed(conn: db.Connection, flight: flightstatus.Flight, found: service.Stat
                 continue
             nxt = lounges.connecting(conn, seg)
             if nxt is None or visibility.visible_segment(conn, viewer, nxt.id) is None:
+                continue
+            if _departed(nxt, now):
                 continue
             ref = str(nxt.id)
             iata = (nxt.origin or "").strip().upper()
