@@ -177,6 +177,6 @@ describe("MessageView", () => {
     const using = (pattern: RegExp) => Object.entries(sources).filter(([, text]) => pattern.test(text)).map(([path]) => path).sort();
     expect(using(/\{@html/)).toEqual([]);
     expect(using(/buildEmail|renderEmail|attachEmail/)).toEqual(["/src/lib/components/EmailView.svelte", "/src/lib/email-render.ts"]);
-    expect(using(/components\/MessageView\.svelte/)).toEqual(["/src/lib/components/OfflineTrip.svelte", "/src/pages/Review.svelte", "/src/pages/Trip.svelte"]);
+    expect(using(/components\/MessageView\.svelte/)).toEqual(["/src/lib/components/FlightBookingSection.svelte", "/src/lib/components/OfflineTrip.svelte", "/src/pages/Review.svelte", "/src/pages/Trip.svelte"]);
   });
 });

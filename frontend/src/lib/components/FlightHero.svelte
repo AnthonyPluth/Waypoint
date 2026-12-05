@@ -53,7 +53,7 @@
 
   {#if codes.length}
     <div class="relative z-10 mt-5 flex flex-col gap-2">
-      {#each [...new Set(codes)] as code (code)}<CopyField {code} label={new Set(codes).size > 1 ? `Confirmation ${code}` : "Confirmation code"} />{/each}
+      {#each [...new Set(codes)] as code (code)}<CopyField {code} />{/each}
     </div>
   {/if}
 

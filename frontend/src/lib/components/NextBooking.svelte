@@ -12,8 +12,8 @@
   import { segmentChips } from "$lib/status";
   import { clock, dayLabel, END_WORD, endAt, extraAddress, flightEvidence, flightProgress, headline, passHeadline, placeOf, routeProgress, seatsInOrder, START_WORD, startAt, timesDiffer, untimed } from "$lib/trips";
 
-  type Props = { segment: Segment; bookings?: Segment[]; now?: number; eyebrow?: string; tripName?: string; class?: string; live?: Snippet; footer?: Snippet };
-  let { segment: s, bookings = [s], now = Date.now(), eyebrow = "", tripName = "", class: cls = "", live: liveArea, footer }: Props = $props();
+  type Props = { segment: Segment; bookings?: Segment[]; now?: number; eyebrow?: string; tripName?: string; class?: string; href?: string; refresh?: Snippet; live?: Snippet; footer?: Snippet };
+  let { segment: s, bookings = [s], now = Date.now(), eyebrow = "", tripName = "", class: cls = "", href, refresh, live: liveArea, footer }: Props = $props();
 
   const flight = $derived(s.kind === "flight");
   const cancelled = $derived(s.status === "cancelled");
@@ -71,7 +71,8 @@
   const trackerLabel = $derived(flight ? `${s.origin ?? ""} to ${s.destination ?? ""}, under way` : `${START_WORD[s.kind]} to ${END_WORD[s.kind]}, under way`);
 </script>
 
-<section class={`max-w-[34rem] rounded-hero bg-card p-5 md:p-6 ${cls}`} class:opacity-80={cancelled} aria-label={headline(s)} data-next-booking data-kind={s.kind} data-progress={underway ? progress : undefined}>
+<section class={`relative max-w-[34rem] rounded-hero bg-card p-5 md:p-6 ${cls}`} class:opacity-80={cancelled} aria-label={headline(s)} data-next-booking data-kind={s.kind} data-progress={underway ? progress : undefined}>
+  {#if href}<a {href} class="absolute inset-0 z-[1] rounded-hero outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60" aria-label={`${headline(s)}, open flight`} data-live-link></a>{/if}
   {#if eyebrow || tripName}<p class="eyebrow sr-only"><span>{eyebrow}</span>{#if tripName}<span>{" · "}{tripName}</span>{/if}</p>{/if}
   <div class="flex items-center justify-between gap-3">
     <p class="flex min-w-0 items-center gap-2 text-[15px] font-medium text-muted-foreground"><KindTile kind={s.kind} size={28} decorative />{kindWord}</p>
@@ -88,6 +89,7 @@
           {/if}
         </p>{/key}
       {/if}
+      {#if refresh}<span class="relative z-10 -my-3 -mr-2.5 inline-flex">{@render refresh()}</span>{/if}
     </div>
   </div>
 
@@ -108,8 +110,8 @@
   {/if}
 
   {#if codes.length}
-    <div class="mt-5 flex flex-col gap-2">
-      {#each codes as b (b.id)}<CopyField code={b.confirmation ?? ""} label={codes.length > 1 ? `Confirmation ${b.confirmation}` : "Confirmation code"} />{/each}
+    <div class="relative z-10 mt-5 flex flex-col gap-2">
+      {#each codes as b (b.id)}<CopyField code={b.confirmation ?? ""} />{/each}
     </div>
   {/if}
 
@@ -135,7 +137,7 @@
     </div>
   {/if}
 
-  {#if liveArea}<div class="mt-4">{@render liveArea()}</div>{/if}
+  {#if liveArea}<div class="relative z-10 mt-4">{@render liveArea()}</div>{/if}
 
-  {#if footer}<div class="mt-4 flex flex-wrap items-center gap-2 phone:[&_a]:flex-1 phone:[&_button]:flex-1">{@render footer()}</div>{/if}
+  {#if footer}<div class="relative z-10 mt-4 flex flex-wrap items-center gap-2 phone:[&_a]:flex-1 phone:[&_button]:flex-1">{@render footer()}</div>{/if}
 </section>

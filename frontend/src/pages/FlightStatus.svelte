@@ -7,6 +7,7 @@
   import { Alert, AlertDescription } from "$lib/components/ui/alert";
   import { Button } from "$lib/components/ui/button";
   import FlightArc from "$lib/components/FlightArc.svelte";
+  import FlightBookingSection from "$lib/components/FlightBookingSection.svelte";
   import Lounges from "$lib/components/Lounges.svelte";
   import SourceDot from "$lib/components/SourceDot.svelte";
   import StatusChip from "$lib/components/StatusChip.svelte";
@@ -229,5 +230,6 @@
       </div>
     </div>
     <Lounges {segment} />
+    <FlightBookingSection {trip} {segment} {now} onchanged={load} />
   </div>
 {/if}

@@ -59,25 +59,24 @@ class Reading(unittest.TestCase):
 
 
 VERIFY = '''export const OPENED_PAGES = { trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='x']"] },
-  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", expand: "button[data-booking]:has-text('LHR → JFK')", follow: "a[href*='/flight/']:has-text('Live status')", ready: ["[data-testid='flight-live']", "li"] } };
+  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", ready: ["[data-testid='flight-live']", "li"] } };
 '''
 
 
 class Followed(unittest.TestCase):
-    def test_opened_pages_are_read_with_their_follow_step(self):
+    def test_opened_pages_are_read_with_their_tap_step(self):
         opened = ufm.opened_pages(VERIFY)
         self.assertEqual(sorted(opened), ["flight", "trip"])
         self.assertEqual(opened["flight"]["from"], "trips")
-        self.assertEqual(opened["flight"]["expand"], "button[data-booking]:has-text('LHR → JFK')")
-        self.assertEqual(opened["flight"]["follow"], "a[href*='/flight/']:has-text('Live status')")
-        self.assertNotIn("follow", opened["trip"])
+        self.assertEqual(opened["flight"]["tap"], "a[data-flight-link]:has-text('LHR → JFK')")
+        self.assertNotIn("tap", opened["trip"])
         self.assertEqual(ufm.opened_pages(""), {})
 
     def test_a_followed_page_is_reached_by_its_trip_url_and_the_click_through(self):
         labels, inside = ufm.nav_labels(NAV), ufm.nav_inside(NAV)
         text = ufm.reach("flight", labels, ["trips"], [], inside, [], (), ufm.opened_pages(VERIFY))
         self.assertIn("URL `#trip/<id>/flight/<segment id>`", text)
-        self.assertIn("open a trip from `#trips` and click its return flight card (LHR → JFK) and then its Live status button", text)
+        self.assertIn("open a trip from `#trips` and click its return flight card (LHR → JFK), which opens the flight page in one tap", text)
         self.assertNotIn("goto flight", text)
 
     def test_rendering_a_followed_page_does_not_tell_you_to_goto_it(self):
@@ -87,7 +86,7 @@ class Followed(unittest.TestCase):
         self.assertNotIn("tools/control goto flight", text)
         self.assertIn('make verify PAGES="flight"', text)
 
-    def test_a_follow_step_without_a_url_here_is_a_problem(self):
+    def test_a_tap_step_without_a_url_here_is_a_problem(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "frontend/verify/flows").mkdir(parents=True)

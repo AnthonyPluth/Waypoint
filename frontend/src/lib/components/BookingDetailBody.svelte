@@ -5,6 +5,7 @@
   import AddressLink from "$lib/components/AddressLink.svelte";
   import AvatarStack from "$lib/components/AvatarStack.svelte";
   import CopyButton from "$lib/components/CopyButton.svelte";
+  import CopyCode from "$lib/components/CopyCode.svelte";
   import Lounges from "$lib/components/Lounges.svelte";
   import StatusChip from "$lib/components/StatusChip.svelte";
   import { Button } from "$lib/components/ui/button";
@@ -18,9 +19,9 @@
   type Props = {
     card: Card; everyone: TripTraveller[]; canChange: boolean; onedit: (segment: Segment) => void;
     onmove: (segment: Segment) => void; onremove: (segment: Segment) => void;
-    above?: Snippet; below?: Snippet; withTimes?: boolean; inline?: boolean;
+    above?: Snippet; below?: Snippet; withTimes?: boolean; inline?: boolean; lounges?: boolean;
   };
-  let { card, everyone, canChange, onedit, onmove, onremove, above, below, withTimes = false, inline = false }: Props = $props();
+  let { card, everyone, canChange, onedit, onmove, onremove, above, below, withTimes = false, inline = false, lounges = true }: Props = $props();
 
   const MAX_FLIGHTS = 4;
   const loungeFlights = $derived.by(() => {
@@ -130,7 +131,7 @@
         <dt class="eyebrow shrink-0 pt-0.5 text-muted-foreground">{row.label}</dt>
         <dd class={`flex min-w-0 gap-2 text-right text-base font-medium ${row.lines ? "flex-col items-end" : "items-center"}`}>
           {#if row.codes}
-            {#each row.codes as code (code)}<span class="flex items-center gap-2"><span class="mono text-[17px] tracking-[0.04em]">{code}</span><CopyButton text={code} name={`Copy confirmation code ${code}`} /></span>{/each}
+            {#each row.codes as code (code)}<CopyCode {code} class="mono text-[17px] tracking-[0.04em]" />{/each}
           {:else if row.people}
             <span class="flex items-center gap-2"><span aria-hidden="true"><AvatarStack people={row.people} /></span>
               {#if row.people.some((p) => p.notes.length)}
@@ -148,7 +149,7 @@
       </div>
     {/each}
   </dl>
-  {#each loungeFlights as flight (flight.id)}<Lounges segment={flight} />{/each}
+  {#if lounges}{#each loungeFlights as flight (flight.id)}<Lounges segment={flight} />{/each}{/if}
   {@render below?.()}
   {#if inline && canChange}
     <div class="flex flex-wrap gap-2">

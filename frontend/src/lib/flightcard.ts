@@ -173,7 +173,6 @@ export function flightCardView(input: FlightCardInput): FlightCardView {
 
   const originalCity = city(s.destination ?? "");
   const sentence = (() => {
-    if (noLive) return `Live status starts ${plural(LIVE_STATUS_STARTS_DAYS, "day")} before departure. Until then these are the times on your booking.`;
     switch (state) {
       case "scheduled":
       case "boarding":

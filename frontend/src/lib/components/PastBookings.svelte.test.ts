@@ -43,9 +43,10 @@ describe("PastBookings grouped", () => {
 
   it("names a row by what it is and when, with times as at the place", () => {
     render(PastBookings, { segments: trip, ontoggle: vi.fn() });
-    expect(screen.getByRole("button", { name: "DEN to GJT 9:40 AM – 10:52 AM" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("link", { name: "DEN to GJT 9:40 AM – 10:52 AM" })).toHaveAttribute("href", expect.stringMatching(/#trip\/\d+\/flight\/1$/));
+    expect(screen.getByRole("button", { name: "Booking details for DEN to GJT" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("button", { name: "Red Rock Lodge, Moab Check in · 3 nights" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "FLG to DEN 6:15 PM – 8:55 PM" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "FLG to DEN 6:15 PM – 8:55 PM" })).toBeInTheDocument();
   });
 
   it("keeps a cancelled stay in its group with a quiet label", () => {
@@ -94,7 +95,7 @@ describe("PastBookings flat", () => {
   it("has no group headings and puts the date in each row", () => {
     render(PastBookings, { segments: trip, grouped: false, ontoggle: vi.fn() });
     expect(screen.queryAllByRole("heading")).toEqual([]);
-    const names = within(screen.getByRole("list", { name: "Bookings" })).getAllByRole("button").map((b) => b.textContent?.replace(/\s+/g, " ").trim());
+    const names = within(screen.getByRole("list", { name: "Bookings" })).getAllByRole("listitem").map((li) => li.querySelector("a[data-flight-link], button[data-booking]:not([aria-label])")?.textContent?.replace(/\s+/g, " ").trim());
     expect(names).toEqual([
       "Example Rentals · Grand Junction Whole trip · Jun 12–19",
       "DEN to GJT Thu, Jun 12, 2025 · 9:40 AM",

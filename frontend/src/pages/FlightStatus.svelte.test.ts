@@ -128,10 +128,10 @@ describe("the headline", () => {
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toContain("/api/segments/3/lounges");
   });
 
-  it("says when live status starts for a flight with none, and keeps its booked times", async () => {
+  it("keeps a flight with no live status to its booked times and says nothing about when live status starts", async () => {
     open(NOW.none, listOf([]));
     await headline();
-    expect(screen.getByText("Live status starts 1 day before departure. Until then these are the times on your booking.")).toBeTruthy();
+    expect(screen.queryByText(/Live status starts/)).toBeNull();
     expect(screen.queryByText(/Updated/)).toBeNull();
   });
 
@@ -457,5 +457,25 @@ describe("Refresh", () => {
     refreshed = listOf([]);
     await userEvent.setup({ advanceTimers: () => {} }).click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("No live status found for this flight yet."));
+  });
+});
+
+describe("the Booking section", () => {
+  const codes = trip([{ ...booked, confirmation: "WGOXTW" }], { id: 7, name: "Four Corners loop" });
+
+  it("shows the confirmation code to tap and copy, the travellers and Edit, so the booking is reachable from the flight page", async () => {
+    open(NOW.scheduled, listOf([]), codes);
+    const section = await screen.findByRole("region", { name: "Booking" });
+    expect(await within(section).findByRole("button", { name: "Copy confirmation code WGOXTW" })).toBeInTheDocument();
+    expect(within(section).getByText("Cabin")).toBeInTheDocument();
+    expect(within(section).getByText(/Ada Brook/)).toBeInTheDocument();
+    expect(within(section).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(within(section).getByRole("button", { name: /More options/ })).toBeInTheDocument();
+  });
+
+  it("offers no Edit once the trip is done", async () => {
+    open(NOW.scheduled, listOf([]), { ...codes, done_at: 1 } as Trip);
+    const section = await screen.findByRole("region", { name: "Booking" });
+    expect(within(section).queryByRole("button", { name: "Edit" })).toBeNull();
   });
 });

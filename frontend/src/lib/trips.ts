@@ -93,6 +93,9 @@ export function until(ms: number): string {
 
 export const untimed = (s: Segment): boolean => s.details.time_unknown === "yes";
 
+export const hasFlightPage = (s: Segment): boolean => s.kind === "flight" && s.status !== "cancelled" && !untimed(s);
+export const flightPage = (s: Pick<Segment, "trip_id" | "id">): string => `#trip/${s.trip_id}/flight/${s.id}`;
+
 export const startAt = (s: Segment): number => instant(s.start_local, s.start_zone);
 export const endAt = (s: Segment): number => instant(s.end_local, s.end_zone);
 

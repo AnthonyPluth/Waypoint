@@ -62,7 +62,7 @@ const CASES: Case[] = [
     status: mk(NOW.diverted, 3, { state: "diverted", destination: "MTJ", dep_actual: "2025-06-12T09:46", arr_estimated: "2025-06-12T10:41", arr_gate: "C2" }),
     hero: { top: "Diverted", tone: "signal", sentence: "Diverted to Montrose", big: "Lands 10:41 AM", quiet: "Was headed to Grand Junction · Updated 3 minutes ago", times: ["9:46 AM", "10:41 AM"], zones: ZONES, facts: [["Arrival term", "—Not known yet"], ["Arrival gate", "—Not known yet"], ["Bag claim", "—Not known yet"]] } },
   { name: "scheduled with no live data", now: NOW.none, label: "EA 214, Denver to Grand Junction, scheduled, no live status yet",
-    hero: { top: "In 10 days", tone: "primary", sentence: "Your flight to Grand Junction", big: "Departs 9:40 AM", quiet: "Thu Jun 12 · Times from your booking. Live status starts 1 day before.", times: ["9:40 AM", "10:52 AM"], zones: ZONES, facts: [["Terminal", "—Not known yet"], ["Gate", "—Not known yet"], ["Seat", "12A"]] } },
+    hero: { top: "In 10 days", tone: "primary", sentence: "Your flight to Grand Junction", big: "Departs 9:40 AM", quiet: "Thu Jun 12 · Times from your booking.", times: ["9:40 AM", "10:52 AM"], zones: ZONES, facts: [["Terminal", "—Not known yet"], ["Gate", "—Not known yet"], ["Seat", "12A"]] } },
 ];
 
 const draw = (c: { segment?: Segment; now: number; status?: FlightStatus }, extra: Record<string, unknown> = {}) =>

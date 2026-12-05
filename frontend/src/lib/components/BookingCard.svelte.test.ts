@@ -158,3 +158,24 @@ describe("BookingCard tap", () => {
     expect(header).toHaveFocus();
   });
 });
+
+describe("BookingCard flight link", () => {
+  it("makes a timed flight's header a link to its flight page, with the booking detail on its own button", async () => {
+    const ontoggle = vi.fn();
+    render(BookingCard, { card: cardOf(leg), now: NOW, ontoggle });
+    const link = screen.getByRole("link", { name: /LIS → JFK|LIS to JFK/ });
+    expect(link).toHaveAttribute("href", `#trip/${leg.trip_id}/flight/6`);
+    await userEvent.click(link);
+    expect(ontoggle).not.toHaveBeenCalled();
+    const more = screen.getByRole("button", { name: /^Booking details for/ });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(more);
+    expect(ontoggle).toHaveBeenCalledWith(leg);
+  });
+
+  it("keeps a cancelled or untimed flight, and every other booking, as one expanding button", () => {
+    render(BookingCard, { card: cardOf({ ...leg, status: "cancelled" }), now: NOW, ontoggle: vi.fn() });
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByRole("button", { expanded: false })).toBeInTheDocument();
+  });
+});

@@ -23,7 +23,7 @@
       "wait_for": "[data-testid=past-bookings]"
     },
     {
-      "click": "[data-testid=past-bookings] button[data-booking]:has-text(\"JFK to CDG\") >> visible=true"
+      "click": "[data-testid=past-bookings] li:has-text(\"JFK to CDG\") button[data-booking] >> visible=true"
     },
     {
       "wait_for": "[data-testid=booking-detail]"
@@ -68,7 +68,7 @@
       "wait_for": "[data-testid=past-bookings]"
     },
     {
-      "click": "[data-testid=past-bookings] button[data-booking]:has-text(\"Portland to Seattle\") >> visible=true"
+      "click": "[data-testid=past-bookings] li:has-text(\"Portland to Seattle\") button[data-booking] >> visible=true"
     },
     {
       "wait_for": "[data-testid=booking-detail]"

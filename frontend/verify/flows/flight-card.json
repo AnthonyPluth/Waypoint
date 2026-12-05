@@ -17,7 +17,7 @@
     { "wait_for": "article[data-state='landed']" },
     { "wait_for": "article[data-state='cancelled']" },
     { "wait_for": "article[data-state='diverted']" },
-    { "expect_text": { "selector": "article[aria-label$='no live status yet']", "text": "Live status starts 1 day before." } },
+    { "expect_text": { "selector": "article[aria-label$='no live status yet']", "text": "Times from your booking." } },
     { "expect_text": { "selector": "article[data-state='landed']", "text": "You are in" } },
     { "expect_text": { "selector": "article[data-state='delayed']", "text": "DELAYED" } },
     { "expect_text": { "selector": "article[data-state='delayed']", "text": "Originally" } },

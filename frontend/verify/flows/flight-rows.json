@@ -25,8 +25,9 @@
     { "goto": "#upcoming" },
     { "wait_for": "ul[aria-label='Flights today'] li[data-flight-row] a" },
     { "click": "ol[aria-label$='day by day'] a:has-text('LHR → JFK') >> visible=true" },
-    { "wait_for": "[role='dialog'] [role='progressbar'][aria-label='Flight progress']" },
-    { "expect_text": { "selector": "[role='dialog']", "text": "Departed" } },
-    { "screenshot": "booking-sheet" }
+    { "wait_for": "[data-testid='flight-live']" },
+    { "expect_absent": "[role='dialog']" },
+    { "expect_text": { "selector": "[data-testid='flight-booking']", "text": "CONFIRMATION" } },
+    { "screenshot": "flight-page" }
   ]
 }

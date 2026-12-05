@@ -1,19 +1,14 @@
 <script lang="ts">
-  import { act } from "$lib/act";
   import type { Segment } from "$lib/api-types";
   import StatusChip from "$lib/components/StatusChip.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { flightStatus, refreshFlightStatus, statusFor } from "$lib/flightstatus.svelte";
+  import { flightStatus, statusFor } from "$lib/flightstatus.svelte";
   import { liveChip } from "$lib/status";
-  import { clock, dayShift, endAt } from "$lib/trips";
-  import { toast } from "svelte-sonner";
+  import { clock, dayShift } from "$lib/trips";
 
   let { segment }: { segment: Segment } = $props();
-  let busy = $state(false);
 
   const list = $derived(flightStatus.list);
   const s = $derived(statusFor(segment.id));
-  const over = $derived(Date.now() > endAt(segment) + 6 * 3_600_000);
   const asOf = (t: string) => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(t));
 
   const clockOf = (local: string | null) => (local ? clock(local) : "");
@@ -30,13 +25,9 @@
     return `Live status paused until ${time} (${p.reason === "rate" ? "rate limit" : "RapidAPI didn’t accept the key"})`;
   }
 
-  async function refresh() {
-    const ok = await act(() => refreshFlightStatus(segment.id), { busy: (on) => (busy = on) });
-    if (ok && !statusFor(segment.id) && !flightStatus.list?.paused) toast("No live status found for this flight yet.");
-  }
 </script>
 
-{#if list?.enabled && (s || !over)}
+{#if list?.enabled && (s || list.paused)}
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm" data-testid="flight-status">
     {#if s}
       <StatusChip chip={liveChip(s)} small />
@@ -62,8 +53,6 @@
     {/if}
     {#if list.paused}
       <span class="text-muted-foreground" role="status">{pausedText(list.paused)}</span>
-    {:else if !over}
-      <Button variant="outline" size="sm" disabled={busy} onclick={refresh}>{busy ? "Refreshing…" : s ? "Refresh" : "Check live status"}</Button>
     {/if}
   </div>
 {/if}

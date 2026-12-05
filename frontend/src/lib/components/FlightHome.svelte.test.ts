@@ -76,6 +76,6 @@ describe("the confirmation codes on the hero", () => {
     draw(first(), at("2026-03-07T05:00"), { codes: ["KQ7M2X", "KQ7M2X"] });
     const card = await screen.findByRole("article");
     expect(card.querySelectorAll("[data-copy-field]")).toHaveLength(1);
-    expect(card.querySelector("[data-copy-field]")).toHaveAccessibleName("Confirmation code KQ7M2X Copy");
+    expect(card.querySelector("[data-copy-field]")).toHaveAccessibleName("Copy confirmation code KQ7M2X");
   });
 });

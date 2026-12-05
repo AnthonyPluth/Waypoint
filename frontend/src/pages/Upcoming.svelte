@@ -8,11 +8,10 @@
   import { Badge } from "$lib/components/ui/badge";
   import PlaceTime from "$lib/components/PlaceTime.svelte";
   import BrandLogo from "$lib/components/BrandLogo.svelte";
-  import CopyCode from "$lib/components/CopyCode.svelte";
-  import FlightBooking from "$lib/components/FlightBooking.svelte";
   import FlightHome from "$lib/components/FlightHome.svelte";
   import FlightRow from "$lib/components/FlightRow.svelte";
   import FlightStatus from "$lib/components/FlightStatus.svelte";
+  import LiveRefresh from "$lib/components/LiveRefresh.svelte";
   import DayTime from "$lib/components/DayTime.svelte";
   import ArrivalCard from "$lib/components/ArrivalCard.svelte";
   import GateCode from "$lib/components/GateCode.svelte";
@@ -28,7 +27,7 @@
   import { dateTile, laterLine, laterTrips, startsIn } from "$lib/side-column";
   import { showsCode } from "$lib/gate-code";
   import RowShowCode from "$lib/components/RowShowCode.svelte";
-  import { type Day, type DayItem, appWord, bookingCards, tripTravellers, vendorLink, dayIn, dayLabel, END_WORD, START_WORD, endAt, featuredTrip, flightEvidence, headline, nextUp, nightsLabel, rangeLabel, startAt, subline, timesDiffer, todayLabel, tripDays, untimed, upcomingTitle, viewerZone } from "$lib/trips";
+  import { type Day, type DayItem, appWord, bookingCards, tripTravellers, vendorLink, dayIn, dayLabel, END_WORD, START_WORD, endAt, featuredTrip, flightEvidence, flightPage, hasFlightPage, headline, nextUp, nightsLabel, rangeLabel, startAt, subline, timesDiffer, todayLabel, tripDays, untimed, upcomingTitle, viewerZone } from "$lib/trips";
   import KindTile from "$lib/components/KindTile.svelte";
   import { viewport } from "$lib/phone.svelte";
   import { ConfirmDialog } from "$lib/components/ui/confirm-dialog";
@@ -57,7 +56,10 @@
   const nothing = () => {};
   const spans = (s: Segment) => (s.kind === "hotel" || s.kind === "car" || s.kind === "cruise" || s.kind === "parking") && s.end_local.slice(0, 10) !== s.start_local.slice(0, 10);
 
+  const hrefOf = (s: Segment) => (hasFlightPage(s) ? flightPage(s) : `#trip/${s.trip_id}?segment=${s.id}`);
+
   function openDetail(e: MouseEvent, segment: Segment, bookings: Segment[]) {
+    if (hasFlightPage(segment)) return;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
     detail = { segment, bookings };
@@ -223,7 +225,7 @@
           </span>
           <div class="min-w-0 flex-1">
             <p class="break-words text-body font-semibold" class:line-through={seg.status === "cancelled"}>
-              <a class="row-tap-link underline-offset-2 hover:underline focus-visible:underline" href={`#trip/${seg.trip_id}?segment=${seg.id}`}
+              <a class="row-tap-link underline-offset-2 hover:underline focus-visible:underline" href={hrefOf(seg)}
               aria-label={item.role === "end" ? `${END_WORD[seg.kind]}: ${upcomingTitle(seg)}` : undefined} title={upcomingTitle(seg) === headline(seg) ? undefined : headline(seg)} onclick={(e) => openDetail(e, seg, item.bookings)}>{upcomingTitle(seg)}</a></p>
             {#if item.role === "end" || spans(seg) || subline(seg, true)}<p class="break-words text-caption text-muted-foreground" data-subline>{#if item.role === "end"}<span>{END_WORD[seg.kind]}</span>{:else if spans(seg)}<span>{START_WORD[seg.kind]}</span>{#if subline(seg, true)}{" · "}<span>{subline(seg, true)}</span>{/if}{:else}{subline(seg, true)}{/if}</p>{/if}
             {#if item.role === "start" && item.bookings.length > 1}<p class="text-caption text-muted-foreground">{item.bookings.length} bookings{timesDiffer(item.bookings) ? " · times differ between bookings" : ""}</p>{/if}
@@ -313,8 +315,9 @@
     {#if homeFlight}
       <FlightHome segment={s} status={liveOn ? statusFor(s.id) : undefined} {liveOn} {now} {online} {eyebrow} tripName={next.trip.name} codes={[...new Set(next.bookings.flatMap((b) => (b.confirmation ? [b.confirmation] : [])))]} paused={liveOn ? flightStatus.list?.paused : null} ondetail={openHeroDetail} footer={heroFooter ? heroFooterContent : undefined} class="mb-6" />
     {:else}
-      <NextBooking segment={s} bookings={next.bookings} {now} class="mb-6" tripName={next.trip.name} {eyebrow}>
-        {#snippet live()}{#if s.kind === "flight" && s.status !== "cancelled" && !untimed(s)}<FlightStatus segment={s} /><LoungeNear segment={s} />{/if}{/snippet}
+      <NextBooking segment={s} bookings={next.bookings} {now} class="mb-6" tripName={next.trip.name} {eyebrow} href={hasFlightPage(s) ? flightPage(s) : undefined}>
+        {#snippet refresh()}{#if hasFlightPage(s)}<LiveRefresh segment={s} />{/if}{/snippet}
+        {#snippet live()}{#if hasFlightPage(s)}<FlightStatus segment={s} /><LoungeNear segment={s} />{/if}{/snippet}
         {#snippet footer()}<span class="contents">
           {#if s.status !== "cancelled" && s.links.directions}<Button href={s.links.directions} target="_blank" rel="noopener noreferrer" variant="action">Directions</Button>{/if}
           {#if s.status !== "cancelled" && s.links.call}<Button href={s.links.call} variant="secondary">Call</Button>{/if}
@@ -336,7 +339,7 @@
             <li class="row-tap flex items-center gap-3 px-4 py-3 phone:items-start">
               {#if seg.logo}<BrandLogo src={seg.logo} label={seg.logo_label} size={viewport.phone ? 34 : 36} class="mt-0.5" />{:else}<KindTile kind={seg.kind} size={viewport.phone ? 34 : 36} decorative />{/if}
               <div class="min-w-0 flex-1">
-                <p class="break-words text-body font-medium"><a class="row-tap-link underline-offset-2 hover:underline focus-visible:underline" href={`#trip/${seg.trip_id}?segment=${seg.id}`} onclick={(e) => openDetail(e, seg, item.bookings)}>{upcomingTitle(seg)}</a></p>
+                <p class="break-words text-body font-medium"><a class="row-tap-link underline-offset-2 hover:underline focus-visible:underline" href={hrefOf(seg)} onclick={(e) => openDetail(e, seg, item.bookings)}>{upcomingTitle(seg)}</a></p>
                 <p class="text-caption text-muted-foreground">{END_WORD[seg.kind]} <DayTime segment={seg} end dated /></p>
               </div>
             </li>
@@ -416,20 +419,9 @@
 <Sheet bind:open={() => detail !== null, (v) => { if (!v) detail = null; }} title={detail ? headline(detail.segment) : "Booking"}>
   {#if detail}
     {@const d = detail}
-    {#if compactFlight(d.segment)}
-      <div class="mb-4 flex flex-col gap-3">
-        <FlightBooking segment={d.segment} status={liveOn ? statusFor(d.segment.id) : undefined} {liveOn} {now} {online} paused={liveOn ? flightStatus.list?.paused : null} showTimes={!(d.bookings.length > 1 && timesDiffer(d.bookings))} onopen={() => (detail = null)} />
-        {@render differing(d.bookings)}
-        <LoungeNear segment={d.segment} />
-        {#if d.bookings.some((b) => b.confirmation)}<p class="flex flex-wrap gap-x-4">{#each d.bookings.filter((b) => b.confirmation) as b (b.id)}<CopyCode code={b.confirmation ?? ""} class="mono min-h-11 max-w-full break-all text-left text-heading font-semibold" />{/each}</p>{/if}
-        <span class="flex flex-wrap gap-2"><GateCode segment={d.segment} {now} onchanged={load} /><Button href={`#trip/${d.segment.trip_id}?segment=${d.segment.id}`} variant="outline" size="sm" onclick={() => (detail = null)}>Open trip</Button></span>
-      </div>
-    {:else}
-      <PassCard segment={d.segment} bookings={d.bookings} {now} level={3} class="mb-4">
-        {#snippet live()}{#if d.segment.kind === "flight" && d.segment.status !== "cancelled" && !untimed(d.segment)}<FlightStatus segment={d.segment} />{/if}{/snippet}
+    <PassCard segment={d.segment} bookings={d.bookings} {now} level={3} class="mb-4">
         {#snippet footer()}<span class="flex flex-wrap gap-2"><GateCode segment={d.segment} {now} onchanged={load} /><Button href={`#trip/${d.segment.trip_id}?segment=${d.segment.id}`} variant="outline" size="sm" onclick={() => (detail = null)}>Open trip</Button></span>{/snippet}
       </PassCard>
-    {/if}
   {/if}
 </Sheet>
 

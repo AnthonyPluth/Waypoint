@@ -1,5 +1,5 @@
 import type { Segment } from "./api-types";
-import { LIVE_STATUS_STARTS_DAYS, minutesBetween, shortDay, type FlightCardView, type Stamp } from "./flightcard";
+import { minutesBetween, shortDay, type FlightCardView, type Stamp } from "./flightcard";
 import { instant, membershipFor } from "./trips";
 
 export type HeroTone = "primary" | "success" | "signal";
@@ -114,7 +114,7 @@ export function heroView(v: FlightCardView, segment: Segment, city: (code: strin
     switch (v.state) {
       case "delayed": return { late: delay ? `${delay} min late` : "Running late", struck: v.depart.original ? upper(v.depart.original) : null, text: "", onTime: false };
       case "scheduled": {
-        if (v.noLive) return { late: "", struck: null, text: `${shortDay(v.depart.local)} · Times from your booking. Live status starts ${LIVE_STATUS_STARTS_DAYS} ${LIVE_STATUS_STARTS_DAYS === 1 ? "day" : "days"} before.`, onTime: false };
+        if (v.noLive) return { late: "", struck: null, text: `${shortDay(v.depart.local)} · Times from your booking.`, onTime: false };
         if (v.live) return { late: "", struck: null, text: shortDay(v.depart.local), onTime: true };
         const cached = v.facts.some((f) => f.source === "live" && f.value);
         return { late: "", struck: null, text: `${shortDay(v.depart.local)} · ${cached && updated ? updated : "Times from your booking."}`, onTime: false };

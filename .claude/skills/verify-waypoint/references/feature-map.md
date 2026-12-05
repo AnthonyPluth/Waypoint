@@ -86,7 +86,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Starts at:** `#upcoming`.
 - **Widths:** phone, desktop.
 - **Touches:** `LHR → JFK`.
-- **Expects to see:** `Upcoming`, `IN THE AIR`, `CONFIRMATION`, `Landing in`, `Departed`.
+- **Expects to see:** `Upcoming`, `IN THE AIR`, `CONFIRMATION`, `Landing in`.
 - **Fakes (the demo server can't):** `fake_flight_status`.
 - **Drive it:** `tools/control flow flight-rows`; or `poetry run python run.py verify --flow flight-rows`.
 
@@ -232,7 +232,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Starts at:** `#trips`; goes to: `#design`.
 - **Widths:** phone, desktop.
 - **Touches:** `Auckland`.
-- **Expects to see:** `Trips`, `Your flight to`, `Flight card`, `Live status starts 1 day before.`, `You are in`, `DELAYED`, `Originally`.
+- **Expects to see:** `Trips`, `Your flight to`, `Flight card`, `Times from your booking.`, `You are in`, `DELAYED`, `Originally`.
 - **Drive it:** `tools/control flow flight-card`; or `poetry run python run.py verify --flow flight-card`.
 
 #### `flight-status`
@@ -634,7 +634,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 ## flight (`flight`)
 
 - **What exists:** No docs page of its own.
-- **Reach it:** not in the navigation; open a trip from `#trips` and click its return flight card (LHR → JFK) and then its Live status button; URL `#trip/<id>/flight/<segment id>`; control `tools/control goto trips`, then `click` a trip and `click` its return flight card (LHR → JFK) and then its Live status button.
+- **Reach it:** not in the navigation; open a trip from `#trips` and click its return flight card (LHR → JFK), which opens the flight page in one tap; URL `#trip/<id>/flight/<segment id>`; control `tools/control goto trips`, then `click` a trip and `click` its return flight card (LHR → JFK), which opens the flight page in one tap.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="flight"`.
 
 ## Stats (`stats`)
