@@ -473,6 +473,7 @@ class SegmentLinks(TypedDict):
     open: str | None
     open_kind: Literal["app", "website"] | None
     boarding: str | None
+    boarding_by: str | None
     directions: str | None
     call: str | None
 

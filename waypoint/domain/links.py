@@ -30,6 +30,7 @@ class Links(TypedDict):
     open: str | None
     open_kind: Literal["app", "website"] | None
     boarding: str | None
+    boarding_by: str | None
     directions: str | None
     call: str | None
 
@@ -67,10 +68,23 @@ def on_domains(url: str | None, domains: Sequence[str]) -> bool:
     return any(host == d or host.endswith("." + d) for d in domains)
 
 
-def boarding_link(provider: str | None, airline_page: str | None, manage_url: str | None) -> str | None:
+def booking_site(url: str | None) -> str:
+    host = (urlsplit(url).hostname or "").casefold() if url else ""
+    for domain, vendor in app_links.BY_DOMAIN.items():
+        if host == domain or host.endswith("." + domain):
+            name = vendor["names"][0]
+            return name[:1].upper() + name[1:] if "." in name else name.title()
+    return "your booking"
+
+
+def boarding_link(provider: str | None, airline_page: str | None, manage_url: str | None) -> tuple[str | None, str | None]:
     vendor = app_links.vendor_for("flight", provider)
     own = https_only(manage_url) if vendor and on_domains(manage_url, vendor["domains"]) else None
-    return own or airline_page or (https_only(vendor["url"]) if vendor else None)
+    airline = own or airline_page or (https_only(vendor["url"]) if vendor else None)
+    if airline:
+        return airline, None
+    booked = https_only(manage_url)
+    return (booked, booking_site(booked)) if booked else (None, None)
 
 
 def directions_link(place: str | None) -> str | None:
@@ -96,11 +110,12 @@ def segment_links(kind: str, provider: str | None, confirmation: str | None, las
                   details: dict[str, str], origin: str | None) -> Links:
     stay = kind in ("hotel", "car", "cruise", "parking")
     airline_page = manage_link(provider, confirmation, last_name) if kind == "flight" else None
+    boarding = boarding_link(provider, airline_page, manage_url) if kind == "flight" else (None, None)
     mine = https_only(manage_url) or airline_page
     vendor = None if mine else app_links.vendor_for(kind, provider, origin if kind == "hotel" else None)
     opening = https_only(vendor["url"]) if vendor else None
     where = airport_query(origin) if kind == "flight" else details.get("address") or origin if stay else None
     return {"app": mine, "open": opening, "open_kind": vendor["kind"] if opening and vendor else None,
-            "boarding": boarding_link(provider, airline_page, manage_url) if kind == "flight" else None,
+            "boarding": boarding[0], "boarding_by": boarding[1],
             "directions": directions_link(where),
             "call": call_link(details.get("phone"))}

@@ -50,7 +50,7 @@
 
   const mobile = $derived(isMobile());
   const boardingHref = $derived(segment.links.boarding);
-  const boardingCaption = $derived(mobile ? `In the ${segment.provider ?? "airline"} app` : `On the ${segment.provider ?? "airline"} site`);
+  const boardingCaption = $derived(segment.links.boarding_by ? `From ${segment.links.boarding_by}` : mobile ? `In the ${segment.provider ?? "airline"} app` : `On the ${segment.provider ?? "airline"} site`);
 
   const title = (role: "departure" | "connection", iata: string) => (role === "departure" ? `Lounges at ${iata}` : `Lounges at ${iata}, where you change`);
 </script>

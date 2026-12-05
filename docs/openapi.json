@@ -9333,6 +9333,12 @@
               "null"
             ]
           },
+          "boarding_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "directions": {
             "type": [
               "string",
@@ -9351,6 +9357,7 @@
           "open",
           "open_kind",
           "boarding",
+          "boarding_by",
           "directions",
           "call"
         ],

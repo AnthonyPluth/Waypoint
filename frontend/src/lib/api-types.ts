@@ -1144,6 +1144,7 @@ export interface SegmentLinks {
   open: string | null;
   open_kind: "app" | "website" | null;
   boarding: string | null;
+  boarding_by: string | null;
   directions: string | null;
   call: string | null;
 }

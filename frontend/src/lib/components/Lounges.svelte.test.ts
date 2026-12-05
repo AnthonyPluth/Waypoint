@@ -189,6 +189,15 @@ describe("a flight’s lounges", () => {
       expect(screen.queryByRole("link", { name: /Priority Pass card/ })).toBeNull();
     });
 
+    it("names the agency on the boarding pass when only the booking's own page is known", async () => {
+      serve(reply({ airports: [airport()] }));
+      render(Lounges, { segment: segment({ id: 7, links: { app: "https://www.perk.com/trips/1", open: null, open_kind: null, boarding: "https://www.perk.com/trips/1", boarding_by: "Perk", directions: null, call: null } }) });
+      const link = await screen.findByRole("link", { name: /Boarding pass/ });
+      expect(link).toHaveAttribute("href", "https://www.perk.com/trips/1");
+      expect(link).toHaveTextContent("From Perk");
+      expect(link).not.toHaveTextContent("app");
+    });
+
     it("hides the boarding pass when the flight has no airline link", async () => {
       serve(reply({ priority_pass: true, airports: [airport({ lounges: [ppLounge] })] }));
       render(Lounges, { segment: seg });
@@ -215,7 +224,7 @@ describe("a flight’s lounges", () => {
 
     it("shows no boarding pass link rather than an agency's when the airline has no link of its own", async () => {
       serve(reply({ priority_pass: true, airports: [airport()] }));
-      render(Lounges, { segment: segment({ id: 7, links: { app: "https://www.perk.com/trips/1", open: null, open_kind: null, boarding: null, directions: null, call: null } }) });
+      render(Lounges, { segment: segment({ id: 7, links: { app: "https://www.perk.com/trips/1", open: null, open_kind: null, boarding: null, boarding_by: null, directions: null, call: null } }) });
       await screen.findByRole("link", { name: /Priority Pass card/ });
       expect(screen.queryByRole("link", { name: /Boarding pass/ })).toBeNull();
     });
