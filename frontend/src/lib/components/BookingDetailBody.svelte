@@ -100,12 +100,16 @@
   const perBooking = $derived(combined && (card.timesDiffer || first.kind === "hotel"));
   const once = (list: Row[]): Row[] => {
     if (perBooking) return list;
-    const seen = new Set<string>();
-    return list.filter((r) => {
-      if (r.codes || r.people || r.label === "Price" || r.label === "Status" || r.label === "Booking") return true;
+    const out: Row[] = [];
+    const at = new Map<string, number>();
+    for (const r of list) {
+      if (r.codes || r.people || r.label === "Price" || r.label === "Status" || r.label === "Booking") { out.push(r); continue; }
       const key = `${r.label}|${r.value}`;
-      return seen.has(key) ? false : (seen.add(key), true);
-    });
+      const i = at.get(key);
+      if (i === undefined) { at.set(key, out.length); out.push(r); }
+      else if (out[i].strike && !r.strike) out[i] = r;
+    }
+    return out;
   };
   const rows = $derived<Row[]>(once([
     ...card.segments.flatMap((s): Row[] => [...(perBooking && (s.status !== "cancelled" || card.cancelled) ? [s.confirmation ? { label: "Booking", codes: [s.confirmation] } : { label: "Booking", value: "No confirmation code" }] : []), ...rowsOf(s)]),

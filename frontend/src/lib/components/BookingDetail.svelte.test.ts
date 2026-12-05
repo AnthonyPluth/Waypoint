@@ -211,6 +211,17 @@ describe("BookingDetail seats, overnight trains and combined cancellations", () 
     expect(labels(dialog).filter((l) => l === "Status")).toHaveLength(1);
     expect(dialog.querySelectorAll(".line-through").length).toBeGreaterThan(0);
   });
+
+  it("keeps the live leg's times unstruck when a cancelled leg with the same times comes first", async () => {
+    const dead = { ...flight, id: 9, status: "cancelled" as const, confirmation: "BBBBBB", details: { ...flight.details, flight_number: "AA0101" } };
+    const live = { ...flight, id: 10, details: { ...flight.details, flight_number: "AA0101" } };
+    const { dialog } = await open([dead, live], /DEN to GJT/);
+    for (const label of ["Departs", "Arrives"]) {
+      const shown = [...dialog.querySelectorAll("dt")].filter((d) => d.textContent?.trim() === label);
+      expect(shown).toHaveLength(1);
+      expect(shown[0].nextElementSibling?.querySelector(".line-through")).toBeNull();
+    }
+  });
 });
 
 describe("BookingDetail seats shown once, and legs of a combined booking", () => {
