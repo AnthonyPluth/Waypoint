@@ -22,15 +22,13 @@ In the same section, tick the lounge networks your household belongs to: Amex Ce
 
 ### Running SearXNG
 
-If you don’t have one yet, this is the smallest setup, next to Waypoint on the same server. Save it as `compose.yaml` in a new folder and put `settings.yml` beside it:
+If you don’t have one yet, this is the smallest setup, next to Waypoint on the same server. Add the service to the same `compose.yaml` as Waypoint (so the two share a Docker network) and put `settings.yml` beside it. It publishes no port, so nothing outside the server can reach it:
 
 ```yaml
 services:
   searxng:
     image: searxng/searxng:latest
     restart: unless-stopped
-    ports:
-      - "8080:8080"
     volumes:
       - ./settings.yml:/etc/searxng/settings.yml:ro
 ```
@@ -46,7 +44,7 @@ search:
     - json
 ```
 
-Start it with `docker compose up -d`, then save `http://<your server>:8080` as the SearXNG address. Waypoint asks for the `json` format; SearXNG answers 403 when it isn’t enabled, which is what the `search.formats` lines above fix. Keep SearXNG on your own network: it has no sign-in.
+Start it with `docker compose up -d`, then save `http://searxng:8080` as the SearXNG address (the service’s name on the shared network). If Waypoint doesn’t run in Docker, publish the port on the loopback address only, with `ports: ["127.0.0.1:8080:8080"]`, and save `http://127.0.0.1:8080`. Waypoint asks for the `json` format; SearXNG answers 403 when it isn’t enabled, which is what the `search.formats` lines above fix. Keep SearXNG private: it has no sign-in, so never publish its port on every interface, where anyone who can reach your server could use it as a search proxy.
 
 ## What is sent
 

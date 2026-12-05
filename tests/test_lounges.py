@@ -1,7 +1,10 @@
 import email.message
+import http.client
 import json
 import socket
+import socketserver
 import threading
+import time
 import unittest
 import urllib.error
 from datetime import UTC, date, datetime, timedelta
@@ -51,8 +54,9 @@ class Answer:
     def __exit__(self, *_):
         return False
 
-    def read(self, _limit=-1):
-        return self.raw if _limit < 0 else self.raw[:_limit]
+    def read(self, limit=-1):
+        out, self.raw = (self.raw, b"") if limit < 0 else (self.raw[:limit], self.raw[limit:])
+        return out
 
 
 RESULTS = {"results": [
@@ -242,7 +246,7 @@ class SentToSearxngTests(Household):
         self.assertTrue(self.refresh())
         (url, method, headers, body, kw), = self.net.searches()
         self.assertEqual(url, f"{SEARX}/search?q=lounges+at+ORD+airport+terminals&format=json")
-        self.assertEqual((method, body, set(h.lower() for h in headers), kw), ("GET", None, {"accept"}, {"allow_http": True}))
+        self.assertEqual((method, body, set(h.lower() for h in headers), set(kw), kw["allow_http"]), ("GET", None, {"accept"}, {"allow_http", "deadline"}, True))
         for private in PRIVATE:
             self.assertNotIn(private, url)
             self.assertNotIn(private, json.dumps(headers))
@@ -261,8 +265,8 @@ class SentToSearxngTests(Household):
         pages = self.net.pages()
         self.assertEqual([p[0] for p in pages], ["https://example.com/lounges/ord", "https://example.org/guide"])
         for _url, method, headers, body, kw in pages:
-            self.assertEqual((method, body, kw), ("GET", None, {"public_only": True}))
-            self.assertEqual(set(h.lower() for h in headers), {"accept", "user-agent"})
+            self.assertEqual((method, body, set(kw), kw["public_only"]), ("GET", None, {"public_only", "deadline"}, True))
+            self.assertEqual(headers, {"Accept": "text/html, text/plain;q=0.8", "User-agent": webpage.USER_AGENT})
             for private in PRIVATE:
                 self.assertNotIn(private, json.dumps(headers))
 
@@ -450,6 +454,18 @@ class SentToSearxngTests(Household):
         self.assertEqual((caught.exception.kind, net.sent), ("demo", []))
 
 
+class _Trickle(socketserver.BaseRequestHandler):
+    def handle(self):
+        self.request.recv(4096)
+        try:
+            self.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 500\r\n\r\n")
+            for _ in range(500):
+                self.request.sendall(b"x")
+                time.sleep(0.2)
+        except OSError:
+            return
+
+
 class WebPageTests(unittest.TestCase):
 
     def fetch(self, url, page=PAGE, kind="text/html; charset=utf-8"):
@@ -474,6 +490,26 @@ class WebPageTests(unittest.TestCase):
         self.assertNotIn("\x07", text)
         self.assertEqual(webpage.html_to_text(""), "")
 
+    def test_a_void_element_such_as_embed_does_not_swallow_the_text_after_it(self):
+        text = webpage.html_to_text("<body><embed src=x><p>Admirals Club<br>Terminal 3</p><img src=y><input><script>bad()</script><link rel=a><p>Open 5am</p>")
+        for kept in ("Admirals Club", "Terminal 3", "Open 5am"):
+            self.assertIn(kept, text)
+        self.assertNotIn("bad", text)
+        self.assertIn("after", webpage.html_to_text("<script src=x /><p>after</p>"))
+
+    def test_a_body_that_arrives_a_byte_at_a_time_past_the_total_budget_is_refused(self):
+        class Slow(Answer):
+            def read(self, limit=-1):
+                clock[0] += 1
+                return b"x"
+        clock = [0.0]
+        net = Network()
+        net.respond = lambda value, kind=None: Slow(b"", "text/html")
+        with mock.patch.object(webpage.time, "monotonic", lambda: clock[0]), mock.patch.object(tls, "urlopen", net), self.assertRaises(web.WebError) as caught:
+            webpage.fetch("https://example.com/slow")
+        self.assertEqual(caught.exception.kind, "unreachable")
+        self.assertLessEqual(clock[0], webpage.DEADLINE + 2)
+
     def test_text_is_capped(self):
         self.assertEqual(len(webpage.html_to_text("<p>" + "x" * 500_000)), webpage.MAX_CHARS)
 
@@ -483,8 +519,9 @@ class WebPageTests(unittest.TestCase):
         self.assertEqual(page.url, "https://example.com/lounges")
         self.assertIn("past security", page.content)
         (_url, method, headers, body, kw), = net.sent
-        self.assertEqual((method, body, kw), ("GET", None, {"public_only": True}))
-        self.assertTrue(set(h.lower() for h in headers) <= {"accept", "user-agent"})
+        self.assertEqual((method, body, set(kw), kw["public_only"]), ("GET", None, {"public_only", "deadline"}, True))
+        self.assertEqual(headers, {"Accept": "text/html, text/plain;q=0.8", "User-agent": webpage.USER_AGENT})
+        self.assertNotIn("Waypoint", webpage.USER_AGENT)
 
     def test_plain_text_is_kept_and_other_kinds_of_files_are_not_read(self):
         page, _ = self.fetch("https://example.com/a.txt", "Open daily\x07 5am", "text/plain")
@@ -508,6 +545,23 @@ class WebPageTests(unittest.TestCase):
                 page, net = self.fetch(bad)
                 self.assertIsNone(page)
                 self.assertEqual(net.sent, [])
+
+    def test_a_page_that_trickles_is_cut_off_at_the_overall_deadline(self):
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _Trickle)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def plain(conn):
+            conn.idle, conn.timeout = conn.timeout, tls._bounded(conn.timeout, conn.deadline)
+            http.client.HTTPConnection.connect(conn)
+            conn.sock = tls._DeadlineSocket(conn.sock, conn.deadline, conn.idle)
+        began = time.monotonic()
+        with mock.patch.object(webpage, "DEADLINE", 1), mock.patch.object(tls, "is_public", return_value=True), \
+                mock.patch.object(tls._DeadlineHTTPSConnection, "connect", plain), self.assertRaises(web.WebError):
+            webpage.fetch(f"https://127.0.0.1:{server.server_address[1]}/slow")
+        self.assertLess(time.monotonic() - began, 2.5)
 
     def test_a_failed_download_is_an_error_the_read_skips(self):
         for failure in (http_error(404), OSError("down")):

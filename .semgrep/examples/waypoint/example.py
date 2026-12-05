@@ -143,6 +143,8 @@ LOCAL = "http://127.0.0.1:11434/api/chat"
 # ok: waypoint-ai-hosts
 # ruleid: waypoint-lounge-search-host
 SEARCH = "http://searxng.local:8080/search?q=lounges&format=json"
+# ruleid: waypoint-lounge-search-host
+URL = f"{address}/search?{urllib.parse.urlencode({'q': query_for(iata), 'format': 'json'})}"
 # ruleid: waypoint-lounge-web-caller
 found = searxng.search(address, query)
 # ruleid: waypoint-lounge-web-caller

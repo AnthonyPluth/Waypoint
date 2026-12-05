@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 import re
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from typing import IO
 
 from .. import tls
 from .web import WebError, clean_url
 
-TIMEOUT = 20
+TIMEOUT = 10
+DEADLINE = 20
+CHUNK = 16384
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+VOID = frozenset({"embed", "br", "hr", "img", "input", "link", "meta", "area", "base", "col", "source", "track", "wbr", "param"})
 MAX_BYTES = 1_000_000
 MAX_CHARS = 100_000
 KINDS = ("text/html", "application/xhtml+xml", "text/plain")
@@ -35,7 +41,8 @@ class _Text(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in SKIPPED:
-            self.skipping += 1
+            if tag not in VOID:
+                self.skipping += 1
         elif tag in BREAKS:
             self.parts.append("\n")
 
@@ -70,16 +77,31 @@ def _tidy(text: str) -> str:
     return NEWLINES.sub("\n\n", "\n".join(lines)).strip()[:MAX_CHARS]
 
 
+def _read(resp: IO[bytes], deadline: float) -> bytes:
+    chunks: list[bytes] = []
+    size = 0
+    while size < MAX_BYTES:
+        if time.monotonic() >= deadline:
+            raise WebError("The page took too long.", "unreachable")
+        chunk = resp.read(min(CHUNK, MAX_BYTES - size))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        size += len(chunk)
+    return b"".join(chunks)
+
+
 def fetch(url: str) -> Page | None:
     safe = clean_url(url)
     if safe is None:
         return None
-    req = urllib.request.Request(safe, method="GET", headers={"Accept": "text/html, text/plain;q=0.8", "User-Agent": "Waypoint"})
+    deadline = time.monotonic() + DEADLINE
+    req = urllib.request.Request(safe, method="GET", headers={"Accept": "text/html, text/plain;q=0.8", "User-Agent": USER_AGENT})
     try:
-        with tls.urlopen(req, TIMEOUT, public_only=True) as resp:
+        with tls.urlopen(req, TIMEOUT, public_only=True, deadline=deadline) as resp:
             kind = (resp.headers.get("Content-Type") or "text/html").split(";")[0].strip().lower()
             charset = resp.headers.get_content_charset() or "utf-8"
-            raw = resp.read(MAX_BYTES)
+            raw = _read(resp, deadline)
     except urllib.error.HTTPError:
         raise WebError("The page couldn’t be read.", "page_error") from None
     except tls.NETWORK_ERRORS:

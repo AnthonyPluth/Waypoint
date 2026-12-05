@@ -1034,6 +1034,12 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Widths:** phone.
 - **Drive it:** `tools/control flow tab-bar-contrast`; or `poetry run python run.py verify --flow tab-bar-contrast`.
 
+## lounges (`lounges`)
+
+- **What exists:** The lounges at each airport on a trip, which ones your household can get into and which is nearest the gate. Off until you save an Ollama address and the address of your own SearXNG; only an airport’s code goes to it, and no key or paid service is needed. Docs: [Airport lounges](../../../../docs/src/content/docs/start/lounges.md).
+- **Reach it:** URL `#lounges`; control `tools/control goto lounges`.
+- **Drive it:** `tools/control goto lounges`, `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="lounges"`.
+
 ## design (`design`)
 
 - **What exists:** No docs page of its own.

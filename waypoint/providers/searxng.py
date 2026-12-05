@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -10,7 +11,8 @@ from typing import Any
 from .. import tls
 from .web import IATA, WebError, clean_url
 
-TIMEOUT = 30
+TIMEOUT = 15
+DEADLINE = 45
 MAX_REPLY = 2_000_000
 MAX_RESULTS = 6
 MAX_ADDRESS = 200
@@ -56,7 +58,7 @@ def search(address: str, iata: str) -> list[Result]:
         raise WebError("This is the demo’s made-up SearXNG address; nothing is sent.", "demo")
     req = urllib.request.Request(request_url(base, iata), method="GET", headers={"Accept": "application/json"})
     try:
-        with tls.urlopen(req, TIMEOUT, allow_http=True) as resp:
+        with tls.urlopen(req, TIMEOUT, allow_http=True, deadline=time.monotonic() + DEADLINE) as resp:
             raw = resp.read(MAX_REPLY)
     except urllib.error.HTTPError as e:
         if e.code == 403:

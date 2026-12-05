@@ -210,7 +210,7 @@ rules:
       "Airport lounges": the only thing sent to SearXNG is an airport's IATA code in a fixed query).
     severity: ERROR
     languages: [python]
-    pattern-regex: /search\?(?:q|format)=
+    pattern-regex: /search\?
     paths:
       include: ["/waypoint/", "/run.py"]
       exclude: ["/waypoint/providers/searxng.py"]
