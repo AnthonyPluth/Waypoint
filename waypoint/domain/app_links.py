@@ -31,12 +31,12 @@ FLIGHT, HOTEL, CAR, TRAIN, CRUISE, PARKING = ("flight",), ("hotel",), ("car",), 
 APP_ONLY_CLAIMS = "the vendor's app claims only account, check-in or parameter-driven paths, none a neutral page: the vendor's home page"
 
 VENDORS: tuple[Vendor, ...] = (
-    _app(("delta air lines", "delta"), ("delta.com",), FLIGHT, "https://www.delta.com/my-trips/search",
-         "claims */my-trips/search; opened the app on the owner's iPhone"),
+    _app(("delta air lines", "delta"), ("delta.com",), FLIGHT, "https://www.delta.com/managetrip",
+         "claims */managetrip*; opened the trip in the app on the owner's iPhone, 2026-12-05"),
     _app(("united airlines", "united"), ("united.com",), FLIGHT, "https://www.united.com/en/us/manageres/mytrips",
          "claims */us/manageres/mytrips"),
-    _app(("american airlines", "american"), ("aa.com",), FLIGHT, "https://www.aa.com/reservation/view/find-your-reservation",
-         "claims /reservation/view/find-your-reservation"),
+    _app(("american airlines", "american"), ("aa.com",), FLIGHT, "https://www.aa.com/reservation/view/find-your-trip",
+         "claims /reservation/view/find-your-trip; opened the trip in the app on the owner's iPhone, 2026-12-05"),
     _site(("southwest airlines", "southwest"), "southwest.com", FLIGHT, "the vendor's app claims only /redirect/*, which acts on parameters: the vendor's home page"),
     _site(("jetblue airways", "jetblue"), "jetblue.com", FLIGHT, "the vendor's app claims only /airware paths: the vendor's home page"),
     _site(("alaska airlines", "alaska"), "alaskaair.com", FLIGHT, "the vendor's app claims only the web check-in page, which needs parameters: the vendor's home page"),

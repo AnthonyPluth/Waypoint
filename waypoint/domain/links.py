@@ -9,9 +9,9 @@ from ..storage import reference
 from . import app_links
 
 UNITED = ("www.united.com", "/en/us/manageres/mytrips")
-DELTA = ("www.delta.com", "/my-trips/search")
+DELTA = ("www.delta.com", "/managetrip?confirmationNumber={code}&firstName={first}&lastName={name}")
 ALASKA = ("www.alaskaair.com", "/booking/reservation-lookup")
-AMERICAN = ("www.aa.com", "/reservation/view/find-your-reservation")
+AMERICAN = ("www.aa.com", "/reservation/view/find-your-trip?recordLocator={code}&firstName={first}&lastName={name}")
 SOUTHWEST = ("www.southwest.com", "/air/check-in/")
 
 MANAGE: dict[str, tuple[str, str]] = {
@@ -23,6 +23,7 @@ MANAGE: dict[str, tuple[str, str]] = {
 }
 
 DIGITS = re.compile(r"\d")
+HONORIFICS = frozenset({"mr", "mrs", "ms", "miss", "mstr", "mx", "dr"})
 
 
 class Links(TypedDict):
@@ -39,21 +40,34 @@ def key(provider: str | None) -> str:
     return " ".join((provider or "").casefold().split())
 
 
-def last_name(travelers: Sequence[tuple[int | None, str]], person_id: int | None) -> str | None:
+def chosen_name(travelers: Sequence[tuple[int | None, str]], person_id: int | None) -> list[str] | None:
     named = [(who, name.split()) for who, name in travelers if name.split()]
     own = [words for who, words in named if person_id is not None and who == person_id]
-    chosen = own[0] if own else named[0][1] if named else None
+    return own[0] if own else named[0][1] if named else None
+
+
+def last_name(travelers: Sequence[tuple[int | None, str]], person_id: int | None) -> str | None:
+    chosen = chosen_name(travelers, person_id)
     return chosen[-1] if chosen else None
 
 
-def manage_link(provider: str | None, confirmation: str | None, last_name: str | None) -> str | None:
+def first_name(travelers: Sequence[tuple[int | None, str]], person_id: int | None) -> str | None:
+    chosen = chosen_name(travelers, person_id)
+    if not chosen:
+        return None
+    words = chosen[1:] if len(chosen) > 1 and chosen[0].rstrip(".").casefold() in HONORIFICS else chosen
+    return words[0] if len(words) > 1 else None
+
+
+def manage_link(provider: str | None, confirmation: str | None, last_name: str | None, first_name: str | None = None) -> str | None:
     entry = MANAGE.get(key(provider))
     if not entry:
         return None
     host, path = entry
-    if ("{code}" in path and not confirmation) or ("{name}" in path and not last_name):
+    if ("{code}" in path and not confirmation) or ("{name}" in path and not last_name) or ("{first}" in path and not first_name):
         return None
-    return f"https://{host}{path.format(code=quote(confirmation or '', safe=''), name=quote(last_name or '', safe=''))}"
+    filled = path.format(code=quote(confirmation or "", safe=""), name=quote(last_name or "", safe=""), first=quote(first_name or "", safe=""))
+    return f"https://{host}{filled}"
 
 
 def https_only(url: str | None) -> str | None:
@@ -107,9 +121,9 @@ def call_link(phone: str | None) -> str | None:
 
 
 def segment_links(kind: str, provider: str | None, confirmation: str | None, last_name: str | None, manage_url: str | None,
-                  details: dict[str, str], origin: str | None) -> Links:
+                  details: dict[str, str], origin: str | None, first_name: str | None = None) -> Links:
     stay = kind in ("hotel", "car", "cruise", "parking")
-    airline_page = manage_link(provider, confirmation, last_name) if kind == "flight" else None
+    airline_page = manage_link(provider, confirmation, last_name, first_name) if kind == "flight" else None
     boarding = boarding_link(provider, airline_page, manage_url) if kind == "flight" else (None, None)
     mine = https_only(manage_url) or airline_page
     vendor = None if mine else app_links.vendor_for(kind, provider, origin if kind == "hotel" else None)

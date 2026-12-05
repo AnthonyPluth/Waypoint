@@ -90,6 +90,13 @@ class PrefilledLinkTests(Household):
             assert seen is not None
             self.assertEqual(seen["links"]["app"], got["links"]["app"])
 
+    def test_the_link_can_carry_the_travellers_first_name(self):
+        with mock.patch.dict(links.MANAGE, {"example air": ("www.example.com", "/trip?code={code}&first={first}&name={name}")}):
+            got = self.flight(self.jane, [{"person_id": None, "name": "MR AMBROSE LINDQVIST"}])
+            self.assertEqual(got["links"]["app"], "https://www.example.com/trip?code=QZXW7413&first=AMBROSE&name=LINDQVIST")
+            got = self.flight(self.jane, [{"person_id": None, "name": "LINDQVIST"}], manage_url="https://mail.example.org/m")
+            self.assertEqual(got["links"]["app"], "https://mail.example.org/m")
+
     def test_no_traveller_name_keeps_the_manage_link_from_the_email(self):
         with mock.patch.dict(links.MANAGE, self.ENTRY):
             got = self.flight(self.jane, [], manage_url="https://mail.example.org/m")
@@ -101,9 +108,9 @@ class PrefilledLinkTests(Household):
             self.assertEqual(got["links"]["app"], "https://mail.example.org/m")
 
     def test_the_code_and_last_name_reach_no_log_line_or_error_page(self):
-        with mock.patch.dict(links.MANAGE, {"example air": ("www.example.com", "/trip?code={code}&name={name}")}):
-            with no_leaks(self, "QZXW7413", "LINDQVIST", database=None, sent_ok=False):
-                got = self.flight(self.jane, [{"person_id": None, "name": "MR AMBROSE LINDQVIST"}])
+        with mock.patch.dict(links.MANAGE, {"example air": ("www.example.com", "/trip?code={code}&first={first}&name={name}")}):
+            with no_leaks(self, "QZXW7413", "LINDQVIST", "BARNABYSTONE", database=None, sent_ok=False):
+                got = self.flight(self.jane, [{"person_id": None, "name": "MR BARNABYSTONE LINDQVIST"}])
                 self.assertIn("QZXW7413", got["links"]["app"] or "")
                 trips.listing(self.c, self.jane)
                 monitoring.log(monitoring.scrub(f"opened {got['links']['app']}"))
