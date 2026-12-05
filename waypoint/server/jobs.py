@@ -156,12 +156,41 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
-def refresh_lounges() -> None:
+_lounge_run = threading.Lock()
+
+
+def lounges_running() -> bool:
+    return _lounge_run.locked()
+
+
+def _look_up_lounges() -> None:
     try:
         with db.session() as conn:
             lounges.run_due(conn, date.today(), time.time())
     except Exception as e:
         monitoring.report(e, values=False)
+
+
+def refresh_lounges() -> None:
+    if not _lounge_run.acquire(blocking=False):
+        return
+    try:
+        _look_up_lounges()
+    finally:
+        _lounge_run.release()
+
+
+def refresh_lounges_now() -> bool:
+    if not _lounge_run.acquire(blocking=False):
+        return False
+
+    def run() -> None:
+        try:
+            _look_up_lounges()
+        finally:
+            _lounge_run.release()
+    threading.Thread(target=run, daemon=True, name="lounges-now").start()
+    return True
 
 
 def start(stop: threading.Event) -> list[threading.Thread]:

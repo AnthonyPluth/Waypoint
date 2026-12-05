@@ -9,6 +9,7 @@ vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn
 import { api } from "$lib/api";
 import type { AirportLounges, Lounge, SegmentLounges } from "$lib/api-types";
 import { segment } from "../../test/fixtures";
+import { PRIORITY_PASS_CARD_URL } from "$lib/lounges";
 import Lounges from "./Lounges.svelte";
 
 const lounge = (extra: Partial<Lounge> = {}): Lounge => ({
@@ -16,7 +17,7 @@ const lounge = (extra: Partial<Lounge> = {}): Lounge => ({
   accessible: true, via: ["Admirals Club"], ...extra,
 });
 const airport = (extra: Partial<AirportLounges> = {}): AirportLounges => ({
-  iata: "JFK", role: "departure", fetched_at: "2026-11-18T10:00:00+00:00", sources: ["https://www.example.com/lounges/jfk"], failed: false, refreshing: false,
+  iata: "JFK", role: "departure", fetched_at: "2026-11-18T10:00:00+00:00", sources: ["https://www.example.com/lounges/jfk"], failed: false, failure: null, refreshing: false,
   lounges: [lounge(), lounge({ name: "Terrace Lounge", accessible: false, via: [], networks: ["Priority Pass"], gates: [], location: null })], ...extra,
 });
 const reply = (extra: Partial<SegmentLounges> = {}): SegmentLounges => ({ enabled: true, terminal: "8", gate: "7", airports: [airport()], nearest: lounge(), ...extra });
@@ -106,6 +107,24 @@ describe("a flight’s lounges", () => {
     expect(screen.getByText("Admirals Club")).toBeInTheDocument();
   });
 
+  it.each([
+    ["unreachable", "Waypoint couldn’t reach your SearXNG."],
+    ["searxng_json", "Your SearXNG refused the search. Enable json under search.formats in its settings.yml."],
+    ["searxng_error", "Your SearXNG couldn’t answer."],
+    ["no_pages", "The search found no pages Waypoint could read."], ["ai", "Your AI server couldn’t be reached or didn’t answer in time."],
+    ["unusable", "The AI’s answer wasn’t a usable list of lounges."],
+  ] as const)("says why the last try failed: %s", async (failure, message) => {
+    serve(reply({ airports: [airport({ failed: true, failure })] }));
+    render(Lounges, { segment: seg });
+    expect(await screen.findByText(/The last try to read them failed\./)).toHaveTextContent(`The last try to read them failed. ${message}`);
+  });
+
+  it("says only that the last try failed when no reason was kept", async () => {
+    serve(reply({ airports: [airport({ failed: true, failure: null })] }));
+    render(Lounges, { segment: seg });
+    expect(await screen.findByText("The last try to read them failed.")).toBeInTheDocument();
+  });
+
   it("waits while Waypoint reads the lounges in the background and shows them when they arrive", async () => {
     serve(reply({ airports: [airport({ lounges: [], fetched_at: null, sources: [], refreshing: true })] }), reply({ airports: [airport({ lounges: [lounge({ name: "Fresh Lounge" })] })] }));
     render(Lounges, { segment: seg });
@@ -139,5 +158,65 @@ describe("a flight’s lounges", () => {
     const { container } = render(Lounges, { segment: seg });
     await waitFor(() => expect(api).toHaveBeenCalled());
     expect(container.textContent?.trim()).toBe("");
+  });
+
+  describe("the boarding pass and Priority Pass buttons", () => {
+    const withApp = segment({ id: 7, links: { app: "https://example.com/manage/KQ7M2X", open: null, open_kind: null, directions: null, call: null } });
+    const ppLounge = lounge({ name: "Terrace Lounge", via: ["Priority Pass"], networks: ["Priority Pass"] });
+    const realUA = navigator.userAgent;
+    const asPhone = () => Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", configurable: true });
+    beforeEach(asPhone);
+    afterEach(() => Object.defineProperty(navigator, "userAgent", { value: realUA, configurable: true }));
+
+    it("shows both above the departure lounges, as real links", async () => {
+      serve(reply({ airports: [airport({ lounges: [ppLounge] })] }));
+      render(Lounges, { segment: withApp });
+      const boarding = await screen.findByRole("link", { name: /Boarding pass/ });
+      expect(boarding).toHaveAttribute("href", "https://example.com/manage/KQ7M2X");
+      expect(boarding).toHaveAttribute("rel", "noopener noreferrer");
+      expect(boarding).toHaveTextContent("In the American Airlines app");
+      const card = screen.getByRole("link", { name: /Priority Pass card/ });
+      expect(card).toHaveAttribute("href", PRIORITY_PASS_CARD_URL);
+      expect(card).toHaveTextContent("In the Priority Pass app");
+    });
+
+    it("hides Priority Pass on a computer, where its app can't open", async () => {
+      Object.defineProperty(navigator, "userAgent", { value: realUA, configurable: true });
+      serve(reply({ airports: [airport({ lounges: [ppLounge] })] }));
+      render(Lounges, { segment: withApp });
+      await screen.findByRole("link", { name: /Boarding pass/ });
+      expect(screen.queryByRole("link", { name: /Priority Pass card/ })).toBeNull();
+    });
+
+    it("hides the boarding pass when the flight has no airline link", async () => {
+      serve(reply({ airports: [airport({ lounges: [ppLounge] })] }));
+      render(Lounges, { segment: seg });
+      await screen.findByRole("link", { name: /Priority Pass card/ });
+      expect(screen.queryByRole("link", { name: /Boarding pass/ })).toBeNull();
+    });
+
+    it("hides Priority Pass when no listed lounge is open to the household through it", async () => {
+      serve(reply({ airports: [airport({ lounges: [lounge(), lounge({ name: "Terrace Lounge", accessible: false, via: [], networks: ["Priority Pass"] })] })] }));
+      render(Lounges, { segment: withApp });
+      await screen.findByRole("link", { name: /Boarding pass/ });
+      expect(screen.queryByRole("link", { name: /Priority Pass card/ })).toBeNull();
+    });
+
+    it("shows no row when neither applies", async () => {
+      serve(reply());
+      render(Lounges, { segment: seg });
+      await screen.findByRole("heading", { name: "Lounges at JFK" });
+      expect(screen.queryByTestId("lounge-actions")).toBeNull();
+    });
+
+    it("shows the row only at the departure airport", async () => {
+      serve(reply({ airports: [airport({ lounges: [ppLounge] }), airport({ iata: "ORD", role: "connection", lounges: [ppLounge] })] }));
+      render(Lounges, { segment: withApp });
+      await screen.findByRole("heading", { name: "Lounges at ORD, where you change" });
+      expect(screen.getAllByTestId("lounge-actions")).toHaveLength(1);
+      const [departure, connection] = screen.getAllByTestId("lounges");
+      expect(departure.querySelector("[data-testid=lounge-actions]")).not.toBeNull();
+      expect(connection.querySelector("[data-testid=lounge-actions]")).toBeNull();
+    });
   });
 });

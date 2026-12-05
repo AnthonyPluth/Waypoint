@@ -184,10 +184,12 @@ describe("flowProblems", () => {
     expect(flowProblems(ok)).toEqual([]);
   });
 
-  it("has the app's pages", () => expect(PAGES).toEqual(["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "design", "oauth-approve"]));
+  it("has the app's pages", () => expect(PAGES).toEqual(["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "design", "oauth-approve"]));
 
   it("opens the trip page on the signed-in server, from the trips list", () => {
     expect(SIGNED_PAGES).toEqual(["trip"]);
+    expect(OPENED_PAGES.lounges.from).toBe("settings");
+    expect(OPENED_PAGES.lounges.ready).toContain("#lounges-title");
     expect(OPENED_PAGES.trip.from).toBe("trips");
     expect(OPENED_PAGES.trip.ready).toContain("[data-testid='trip-hero'] img");
     expect(OPENED_PAGES.flight.from).toBe("trips");

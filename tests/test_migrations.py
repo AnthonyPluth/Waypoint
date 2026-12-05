@@ -738,7 +738,7 @@ class MigrationTests(unittest.TestCase):
             command.upgrade(db.alembic_config(c), "head")
         self.assertEqual(drift(self.path), [])
         self.assertEqual([col[0] for col in shape(self.path)["airport_lounges"]["columns"]],
-                         ["iata", "fetched_at", "attempted_at", "failed", "sources", "lounges"])
+                         ["iata", "fetched_at", "attempted_at", "failed", "sources", "lounges", "failure"])
         self.assertEqual([col[0] for col in shape(self.path)["lounge_checks"]["columns"]], ["segment_id", "checked_at"])
         with db.engine(self.path).begin() as c:
             c.execute(insert(schema.airport_lounges).values(iata="ORD", sources="[]", lounges="[]"))
@@ -767,6 +767,43 @@ class MigrationTests(unittest.TestCase):
         with db.engine(self.path).begin() as c:
             command.upgrade(db.alembic_config(c), "head")
         self.assertEqual(drift(self.path), [])
+
+    def test_0055_adds_the_lounge_failure_kind_empty_for_rows_that_are_there_and_takes_it_away(self):
+        from alembic import command
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "0054")
+            old = sa.table("airport_lounges", sa.column("iata"), sa.column("failed"), sa.column("sources"), sa.column("lounges"))
+            c.execute(old.insert(), [{"iata": "ORD", "failed": True, "sources": "[]", "lounges": "[]"}])
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+        with db.engine(self.path).begin() as c:
+            self.assertEqual(c.execute(select(sa.column("iata"), sa.column("failed"), sa.column("failure")).select_from(sa.table("airport_lounges"))).all(), [("ORD", True, None)])
+            command.downgrade(db.alembic_config(c), "0054")
+        self.assertEqual(rows_of(self.path, "airport_lounges")[0][0], "ORD")
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+
+    def test_0056_removes_the_retired_ollama_com_lounge_key_on_upgrade_and_backup_restore(self):
+        from alembic import command
+        with mock.patch.dict(os.environ, {"WAYPOINT_SECRET_KEY": "synthetic-key-for-retired-lounge-key-migration"}):
+            settings = {"lounges_web_key": secretbox.encrypt("fictional-key"), "lounges_networks": '["Priority Pass"]', "distance_unit": "km"}
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "0055")
+            c.execute(insert(Setting), [{"key": key, "value": value} for key, value in settings.items()])
+        with db.session(self.path) as conn:
+            old = backup.export(conn)
+        db.init(self.path)
+        kept = [("distance_unit", "km"), ("lounges_networks", '["Priority Pass"]')]
+        self.assertEqual(sorted(rows_of(self.path, "settings")), kept)
+        self.assertEqual(drift(self.path), [])
+        with db.session(self.path) as conn:
+            backup.restore(conn, old)
+            self.assertEqual(sorted(map(tuple, backup.export(conn)["tables"]["settings"]["rows"])), kept)
+        with db.engine(self.path).begin() as c:
+            command.downgrade(db.alembic_config(c), "0055")
+        db.init(self.path)
+        self.assertEqual(sorted(rows_of(self.path, "settings")), kept)
 
 
 if __name__ == "__main__":

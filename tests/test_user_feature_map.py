@@ -58,7 +58,8 @@ class Reading(unittest.TestCase):
         self.assertNotIn("goto trip`", signed_in)
 
 
-VERIFY = '''export const OPENED_PAGES = { trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='x']"] },
+VERIFY = '''export const OPENED_PAGES = { lounges: { from: "settings", open: "a[href='#settings/travel'] >> visible=true", ready: ["#lounges-title"] },
+  trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='x']"] },
   flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", ready: ["[data-testid='flight-live']", "li"] } };
 '''
 
@@ -66,7 +67,7 @@ VERIFY = '''export const OPENED_PAGES = { trip: { from: "trips", open: "a[href^=
 class Followed(unittest.TestCase):
     def test_opened_pages_are_read_with_their_follow_step(self):
         opened = ufm.opened_pages(VERIFY)
-        self.assertEqual(sorted(opened), ["flight", "trip"])
+        self.assertEqual(sorted(opened), ["flight", "lounges", "trip"])
         self.assertEqual(opened["flight"]["from"], "trips")
         self.assertEqual(opened["flight"]["tap"], "a[data-flight-link]:has-text('LHR → JFK')")
         self.assertNotIn("tap", opened["trip"])
@@ -78,6 +79,16 @@ class Followed(unittest.TestCase):
         self.assertIn("URL `#trip/<id>/flight/<segment id>`", text)
         self.assertIn("open a trip from `#trips` and click its return flight card (LHR → JFK), which opens the flight page in one tap", text)
         self.assertNotIn("goto flight", text)
+
+    def test_a_section_page_is_reached_through_the_page_it_is_part_of_and_has_no_url_of_its_own(self):
+        labels, inside = ufm.nav_labels(NAV), ufm.nav_inside(NAV)
+        text = ufm.reach("lounges", labels, ["trips"], [], inside, [], (), ufm.opened_pages(VERIFY))
+        self.assertIn("open `#settings/travel`", text)
+        self.assertIn("tools/control goto settings", text)
+        self.assertNotIn("URL `#", text)
+        with tempfile.TemporaryDirectory() as tmp:
+            page = ufm.render(["lounges"], {}, [], [], {}, [], [], {}, Path(tmp), (), ufm.opened_pages(VERIFY))
+        self.assertNotIn("goto lounges", page)
 
     def test_rendering_a_followed_page_does_not_tell_you_to_goto_it(self):
         with tempfile.TemporaryDirectory() as tmp:

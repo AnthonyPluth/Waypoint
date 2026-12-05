@@ -30,7 +30,7 @@ const LISTED: Record<string, Listed[]> = {
 export const KNOWN = ["Amex Centurion", "Admirals Club", "Chase Sapphire Lounge", "Priority Pass", "Capital One Lounge", "Delta Sky Club", "United Club"];
 const HOUSEHOLD = ["Priority Pass", "Admirals Club"];
 
-export const loungeSettings: LoungeSettings = { ollama_ready: true, key_saved: true, enabled: true, known: KNOWN, networks: HOUSEHOLD };
+export const loungeSettings: LoungeSettings = { ollama_ready: true, searxng_url: "http://searxng.home.invalid", enabled: true, known: KNOWN, networks: HOUSEHOLD };
 
 export function loungesFor(segment: Segment, asOf: string): SegmentLounges {
   const iata = (segment.origin ?? "").toUpperCase();
@@ -40,7 +40,7 @@ export function loungesFor(segment: Segment, asOf: string): SegmentLounges {
     return { ...one, accessible: via.length > 0, via };
   }).sort((a, b) => Number(b.accessible) - Number(a.accessible));
   const airport: AirportLounges = {
-    iata, role: "departure", fetched_at: read, failed: false, refreshing: false, lounges: shown,
+    iata, role: "departure", fetched_at: read, failed: false, failure: null, refreshing: false, lounges: shown,
     sources: [`https://example.com/lounges/${iata.toLowerCase()}`, "https://example.org/airport-guides/lounges"],
   };
   return { enabled: true, terminal: null, gate: null, airports: [airport], nearest: null };

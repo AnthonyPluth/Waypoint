@@ -7,7 +7,7 @@ description: Every API route, with its handler, the web app files that call it, 
 
 Where each feature lives. Every route in `waypoint/server/routes.py` is listed with its handler, the web app files that call it, the tests that exercise it and the docs page that describes it. The same data, for tools and agents, is in [`docs/feature-map.json`](https://github.com/AnthonyPluth/waypoint/blob/main/docs/feature-map.json). `make feature-map` regenerates both; `make check` and CI fail when they are out of date, or when a route has no test and isn't on `tools/feature_map_allowlist.txt` (a list that only shrinks).
 
-129 routes; 0 have no test yet.
+130 routes; 0 have no test yet.
 
 A route counts as tested when a file in `tests/` names its handler, or calls its address (with its method, when the test writes one). A web app caller is an `api(` or `apiCall(` call with a literal address; one built in a variable isn't seen.
 
@@ -77,6 +77,7 @@ A route counts as tested when a file in `tests/` names its handler, or calls its
 | `GET /api/segments/{id}/lounges` | `lounges.py:api_segment_lounges` | `lib/components/LoungeNear.svelte`, `lib/components/Lounges.svelte` | `test_api_contract.py`, `test_lounges.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/lounge-settings` | `lounges.py:api_lounge_settings` | `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
 | `POST /api/lounge-settings` | `lounges.py:api_lounge_settings_save` | `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
+| `POST /api/lounges/refresh` | `lounges.py:api_lounges_refresh` | `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
 | `GET /api/airports` | `trips.py:api_airport_search` | `lib/airport-zones.ts` | `test_api_contract.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/airports/{id}` | `trips.py:api_airport` | `lib/airport-zones.ts` | `test_api_contract.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `POST /api/import/preview` | `flight_import.py:api_import_preview` | `lib/components/settings/ImportSection.svelte` | `test_api_contract.py`, `test_flight_import.py` | [start/import](/Waypoint/start/import/) |

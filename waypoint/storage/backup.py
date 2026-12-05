@@ -227,7 +227,6 @@ PHOTO_SOURCES_LABEL = "Immich library keys (enter them again in Settings → Pho
 SECRET_LABELS = {
     sk.VAPID_PRIVATE_KEY: "notifications' signing key (devices sign up for notifications again)",
     sk.FLIGHT_ALERT_TOKEN: "flight alerts' secret address (flight alerts start again on their own)",
-    sk.LOUNGES_WEB_KEY: "the ollama.com key for airport lounges (enter it again in Settings → Travel preferences)",
 }
 
 

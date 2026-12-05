@@ -1,6 +1,11 @@
-import type { Lounge } from "./api-types";
+import type { AirportLounges, Lounge } from "./api-types";
 
 const OTHER = "other: ";
+
+export const PRIORITY_PASS = "Priority Pass";
+export const PRIORITY_PASS_CARD_URL = "prioritypass://";
+
+export const hasPriorityPass = (lounges: Lounge[]): boolean => lounges.some((l) => l.accessible && l.via.includes(PRIORITY_PASS));
 
 export const networkLabel = (network: string): string => (network.startsWith(OTHER) ? network.slice(OTHER.length) : network);
 
@@ -24,3 +29,14 @@ export function asOf(iso: string): string {
 export function hostOf(url: string): string {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
 }
+
+const FAILURES: Record<NonNullable<AirportLounges["failure"]>, string> = {
+  unreachable: "Waypoint couldn’t reach your SearXNG.",
+  searxng_json: "Your SearXNG refused the search. Enable json under search.formats in its settings.yml.",
+  searxng_error: "Your SearXNG couldn’t answer.",
+  no_pages: "The search found no pages Waypoint could read.",
+  ai: "Your AI server couldn’t be reached or didn’t answer in time.",
+  unusable: "The AI’s answer wasn’t a usable list of lounges.",
+};
+
+export const failureText = (failure: AirportLounges["failure"]): string => (failure ? FAILURES[failure] : "");

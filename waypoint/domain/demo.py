@@ -11,7 +11,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select, update
 
 from ..providers import flightstatus as service
-from ..providers import ollamaweb
 from ..storage import db, secretbox, stored_mail
 from ..storage import settings_keys as sk
 from ..storage.models import (AirportLounges, BrandLogo, DrivingRoute, FlightStatus, LoungeCheck, LoyaltyId, Mailbox, Person, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, ReviewItem,
@@ -109,7 +108,8 @@ def _family_now(today: date) -> list[trips.SegmentIn]:
          "start_zone": "Europe/London", "end_zone": "Europe/London", "confirmation": "G20417", "provider": "Example Stays", "details": {"address": "9 Parkway, Camden, London NW1 7AA"},
          "price": {"amount_minor": 31000, "currency": "GBP"}},
         {"kind": "flight", "origin": "LHR", "destination": "JFK", "start_local": _at(today, 4, "11:30"), "end_local": _at(today, 4, "14:35"),
-         "confirmation": "KQ7M2X", "provider": "American Airlines", "details": {"flight_number": "AA 102", "terminal": "3"}},
+         "confirmation": "KQ7M2X", "provider": "American Airlines", "details": {"flight_number": "AA 102", "terminal": "3"},
+         "manage_url": "https://example.com/manage/KQ7M2X"},
     ]
 
 
@@ -477,7 +477,7 @@ DEMO_NETWORKS = ["Priority Pass", "Admirals Club"]
 
 
 def _lounges(conn: db.Connection) -> None:
-    for key, value in ((sk.AI_OLLAMA_URL, "http://ollama.home.invalid"), (sk.AI_OLLAMA_MODEL, "demo-model"), (sk.LOUNGES_WEB_KEY, ollamaweb.DEMO_KEY),
+    for key, value in ((sk.AI_OLLAMA_URL, "http://ollama.home.invalid"), (sk.AI_OLLAMA_MODEL, "demo-model"), (sk.LOUNGES_SEARXNG_URL, "http://searxng.home.invalid"),
                        (sk.LOUNGES_NETWORKS, json.dumps(DEMO_NETWORKS))):
         if db.get_setting(conn, key) is None:
             db.set_setting(conn, key, value)

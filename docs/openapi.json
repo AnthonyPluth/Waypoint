@@ -2077,6 +2077,38 @@
         }
       }
     },
+    "/api/lounges/refresh": {
+      "post": {
+        "operationId": "api_lounges_refresh",
+        "x-handler": "waypoint/server/api/lounges.py:api_lounges_refresh",
+        "parameters": [
+          {
+            "name": "X-Waypoint",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoungeLookup"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/airports": {
       "get": {
         "operationId": "api_airport_search",
@@ -4457,6 +4489,17 @@
           "failed": {
             "type": "boolean"
           },
+          "failure": {
+            "enum": [
+              "unreachable",
+              "searxng_json",
+              "searxng_error",
+              "no_pages",
+              "ai",
+              "unusable",
+              null
+            ]
+          },
           "refreshing": {
             "type": "boolean"
           },
@@ -4473,6 +4516,7 @@
           "fetched_at",
           "sources",
           "failed",
+          "failure",
           "refreshing",
           "lounges"
         ],
@@ -6371,14 +6415,26 @@
         ],
         "additionalProperties": false
       },
+      "LoungeLookup": {
+        "type": "object",
+        "properties": {
+          "started": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "started"
+        ],
+        "additionalProperties": false
+      },
       "LoungeSettings": {
         "type": "object",
         "properties": {
           "ollama_ready": {
             "type": "boolean"
           },
-          "key_saved": {
-            "type": "boolean"
+          "searxng_url": {
+            "type": "string"
           },
           "enabled": {
             "type": "boolean"
@@ -6398,7 +6454,7 @@
         },
         "required": [
           "ollama_ready",
-          "key_saved",
+          "searxng_url",
           "enabled",
           "known",
           "networks"
@@ -6408,7 +6464,7 @@
       "LoungeSettingsBody": {
         "type": "object",
         "properties": {
-          "web_key": {
+          "searxng_url": {
             "type": "string"
           },
           "networks": {

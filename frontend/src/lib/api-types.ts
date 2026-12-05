@@ -52,6 +52,7 @@ export interface AirportLounges {
   fetched_at: string | null;
   sources: string[];
   failed: boolean;
+  failure: "unreachable" | "searxng_json" | "searxng_error" | "no_pages" | "ai" | "unusable" | null;
   refreshing: boolean;
   lounges: Lounge[];
 }
@@ -475,16 +476,20 @@ export interface Lounge {
   via: string[];
 }
 
+export interface LoungeLookup {
+  started: boolean;
+}
+
 export interface LoungeSettings {
   ollama_ready: boolean;
-  key_saved: boolean;
+  searxng_url: string;
   enabled: boolean;
   known: string[];
   networks: string[];
 }
 
 export interface LoungeSettingsBody {
-  web_key?: string;
+  searxng_url?: string;
   networks?: string[];
 }
 
@@ -1620,6 +1625,7 @@ export interface Endpoints {
   "GET /api/segments/{id}/lounges": { body: never; reply: SegmentLounges };
   "GET /api/lounge-settings": { body: never; reply: LoungeSettings };
   "POST /api/lounge-settings": { body: LoungeSettingsBody; reply: LoungeSettings };
+  "POST /api/lounges/refresh": { body: never; reply: LoungeLookup };
   "GET /api/airports": { body: never; reply: AirportMatches };
   "GET /api/airports/{id}": { body: never; reply: Airport };
   "POST /api/import/preview": { body: never; reply: ImportPreview };

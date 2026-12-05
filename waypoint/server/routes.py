@@ -35,7 +35,7 @@ from .api.offline import api_offline
 from .api.state import api_show_costs_save, api_state
 from .api.driving_routes import api_driving_route_store, api_driving_routes, api_driving_routes_for_trips
 from .api.map_snapshots import api_map_snapshots
-from .api.lounges import api_lounge_settings, api_lounge_settings_save, api_segment_lounges
+from .api.lounges import api_lounge_settings, api_lounge_settings_save, api_lounges_refresh, api_segment_lounges
 from .api.mapkit import api_mapkit_token
 from .api.home import api_home, api_home_clear, api_home_save
 from .api.stats import api_distance_unit, api_distance_unit_save, api_stats
@@ -106,6 +106,7 @@ ROUTES: list[tuple[str, str, Callable[..., Any]]] = [
     ("GET", "/api/segments/{id}/lounges", api_segment_lounges),
     ("GET", "/api/lounge-settings", api_lounge_settings),
     ("POST", "/api/lounge-settings", api_lounge_settings_save),
+    ("POST", "/api/lounges/refresh", api_lounges_refresh),
     ("GET", "/api/airports", api_airport_search),
     ("GET", "/api/airports/{id}", api_airport),
     ("POST", "/api/import/preview", api_import_preview),

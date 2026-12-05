@@ -196,10 +196,13 @@ def _resolve_within(host, port, deadline: float):
     return found
 
 
-def _connect_within(address, idle, deadline: float, source_address=None) -> socket.socket:
+def _connect_within(address, idle, deadline: float, source_address=None, public: bool = False) -> socket.socket:
     failure: OSError | None = None
     host, port = address
-    for family, kind, proto, _, sockaddr in _resolve_within(host, port, deadline):
+    found = _resolve_within(host, port, deadline)
+    if public and (not found or not all(is_public(str(info[4][0])) for info in found)):
+        raise urllib.error.URLError("Waypoint only opens addresses on the public internet here")
+    for family, kind, proto, _, sockaddr in found:
         wait = _bounded(idle, deadline)
         sock = socket.socket(family, kind, proto)
         try:
@@ -230,14 +233,15 @@ class _DeadlineHTTPConnection(http.client.HTTPConnection):
 
 
 class _DeadlineHTTPSConnection(http.client.HTTPSConnection):
-    def __init__(self, *args, deadline: float, **kwargs):
+    def __init__(self, *args, deadline: float, public: bool = False, **kwargs):
         super().__init__(*args, **kwargs)
         self.deadline = deadline
+        self.public = public
         self.secure_with = ssl_context()
         self._create_connection = self._connect_within
 
     def _connect_within(self, address, timeout=None, source_address=None, *args) -> socket.socket:
-        return _connect_within(address, self.idle, self.deadline, source_address)
+        return _connect_within(address, self.idle, self.deadline, source_address, self.public)
 
     def connect(self) -> None:
         self.idle, self.timeout = self.timeout, _bounded(self.timeout, self.deadline)
@@ -269,24 +273,24 @@ class _DeadlineHTTPHandler(urllib.request.HTTPHandler):
 
 
 class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
-    def __init__(self, deadline: float):
+    def __init__(self, deadline: float, public: bool = False):
         super().__init__(context=ssl_context())
         self.deadline = deadline
+        self.public = public
 
     def https_open(self, req: urllib.request.Request):
-        return self.do_open(functools.partial(_DeadlineHTTPSConnection, deadline=self.deadline), req, context=ssl_context())
+        return self.do_open(functools.partial(_DeadlineHTTPSConnection, deadline=self.deadline, public=self.public), req, context=ssl_context())
 
 
 def urlopen(req: urllib.request.Request | str, timeout: float, *, allow_http: bool = False,
             handlers: tuple[urllib.request.BaseHandler, ...] = (), public_only: bool = False, deadline: float | None = None):
     check_scheme(req.full_url if isinstance(req, urllib.request.Request) else req, allow_http and not public_only)
     if deadline is not None:
-        if public_only:
-            raise ValueError("a deadline isn't supported for public-only requests")
         _left(deadline)
-        handlers = (*handlers, _DeadlineHTTPSHandler(deadline), *((_DeadlineHTTPHandler(deadline),) if allow_http else ()))
+        handlers = (*handlers, _DeadlineHTTPSHandler(deadline, public_only),
+                    *((_DeadlineHTTPHandler(deadline),) if allow_http and not public_only else ()))
     if public_only:
-        handlers = (*handlers, urllib.request.ProxyHandler({}), _PublicHandler())
+        handlers = (*handlers, urllib.request.ProxyHandler({}), *(() if deadline is not None else (_PublicHandler(),)))
     return opener(*handlers, allow_http=allow_http and not public_only).open(req, timeout=timeout)
 
 

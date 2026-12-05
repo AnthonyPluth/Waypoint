@@ -167,11 +167,26 @@ class DeadlineTests(unittest.TestCase):
             tls.urlopen(url, 10, allow_http=True, handlers=(urllib.request.ProxyHandler({}),), deadline=time.monotonic() - 1)
         self.assertEqual(self.server.connections, 0)
 
-    def test_a_deadline_is_not_combined_with_public_only(self):
-        opened = mock.Mock(side_effect=AssertionError("nothing may be opened"))
-        with mock.patch.object(urllib.request.OpenerDirector, "open", opened), self.assertRaises(ValueError):
-            tls.urlopen("https://example.com/", 5, public_only=True, deadline=time.monotonic() + 5)
-        opened.assert_not_called()
+    def test_a_deadline_with_public_only_still_refuses_a_private_address_without_connecting(self):
+        port = self.serve([(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", 0)]).rsplit(":", 1)[1].rstrip("/")
+        for host in ("127.0.0.1", "localhost", "[::1]", "10.0.0.5", "169.254.169.254"):
+            with self.subTest(host=host), self.assertRaises(OSError):
+                tls.urlopen(f"https://{host}:{port}/", 5, public_only=True, deadline=time.monotonic() + 3)
+        self.assertEqual(self.server.connections, 0)
+
+    def test_a_deadline_with_public_only_cuts_off_a_server_that_trickles_its_body(self):
+        url = self.serve([(b"HTTP/1.1 200 OK\r\nContent-Length: 200\r\n\r\n", 0), (b"z" * 200, 0.2)]).replace("http://", "https://")
+
+        def plain(conn):
+            conn.idle, conn.timeout = conn.timeout, tls._bounded(conn.timeout, conn.deadline)
+            http.client.HTTPConnection.connect(conn)
+            conn.sock = tls._DeadlineSocket(conn.sock, conn.deadline, conn.idle)
+        began = time.monotonic()
+        with mock.patch.object(tls, "is_public", return_value=True), mock.patch.object(tls._DeadlineHTTPSConnection, "connect", plain), \
+                self.assertRaises((TimeoutError, urllib.error.URLError)):
+            with tls.urlopen(url, 10, public_only=True, deadline=time.monotonic() + 1) as r:
+                r.read()
+        self.assertLess(time.monotonic() - began, 2.5)
 
     def test_a_proxy_that_trickles_its_connect_answer_is_cut_off_at_the_deadline(self):
         proxy = self.serve([(b"HTTP/1.1 200 Connection established\r\nX-Pad: " + b"y" * 150 + b"\r\n\r\n", 0.03)])
@@ -228,7 +243,7 @@ class DeadlineTests(unittest.TestCase):
             tls._DeadlineHTTPSHandler(deadline).https_open(urllib.request.Request("https://example.com/"))
         [(_, connection, req), kwargs] = do_open.call_args
         self.assertIs(connection.func, tls._DeadlineHTTPSConnection)
-        self.assertEqual(connection.keywords, {"deadline": deadline})
+        self.assertEqual(connection.keywords, {"deadline": deadline, "public": False})
         self.assertIs(kwargs["context"], tls.ssl_context())
         self.assertEqual(req.full_url, "https://example.com/")
 
