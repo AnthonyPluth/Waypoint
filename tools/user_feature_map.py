@@ -47,7 +47,6 @@ def opened_pages(verify: str) -> dict[str, dict[str, str]]:
 
 
 def section_page(page: str, opened: dict[str, dict[str, str]] | None, signed: tuple[str, ...] = ()) -> str | None:
-    """The address of the section an opened page is, when make verify opens it by a link to an address (a page that is no route of its own)."""
     step = (opened or {}).get(page, {})
     found = re.fullmatch(r"a\[href='#([^']+)'\].*", step.get("open", ""))
     return found.group(1) if found and not step.get("tap") and page not in signed else None
