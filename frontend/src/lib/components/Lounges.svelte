@@ -14,6 +14,7 @@
 
   let found = $state<SegmentLounges | null>(null);
   let problem = $state("");
+  let wasEnabled = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const over = $derived(Date.now() > endAt(segment) + AFTER);
@@ -26,6 +27,7 @@
       const got = await apiCall<"GET /api/segments/{id}/lounges">(`/api/segments/${id}/lounges`);
       if (id !== segment.id) return;
       found = got;
+      wasEnabled = got.enabled;
       problem = "";
       if (got.airports.some((a) => a.refreshing) && polls < POLLS) timer = setTimeout(() => void load(polls + 1), POLL);
     } catch (err) {
@@ -77,6 +79,6 @@
       </p>
     </section>
   {/each}
-{:else if shown && problem}
+{:else if shown && problem && wasEnabled}
   <p class="text-caption text-muted-foreground" role="status" data-testid="lounges-problem">Lounges couldn’t be loaded. <button type="button" class="underline underline-offset-2" onclick={() => load()}>Try again</button></p>
 {/if}

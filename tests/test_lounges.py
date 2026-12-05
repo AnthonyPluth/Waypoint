@@ -8,7 +8,7 @@ from sqlalchemy import delete, select, update
 
 from tests.privacy import no_leaks
 from tests.test_trips import Household, RouteCase
-from waypoint import tls
+from waypoint import monitoring, tls
 from waypoint.domain import demo, flightstatus, lounges
 from waypoint.domain.mail import ai
 from waypoint.providers import ollamaweb
@@ -423,6 +423,15 @@ class WhenToReadTests(Household):
         self.assertEqual(self.run_day(date(2026, 12, 6))[0], 1)
         self.assertEqual(self.due(date(2026, 12, 6)), [])
 
+    def test_a_failed_run_logs_counts_only(self):
+        self.book(leg("ORD", "LAX", 8, details={"flight_number": "XX 123"}))
+        with no_leaks(self, KEY, sent_ok=True), mock.patch.object(monitoring, "log", wraps=monitoring.log) as logged:
+            self.assertEqual(self.run_day(net=Network(search=http_error(500)))[0], 1)
+        self.assertEqual([c.args for c in logged.call_args_list], [("Lounges: 1 of 1 airport reads failed", "warning")])
+        text = " ".join(str(a) for c in logged.call_args_list for a in c.args)
+        for private in ("ORD", "LAX", "XX 123", "https://", KEY):
+            self.assertNotIn(private, text)
+
     def test_a_run_reads_a_few_airports_at_most_and_the_rest_wait_for_the_next(self):
         for code, day in (("ORD", 6), ("DEN", 6), ("SEA", 7), ("PDX", 7), ("SLC", 8), ("PHX", 8), ("LAS", 9)):
             self.book(leg(code, "LAX", day, f"{10 + day}:00"))
@@ -669,6 +678,16 @@ class DemoTests(Household):
             self.assertEqual(lounges.run_due(self.c, TODAY, NOW + 30 * DAY), 0)
             self.assertFalse(lounges.refresh(self.c, "LHR", NOW))
         self.assertEqual(net.sent, [])
+
+    def test_seeding_keeps_settings_the_household_already_saved(self):
+        mine = {sk.AI_OLLAMA_URL: "http://ollama.mine.example", sk.AI_OLLAMA_MODEL: "my-model", sk.LOUNGES_WEB_KEY: KEY,
+                sk.LOUNGES_NETWORKS: json.dumps(["Centurion Lounge"])}
+        for key, value in mine.items():
+            db.set_setting(self.c, key, value)
+        self.c.commit()
+        demo.seed(self.c, TODAY)
+        self.c.commit()
+        self.assertEqual({key: db.get_setting(self.c, key) for key in mine}, mine)
 
     def test_every_demo_lounge_passes_the_same_check_as_a_read_one(self):
         for iata, listed in demo.DEMO_LOUNGES.items():

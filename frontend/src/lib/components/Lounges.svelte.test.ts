@@ -115,14 +115,29 @@ describe("a flight’s lounges", () => {
     expect(screen.queryByRole("button", { name: /refresh/i })).toBeNull();
   });
 
-  it("says it couldn’t load, and tries again when asked", async () => {
-    vi.mocked(api).mockRejectedValueOnce(new Error("down"));
-    serve(reply());
-    vi.mocked(api).mockReset();
-    vi.mocked(api).mockRejectedValueOnce(new Error("down")).mockResolvedValue(reply() as never);
-    render(Lounges, { segment: seg });
+  it("says it couldn’t load once the feature is known to be on, and tries again when asked", async () => {
+    vi.mocked(api).mockResolvedValueOnce(reply() as never).mockRejectedValueOnce(new Error("down")).mockResolvedValue(reply() as never);
+    const { rerender } = render(Lounges, { segment: seg });
+    expect(await screen.findByText("Terrace Lounge")).toBeInTheDocument();
+    await rerender({ segment: segment({ id: 8 }) });
     expect(await screen.findByTestId("lounges-problem")).toHaveTextContent("Lounges couldn’t be loaded.");
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Terrace Lounge")).toBeInTheDocument();
+  });
+
+  it("shows nothing when the load fails and no earlier reply said the feature is on", async () => {
+    vi.mocked(api).mockRejectedValue(new Error("down"));
+    const { container } = render(Lounges, { segment: seg });
+    await waitFor(() => expect(api).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.queryByTestId("lounges-problem")).toBeNull();
+    expect(container.textContent?.trim()).toBe("");
+  });
+
+  it("shows nothing when the feature was off and the next load fails", async () => {
+    vi.mocked(api).mockResolvedValueOnce(reply({ enabled: false, airports: [] }) as never).mockRejectedValue(new Error("down"));
+    const { container } = render(Lounges, { segment: seg });
+    await waitFor(() => expect(api).toHaveBeenCalled());
+    expect(container.textContent?.trim()).toBe("");
   });
 });
