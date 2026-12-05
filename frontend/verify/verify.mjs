@@ -21,7 +21,7 @@ export const PAGES = ["upcoming", "trips", "trip", "flight", "stats", "people", 
 export const OWN_PAGES = ["oauth-approve"];
 export const SIGNED_PAGES = ["trip"];
 export const OPENED_PAGES = { trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='trip-hero'] img", "[data-testid='trip-summary']", "[data-testid='photo-days'] [data-photo] img"] },
-  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", follow: "article[data-kind='flight'] a[data-live-link]", ready: ["[data-testid='flight-live']", "[aria-label='Flight timeline'] li", "[role='progressbar'][aria-label='Flight progress']"] } };
+  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", expand: "button[data-booking]:has-text('LHR → JFK')", ready: ["[data-testid='lounges'][data-airport='LHR']", "[data-testid='lounges'] [data-nearest]"], scroll: "[data-testid='lounges']" } };
 
 export function findChromium(env = process.env, exists = existsSync, list = readdirSync) {
   const root = env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers";
@@ -533,12 +533,14 @@ async function openPage(page, base, name) {
   await page.goto(`${base}/#${opened ? opened.from : name}`, { waitUntil: "networkidle" });
   if (!opened) return;
   await page.locator(opened.open).first().click();
+  if (opened.expand) await page.locator(opened.expand).first().click();
   if (opened.follow) {
     const href = await page.locator(opened.follow).first().getAttribute("href", { timeout: 30000 });
     await page.evaluate((hash) => { globalThis.location.hash = hash; }, href);
   }
   for (const ready of opened.ready) await page.locator(ready).first().waitFor({ timeout: 30000 });
   if (opened.still) await page.locator(opened.still).first().press("End");
+  if (opened.scroll) await page.locator(opened.scroll).first().scrollIntoViewIfNeeded();
   await page.evaluate("document.activeElement?.blur?.()");
   await page.waitForFunction(() => [...globalThis.document.images].every((img) => { const r = img.getBoundingClientRect(); return r.right <= 0 || r.left >= globalThis.innerWidth || r.bottom <= 0 || (img.complete && img.naturalWidth > 0); }), undefined, { timeout: 10000 });
   await page.waitForLoadState("networkidle");
