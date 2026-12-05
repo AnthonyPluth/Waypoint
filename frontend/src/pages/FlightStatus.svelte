@@ -132,7 +132,7 @@
       </span>
     </div>
 
-    <div class="grid gap-3.5 desktop:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] desktop:items-start desktop:gap-5">
+    <div class="grid grid-cols-1 gap-3.5 desktop:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] desktop:items-start desktop:gap-5">
       <div class="contents desktop:flex desktop:flex-col desktop:gap-[18px]">
         <div class="flex flex-col gap-3 rounded-[22px] border border-border bg-card p-4 shadow-card" data-kind="flight" data-state={card.state}>
           <div class="flex items-center gap-2.5">

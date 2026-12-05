@@ -51,7 +51,7 @@
     {:else}
       <form class="row block space-y-3" onsubmit={save}>
         <p class="text-sm text-muted-foreground">Where a road trip’s route replay starts and ends. Only the city, state and ZIP are kept, never a street address, and they stay on this server.</p>
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label class="space-y-1 text-sm"><span class="font-medium">City</span><Input bind:value={city} maxlength={80} autocomplete="off" aria-invalid={refused ? true : undefined} aria-describedby="home-problem" /></label>
           <label class="space-y-1 text-sm"><span class="font-medium">State or region</span><Input bind:value={region} maxlength={40} autocomplete="off" /></label>
           <label class="space-y-1 text-sm"><span class="font-medium">ZIP or postal code (optional)</span><Input bind:value={zip} maxlength={10} autocomplete="off" /></label>

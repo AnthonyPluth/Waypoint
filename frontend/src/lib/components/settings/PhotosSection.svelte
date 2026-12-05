@@ -491,7 +491,7 @@
       </div>
       {#if connecting}
         <form id="photo-connect" class="space-y-4 p-4" aria-labelledby="photo-connect-title" onsubmit={save}>
-          <div class="grid gap-3 sm:grid-cols-2">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label class="space-y-1 text-sm">
               <span class="font-medium">Whose library</span>
               <select bind:this={firstField} class="border-input bg-secondary flex h-10 w-full rounded-xl border px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"

@@ -122,13 +122,13 @@
   <section class="flex flex-col gap-3" aria-labelledby="design-pass">
     <h2 id="design-pass" class="text-heading">Pass card</h2>
     <p class="text-caption text-muted-foreground">One card for a booking you are planning or checking in for. The headline and the plane come from the booked times unless live flight status says otherwise.</p>
-    <div class="grid gap-4 lg:grid-cols-2">
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <PassCard segment={flight} now={flightNow} />
       <PassCard segment={flight} now={underWayNow} />
       <PassCard segment={stay} now={stayNow} />
     </div>
     <h3 class="text-caption text-muted-foreground">Next up (boarding) variant: the plane starts at the left of the arc before departure and rides it in the air.</h3>
-    <div class="grid gap-4">
+    <div class="grid grid-cols-1 gap-4">
       <PassCard segment={flight} now={flightNow} boarding eyebrow="Next up" tripName="Trip to Minneapolis" />
       <PassCard segment={flight} now={underWayNow} boarding eyebrow="Under way" tripName="Trip to Minneapolis" pulse />
     </div>
@@ -137,7 +137,7 @@
   <section class="flex flex-col gap-3" aria-labelledby="design-flight-card">
     <h2 id="design-flight-card" class="text-heading">Flight card</h2>
     <p class="text-caption text-muted-foreground">The flight on the trip page, in its eight states: a raised slate card with no edge or shadow, its airport codes, times and seats in Geist Mono. A fact is marked as from live status (a filled dot) or from the booking (a ring), and a dash is a fact not known yet.</p>
-    <div class="grid gap-4 lg:grid-cols-2">
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {#each flightCards as c (c.name)}
         <FlightCard segment={c.segment} status={c.status} liveOn now={c.now} />
       {/each}
@@ -172,6 +172,6 @@
 
   <section class="flex flex-col gap-3" aria-labelledby="design-surfaces">
     <h2 id="design-surfaces" class="text-heading">Surfaces</h2>
-    <div class="grid gap-3 sm:grid-cols-3">{#each surfaces as s (s.name)}<div class={`rounded-2xl border p-4 text-caption ${s.cls}`}>{s.name}</div>{/each}</div>
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">{#each surfaces as s (s.name)}<div class={`rounded-2xl border p-4 text-caption ${s.cls}`}>{s.name}</div>{/each}</div>
   </section>
 </div>

@@ -128,7 +128,7 @@
     {#each rows as row, i (i)}
       <div class="flex items-start justify-between gap-4 border-b border-border py-[11px] last:border-b-0 md:py-[13px]">
         <dt class="eyebrow shrink-0 pt-0.5 text-muted-foreground">{row.label}</dt>
-        <dd class={`flex min-w-0 gap-2 text-right text-base font-medium ${row.lines ? "flex-col items-end" : "items-center"}`}>
+        <dd class={`flex min-w-0 gap-2 text-right text-base font-medium ${row.lines ? "flex-col items-end" : row.codes ? "flex-wrap items-center justify-end" : "items-center"}`}>
           {#if row.codes}
             {#each row.codes as code (code)}<span class="flex items-center gap-2"><span class="mono text-[17px] tracking-[0.04em]">{code}</span><CopyButton text={code} name={`Copy confirmation code ${code}`} /></span>{/each}
           {:else if row.people}

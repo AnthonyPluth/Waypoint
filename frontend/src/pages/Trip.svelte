@@ -452,7 +452,7 @@
   {#if t.segments.length === 0}
     <p class="mt-6 text-muted-foreground">Nothing booked on this trip yet.</p>
   {/if}
-  <div data-testid="trip-bookings" class={`mt-6 grid gap-8 ${heroCard ? "@[52rem]:grid-cols-2 @[52rem]:items-start" : ""}`}>
+  <div data-testid="trip-bookings" class={`mt-6 grid grid-cols-1 gap-8 ${heroCard ? "@[52rem]:grid-cols-2 @[52rem]:items-start" : ""}`}>
     {#if heroCard}
       {@const s = heroSegment ?? heroCard.lead}
       <section class="min-w-0" aria-labelledby="next-up-title">

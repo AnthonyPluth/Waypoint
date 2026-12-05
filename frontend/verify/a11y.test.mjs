@@ -26,9 +26,9 @@ describe("focusProblems", () => {
 
 describe("overflowProblems", () => {
   it("names an element that ends past its card or past the page", () => {
-    const found = [{ target: 'button "Disconnect"', right: 559, edge: 424, card: 'div.rows "jane"' }, { target: "html", right: 559, edge: 440, card: null }];
+    const found = [{ target: 'button "Disconnect"', right: 559, edge: 424, box: 'its container (div.rows "jane")' }, { target: "html", right: 559, edge: 440, box: null }];
     expect(overflowProblems(found)).toEqual([
-      'overflow: button "Disconnect" ends 135 px past the right edge of its card (div.rows "jane")',
+      'overflow: button "Disconnect" ends 135 px past the right edge of its container (div.rows "jane")',
       "overflow: html ends 119 px past the right edge of the page",
     ]);
     expect(overflowProblems([])).toEqual([]);
