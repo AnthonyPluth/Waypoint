@@ -140,21 +140,35 @@ def _decoded(content: Any) -> Any:
 def _airside_groups(value: Any) -> list[list[str]] | None:
     if not isinstance(value, list):
         return None
-    taken: set[str] = set()
-    groups: list[list[str]] = []
+    names: dict[str, str] = {}
+    parent: dict[str, str] = {}
+
+    def root(key: str) -> str:
+        while parent[key] != key:
+            parent[key] = parent[parent[key]]
+            key = parent[key]
+        return key
+
     for each in value[:MAX_GROUPS]:
         if not isinstance(each, list):
             continue
-        group: list[str] = []
+        first: str | None = None
         for item in each[:MAX_GROUP_TERMINALS]:
             name = _text(item, TERMINAL_LIMIT)
             key = terminal_key(name)
-            if name is None or key is None or not TERMINAL_NAME.fullmatch(name) or key in taken:
+            if name is None or key is None or not TERMINAL_NAME.fullmatch(name):
                 continue
-            taken.add(key)
-            group.append(name)
-        if group:
-            groups.append(group)
+            if key not in names:
+                names[key] = name
+                parent[key] = key
+            if first is None:
+                first = key
+            else:
+                parent[root(key)] = root(first)
+    merged: dict[str, list[str]] = {}
+    for key, name in names.items():
+        merged.setdefault(root(key), []).append(name)
+    groups = [group[:MAX_GROUP_TERMINALS] for group in merged.values()][:MAX_GROUPS]
     return groups or None
 
 
@@ -614,8 +628,10 @@ def for_segment(conn: db.Connection, viewer: visibility.Viewer, segment_id: int,
     origin = (seg.origin or "").strip().upper()
     if IATA.fullmatch(origin):
         airports.append(airport_view(conn, origin, "departure", chosen, terminal, gate))
-    if (hub := _connection(conn, seg)):
-        airports.append(airport_view(conn, hub, "connection", chosen, None, None))
+    if (onward := connecting(conn, seg)):
+        there, at = flightstatus.departure_place(conn, onward, now)
+        there = there or trips.decode_details(onward.details).get("terminal")
+        airports.append(airport_view(conn, (seg.destination or "").strip().upper(), "connection", chosen, there, at))
     near = nearest(airports[0], terminal, gate) if airports and airports[0]["role"] == "departure" else None
     return {"enabled": True, "priority_pass": "Priority Pass" in chosen, "terminal": terminal, "gate": gate, "airports": airports, "nearest": near}
 

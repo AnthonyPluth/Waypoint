@@ -186,11 +186,21 @@ class AirsideGroupTests(unittest.TestCase):
         self.assertEqual(self.groups(["A", ["B", 5, None, "B/1", "C"], [], {"x": 1}, ["D", "d", "Terminal D"]]), [["B", "C"], ["D"]])
 
     def test_a_terminal_is_in_one_group_only_and_sizes_are_capped(self):
-        self.assertEqual(self.groups([["A", "B"], ["B", "C"]]), [["A", "B"], ["C"]])
+        self.assertEqual(self.groups([["A", "B"], ["B", "C"]]), [["A", "B", "C"]])
         got = self.groups([[f"T{i}" for i in range(40)] for _ in range(20)] + [[f"G{i}"] for i in range(20)])
         assert got
         self.assertLessEqual(len(got), lounges.MAX_GROUPS)
         self.assertTrue(all(len(g) <= lounges.MAX_GROUP_TERMINALS for g in got))
+
+    def test_groups_that_overlap_are_merged_transitively_and_keep_unrelated_ones_apart(self):
+        self.assertEqual(self.groups([["A", "B"], ["C", "D"], ["B", "C"], ["X"]]), [["A", "B", "C", "D"], ["X"]])
+        self.assertEqual(self.groups([["Terminal A", "B"], ["a", "T9"]]), [["Terminal A", "B", "T9"]])
+
+    def test_a_merged_group_is_still_capped(self):
+        got = self.groups([[f"T{i}" for i in range(8)], [f"T{i}" for i in range(7, 15)]])
+        assert got
+        self.assertEqual(len(got), 1)
+        self.assertEqual(len(got[0]), lounges.MAX_GROUP_TERMINALS)
 
     def test_parse_of_the_lounges_is_not_changed_by_them(self):
         self.assertEqual(lounges.parse(json.dumps({"lounges": [lounge()], "airside_groups": [["A"]]})), [lounge()])
@@ -985,6 +995,31 @@ class SegmentViewTests(Household):
         assert got
         other = next(e for e in got["airports"][0]["lounges"] if e["name"] == "Other terminal")
         self.assertEqual((other["other_terminal"], other["security_again"]), (True, False))
+
+    def test_a_connection_list_is_marked_by_the_terminal_the_onward_flight_leaves_from(self):
+        onward = self.c.orm.get(Segment, self.next["id"])
+        assert onward
+        onward.details = json.dumps({"terminal": "B"})
+        self.c.orm.flush()
+        with db.session(self.path) as conn:
+            conn.orm.get(AirportLounges, "DEN").lounges = json.dumps([
+                lounge("Here", terminal="B", networks=("Priority Pass",)), lounge("There", terminal="C", networks=("Priority Pass",)),
+                lounge("Garden", terminal="B", side="landside", networks=("Priority Pass",))])
+            conn.orm.get(AirportLounges, "DEN").airside_groups = json.dumps([["B"], ["C"]])
+        places = {self.out["id"]: ("3", "A12"), self.next["id"]: (None, None)}
+        with mock.patch.object(flightstatus, "departure_place", side_effect=lambda _c, seg, _n: places[seg.id]):
+            got = lounges.for_segment(self.c, self.jane, self.out["id"], self.now)
+        assert got
+        den = got["airports"][1]
+        self.assertEqual([(e["name"], e["other_terminal"], e["security_again"]) for e in den["lounges"]],
+                         [("Here", False, False), ("Garden", False, True), ("There", True, True)])
+
+    def test_a_connection_list_with_no_known_onward_terminal_has_no_terminal_marks(self):
+        places = {self.out["id"]: ("3", "A12"), self.next["id"]: (None, None)}
+        with mock.patch.object(flightstatus, "departure_place", side_effect=lambda _c, seg, _n: places[seg.id]):
+            got = lounges.for_segment(self.c, self.jane, self.out["id"], self.now)
+        assert got
+        self.assertEqual([(e["other_terminal"], e["security_again"]) for e in got["airports"][1]["lounges"]], [(False, False)])
 
     def test_a_lounge_that_needs_security_again_is_never_the_nearest(self):
         with db.session(self.path) as conn:
