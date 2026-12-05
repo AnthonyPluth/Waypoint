@@ -1114,7 +1114,7 @@ class VisibilityRouteTests(RouteCase):
                  ("DELETE", f"/api/trips/{trip}/photo-exclusions/1", None), ("GET", f"/api/trips/{trip}/photo-exclusions/1/thumbnail", None),
                  ("POST", "/api/segments", {**HOTEL, "trip_id": trip})]
         for s in segs:
-            calls += [("GET", f"/api/segments/{s}", None), ("GET", f"/api/segments/{s}/logo", None), ("GET", f"/api/segments/{s}/emails", None), ("GET", f"/api/segments/{s}/emails/0/images/0", None),
+            calls += [("GET", f"/api/segments/{s}", None), ("GET", f"/api/segments/{s}/logo", None), ("GET", f"/api/segments/{s}/emails", None), ("GET", f"/api/segments/{s}/lounges", None), ("GET", f"/api/segments/{s}/emails/0/images/0", None),
                       ("GET", f"/api/segments/{s}/code", None), ("POST", f"/api/segments/{s}/code", {"email": 0, "image": 0}),
                       ("POST", f"/api/segments/{s}", {"status": "cancelled"}), ("POST", f"/api/segments/{s}/move", {"trip_id": None}),
                       ("DELETE", f"/api/segments/{s}", None)]
@@ -1143,7 +1143,7 @@ class VisibilityRouteTests(RouteCase):
                    ("POST", "/api/trips/{id}/photo-exclusions"), ("DELETE", "/api/trips/{id}/photo-exclusions/{id}"),
                    ("GET", "/api/trips/{id}/photo-exclusions/{id}/thumbnail"),
                    ("GET", "/api/segments/{id}"), ("POST", "/api/segments/{id}"), ("DELETE", "/api/segments/{id}"),
-                   ("GET", "/api/segments/{id}/logo"), ("GET", "/api/segments/{id}/emails"),
+                   ("GET", "/api/segments/{id}/logo"), ("GET", "/api/segments/{id}/emails"), ("GET", "/api/segments/{id}/lounges"),
                    ("GET", "/api/segments/{id}/emails/{id}/images/{id}"), ("POST", "/api/segments/{id}/move"),
                    ("GET", "/api/segments/{id}/code"), ("POST", "/api/segments/{id}/code")}
         found = {(m, p) for m, p, _ in ROUTES if p.startswith(("/api/trips/", "/api/segments"))}

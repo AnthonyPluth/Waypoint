@@ -17,7 +17,14 @@ def upgrade() -> None:
     sa.Column('lounges', sa.Text(), nullable=False),
     sa.PrimaryKeyConstraint('iata'),
     )
+    op.create_table('lounge_checks',
+    sa.Column('segment_id', sa.Integer(), nullable=False),
+    sa.Column('checked_at', sa.Float(), nullable=False),
+    sa.ForeignKeyConstraint(['segment_id'], ['segments.id'], name='fk_lounge_checks_segment_id', ondelete='CASCADE', deferrable=True, initially='IMMEDIATE'),
+    sa.PrimaryKeyConstraint('segment_id'),
+    )
 
 
 def downgrade() -> None:
+    op.drop_table('lounge_checks')
     op.drop_table('airport_lounges')

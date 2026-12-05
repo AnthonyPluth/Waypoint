@@ -2077,46 +2077,6 @@
         }
       }
     },
-    "/api/airports/{id}/lounges/refresh": {
-      "post": {
-        "operationId": "api_airport_lounges_refresh",
-        "x-handler": "waypoint/server/api/lounges.py:api_airport_lounges_refresh",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Waypoint",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "const": "1"
-            },
-            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LoungeRefresh"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/api/airports": {
       "get": {
         "operationId": "api_airport_search",
@@ -6408,22 +6368,6 @@
           "hours",
           "accessible",
           "via"
-        ],
-        "additionalProperties": false
-      },
-      "LoungeRefresh": {
-        "type": "object",
-        "properties": {
-          "iata": {
-            "type": "string"
-          },
-          "started": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "iata",
-          "started"
         ],
         "additionalProperties": false
       },

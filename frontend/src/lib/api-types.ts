@@ -475,11 +475,6 @@ export interface Lounge {
   via: string[];
 }
 
-export interface LoungeRefresh {
-  iata: string;
-  started: boolean;
-}
-
 export interface LoungeSettings {
   ollama_ready: boolean;
   key_saved: boolean;
@@ -1610,7 +1605,6 @@ export interface Endpoints {
   "GET /api/segments/{id}/lounges": { body: never; reply: SegmentLounges };
   "GET /api/lounge-settings": { body: never; reply: LoungeSettings };
   "POST /api/lounge-settings": { body: LoungeSettingsBody; reply: LoungeSettings };
-  "POST /api/airports/{id}/lounges/refresh": { body: never; reply: LoungeRefresh };
   "GET /api/airports": { body: never; reply: AirportMatches };
   "GET /api/airports/{id}": { body: never; reply: Airport };
   "POST /api/import/preview": { body: never; reply: ImportPreview };

@@ -40,8 +40,9 @@ from waypoint.providers import immich
 from waypoint.server.api import offline as offline_api
 from waypoint.server.api import trips as trips_api
 from waypoint.server.api import photos as photos_api
-from waypoint.storage.models import Photo, PhotoGrant, PhotoSource
+from waypoint.storage.models import AirportLounges, Photo, PhotoGrant, PhotoSource
 from waypoint.server.api import loyalty
+from waypoint.server.api import lounges as lounges_api
 from waypoint.server.api import reminders as reminders_api
 from waypoint.server.common import _current
 from tests.shared import DbCase, empty_immich
@@ -131,6 +132,7 @@ class Replies(DbCase):
         self.test_stats()
         self.test_import()
         self.test_flight_status()
+        self.test_lounges()
         self.test_loyalty()
         self.test_reminders()
         self.test_mapkit()
@@ -571,6 +573,22 @@ class Replies(DbCase):
         self.check("GET /api/home", home_api.api_home(self.c, {}, {}))
         self.check("DELETE /api/home", home_api.api_home_clear(self.c, {}, {}))
 
+    def test_lounges(self):
+        _current.user = {"name": None, "email": None, "local": True}
+        self.check("GET /api/lounge-settings", lounges_api.api_lounge_settings(self.c, {}, {}))
+        self.check("POST /api/lounge-settings", lounges_api.api_lounge_settings_save(self.c, {}, {"web_key": "ollama-web-key-4f9a1c07", "networks": ["Priority Pass"]}))
+        seg = trips_api.api_segment_add(self.c, {}, {"kind": "flight", "origin": "AKL", "destination": "LAX",
+                                                      "start_local": "2026-03-01T22:15", "end_local": "2026-03-01T15:10", "travelers": [{"name": "DOE/JANE MS"}]})
+        self.check("GET /api/segments/{id}/lounges", lounges_api.api_segment_lounges(self.c, {}, {}, str(seg["id"])))
+        db.set_setting(self.c, sk.AI_OLLAMA_URL, "http://ollama.home.example")
+        db.set_setting(self.c, sk.AI_OLLAMA_MODEL, "llama3.1")
+        lounge = {"name": "Koru Lounge", "terminal": "I", "side": "airside", "location": None, "gates": ["1", "2"], "networks": ["Priority Pass"], "hours": None}
+        self.c.orm.add(AirportLounges(iata="AKL", fetched_at=1.0, attempted_at=1.0, failed=False, sources='["https://example.com/akl"]', lounges=json.dumps([lounge])))
+        self.c.commit()
+        found = lounges_api.api_segment_lounges(self.c, {}, {}, str(seg["id"]))
+        self.assertTrue(found["enabled"])
+        self.check("GET /api/segments/{id}/lounges", found)
+
     def test_flight_status(self):
         _current.user = {"name": None, "email": None, "local": True}
         with mock.patch.dict("os.environ", {"RAPIDAPI_KEY": "test-key-12345678"}):
@@ -627,7 +645,7 @@ class Generated(unittest.TestCase):
                                      "GET /api/trips", "POST /api/trips", "GET /api/trips/{id}", "POST /api/trips/{id}",
                                      "DELETE /api/trips/{id}", "POST /api/trips/{id}/emails/clear", "POST /api/trips/{id}/merge", "POST /api/trips/{id}/split", "POST /api/trips/{id}/destination/suggest",
                                      "POST /api/segments", "GET /api/segments/{id}", "POST /api/segments/{id}", "POST /api/segments/{id}/code",
-                                     "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
+                                     "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/segments/{id}/lounges", "GET /api/lounge-settings", "POST /api/lounge-settings", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
                                      "POST /api/import/preview", "POST /api/import",
                                      "GET /api/stats", "GET /api/distance-unit", "POST /api/distance-unit", "GET /api/home", "POST /api/home", "DELETE /api/home", "GET /api/flight-status", "POST /api/flight-status/{id}",
                                      "GET /api/loyalty", "POST /api/loyalty", "POST /api/loyalty/{id}", "DELETE /api/loyalty/{id}",

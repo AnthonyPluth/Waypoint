@@ -739,6 +739,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(drift(self.path), [])
         self.assertEqual([col[0] for col in shape(self.path)["airport_lounges"]["columns"]],
                          ["iata", "fetched_at", "attempted_at", "failed", "sources", "lounges"])
+        self.assertEqual([col[0] for col in shape(self.path)["lounge_checks"]["columns"]], ["segment_id", "checked_at"])
         with db.engine(self.path).begin() as c:
             c.execute(insert(schema.airport_lounges).values(iata="ORD", sources="[]", lounges="[]"))
         self.assertEqual(rows_of(self.path, "airport_lounges")[0][3], False)

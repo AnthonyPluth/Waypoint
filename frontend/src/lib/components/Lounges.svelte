@@ -1,8 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { act, errMsg } from "$lib/act";
+  import { errMsg } from "$lib/act";
   import type { Segment, SegmentLounges } from "$lib/api-types";
-  import { Button } from "$lib/components/ui/button";
   import { apiCall } from "$lib/contract";
   import { accessText, asOf, detailsText, hostOf } from "$lib/lounges";
   import { endAt } from "$lib/trips";
@@ -15,7 +14,6 @@
 
   let found = $state<SegmentLounges | null>(null);
   let problem = $state("");
-  let busy = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const over = $derived(Date.now() > endAt(segment) + AFTER);
@@ -45,12 +43,6 @@
   });
   onDestroy(() => clearTimeout(timer));
 
-  const refresh = (iata: string) => act(async () => {
-    await apiCall<"POST /api/airports/{id}/lounges/refresh">(`/api/airports/${iata}/lounges/refresh`, { method: "POST", failed: "Couldn’t refresh the lounges" });
-    clearTimeout(timer);
-    await load();
-  }, { busy: (on) => (busy = on) });
-
   const title = (role: "departure" | "connection", iata: string) => (role === "departure" ? `Lounges at ${iata}` : `Lounges at ${iata}, where you change`);
 </script>
 
@@ -79,13 +71,10 @@
       {:else}
         <p class="text-sm text-muted-foreground">Lounges at {airport.iata} haven’t been read yet.</p>
       {/if}
-      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-caption text-muted-foreground">
-        <span class="min-w-0">
-          {#if airport.fetched_at}As of {asOf(airport.fetched_at)}{#if airport.sources.length}. From{" "}{#each airport.sources.slice(0, 3) as url, k (url)}{k ? ", " : ""}<a class="underline underline-offset-2" href={url} target="_blank" rel="noopener noreferrer">{hostOf(url)}</a>{/each}{/if}. Read by AI from the web: check hours before you rely on them.{/if}
-          {#if airport.failed}<span role="status"> The last try to read them failed.</span>{/if}
-        </span>
-        <Button variant="outline" size="sm" disabled={busy || waiting} onclick={() => refresh(airport.iata)}>{waiting ? "Refreshing…" : "Refresh lounges"}</Button>
-      </div>
+      <p class="text-caption text-muted-foreground">
+        {#if airport.fetched_at}As of {asOf(airport.fetched_at)}{#if airport.sources.length}. From{" "}{#each airport.sources.slice(0, 3) as url, k (url)}{k ? ", " : ""}<a class="underline underline-offset-2" href={url} target="_blank" rel="noopener noreferrer">{hostOf(url)}</a>{/each}{/if}. Read by AI from the web: check hours before you rely on them.{/if}
+        {#if airport.failed}<span role="status"> The last try to read them failed.</span>{/if}
+      </p>
     </section>
   {/each}
 {:else if shown && problem}

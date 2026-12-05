@@ -411,11 +411,6 @@ class SegmentLounges(TypedDict):
     nearest: Lounge | None
 
 
-class LoungeRefresh(TypedDict):
-    iata: str
-    started: bool
-
-
 class Person(TypedDict):
     id: int
     display_name: str

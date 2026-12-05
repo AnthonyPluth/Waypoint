@@ -1,17 +1,13 @@
 from __future__ import annotations
 
-import time
-
 from ...domain import lounges
 from ...storage import db
 from ...storage import settings_keys as sk
 from ..common import ApiError, row_id
-from ..contract import LoungeRefresh, LoungeSettings, LoungeSettingsBody, SegmentLounges
+from ..contract import LoungeSettings, LoungeSettingsBody, SegmentLounges
 from .. import jobs
 from .trips import NO_SEGMENT, viewer
 
-NOT_READY = "Airport lounges need an Ollama address and model (Settings → Mail & review → AI) and an ollama.com key (Settings → Travel preferences)."
-NO_AIRPORT = "No such airport"
 KEY_LIMIT = 200
 
 
@@ -42,15 +38,3 @@ def api_segment_lounges(conn, _q, _b, segment_id) -> SegmentLounges:
         raise ApiError(NO_SEGMENT, 404)
     return found
 
-
-def api_airport_lounges_refresh(conn, _q, _b, iata) -> LoungeRefresh:
-    code = iata.strip().upper() if isinstance(iata, str) else ""
-    if not lounges.known_airport(conn, code):
-        raise ApiError(NO_AIRPORT, 404)
-    if lounges.ready(conn) is None:
-        raise ApiError(NOT_READY)
-    if lounges.refreshing(code):
-        return {"iata": code, "started": False}
-    if not lounges.may_start(conn, code, time.time()):
-        raise ApiError("These lounges were read a moment ago. Try again in a few minutes.", 429)
-    return {"iata": code, "started": jobs.refresh_lounges_now(code)}

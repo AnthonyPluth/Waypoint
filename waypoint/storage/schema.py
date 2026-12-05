@@ -287,6 +287,13 @@ airport_lounges = Table(
     info={'doc': "the lounges read for an airport by its IATA code, when they were last read, when a read was last tried, whether that try failed, the web addresses the reading came from and the validated lounges (JSON); public facts about an airport with no personal data, the only store of lounges (not part of a backup)"},
 )
 
+lounge_checks = Table(
+    'lounge_checks', metadata,
+    Column('segment_id', Integer, refers('lounge_checks', 'segment_id', 'segments.id', 'CASCADE'), primary_key=True),
+    Column('checked_at', Float, nullable=False),
+    info={'doc': "the flights whose airports' lounges have been looked up, and when, so each flight is looked up once and never again; holds no lounges and nothing about the booking (not part of a backup)"},
+)
+
 settings = Table(
     'settings', metadata,
     Column('key', Text, primary_key=True),

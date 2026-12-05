@@ -14,7 +14,7 @@ from ..providers import flightstatus as service
 from ..providers import ollamaweb
 from ..storage import db, secretbox, stored_mail
 from ..storage import settings_keys as sk
-from ..storage.models import (AirportLounges, BrandLogo, DrivingRoute, FlightStatus, LoyaltyId, Mailbox, Person, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, ReviewItem,
+from ..storage.models import (AirportLounges, BrandLogo, DrivingRoute, FlightStatus, LoungeCheck, LoyaltyId, Mailbox, Person, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, ReviewItem,
                               Segment, Setting, SegmentCode, SegmentMessage, SegmentPort, SegmentTraveler, StoredMessage, Trip, TripPerson, User)
 from . import driving_routes, flightstatus, logos, lounges, loyalty, people, photoqueue, photos, pixels, tripmap, trips
 from .mail import ai, review, scan
@@ -486,6 +486,8 @@ def _lounges(conn: db.Connection) -> None:
         db.upsert(conn, AirportLounges, {"iata": iata, "fetched_at": read, "attempted_at": read, "failed": False,
                                         "sources": json.dumps([f"https://example.com/lounges/{iata.lower()}", "https://example.org/airport-guides/lounges"]),
                                         "lounges": json.dumps(listed)}, key=["iata"])
+    for seg_id in conn.orm.scalars(select(Segment.id).where(Segment.kind == "flight")).all():
+        db.upsert(conn, LoungeCheck, {"segment_id": seg_id, "checked_at": read}, key=["segment_id"])
 
 
 def _keep_a_road(conn: db.Connection, viewer: Viewer) -> None:
@@ -605,4 +607,4 @@ def restore_status(conn: db.Connection) -> None:
 def _rows(conn: db.Connection) -> int:
     return sum(conn.orm.scalar(select(func.count()).select_from(m)) or 0
                for m in (User, Person, LoyaltyId, BrandLogo, Trip, TripPerson, Segment, SegmentPort, SegmentTraveler, FlightStatus, Mailbox, ReviewItem, StoredMessage, SegmentMessage, SegmentCode,
-                PhotoSource, Photo, PhotoGrant, PhotoExclusion, PhotoTripSync, DrivingRoute, AirportLounges, Setting))
+                PhotoSource, Photo, PhotoGrant, PhotoExclusion, PhotoTripSync, DrivingRoute, AirportLounges, LoungeCheck, Setting))

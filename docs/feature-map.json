@@ -1113,7 +1113,9 @@
         "frontend/src/lib/components/Lounges.svelte"
       ],
       "tests": [
-        "tests/test_lounges.py"
+        "tests/test_api_contract.py",
+        "tests/test_lounges.py",
+        "tests/test_trips.py"
       ],
       "docs": [
         "start/trips"
@@ -1127,6 +1129,7 @@
         "frontend/src/lib/components/settings/LoungesSection.svelte"
       ],
       "tests": [
+        "tests/test_api_contract.py",
         "tests/test_lounges.py"
       ],
       "docs": [
@@ -1141,24 +1144,11 @@
         "frontend/src/lib/components/settings/LoungesSection.svelte"
       ],
       "tests": [
+        "tests/test_api_contract.py",
         "tests/test_lounges.py"
       ],
       "docs": [
         "start/lounges"
-      ]
-    },
-    {
-      "method": "POST",
-      "path": "/api/airports/{id}/lounges/refresh",
-      "handler": "waypoint/server/api/lounges.py:api_airport_lounges_refresh",
-      "web": [
-        "frontend/src/lib/components/Lounges.svelte"
-      ],
-      "tests": [
-        "tests/test_lounges.py"
-      ],
-      "docs": [
-        "start/trips"
       ]
     },
     {
