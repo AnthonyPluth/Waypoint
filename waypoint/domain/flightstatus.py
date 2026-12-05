@@ -24,6 +24,8 @@ REDUCED_FROM = 0.9
 WEEK_AHEAD = timedelta(days=7)
 FIRST_ANNOUNCED = timedelta(hours=24)
 WATCH_DAYS_AHEAD = 9
+SEEN_AT = "fetched_at_seen"
+HELD_BACK = (service.CANCELLED, service.DIVERTED)
 CHECKS = (("7d", WEEK_AHEAD), ("24h", FIRST_ANNOUNCED), ("3h", timedelta(hours=3)), ("1h", timedelta(hours=1)),
           ("20m", timedelta(minutes=20)))
 ONE_HOUR = "1h"
@@ -307,13 +309,14 @@ def _persisted(conn: db.Connection, flight: Flight, now: datetime) -> tuple[serv
     if now > flight.arrives + LATE:
         return None
     row = conn.orm.get(FlightAlert, (flight.number, flight.day))
-    checked = conn.orm.get(FlightCheck, (flight.number, flight.day))
-    if not (row and row.seen and checked):
+    if not (row and row.seen):
         return None
     try:
         saved = json.loads(row.seen)
-        return service.Status(**{f.name: saved.get(f.name) for f in fields(service.Status)}), datetime.fromtimestamp(checked.checked_at, UTC)
-    except (ValueError, TypeError, AttributeError):
+        at = saved.get(SEEN_AT)
+        fetched = datetime.fromtimestamp(float(at), UTC) if at is not None else datetime.fromtimestamp(0, UTC)
+        return service.Status(**{f.name: saved.get(f.name) for f in fields(service.Status)}), fetched
+    except (ValueError, TypeError, AttributeError, OverflowError, OSError):
         return None
 
 
@@ -386,8 +389,9 @@ def last_seen(conn: db.Connection, flight: Flight, now: datetime) -> service.Sta
     return held[0] if held else None
 
 
-def _remember(conn: db.Connection, flight: Flight, found: service.Status) -> None:
-    db.upsert(conn, FlightAlert, {"flight_number": flight.number, "date": flight.day, "seen": json.dumps(asdict(found))},
+def _remember(conn: db.Connection, flight: Flight, found: service.Status, fetched: datetime) -> None:
+    db.upsert(conn, FlightAlert, {"flight_number": flight.number, "date": flight.day,
+                                  "seen": json.dumps({**asdict(found), SEEN_AT: fetched.timestamp()})},
               key=["flight_number", "date"])
 
 
@@ -419,14 +423,15 @@ def _announce(conn: db.Connection, flight: Flight, before: service.Status | None
 
 
 def record(conn: db.Connection, flight: Flight, found: service.Status | None, now: datetime,
-           sender_for: Callable[[], reminders.Send] | None = None) -> None:
+           sender_for: Callable[[], reminders.Send] | None = None, early: bool = False) -> None:
     with _record_lock:
         before = last_seen(conn, flight, now)
         _store(conn, flight, found, now)
         _note_aircraft(conn, flight, found)
         told = found is not None and found.state != service.UNKNOWN
         if told and found is not None:
-            _remember(conn, flight, found)
+            pending = early and found.state in HELD_BACK
+            _remember(conn, flight, (before or service.Status(state=service.SCHEDULED)) if pending else found, now)
         conn.commit()
         if told and found is not None and sender_for is not None:
             try:
@@ -452,7 +457,8 @@ def _tell_landed(conn: db.Connection, flight: Flight, found: service.Status, now
 def _check(conn: db.Connection, flight: Flight, now: datetime,
            sender_for: Callable[[], reminders.Send] | None = None) -> None:
     spend(conn, now)
-    if now < flight.departs - FIRST_ANNOUNCED:
+    early = now < flight.departs - FIRST_ANNOUNCED
+    if early:
         sender_for = None
     try:
         found = service.fetch(flight.number, flight.day, flight.origin)
@@ -466,7 +472,7 @@ def _check(conn: db.Connection, flight: Flight, now: datetime,
             _pause(conn, now, "key")
         raise
     _note_failure(flight, False)
-    record(conn, flight, found, now, sender_for)
+    record(conn, flight, found, now, sender_for, early)
 
 
 def retry_landed(conn: db.Connection, now: datetime) -> None:
@@ -476,12 +482,35 @@ def retry_landed(conn: db.Connection, now: datetime) -> None:
         _tell_landed(conn, Flight(number=row.flight_number, day=row.date, origin=row.origin, departs=now, arrives=now), _known(row), now)
 
 
+def announce_pending(conn: db.Connection, flight: Flight, now: datetime,
+                     sender_for: Callable[[], reminders.Send]) -> None:
+    row = _final(conn, flight.number, flight.day)
+    if row is None or row.state not in HELD_BACK or not flight.departs - FIRST_ANNOUNCED <= now < flight.arrives:
+        return
+    before = last_seen(conn, flight, now)
+    if before is not None and before.state == row.state:
+        return
+    found = _known(row)
+    with _record_lock:
+        try:
+            _announce(conn, flight, before, found, now, sender_for)
+            _remember(conn, flight, found, _fetched(row))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            monitoring.report(e, values=False)
+
+
 def run_due(conn: db.Connection, now: datetime, sender_for: Callable[[], reminders.Send] | None = None) -> int:
     if not service.configured():
         return 0
     purge(conn, now)
     made = 0
-    for flight in watching(conn, now):
+    flights = watching(conn, now)
+    if sender_for is not None:
+        for flight in flights:
+            announce_pending(conn, flight, now, sender_for)
+    for flight in flights:
         spent = usage(conn, now)
         if spent.paused:
             break

@@ -21,7 +21,7 @@ from waypoint.providers import flightstatus as service
 from waypoint.server import jobs
 from waypoint.storage import db
 from waypoint.storage import settings_keys as sk
-from waypoint.storage.models import FlightCheck, FlightStatus, Segment
+from waypoint.storage.models import FlightAlert, FlightCheck, FlightStatus, Segment
 
 FIXTURES = Path(__file__).parent / "fixtures" / "aerodatabox"
 KEY = "test-rapidapi-key-8f3a91c2"
@@ -713,6 +713,42 @@ class CheckTests(Household):
             self.assertEqual(flightstatus.overview(other, self.jane, week + timedelta(days=2))["statuses"], [])
         finally:
             other.close()
+
+    def test_a_restored_status_keeps_the_time_of_the_answer_not_of_a_later_failed_attempt(self):
+        self.book(self.jane)
+        week = DEPARTS - flightstatus.WEEK_AHEAD
+        self.fake.answer = (200, fixture("on_time"))
+        self.assertEqual(flightstatus.run_due(self.c, week), 1)
+        (flight,) = flightstatus.watching(self.c, week)
+        flightstatus._touch(self.c, flight, week + timedelta(days=2))
+        self.c.commit()
+        flightstatus.drop_held()
+        later = week + timedelta(days=3)
+        (shown,) = flightstatus.overview(self.c, self.jane, later)["statuses"]
+        self.assertEqual(shown["fetched_at"], week.isoformat(timespec="seconds"))
+        row = self.c.orm.get(FlightAlert, ("EX101", "2026-11-20"))
+        row.seen = json.dumps({k: v for k, v in json.loads(row.seen).items() if k != flightstatus.SEEN_AT})
+        self.c.commit()
+        (shown,) = flightstatus.overview(self.c, self.jane, later)["statuses"]
+        self.assertEqual(shown["fetched_at"], datetime.fromtimestamp(0, UTC).isoformat(timespec="seconds"))
+
+    def test_a_cancellation_found_a_week_out_is_announced_once_the_day_before_without_another_call(self):
+        self.book(self.jane)
+        week = DEPARTS - flightstatus.WEEK_AHEAD
+        self.fake.answer = (200, fixture("cancelled"))
+        send = mock.Mock()
+        with mock.patch.object(flightstatus, "_announce", return_value=0) as announce:
+            self.assertEqual(flightstatus.run_due(self.c, week, lambda: send), 1)
+            self.assertEqual(self.stored(), [("EX101", "cancelled")])
+            flightstatus.run_due(self.c, week + timedelta(days=3), lambda: send)
+            announce.assert_not_called()
+            flightstatus.run_due(self.c, self.when("24h"), lambda: send)
+            self.assertEqual(announce.call_count, 1)
+            (_, _, before, after, _, _) = announce.call_args.args
+            self.assertEqual((before.state, after.state), ("scheduled", "cancelled"))
+            flightstatus.run_due(self.c, self.when("3h"), lambda: send)
+            self.assertEqual(announce.call_count, 1)
+        self.assertEqual(len(self.fake.calls), 1)
 
     def test_a_restart_forgets_the_status_but_not_which_checks_were_made(self):
         self.book(self.jane)
