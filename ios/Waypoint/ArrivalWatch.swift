@@ -632,7 +632,11 @@ actor ArrivalWatch: ArrivalWatching {
         write(ArrivalFileContent(version: Self.fileVersion, watched: chosen + finished), server: server)
         let circles = chosen.flatMap(Self.circles(for:))
         let wanted = Set(circles.map(\.id))
-        let delivered = Set((chosen + finished).map { Self.noticeId($0.place) })
+        // A departure alert still waiting whose window was edited has lost its history above, so its notification goes too.
+        let reset = Set(earlier.filter { old in
+            ArrivalRules.pending(old, at: current) && !history.contains { $0.place.segmentId == old.place.segmentId && $0.notifiedAt != nil }
+        }.map { Self.noticeId($0.place) })
+        let delivered = Set((chosen + finished).map { Self.noticeId($0.place) }).subtracting(reset)
         let monitored = Set(locations.monitoredIds.filter { $0.hasPrefix(Self.regionPrefix) })
         for id in monitored where !wanted.contains(id) {
             locations.stopMonitoring(id: id)

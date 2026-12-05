@@ -9,6 +9,7 @@ vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn
 import { api } from "$lib/api";
 import type { Reminders } from "$lib/api-types";
 import { toast } from "svelte-sonner";
+import { installShell } from "../../../test/fake-shell";
 import RemindersSection from "./RemindersSection.svelte";
 
 const view = (extra: Partial<Reminders> = {}): Reminders => ({ public_key: "BAUQ", check_in: true, day_of: true, review: true, lounge: true, devices: [], feed: false, ...extra });
@@ -36,6 +37,19 @@ describe("Settings → Reminders", () => {
     await userEvent.click(await screen.findByRole("checkbox", { name: /Lounge alerts/ }));
     expect(api).toHaveBeenCalledWith("/api/reminders", expect.objectContaining({ method: "POST", body: { check_in: true, day_of: true, review: true, lounge: false } }));
     await waitFor(() => expect(screen.getByRole("checkbox", { name: /Lounge alerts/ })).not.toBeChecked());
+  });
+
+  it("has the iPhone app fetch its saved copy again after the lounge alerts are switched, and only then", async () => {
+    const shell = installShell();
+    let now = view();
+    serve(() => now, (path, opts) => { if (opts?.method === "POST") now = view({ ...(opts.body as object) }); return now; });
+    render(RemindersSection);
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Check-in opens/ }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /Check-in opens/ })).not.toBeChecked());
+    expect(shell.posts.filter((p) => p.type === "sync")).toEqual([]);
+    await userEvent.click(screen.getByRole("checkbox", { name: /Lounge alerts/ }));
+    await waitFor(() => expect(shell.posts.filter((p) => p.type === "sync")).toHaveLength(1));
+    shell.uninstall();
   });
 
   it("turns the booking-emails notification off without touching the other two", async () => {

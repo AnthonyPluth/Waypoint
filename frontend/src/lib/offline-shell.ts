@@ -2,7 +2,7 @@ export const BRIDGE_HANDLER = "waypointOffline";
 export const BRIDGE_VERSION = 1;
 const UNAUTHORIZED_HANDLER = "waypointUnauthorized";
 
-export type ShellRequest = { type: "status" } | { type: "load" } | { type: "setSaving"; on: boolean } | { type: "remove" } | { type: "pendingArrival" } | { type: "arrivalHere" };
+export type ShellRequest = { type: "status" } | { type: "load" } | { type: "setSaving"; on: boolean } | { type: "remove" } | { type: "sync" } | { type: "pendingArrival" } | { type: "arrivalHere" };
 export type ShellTrip = { id: number; name: string };
 export type ShellStatus = { version: typeof BRIDGE_VERSION; saving: boolean; syncing: boolean; lastSaveFailed: boolean; savedAt: number | null; trips: ShellTrip[] };
 export type ShellLoad = { version: typeof BRIDGE_VERSION; trips: unknown[] };
@@ -58,6 +58,7 @@ export const shellArrivalHere = async (): Promise<ShellArrival | null> => readAr
 
 export const shellStatus = async (): Promise<ShellStatus> => readStatus(await ask({ type: "status" }));
 export const shellSetSaving = async (on: boolean): Promise<ShellStatus> => readStatus(await ask({ type: "setSaving", on }));
+export const shellSync = async (): Promise<ShellStatus> => readStatus(await ask({ type: "sync" }));
 export const shellRemove = async (): Promise<ShellStatus> => readStatus(await ask({ type: "remove" }));
 
 export async function shellLoad(): Promise<unknown[]> {

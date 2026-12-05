@@ -6,6 +6,7 @@
   import { ConfirmDialog } from "$lib/components/ui/confirm-dialog";
   import { Input } from "$lib/components/ui/input";
   import { apiCall } from "$lib/contract";
+  import { syncNativeCopy } from "$lib/offline.svelte";
   import { toast } from "svelte-sonner";
   import { onMount } from "svelte";
 
@@ -28,6 +29,7 @@
   const choose = (change: { check_in?: boolean; day_of?: boolean; review?: boolean; lounge?: boolean }) => act(async () => {
     if (!list) return;
     list = await apiCall<"POST /api/reminders">("/api/reminders", { method: "POST", body: { check_in: list.check_in, day_of: list.day_of, review: list.review, lounge: list.lounge, ...change }, failed: "Couldn’t save that" });
+    if ("lounge" in change) await syncNativeCopy();
   }, { busy: (on) => (busy = on) });
 
   const keyBytes = (b64u: string) => Uint8Array.from(atob(b64u.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));

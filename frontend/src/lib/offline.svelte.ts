@@ -2,7 +2,7 @@ import { clearRouteCache } from "./driving-routes";
 import { clearSnapshots } from "./map-snapshots";
 import { onDenied } from "./api";
 import { clearSaved, dropExpired, resumeSaving, saveCurrentTrip, savedInfos, stopSaving, watchExpiry, whenExpired } from "./offline";
-import { inOldShell, inShell, shellRemove, shellSetSaving, shellStatus, type ShellStatus } from "./offline-shell";
+import { inOldShell, inShell, shellRemove, shellSetSaving, shellStatus, shellSync, type ShellStatus } from "./offline-shell";
 import { isSavingOff, isSetUp, remove, setUp, support, VaultError } from "./offline-vault";
 
 export type KnownTrip = { id: number | null; name: string };
@@ -130,6 +130,12 @@ export async function syncSavedTrip(): Promise<void> {
     offline.failed = true;
     console.error("Couldn’t save the offline copy");
   }
+}
+
+/** In the iPhone app, has the app fetch its saved copy again now, so a changed server-side choice (the lounge alerts) reaches the airport watches. */
+export async function syncNativeCopy(): Promise<void> {
+  if (!inShell()) return;
+  try { showShell(await shellSync()); } catch { console.error("Couldn’t refresh the app’s saved copy"); }
 }
 
 export const saveTripCopy = (_loaded?: unknown): Promise<void> => syncSavedTrip();

@@ -43,6 +43,9 @@ struct OfflineBridge {
             guard let on = request["on"] as? Bool else { throw Failure.unknownRequest }
             await sync.setSaving(on)
             return status(server)
+        case "sync":
+            await sync.sync()
+            return status(server)
         case "remove":
             await sync.remove()
             return status(server)

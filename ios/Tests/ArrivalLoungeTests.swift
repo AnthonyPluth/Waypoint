@@ -151,6 +151,33 @@ final class ArrivalLoungeTests: XCTestCase {
         XCTAssertEqual(phone.notifications.posted.count, 0)
     }
 
+    func testLosingPreciseLocationAfterTheAlertIsDueKeepsItSentAndTheRegionStaysReleased() async throws {
+        let phone = await departing()
+        await enter(phone, "arrival-10", at: at(13))
+        phone.clock.date = at(13, 20)
+        phone.locations.hasPreciseLocation = false
+        await phone.watch.handle(.authorizationChanged)
+        XCTAssertEqual(try watched(phone)[0].notifiedAt, at(13, 15))
+        XCTAssertFalse(phone.locations.monitoredIds.contains("arrival-10"))
+        phone.locations.hasPreciseLocation = true
+        await phone.watch.handle(.authorizationChanged)
+        XCTAssertEqual(try watched(phone)[0].notifiedAt, at(13, 15))
+        XCTAssertFalse(phone.locations.monitoredIds.contains("arrival-10"))
+    }
+
+    func testEditingTheDepartureTimeDuringTheFifteenMinutesTakesTheWaitingNotificationBack() async throws {
+        let phone = await departing()
+        await enter(phone, "arrival-10", at: at(13))
+        XCTAssertEqual(phone.notifications.current, ["lounge-10"])
+        phone.clock.date = at(13, 5)
+        phone.save([ArrivalFixtures.flight(10, start: "2026-12-01T19:00")], airports: [ArrivalFixtures.denver],
+                   lounges: [ArrivalFixtures.lounges(10)])
+        await phone.watch.saved(server: phone.home)
+        XCTAssertEqual(phone.notifications.current, [])
+        XCTAssertNil(try watched(phone)[0].notifiedAt)
+        XCTAssertTrue(phone.locations.monitoredIds.contains("arrival-10"))
+    }
+
     func testOnceItIsDueTheAirportsRegionIsReleasedButTheNotificationIsKept() async {
         let phone = await departing()
         await enter(phone, "arrival-10", at: at(13))

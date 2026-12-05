@@ -89,6 +89,13 @@ final class OfflineBridgeTests: XCTestCase {
         XCTAssertTrue(trips(reply).isEmpty)
     }
 
+    func testSyncAnswersWithTheStatusAfterTheAppFetchesAgain() async throws {
+        let reply = try await ask(["type": "sync"])
+        XCTAssertEqual(reply["version"] as? Int, 1)
+        XCTAssertEqual(reply["saving"] as? Bool, true)
+        XCTAssertEqual(reply["syncing"] as? Bool, false)
+    }
+
     func testStatusReportsSavingOffAfterItIsSwitchedOff() async throws {
         let reply = try await ask(["type": "setSaving", "on": false])
         XCTAssertEqual(reply["saving"] as? Bool, false)

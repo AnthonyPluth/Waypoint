@@ -135,6 +135,8 @@ class LandedTests(Alerts):
         self.assertEqual(set(sent), {"aps", "segmentId", "tripId", "lounge"})
         self.assertEqual(set(sent["aps"]), {"alert", "sound"})
         self.assertEqual(set(sent["aps"]["alert"]), {"title", "body"})
+        self.assertEqual(set(headers), {"authorization", "apns-topic", "apns-push-type", "apns-priority", "apns-expiration",
+                                        "apns-collapse-id", "content-type"})
         self.assertEqual(headers["apns-collapse-id"], f"lounge-{self.next['id']}")
         self.assertEqual(url, f"{apns.HOSTS['production']}/3/device/{TOKEN}")
 
