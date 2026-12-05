@@ -1746,6 +1746,14 @@ describe("Trip", () => {
         expect(await within(await flightCard()).findByRole("article")).toBeInTheDocument();
       });
 
+      it("keeps Arrives, and Departs, in a past trip’s expanded flight, where no card above shows both times", async () => {
+        held = trip([{ ...flight, ...gone }], { start_date: "2020-03-01", end_date: "2020-03-02" });
+        render(TripPage);
+        const { dialog } = await openBooking(/JFK to LHR/);
+        expect(within(dialog).getByText("Departs")).toBeInTheDocument();
+        expect(within(dialog).getByText("Arrives")).toBeInTheDocument();
+      });
+
       it("shows none on a past flight with two bookings, and still shows it on a future one", async () => {
         held = trip([{ ...flight, ...gone }, { ...sams, ...gone }], { start_date: "2020-03-01", end_date: "2020-03-02" });
         withStatus();

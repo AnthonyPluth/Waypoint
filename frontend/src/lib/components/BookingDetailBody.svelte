@@ -16,9 +16,9 @@
   type Props = {
     card: Card; everyone: TripTraveller[]; canChange: boolean; onedit: (segment: Segment) => void;
     onmove: (segment: Segment) => void; onremove: (segment: Segment) => void;
-    above?: Snippet; below?: Snippet; footer?: Snippet; withTimes?: boolean; datesShown?: boolean; lounges?: boolean;
+    above?: Snippet; below?: Snippet; footer?: Snippet; withTimes?: boolean; datesShown?: boolean; timesShown?: boolean; lounges?: boolean;
   };
-  let { card, everyone, canChange, onedit, onmove, onremove, above, below, footer, withTimes = false, datesShown = false, lounges = true }: Props = $props();
+  let { card, everyone, canChange, onedit, onmove, onremove, above, below, footer, withTimes = false, datesShown = false, timesShown = true, lounges = true }: Props = $props();
 
   const MAX_FLIGHTS = 4;
   const loungeFlights = $derived.by(() => {
@@ -52,7 +52,7 @@
     const rows: Row[] = [];
     if (s.kind === "flight" || s.kind === "train") {
       const unnamed = seat.split(", ").filter((x) => x && !(shownTravellers && seatsNamed.has(x))).join(", ");
-      if (!(s.kind === "flight" && !untimed(s) && !untimed(first) && !card.timesDiffer)) rows.push(when(START_WORD[s.kind], at(s, s.start_local, s.origin, false)), when(END_WORD[s.kind], at(s, s.end_local, s.destination, false)));
+      if (!(timesShown && s.kind === "flight" && !untimed(s) && !untimed(first) && !card.timesDiffer)) rows.push(when(START_WORD[s.kind], at(s, s.start_local, s.origin, false)), when(END_WORD[s.kind], at(s, s.end_local, s.destination, false)));
       if (s.kind === "flight") rows.push({ label: "Terminal", value: s.details.terminal });
       rows.push({ label: "Seat", value: unnamed }, { label: "Cabin", value: s.details.cabin });
     } else if (s.kind === "hotel") {

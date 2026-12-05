@@ -470,7 +470,7 @@
 </PastBookingsSheet>
 
 {#snippet cardDetail(card: Card)}
-  <BookingDetails {card} {everyone} {now} {over} canChange={!done} {loyalty} changes={changeActions} onchanged={() => load()} withTimes={!completedPage} datesShown={!completedPage} />
+  <BookingDetails {card} {everyone} {now} {over} canChange={!done} {loyalty} changes={changeActions} onchanged={() => load()} withTimes={!completedPage} datesShown={!completedPage} timesShown={!completedPage} />
 {/snippet}
 
 {#snippet pastBookings()}
