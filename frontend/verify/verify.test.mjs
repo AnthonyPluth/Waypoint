@@ -191,8 +191,8 @@ describe("flowProblems", () => {
     expect(OPENED_PAGES.trip.from).toBe("trips");
     expect(OPENED_PAGES.trip.ready).toContain("[data-testid='trip-hero'] img");
     expect(OPENED_PAGES.flight.from).toBe("trips");
-    expect(OPENED_PAGES.flight.follow).toBe("article[data-kind='flight'] a[data-live-link]");
-    expect(OPENED_PAGES.flight.ready).toContain("[data-testid='flight-live']");
+    expect(OPENED_PAGES.flight.expand).toBe("button[data-booking]:has-text('LHR → JFK')");
+    expect(OPENED_PAGES.flight.ready).toContain("[data-testid='lounges'][data-airport='LHR']");
     expect(pageBase({ base: "http://a", signedBase: "http://b" }, "trip")).toBe("http://b");
     expect(pageBase({ base: "http://a", signedBase: "http://b" }, "trips")).toBe("http://a");
     expect(() => pageBase({ base: "http://a" }, "trip")).toThrow("page trip needs the signed-in demo server");

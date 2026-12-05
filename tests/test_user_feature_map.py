@@ -75,14 +75,14 @@ class Followed(unittest.TestCase):
     def test_a_followed_page_is_reached_by_its_trip_url_and_the_click_through(self):
         labels, inside = ufm.nav_labels(NAV), ufm.nav_inside(NAV)
         text = ufm.reach("flight", labels, ["trips"], [], inside, [], (), ufm.opened_pages(VERIFY))
-        self.assertIn("URL `#trip/<id>/flight/<segment id>`", text)
-        self.assertIn("open a trip from `#trips` and click its flight card", text)
+        self.assertIn("URL `#trip/<id>`", text)
+        self.assertIn("open a trip from `#trips` and click its return flight card (LHR → JFK)", text)
         self.assertNotIn("goto flight", text)
 
     def test_rendering_a_followed_page_does_not_tell_you_to_goto_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             text = ufm.render(["flight"], {}, [], [], {}, [], [], {}, Path(tmp), (), ufm.opened_pages(VERIFY))
-        self.assertIn("URL `#trip/<id>/flight/<segment id>`", text)
+        self.assertIn("URL `#trip/<id>`", text)
         self.assertNotIn("tools/control goto flight", text)
         self.assertIn('make verify PAGES="flight"', text)
 
