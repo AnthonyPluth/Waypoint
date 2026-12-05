@@ -26,10 +26,29 @@ class Result:
     content: str
 
 
-def query_for(iata: str) -> str:
+NETWORKS = {
+    "Amex Centurion": "Amex Centurion lounge",
+    "Admirals Club": "Admirals Club",
+    "Chase Sapphire Lounge": "Chase Sapphire Lounge",
+    "Priority Pass": "Priority Pass lounges",
+    "Capital One Lounge": "Capital One Lounge",
+    "Delta Sky Club": "Delta Sky Club",
+    "United Club": "United Club",
+}
+
+
+def query_for(iata: str, network: str | None = None) -> str:
     if not IATA.fullmatch(iata):
         raise WebError("A lounge search takes a three-letter airport code and nothing else.", "bad_reply")
-    return f"lounges at {iata} airport terminals"
+    if network is None:
+        return f"lounges at {iata} airport terminals"
+    if network not in NETWORKS:
+        raise WebError("A lounge search names only a known lounge network.", "bad_reply")
+    return f"{NETWORKS[network]} at {iata} airport"
+
+
+def queries_for(iata: str) -> list[str]:
+    return [query_for(iata), *(query_for(iata, network) for network in NETWORKS)]
 
 
 def clean_address(address: Any) -> str | None:
@@ -45,18 +64,18 @@ def clean_address(address: Any) -> str | None:
     return address.rstrip("/")
 
 
-def request_url(address: str, iata: str) -> str:
-    return f"{address}/search?{urllib.parse.urlencode({'q': query_for(iata), 'format': 'json'})}"
+def request_url(address: str, iata: str, network: str | None = None) -> str:
+    return f"{address}/search?{urllib.parse.urlencode({'q': query_for(iata, network), 'format': 'json'})}"
 
 
-def search(address: str, iata: str) -> list[Result]:
+def search(address: str, iata: str, network: str | None = None) -> list[Result]:
     base = clean_address(address)
     if base is None:
         raise WebError("The SearXNG address isn’t a web address Waypoint can use.", "unreachable")
     host = (urllib.parse.urlsplit(base).hostname or "").lower().rstrip(".")
     if host == "invalid" or host.endswith(".invalid"):
         raise WebError("This is the demo’s made-up SearXNG address; nothing is sent.", "demo")
-    req = urllib.request.Request(request_url(base, iata), method="GET", headers={"Accept": "application/json"})
+    req = urllib.request.Request(request_url(base, iata, network), method="GET", headers={"Accept": "application/json"})
     try:
         with tls.urlopen(req, TIMEOUT, allow_http=True, deadline=time.monotonic() + DEADLINE) as resp:
             raw = resp.read(MAX_REPLY)

@@ -1036,7 +1036,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 ## lounges (`lounges`)
 
-- **What exists:** The lounges at each airport on a trip, which ones your household can get into and which is nearest the gate. Off until you save an Ollama address and the address of your own SearXNG; only an airport’s code goes to it, and no key or paid service is needed. Docs: [Airport lounges](../../../../docs/src/content/docs/start/lounges.md).
+- **What exists:** The lounges at each airport on a trip, which ones your household can get into and which is nearest the gate. Off until you save an Ollama address and the address of your own SearXNG; only an airport’s code and a fixed list of lounge network names go to it, and no key or paid service is needed. Docs: [Airport lounges](../../../../docs/src/content/docs/start/lounges.md).
 - **Reach it:** a section of Settings, not a route of its own: open `#settings/travel`; control `tools/control goto settings`, then `click` the link to `#settings/travel`.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="lounges"`.
 
