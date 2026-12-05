@@ -102,6 +102,20 @@ describe("Trip", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("keeps the booked departure and arrival in the live hero card’s detail, whose times are the live ones", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 14, 30));
+    const answer = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path, opts) => (path === "/api/flight-status" ? delayed : answer(path, opts)) as never);
+    render(TripPage);
+    const cards = within(await screen.findByTestId("trip-bookings")).getAllByRole("listitem").filter(isCard);
+    await within(cards[0]).findByText("Delayed");
+    await userEvent.setup().click(within(cards[0]).getByRole("button", { name: "Confirmation, travellers and price" }));
+    const detail = within(cards[0]).getByTestId("booking-detail");
+    expect(within(detail).getByText("Departs")).toBeInTheDocument();
+    expect(within(detail).getByText("Arrives")).toBeInTheDocument();
+  });
+
   it("opens the flight’s live status view from its card, and from no other booking", async () => {
     render(TripPage);
     const cards = within(await screen.findByTestId("trip-bookings")).getAllByRole("listitem").filter(isCard);
