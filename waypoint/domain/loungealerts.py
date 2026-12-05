@@ -43,7 +43,7 @@ def line(found: list[PhoneLounge]) -> str:
 
 
 def _already_left(seg: Segment, today: date) -> bool:
-    if seg.start_zone:
+    if seg.start_zone and not trips.untimed(trips.decode_details(seg.details)):
         try:
             return trips.instant(seg.start_local, seg.start_zone) < datetime.combine(today, time.min).astimezone()
         except (ValueError, KeyError):
