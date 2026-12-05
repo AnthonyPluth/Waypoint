@@ -53,7 +53,7 @@ class Reading(unittest.TestCase):
         self.assertIn("keeps Settings lit", ufm.reach("design", labels, tabs, more, inside, []))
         self.assertIn("can't", ufm.reach("oauth-approve", labels, tabs, more, inside, ["oauth-approve"]))
         signed_in = ufm.reach("trip", labels, tabs, more, {"trip": "trips"}, [], ("trip",))
-        self.assertIn("URL `#trip/<id>/flight/<segment id>`", signed_in)
+        self.assertIn("URL `#trip/<id>`", signed_in)
         self.assertIn("--signed-in jane", signed_in)
         self.assertNotIn("goto trip`", signed_in)
 
