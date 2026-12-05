@@ -1,7 +1,7 @@
 import json
 import unittest
 import urllib.error
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from unittest import mock
 
 from sqlalchemy import delete, select, update
@@ -397,18 +397,24 @@ class WhenToReadTests(Household):
         self.assertEqual((asked, [s[2]["query"] for s in searches]), (1, ["lounges at DEN airport terminals"]))
         self.assertEqual(self.run_day(date(2026, 12, 8)), (0, []))
 
-    def test_an_airport_read_for_another_flight_within_a_week_is_reused_without_a_call(self):
+    def age_reading(self, iata, days):
+        self.c.execute(update(AirportLounges).where(AirportLounges.iata == iata)
+                       .values(fetched_at=AirportLounges.fetched_at - timedelta(days=days).total_seconds()))
+
+    def test_an_airport_read_for_another_flight_within_a_year_is_reused_without_a_call(self):
         self.book(leg("ORD", "LAX", 8))
         self.run_day()
+        self.age_reading("ORD", 300)
         self.book(leg("ORD", "SFO", 11))
         self.assertEqual(self.run_day(date(2026, 12, 6)), (0, []))
         self.assertEqual(self.due(date(2026, 12, 6)), [])
 
-    def test_an_airport_read_more_than_a_week_ago_is_looked_up_again_for_a_new_flight(self):
+    def test_an_airport_read_more_than_a_year_ago_is_looked_up_again_for_a_new_flight(self):
         self.book(leg("ORD", "LAX", 8))
         self.run_day()
-        self.book(leg("ORD", "SFO", 20))
-        self.assertEqual(self.run_day(date(2026, 12, 14))[0], 1)
+        self.age_reading("ORD", 366)
+        self.book(leg("ORD", "SFO", 11))
+        self.assertEqual(self.run_day(date(2026, 12, 6))[0], 1)
 
     def test_a_failed_read_leaves_the_flight_for_the_next_day(self):
         got = self.book(leg("ORD", "LAX", 8))
