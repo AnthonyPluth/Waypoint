@@ -103,9 +103,12 @@ class ArrivalPrivacyTests(unittest.TestCase):
         self.assertIn("place.lounges", code)
         self.assertIsNone(re.search(r"\b(latitude|longitude|radius|address|gateCode|codeReady)\b", code))
         self.assertIn('content.userInfo = ["segmentId": segmentId, "tripId": tripId]', code)
-        for name in ("AGENTS.md", "SECURITY.md"):
+        for name in ("AGENTS.md", "SECURITY.md", ".github/agent-review/invariants.md"):
             doc = (IOS.parent / name).read_text()
-            self.assertIn("2026-12-05", doc, name)
+            self.assertIn("owner decision, #980, 2026-12-05", doc, name)
+            self.assertIn("`segmentId`", doc, name)
+            self.assertIn("`lounge: true`", doc, name)
+            self.assertNotIn("not limited", doc, name)
             self.assertNotIn("names the kind of booking and no place", doc, name)
 
     def test_the_lounge_alerts_watch_only_with_region_events_and_the_server_never_hears_of_them(self):
