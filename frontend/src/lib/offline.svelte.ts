@@ -132,7 +132,6 @@ export async function syncSavedTrip(): Promise<void> {
   }
 }
 
-/** In the iPhone app, has the app fetch its saved copy again now, so a changed server-side choice (the lounge alerts) reaches the airport watches. */
 export async function syncNativeCopy(): Promise<void> {
   if (!inShell()) return;
   try { showShell(await shellSync()); } catch { console.error("Couldn’t refresh the app’s saved copy"); }
