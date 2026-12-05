@@ -1,5 +1,6 @@
 import source from "./data.json";
 import type { Options } from "../src/lib/api";
+import { loungeSettings, loungesFor } from "./lounges";
 import type { Trip, Person, Review, Stats, TripPlaces, FlightStatusList } from "../src/lib/api-types";
 
 export const data = source as unknown as { asOf: string; trips: Trip[]; people: Person[]; loyalty: unknown[]; programs: unknown; numbers: Record<string,string>; stats: Record<string,Stats>; places: Record<string,TripPlaces>; airports: Record<string,unknown>; review: Review; emails: Record<string,unknown[]>; previews: Record<string,unknown>; flight_status: FlightStatusList };
@@ -20,11 +21,16 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
   const emails = /^\/api\/segments\/(\d+)\/emails$/.exec(url.pathname);
   const preview = /^\/api\/review\/(\d+)\/preview$/.exec(url.pathname);
   const airport = /^\/api\/airports\/([A-Z]{3})$/.exec(url.pathname);
+  const lounges = /^\/api\/segments\/(\d+)\/lounges$/.exec(url.pathname);
   let result: unknown;
   if (trip) result = trip[2] ? data.places[trip[1]] : data.trips.find(item=>item.id === Number(trip[1]));
   else if (emails) result = {emails:data.emails[emails[1]] ?? []};
   else if (preview) result = data.previews[preview[1]];
   else if (airport) result = data.airports[airport[1]];
+  else if (lounges) {
+    const flight = data.trips.flatMap(item=>item.segments).find(item=>item.id === Number(lounges[1]) && item.kind === "flight");
+    if (flight) result = loungesFor(flight,data.asOf);
+  }
   else {
     const replies: Record<string,unknown> = {
       "/api/state":{version:"Static demo",database:"postgres",user:{name:"Jane Doe",email:"jane.doe@example.com",local:true},last_backup:null,review_count:data.review.items.length + data.review.matches.length + data.review.who.length,person_id:1,ai:false,show_costs:true},
@@ -36,6 +42,7 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
       "/api/stats":data.stats[`${url.searchParams.get("person") || "all"}/${url.searchParams.get("year") || "all"}`] ?? data.stats["all/all"],
       "/api/airports":{airports:Object.values(data.airports)},
       "/api/flight-status":data.flight_status,
+      "/api/lounge-settings":loungeSettings,
       "/api/mailboxes":{configured:false,mailboxes:[]},
       "/api/ai":{ollama_url:"",ollama_model:""},
       "/api/home":{city:"New York",state:"NY",zip:"10001",country:"US",saved:true,placed:true,latitude:40.7128,longitude:-74.006,zone:"America/New_York"},

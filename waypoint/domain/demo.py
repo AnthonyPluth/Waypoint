@@ -16,7 +16,7 @@ from ..storage import db, secretbox, stored_mail
 from ..storage import settings_keys as sk
 from ..storage.models import (AirportLounges, BrandLogo, DrivingRoute, FlightStatus, LoungeCheck, LoyaltyId, Mailbox, Person, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, ReviewItem,
                               Segment, Setting, SegmentCode, SegmentMessage, SegmentPort, SegmentTraveler, StoredMessage, Trip, TripPerson, User)
-from . import driving_routes, flightstatus, logos, lounges, loyalty, people, photoqueue, photos, pixels, tripmap, trips
+from . import driving_routes, flightstatus, logos, loyalty, people, photoqueue, photos, pixels, tripmap, trips
 from .mail import ai, review, scan
 from .visibility import Viewer
 
@@ -477,10 +477,10 @@ DEMO_NETWORKS = ["Priority Pass", "Admirals Club"]
 
 
 def _lounges(conn: db.Connection) -> None:
-    db.set_setting(conn, sk.AI_OLLAMA_URL, "http://ollama.home.invalid")
-    db.set_setting(conn, sk.AI_OLLAMA_MODEL, "demo-model")
-    db.set_setting(conn, sk.LOUNGES_WEB_KEY, ollamaweb.DEMO_KEY)
-    lounges.save_household(conn, DEMO_NETWORKS)
+    for key, value in ((sk.AI_OLLAMA_URL, "http://ollama.home.invalid"), (sk.AI_OLLAMA_MODEL, "demo-model"), (sk.LOUNGES_WEB_KEY, ollamaweb.DEMO_KEY),
+                       (sk.LOUNGES_NETWORKS, json.dumps(DEMO_NETWORKS))):
+        if db.get_setting(conn, key) is None:
+            db.set_setting(conn, key, value)
     read = (datetime.now(UTC) - timedelta(days=2)).timestamp()
     for iata, listed in DEMO_LOUNGES.items():
         db.upsert(conn, AirportLounges, {"iata": iata, "fetched_at": read, "attempted_at": read, "failed": False,

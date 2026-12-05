@@ -6,6 +6,12 @@ def _read(cfg, text):
     # ruleid: waypoint-ai-suggest-caller
     return ai.suggest(cfg, text)
 
+# Nor does it hand email text to the AI with a prompt of its own.
+# ruleid: waypoint-ai-ask-text-caller
+said = ai.ask_text(cfg, text, system)
+# ruleid: waypoint-ai-ask-text-caller
+from ..domain.mail.ai import ask_text
+
 
 # ok: waypoint-ai-suggest-caller
 scan.run(mailbox_id, today)

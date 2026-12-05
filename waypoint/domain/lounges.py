@@ -348,9 +348,8 @@ def refresh(conn: db.Connection, iata: str, now: float, search: Search = ollamaw
     cfg, key = found
     try:
         lounges, sources = read(iata, key, cfg, search, fetch, ask)
-    except Failed as e:
+    except Failed:
         _save_failure(conn, iata, now)
-        monitoring.log(f"Lounges: couldn’t read {iata} ({e})", "warning")
         return False
     _save(conn, iata, now, lounges, sources)
     return True
@@ -379,7 +378,6 @@ def finish(iata: str) -> None:
 
 
 def due(conn: db.Connection, today: date) -> list[tuple[int, list[str]]]:
-    """The flights leaving within the window that haven't been looked up yet, each with the airports to look up for it."""
     last = (today + timedelta(days=WINDOW_DAYS + 1)).isoformat()
     rows = conn.orm.scalars(select(Segment).where(
         Segment.kind == "flight", Segment.status != "cancelled", Segment.start_local >= today.isoformat(),
@@ -397,8 +395,6 @@ def due(conn: db.Connection, today: date) -> list[tuple[int, list[str]]]:
 
 def run_due(conn: db.Connection, today: date, now: float, search: Search = ollamaweb.search, fetch: Fetch = ollamaweb.fetch,
             ask: Ask = ai.ask_text) -> int:
-    """Looks up each due flight's airports once, reusing a reading of the same airport from the last REUSE_FOR, and marks the flight
-    done. A flight with an airport that couldn't be read is tried again by the next run. Returns how many airports it asked about."""
     if ready(conn) is None:
         return 0
     asked: dict[str, bool] = {}
@@ -421,6 +417,8 @@ def run_due(conn: db.Connection, today: date, now: float, search: Search = ollam
         if complete:
             db.upsert(conn, LoungeCheck, {"segment_id": segment_id, "checked_at": now}, key=["segment_id"])
             conn.commit()
+    if (failed := sum(1 for ok in asked.values() if not ok)):
+        monitoring.log(f"Lounges: {failed} of {len(asked)} airport reads failed", "warning")
     return len(asked)
 
 

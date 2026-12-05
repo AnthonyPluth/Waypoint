@@ -7,6 +7,7 @@
   import { Alert, AlertDescription } from "$lib/components/ui/alert";
   import { Button } from "$lib/components/ui/button";
   import FlightArc from "$lib/components/FlightArc.svelte";
+  import Lounges from "$lib/components/Lounges.svelte";
   import SourceDot from "$lib/components/SourceDot.svelte";
   import StatusChip from "$lib/components/StatusChip.svelte";
   import { pausedWords, type Stamp } from "$lib/flightcard";
@@ -227,5 +228,6 @@
         {/if}
       </div>
     </div>
+    <Lounges {segment} />
   </div>
 {/if}
