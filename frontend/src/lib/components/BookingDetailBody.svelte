@@ -52,7 +52,7 @@
     const rows: Row[] = [];
     if (s.kind === "flight" || s.kind === "train") {
       const unnamed = seat.split(", ").filter((x) => x && !(shownTravellers && seatsNamed.has(x))).join(", ");
-      if (!(datesShown && s.kind === "flight" && !untimed(s) && !card.timesDiffer)) rows.push(when(START_WORD[s.kind], at(s, s.start_local, s.origin, false)), when(END_WORD[s.kind], at(s, s.end_local, s.destination, false)));
+      if (!(datesShown && s.kind === "flight" && !untimed(s) && !untimed(first) && !card.timesDiffer)) rows.push(when(START_WORD[s.kind], at(s, s.start_local, s.origin, false)), when(END_WORD[s.kind], at(s, s.end_local, s.destination, false)));
       if (s.kind === "flight") rows.push({ label: "Terminal", value: s.details.terminal });
       rows.push({ label: "Seat", value: unnamed }, { label: "Cabin", value: s.details.cabin });
     } else if (s.kind === "hotel") {

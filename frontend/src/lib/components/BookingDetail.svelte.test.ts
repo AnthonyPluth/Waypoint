@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "$lib/app.svelte";
 import type { Segment } from "$lib/api-types";
+import BookingDetailBody from "./BookingDetailBody.svelte";
+import { bookingCards, tripTravellers } from "$lib/trips";
 import Harness from "./BookingDetailHarness.test.svelte";
 import { segment, state } from "../../test/fixtures";
 
@@ -341,5 +343,17 @@ describe("a stay booked twice", () => {
     expect(text.indexOf("BBB222")).toBeLessThan(text.indexOf("Room 2"));
     expect(within(dialog).getByText("Price (AAA111)")).toBeInTheDocument();
     expect(within(dialog).getByText("Price (BBB222)")).toBeInTheDocument();
+  });
+});
+
+describe("BookingDetailBody with the dates shown above", () => {
+  it("keeps a timed flight's Departs and Arrives when an untimed booking of it comes first", () => {
+    const untimedFirst = { ...flight, id: 20, confirmation: "UNTIMED", details: { ...flight.details, time_unknown: "yes" } };
+    const timed = { ...flight, id: 21, confirmation: "TIMED" };
+    const [card] = bookingCards([untimedFirst, timed]);
+    const { container } = render(BookingDetailBody, { card, everyone: tripTravellers([untimedFirst, timed]), canChange: false, onedit: () => {}, onmove: () => {}, onremove: () => {}, datesShown: true });
+    const values = (label: string) => [...container.querySelectorAll("dt")].filter((d) => d.textContent?.trim() === label).map((d) => d.nextElementSibling?.textContent?.replace(/\s+/g, " ").trim());
+    expect(values("Departs")).toContain("9:40 AM · DEN");
+    expect(values("Arrives")).toContain("10:52 AM · GJT");
   });
 });
