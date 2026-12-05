@@ -458,18 +458,6 @@ def _within_layover(inbound: Segment, outbound: Segment) -> bool:
     return timedelta(0) <= gap <= CONNECTION_WITHIN
 
 
-def connecting(conn: db.Connection, seg: Segment) -> Segment | None:
-    code = (seg.destination or "").strip().upper()
-    if not IATA.fullmatch(code):
-        return None
-    after = conn.orm.scalars(select(Segment).where(
-        Segment.trip_id == seg.trip_id, Segment.kind == "flight", Segment.status != "cancelled",
-        Segment.start_local > seg.start_local).order_by(Segment.start_local, Segment.id)).first()
-    if after is None or (after.origin or "").strip().upper() != code:
-        return None
-    return after if _within_layover(seg, after) else None
-
-
 def _departs(seg: Segment) -> float:
     if seg.start_zone:
         try:
@@ -477,6 +465,20 @@ def _departs(seg: Segment) -> float:
         except (ValueError, KeyError):
             pass
     return datetime.fromisoformat(seg.start_local).replace(tzinfo=UTC).timestamp()
+
+
+def connecting(conn: db.Connection, seg: Segment) -> Segment | None:
+    code = (seg.destination or "").strip().upper()
+    if not IATA.fullmatch(code):
+        return None
+    mine = _departs(seg)
+    later = [(when, each.id, each) for each in conn.orm.scalars(select(Segment).where(
+        Segment.trip_id == seg.trip_id, Segment.kind == "flight", Segment.status != "cancelled", Segment.id != seg.id)).all()
+        if (when := _departs(each)) > mine]
+    after = min(later, key=lambda found: found[:2])[2] if later else None
+    if after is None or (after.origin or "").strip().upper() != code:
+        return None
+    return after if _within_layover(seg, after) else None
 
 
 def inbound(conn: db.Connection, seg: Segment) -> Segment | None:

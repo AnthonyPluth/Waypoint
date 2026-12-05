@@ -524,6 +524,9 @@ class SegmentViewTests(Household):
         found = lounges.inbound(self.c, second)
         assert found
         self.assertEqual(found.id, first.id)
+        onward_found = lounges.connecting(self.c, first)
+        assert onward_found
+        self.assertEqual(onward_found.id, second.id)
 
     def test_a_flight_with_no_connection_has_only_its_departure_airport(self):
         with mock.patch.object(flightstatus, "departure_place", return_value=(None, None)):
