@@ -14,6 +14,41 @@ export function tapProblems(boxes, viewport) {
   return boxes.filter((b) => b.width < MIN_TAP || b.height < MIN_TAP).map((b) => `tap-target: ${b.target} is ${Math.round(b.width)}×${Math.round(b.height)} px, under ${MIN_TAP}`);
 }
 
+export const OVERFLOW_SLACK = 1;
+
+export function overflowProblems(found) {
+  return found.map((f) => (f.box ? `overflow: ${f.target} ends ${Math.round(f.right - f.edge)} px past the right edge of ${f.box}` : `overflow: ${f.target} ends ${Math.round(f.right - f.edge)} px past the right edge of the page`));
+}
+
+export async function overflowing(page) {
+  return page.evaluate((slack) => {
+    const name = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${[...el.classList].slice(0, 2).map((c) => `.${c}`).join("")} "${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 24)}"`;
+    const clips = (s) => ["auto", "scroll", "hidden", "clip"].includes(s.overflowX);
+    const boxed = (el, s) => el.matches("[role=dialog], dialog") || ["Top", "Right", "Bottom", "Left"].some((d) => parseFloat(s[`border${d}Width`]) > 0 && s[`border${d}Style`] !== "none") || (parseFloat(s.borderTopLeftRadius) > 0 && !/rgba?\(\s*\d+,\s*\d+,\s*\d+,\s*0\s*\)|transparent/.test(s.backgroundColor));
+    const out = [];
+    const root = document.documentElement;
+    if (root.scrollWidth > root.clientWidth + slack) out.push({ target: "html", right: root.scrollWidth, edge: root.clientWidth, box: null });
+    for (const el of document.querySelectorAll("body *")) {
+      const s = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || s.visibility === "hidden" || s.display === "none" || s.position === "fixed" || el.closest("svg, .sr-only, [aria-hidden=true]")) continue;
+      let box = null;
+      let skip = false;
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        const ps = getComputedStyle(p);
+        if (ps.position === "fixed" && !p.matches("[role=dialog], dialog")) { skip = true; break; }
+        if (clips(ps)) { skip = true; break; }
+        if (boxed(p, ps)) { box = p; break; }
+      }
+      if (skip) continue;
+      if (s.position === "absolute" && !box) continue;
+      const edge = box ? box.getBoundingClientRect().right : root.clientWidth;
+      if (r.right > edge + slack) out.push({ target: name(el), right: r.right, edge, box: box ? `its container (${name(box)})` : null });
+    }
+    return out;
+  }, OVERFLOW_SLACK);
+}
+
 export function focusProblems(stops) {
   return stops.filter((s) => !s.ringed).map((s) => `focus: ${s.target} shows no focus ring`);
 }
@@ -59,7 +94,7 @@ export async function focusStops(page) {
 }
 
 export async function auditPage(page, viewport) {
-  const found = [...(await runAxe(page)), ...tapProblems(await tapBoxes(page), viewport), ...focusProblems(await focusStops(page))];
+  const found = [...(await runAxe(page)), ...tapProblems(await tapBoxes(page), viewport), ...overflowProblems(await overflowing(page)), ...focusProblems(await focusStops(page))];
   return [...new Set(found)];
 }
 

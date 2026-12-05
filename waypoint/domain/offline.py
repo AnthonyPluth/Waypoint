@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import base64
 from datetime import date, timedelta
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from .. import dates
 from ..storage import db, gate_codes, stored_mail
 from ..storage.models import Airport
-from . import airports, trips, visibility
+from . import airports, loungealerts, trips, visibility
 from .visibility import Viewer
 
 LOOKAHEAD_DAYS = 7
@@ -37,6 +37,7 @@ class SavedTrip(TypedDict):
     codes: list[SegmentPicture]
     cities: dict[str, str]
     airports: list[AirportPoint]
+    lounges: NotRequired[list[loungealerts.PhoneAirport]]
 
 
 class Saved(TypedDict):
@@ -82,13 +83,24 @@ def _cities(conn: db.Connection, trip: trips.TripOut) -> dict[str, str]:
     return {code: a["city"] for code, a in found if a is not None}
 
 
-def _airports(conn: db.Connection, trip: trips.TripOut) -> list[AirportPoint]:
-    codes = dict.fromkeys(seg["origin"].strip().upper() for seg in trip["segments"] if seg["kind"] == "car" and seg["origin"] and seg["origin"].strip())
+def _parking_airport(trip: trips.TripOut, seg: trips.SegmentOut) -> str | None:
+    own = (seg["origin"] or "").strip().upper()
+    if len(own) == 3 and own.isascii() and own.isalpha():
+        return own
+    after = sorted((s for s in trip["segments"] if s["kind"] == "flight" and s["status"] != "cancelled" and s["start_local"] >= seg["start_local"]),
+                   key=lambda s: (s["start_local"], s["id"]))
+    return (after[0]["origin"] or "").strip().upper() or None if after else None
+
+
+def _airports(conn: db.Connection, trip: trips.TripOut, extra: list[str]) -> list[AirportPoint]:
+    wanted = [seg["origin"].strip().upper() for seg in trip["segments"] if seg["kind"] == "car" and seg["origin"] and seg["origin"].strip()]
+    wanted += [code for seg in trip["segments"] if seg["kind"] == "parking" and seg["status"] != "cancelled" and (code := _parking_airport(trip, seg))]
+    codes = dict.fromkeys([*wanted, *extra])
     found = ((code, conn.orm.get(Airport, code)) for code in codes)
     return [{"code": code, "latitude": a.latitude, "longitude": a.longitude} for code, a in found if a is not None]
 
 
-def _saved(conn: db.Connection, viewer: Viewer, trip_id: int, with_codes: bool) -> SavedTrip | None:
+def _saved(conn: db.Connection, viewer: Viewer, trip_id: int, with_codes: bool, today: date, with_lounges: bool) -> SavedTrip | None:
     trip = trips.get(conn, viewer, trip_id)
     if trip is None:
         return None
@@ -100,9 +112,14 @@ def _saved(conn: db.Connection, viewer: Viewer, trip_id: int, with_codes: bool) 
         emails = trips.emails_of(conn, viewer, segment["id"]) if segment["has_email"] else None
         if emails:
             messages.append({"segment_id": segment["id"], "emails": [{**e, "images": 0} for e in emails]})
-    return {"trip": trip, "messages": messages, "codes": codes, "cities": _cities(conn, trip), "airports": _airports(conn, trip)}
+    found = loungealerts.for_phone(conn, [trip_id], today) if with_lounges else []
+    saved: SavedTrip = {"trip": trip, "messages": messages, "codes": codes, "cities": _cities(conn, trip),
+                        "airports": _airports(conn, trip, [each["iata"] for each in found])}
+    if with_lounges:
+        saved["lounges"] = found
+    return saved
 
 
-def projection(conn: db.Connection, viewer: Viewer, today: date, with_codes: bool = False) -> Saved:
-    found = (_saved(conn, viewer, tid, with_codes) for tid in saved_trip_ids(conn, viewer, today))
+def projection(conn: db.Connection, viewer: Viewer, today: date, with_codes: bool = False, with_lounges: bool = False) -> Saved:
+    found = (_saved(conn, viewer, tid, with_codes, today, with_lounges) for tid in saved_trip_ids(conn, viewer, today))
     return {"trips": [s for s in found if s is not None]}

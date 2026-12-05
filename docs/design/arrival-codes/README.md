@@ -23,7 +23,7 @@ Decided by the owner in chat on [PR #832](https://github.com/AnthonyPluth/Waypoi
 3. **Finding places: Apple's geocoder on the phone.** The booking's address text goes to Apple once per save; the phone's location is never sent.
 4. **Opening the app near the place: a card on Upcoming with one tap to the code** (A3), never opening the code by itself.
 5. **No Settings switch and no card.** The feature has no toggle of its own and is always on once iOS permission is granted. iOS's own asks (location While Using, then the explicit Always request, then notifications) appear the first time a saved trip has a parking, rental pickup or hotel booking; granting them is the opt-in. Turning Location or Notifications off in iOS Settings, or signing out, stops it.
-6. **Defaults as recommended**: the lock-screen wording names the kind only; 250 m around a parking lot, from 2 h before entry until exit; 300 m around a rental pickup (2 km around the airport when only its code is known), from 2 h before to 4 h after; hotels as recommended (200 m, on the check-in day).
+6. **Defaults as recommended**: the lock-screen wording names the kind (since 2026-12-05 it may also name the place, by owner decision: a lot or hotel by its name, an airport by its code with its lounges, never a coordinate, address, confirmation number or code); 250 m around a parking lot, from 2 h before entry until exit; 300 m around a rental pickup (2 km around the airport when only its code is known), from 2 h before to 4 h after; hotels as recommended (200 m, on the check-in day).
 
 The frames and their wording are signed off with these.
 
@@ -98,7 +98,7 @@ There is no Waypoint prompt, switch or card: iOS's own asks are the opt-in (C).
 - **The explanation lives where the asks happen**: the two usage-description strings iOS shows in the location alerts, and the docs (`docs/src/content/docs/start/ios.md` gains an "Arrival codes" section; `offline.md` links to it). The notification alert's text is Apple's and can't be changed, so the docs carry that part.
   - `NSLocationWhenInUseUsageDescription`: "Waypoint uses your location on this device to bring up a booking’s code when you arrive at its parking lot, rental pickup or hotel. Your location is never sent to your Waypoint server or anyone else and is not recorded. Booking addresses are looked up with Apple Maps."
   - `NSLocationAlwaysAndWhenInUseUsageDescription`: "Waypoint uses your location on this device to tell you when you arrive at a parking lot, rental pickup or hotel on a saved trip, even when Waypoint is closed. Your location is never sent anywhere and is not recorded."
-- **Which bookings get a region**: iOS allows 20 per app. The app watches at most 15 (5 to spare): every qualifying booking on the saved trips whose window hasn't ended, soonest window first. The saved trips are at most 10, so 15 covers nearly every household. The set is rebuilt after each save, each time the app becomes active, on each region event and on each permission change.
+- **Which bookings get a region**: iOS allows 20 per app. The app watches at most 15 circles (5 to spare; since #980 a parking booking with a ready code takes two): every qualifying booking on the saved trips whose window hasn't ended, soonest window first. The saved trips are at most 10, so 15 covers nearly every household. The set is rebuilt after each save, each time the app becomes active, on each region event and on each permission change.
 
 ### 4. Privacy (binding)
 

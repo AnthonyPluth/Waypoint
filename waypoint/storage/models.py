@@ -371,6 +371,7 @@ class ReminderPrefs(Base):
     check_in: Mapped[bool]
     day_of: Mapped[bool]
     review: Mapped[bool]
+    lounge: Mapped[bool]
 
 
 class ReminderSent(Base):

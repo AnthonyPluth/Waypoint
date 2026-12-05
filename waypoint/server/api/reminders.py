@@ -24,7 +24,7 @@ def _view(conn) -> Reminders:
     me = owner()
     chosen = reminders.prefs(conn, me)
     return {"public_key": webpush.vapid_keys(conn)[1], "check_in": chosen["check_in"], "day_of": chosen["day_of"],
-            "review": chosen["review"], "devices": [ReminderDevice(**d) for d in reminders.devices(conn, me)], "feed": reminders.feed_on(conn, me)}
+            "review": chosen["review"], "lounge": reminders.lounge_on(conn, me), "devices": [ReminderDevice(**d) for d in reminders.devices(conn, me)], "feed": reminders.feed_on(conn, me)}
 
 
 def api_reminders(conn, _q, _b) -> Reminders:
@@ -34,7 +34,10 @@ def api_reminders(conn, _q, _b) -> Reminders:
 
 def api_reminders_set(conn, _q, body: RemindersBody) -> Reminders:
     review = _flag(body, "review") if "review" in body else reminders.prefs(conn, owner())["review"]
+    lounge = _flag(body, "lounge") if "lounge" in body else None
     reminders.set_prefs(conn, owner(), {"check_in": _flag(body, "check_in"), "day_of": _flag(body, "day_of"), "review": review})
+    if lounge is not None:
+        reminders.set_lounge(conn, owner(), lounge)
     return _view(conn)
 
 

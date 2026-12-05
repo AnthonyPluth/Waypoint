@@ -21,9 +21,9 @@ protocol ArrivalFixing: Sendable {
 }
 
 enum ArrivalHereRules {
-    /// The bookings whose window is open at `now`.
+    /// The bookings whose window is open at `now`. A flight's lounge alert is not a booking the card on Upcoming shows.
     static func windowOpen(_ places: [ArrivalPlace], at now: Date) -> [ArrivalPlace] {
-        places.filter { $0.opens <= now && now < $0.closes }
+        places.filter { !$0.kind.isLounge && $0.opens <= now && now < $0.closes }
     }
 
     /// Great-circle distance in metres.

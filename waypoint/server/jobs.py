@@ -107,6 +107,11 @@ def notify_times(since: float) -> None:
 def check_flights() -> None:
     try:
         with db.session() as conn:
+            flightstatus.retry_landed(conn, datetime.now(UTC))
+    except Exception as e:
+        monitoring.report(e, values=False)
+    try:
+        with db.session() as conn:
             flightstatus.run_due(conn, datetime.now(UTC), lambda: push_sender(conn))
     except Exception as e:
         monitoring.report(e, values=False)

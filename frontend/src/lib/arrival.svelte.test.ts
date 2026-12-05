@@ -22,6 +22,23 @@ describe("the arrival the app hands over after a tap on the notification", () =>
     expect(arrival.target).toEqual({ segmentId: 5, tripId: 7, at: expect.any(Number) });
   });
 
+  it("opens the flight's page for a lounge alert, whatever page is open, and opens no booking card", async () => {
+    shell.replies.set("pendingArrival", { version: 1, segmentId: 34, tripId: 7, lounge: true });
+    for (const there of ["#upcoming", "#trip/7", "#trip/7/flight/34", "#trip/8/flight/2"]) {
+      location.hash = there;
+      await takePendingArrival();
+      expect(location.hash).toBe("#trip/7/flight/34");
+    }
+    expect(arrival.target).toBeNull();
+  });
+
+  it("reads a lounge flag only when it is exactly true", async () => {
+    shell.replies.set("pendingArrival", { version: 1, segmentId: 5, tripId: 7, lounge: "yes" });
+    await takePendingArrival();
+    expect(location.hash).toBe("#trip/7");
+    expect(arrival.target).toEqual({ segmentId: 5, tripId: 7, at: expect.any(Number) });
+  });
+
   it("leaves the page alone when the trip is already open, and does nothing when there is no arrival", async () => {
     location.hash = "#trip/7?segment=5";
     reply("pendingArrival", 5, 7);

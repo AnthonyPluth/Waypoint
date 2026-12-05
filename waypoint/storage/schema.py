@@ -441,7 +441,8 @@ reminder_prefs = Table(
     Column('check_in', Boolean, nullable=False),
     Column('day_of', Boolean, nullable=False),
     Column('review', Boolean, nullable=False, server_default=true()),
-    info={'doc': "which reminders a member gets: \"Check-in opens\" 24 hours before a flight, the day-of summary, and a count of booking emails that need review"},
+    Column('lounge', Boolean, nullable=False, server_default=true()),
+    info={'doc': "which reminders a member gets: \"Check-in opens\" 24 hours before a flight, the day-of summary, a count of booking emails that need review, and the airport lounge alerts (on the iPhone app)"},
 )
 
 reminders_sent = Table(

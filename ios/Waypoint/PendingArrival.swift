@@ -4,9 +4,9 @@ extension Notification.Name {
     static let openArrival = Notification.Name("WaypointOpenArrival")
 }
 
-/// The booking an arrival notification was tapped for: two ids, held in memory only (nothing is written, donated or indexed), handed to the
-/// web view once through the bridge's `pendingArrival` request, and forgotten after two minutes. It never holds a place, a name, a code or a
-/// coordinate.
+/// The booking an arrival notification was tapped for: two ids and whether it was a lounge alert (which opens the flight's page), held in
+/// memory only (nothing is written, donated or indexed), handed to the web view once through the bridge's `pendingArrival` request, and
+/// forgotten after two minutes. It never holds a place, a name, a code or a coordinate.
 final class PendingArrival: @unchecked Sendable {
     static let shared = PendingArrival()
     static let lifetime: TimeInterval = 120
@@ -15,15 +15,16 @@ final class PendingArrival: @unchecked Sendable {
     struct Target: Equatable {
         let segmentId: Int
         let tripId: Int
+        var lounge = false
     }
 
     private let lock = NSLock()
     private var held: (target: Target, at: Date)?
 
-    func hold(segmentId: Int, tripId: Int, now: Date = Date()) {
+    func hold(segmentId: Int, tripId: Int, lounge: Bool = false, now: Date = Date()) {
         guard segmentId > 0, tripId > 0 else { return }
         lock.lock()
-        held = (Target(segmentId: segmentId, tripId: tripId), now)
+        held = (Target(segmentId: segmentId, tripId: tripId, lounge: lounge), now)
         lock.unlock()
     }
 

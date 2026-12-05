@@ -21,7 +21,7 @@ from .mail import review
 from .trips import SegmentOut, TripOut
 from .visibility import Viewer
 
-Kind = Literal["check_in", "day_of", "review", "review_retry", "times", "times_retry"]
+Kind = Literal["check_in", "day_of", "review", "review_retry", "times", "times_retry", "lounge"]
 CHECK_IN_AHEAD = timedelta(hours=24)
 DAY_OF_HOUR = 7
 LOCAL_OWNER = "local"
@@ -95,6 +95,16 @@ def prefs(conn: db.Connection, owner: str) -> Prefs:
 def set_prefs(conn: db.Connection, owner: str, chosen: Prefs) -> Prefs:
     db.upsert(conn, ReminderPrefs, {"owner_sub": owner, **chosen}, key=["owner_sub"])
     return prefs(conn, owner)
+
+
+def lounge_on(conn: db.Connection, owner: str) -> bool:
+    row = conn.orm.get(ReminderPrefs, owner)
+    return row.lounge if row else True
+
+
+def set_lounge(conn: db.Connection, owner: str, on: bool) -> bool:
+    db.upsert(conn, ReminderPrefs, {"owner_sub": owner, **prefs(conn, owner), "lounge": on}, key=["owner_sub"], update=["lounge"])
+    return lounge_on(conn, owner)
 
 
 def check_subscription(endpoint: str, p256dh: str, auth: str) -> None:

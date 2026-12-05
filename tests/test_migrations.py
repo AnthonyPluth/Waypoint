@@ -265,7 +265,7 @@ class MigrationTests(unittest.TestCase):
             c.execute(old.insert(), [{"owner_sub": "sub-a", "check_in": True, "day_of": False}, {"owner_sub": "sub-b", "check_in": False, "day_of": True}])
             command.upgrade(db.alembic_config(c), "head")
         self.assertEqual(drift(self.path), [])
-        self.assertEqual(sorted(rows_of(self.path, "reminder_prefs")), [("sub-a", True, False, True), ("sub-b", False, True, True)])
+        self.assertEqual(sorted(rows_of(self.path, "reminder_prefs")), [("sub-a", True, False, True, True), ("sub-b", False, True, True, True)])
         with db.engine(self.path).begin() as c:
             command.downgrade(db.alembic_config(c), "0036")
         self.assertEqual(sorted(rows_of(self.path, "reminder_prefs")), [("sub-a", True, False), ("sub-b", False, True)])
@@ -748,6 +748,22 @@ class MigrationTests(unittest.TestCase):
         with db.engine(self.path).begin() as c:
             command.downgrade(db.alembic_config(c), "0052")
         self.assertNotIn("airport_lounges", shape(self.path))
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+
+    def test_0054_adds_the_lounge_alert_choice_on_for_everyone_who_already_chose_and_takes_it_away(self):
+        from alembic import command
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "0053")
+            old = sa.table("reminder_prefs", sa.column("owner_sub"), sa.column("check_in"), sa.column("day_of"), sa.column("review"))
+            c.execute(old.insert(), [{"owner_sub": "sub-a", "check_in": True, "day_of": False, "review": True}])
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+        self.assertEqual(rows_of(self.path, "reminder_prefs"), [("sub-a", True, False, True, True)])
+        with db.engine(self.path).begin() as c:
+            command.downgrade(db.alembic_config(c), "0053")
+        self.assertEqual(rows_of(self.path, "reminder_prefs"), [("sub-a", True, False, True)])
         with db.engine(self.path).begin() as c:
             command.upgrade(db.alembic_config(c), "head")
         self.assertEqual(drift(self.path), [])

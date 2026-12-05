@@ -109,3 +109,24 @@ def wake(conn: db.Connection, owner: str, tag: str) -> tuple[int, int]:
         except Exception as e:
             monitoring.report(e, values=False)
     return reached, tried
+
+
+def alert(conn: db.Connection, owner: str, tag: str, text: dict[str, str], data: dict[str, object],
+          expires: float | None = None) -> tuple[int, int]:
+    creds = credentials()
+    if creds is None or not _TAG.fullmatch(tag):
+        return 0, 0
+    content = apns.alert_body(text["title"], text["body"], data)
+    extra = {} if expires is None else {"expires": expires}
+    reached = tried = 0
+    for d in conn.orm.scalars(select(AppDevice).where(AppDevice.owner_sub == owner).order_by(AppDevice.id)).all():
+        tried += 1
+        try:
+            apns.push(creds, d.token, d.environment, tag, content=content, **extra)
+            reached += 1
+        except apns.Gone:
+            conn.execute(delete(AppDevice).where(AppDevice.id == d.id))
+            tried -= 1
+        except Exception as e:
+            monitoring.report(e, values=False)
+    return reached, tried

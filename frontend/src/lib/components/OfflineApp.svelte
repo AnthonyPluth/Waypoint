@@ -3,11 +3,13 @@
   import * as Card from "$lib/components/ui/card";
   import { Button } from "$lib/components/ui/button";
   import ArrivalCard from "$lib/components/ArrivalCard.svelte";
+  import OfflineLounges from "$lib/components/OfflineLounges.svelte";
   import OfflineTrip from "$lib/components/OfflineTrip.svelte";
   import SavedTripLock from "$lib/components/SavedTripLock.svelte";
   import { ignoreFailure } from "$lib/act";
   import { clearSaved, expiryOf, isSavedCopy, WHEN_SAVED, type SavedCopy } from "$lib/offline";
   import { offline, refreshOffline } from "$lib/offline.svelte";
+  import { flightRoute } from "$lib/nav";
   import { inShell, shellLoad } from "$lib/offline-shell";
   import { onLock } from "$lib/offline-vault";
   import { onMount } from "svelte";
@@ -27,6 +29,7 @@
   const savedTripPage = $derived(route.page === "upcoming" || route.page === "trip");
   const wanted = $derived(route.page === "trip" && /^\d+$/.test(route.sub) ? Number(route.sub) : null);
   const picked = $derived(wanted ?? chosen ?? (copies.length === 1 ? copies[0].trip.id : null));
+  const lounged = $derived(route.page === "trip" ? flightRoute(route.rest) : null);
   const shown = $derived(copies.find((c) => c.trip.id === picked) ?? null);
 
   async function opened(values: unknown) {
@@ -106,6 +109,7 @@
   {#if copies.length > 1 && wanted === null}
     <Button variant="ghost" class="mb-3" onclick={() => (chosen = null)}>All saved trips</Button>
   {/if}
+  {#if lounged !== null}<OfflineLounges copy={shown} segmentId={lounged} />{/if}
   <OfflineTrip copy={shown} />
 {:else if copies.length}
   <Card.Root class="mx-auto mt-10 max-w-md" data-testid="saved-trips">

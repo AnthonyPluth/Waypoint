@@ -43,12 +43,15 @@ struct OfflineBridge {
             guard let on = request["on"] as? Bool else { throw Failure.unknownRequest }
             await sync.setSaving(on)
             return status(server)
+        case "sync":
+            await sync.sync()
+            return status(server)
         case "remove":
             await sync.remove()
             return status(server)
         case "pendingArrival":
             let target = pending.take()
-            return arrival(segmentId: target?.segmentId, tripId: target?.tripId)
+            return arrival(segmentId: target?.segmentId, tripId: target?.tripId, lounge: target?.lounge ?? false)
         case "arrivalHere":
             let found = await here.answer(server: server)
             return arrival(segmentId: found?.segmentId, tripId: found?.tripId)
@@ -57,10 +60,13 @@ struct OfflineBridge {
         }
     }
 
-    /// An arrival is two ids or nothing: never a place, a name, a code or a coordinate.
-    func arrival(segmentId: Int?, tripId: Int?) -> [String: Any] {
+    /// An arrival is two ids or nothing, and `lounge` when it is a lounge alert's tap (the page then opens the flight): never a place, a name,
+    /// a code or a coordinate.
+    func arrival(segmentId: Int?, tripId: Int?, lounge: Bool = false) -> [String: Any] {
         guard let segmentId, let tripId else { return ["version": Self.version, "segmentId": NSNull(), "tripId": NSNull()] }
-        return ["version": Self.version, "segmentId": segmentId, "tripId": tripId]
+        var reply: [String: Any] = ["version": Self.version, "segmentId": segmentId, "tripId": tripId]
+        if lounge { reply["lounge"] = true }
+        return reply
     }
 
     func status(_ server: URL) -> [String: Any] {

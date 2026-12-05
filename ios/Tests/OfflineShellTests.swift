@@ -222,7 +222,7 @@ final class OfflineShellTests: XCTestCase {
     func testAPageFromTheCacheCanReadSavedTripsOverTheBridge() async throws {
         try saveTrips()
         try savePages()
-        let sync = OfflineSync(store: store, settings: OfflineSettings(defaults: defaults), pages: pages, server: { [home] in home }, bearer: { nil })
+        let sync = OfflineSync(store: store, settings: OfflineSettings(defaults: defaults), fetching: ArrivalFakeSaves(), pages: pages, server: { [home] in home }, bearer: { nil })
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(OfflinePageHandler(server: home, gate: gate), forURLScheme: OfflinePageAddress.scheme)
         let bridge = OfflineBridge(store: store, sync: sync, settings: OfflineSettings(defaults: defaults))
@@ -262,7 +262,7 @@ final class OfflineShellTests: XCTestCase {
     func testTheBridgeAnswersNobodyWhoseSessionEnded() async throws {
         try saveTrips()
         try savePages()
-        let sync = OfflineSync(store: store, settings: OfflineSettings(defaults: defaults), pages: pages, server: { nil }, bearer: { nil })
+        let sync = OfflineSync(store: store, settings: OfflineSettings(defaults: defaults), fetching: ArrivalFakeSaves(), pages: pages, server: { nil }, bearer: { nil })
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(OfflinePageHandler(server: home, gate: gate), forURLScheme: OfflinePageAddress.scheme)
         configuration.userContentController.addScriptMessageHandler(

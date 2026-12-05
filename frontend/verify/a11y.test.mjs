@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { axeProblems, focusProblems, MIN_TAP, tapProblems } from "./a11y.mjs";
+import { axeProblems, focusProblems, MIN_TAP, overflowProblems, tapProblems } from "./a11y.mjs";
 
 describe("axeProblems", () => {
   it("names each failing element with its rule", () => {
@@ -21,5 +21,16 @@ describe("tapProblems", () => {
 describe("focusProblems", () => {
   it("flags a stop with no ring", () => {
     expect(focusProblems([{ target: "a X", ringed: true }, { target: "g Y", ringed: false }])).toEqual(["focus: g Y shows no focus ring"]);
+  });
+});
+
+describe("overflowProblems", () => {
+  it("names an element that ends past its card or past the page", () => {
+    const found = [{ target: 'button "Disconnect"', right: 559, edge: 424, box: 'its container (div.rows "jane")' }, { target: "html", right: 559, edge: 440, box: null }];
+    expect(overflowProblems(found)).toEqual([
+      'overflow: button "Disconnect" ends 135 px past the right edge of its container (div.rows "jane")',
+      "overflow: html ends 119 px past the right edge of the page",
+    ]);
+    expect(overflowProblems([])).toEqual([]);
   });
 });

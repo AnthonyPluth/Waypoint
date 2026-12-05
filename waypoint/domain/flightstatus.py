@@ -33,6 +33,7 @@ OVERDUE_SLOW_EVERY = timedelta(hours=1)
 MOST_LATE = timedelta(days=1)
 PAUSE = timedelta(hours=1)
 CHECK_KEEP_DAYS = 7
+LANDED_RETRY_FOR = timedelta(hours=3)
 OVER = (service.LANDED, service.CANCELLED, service.DIVERTED)
 
 Reason = Literal["limit", "rate", "key"]
@@ -417,6 +418,18 @@ def record(conn: db.Connection, flight: Flight, found: service.Status | None, no
             except Exception as e:
                 conn.rollback()
                 monitoring.report(e, values=False)
+        if found is not None and found.state == service.LANDED:
+            _tell_landed(conn, flight, found, now)
+
+
+def _tell_landed(conn: db.Connection, flight: Flight, found: service.Status, now: datetime) -> None:
+    from . import loungealerts
+    try:
+        loungealerts.landed(conn, flight, found, now)
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        monitoring.report(e, values=False)
 
 
 def _check(conn: db.Connection, flight: Flight, now: datetime,
@@ -435,6 +448,13 @@ def _check(conn: db.Connection, flight: Flight, now: datetime,
         raise
     _note_failure(flight, False)
     record(conn, flight, found, now, sender_for)
+
+
+def retry_landed(conn: db.Connection, now: datetime) -> None:
+    since = (now - LANDED_RETRY_FOR).timestamp()
+    rows = conn.orm.scalars(select(FlightStatus).where(FlightStatus.state == service.LANDED, FlightStatus.fetched_at >= since)).all()
+    for row in rows:
+        _tell_landed(conn, Flight(number=row.flight_number, day=row.date, origin=row.origin, departs=now, arrives=now), _known(row), now)
 
 
 def run_due(conn: db.Connection, now: datetime, sender_for: Callable[[], reminders.Send] | None = None) -> int:

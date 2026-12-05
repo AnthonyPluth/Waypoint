@@ -305,7 +305,7 @@
   </section>
 {:else}
   <div class="@container">
-  <div class={`grid gap-x-8 gap-y-2 ${next ? "@[900px]:grid-cols-2 @[900px]:items-start" : ""}`} data-columns={next ? "two" : "one"}>
+  <div class={`grid grid-cols-1 gap-x-8 gap-y-2 ${next ? "@[900px]:grid-cols-2 @[900px]:items-start" : ""}`} data-columns={next ? "two" : "one"}>
   <div class="min-w-0">
   {#if next}
     {@const s = next.segment}
