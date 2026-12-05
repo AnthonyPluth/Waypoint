@@ -5,7 +5,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Plane from "@lucide/svelte/icons/plane";
   import type { FlightStatusPause, Segment } from "$lib/api-types";
-  import CopyField from "$lib/components/CopyField.svelte";
+  import CopyCode from "$lib/components/CopyCode.svelte";
   import ProgressLine from "$lib/components/ProgressLine.svelte";
   import { pausedWords, type FlightCardView, type Stamp } from "$lib/flightcard";
   import { heroView } from "$lib/flighthero";
@@ -53,12 +53,6 @@
     {#if hero.quiet.onTime}<span class="font-semibold text-success" data-on-time>{" · on time"}</span>{/if}
   </p>
 
-  {#if codes.length}
-    <div class="relative z-10 mt-5 flex flex-col gap-2">
-      {#each [...new Set(codes)] as code (code)}<CopyField {code} />{/each}
-    </div>
-  {/if}
-
   <div class="mt-5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2">
     <div class="flex min-w-[74px] flex-col gap-[3px]">
       <b class={`font-mono text-airport @[32rem]:text-airport-lg tabular-nums ${hero.cancelled ? "text-label" : ""}`} data-code="origin">{hero.route.origin}</b>
@@ -89,6 +83,16 @@
       </div>
     {/each}
   </dl>
+
+  {#if codes.length}
+    {@const unique = [...new Set(codes)]}
+    <div class="relative z-10 mt-2" data-confirmation>
+      <div class="flex min-h-11 items-center justify-between gap-4 border-t border-border py-2">
+        <span class="shrink-0 text-[15px] text-muted-foreground">{unique.length > 1 ? "Confirmations" : "Confirmation"}</span>
+        <span class="flex min-w-0 flex-col items-end">{#each unique as code (code)}<CopyCode {code} class="mono text-[15px] font-medium tracking-[0.04em]" />{/each}</span>
+      </div>
+    </div>
+  {/if}
 
   {#if hero.nobody}<p class="mt-3.5 text-sm text-muted-foreground" data-nobody>Nobody is listed on this booking.</p>{/if}
   {#if hero.seats.length > 1 || hero.seats.some((s) => s.unmatched)}

@@ -1,23 +1,11 @@
 <script lang="ts">
-  import { airportInfo } from "$lib/airport-zones";
   import PlaceTime from "$lib/components/PlaceTime.svelte";
-  import { dayLabel } from "$lib/trips";
+  import { dayLabel, zoneLabel } from "$lib/trips";
 
-  type Props = { local: string; zone: string; code?: string | null; unknown?: boolean; shift?: number; shiftWords?: string; align?: "start" | "end"; label?: string };
-  let { local, zone, code = null, unknown = false, shift = 0, shiftWords = "", align = "start", label = "" }: Props = $props();
+  type Props = { local: string; zone: string; unknown?: boolean; shift?: number; shiftWords?: string; align?: "start" | "end"; label?: string };
+  let { local, zone, unknown = false, shift = 0, shiftWords = "", align = "start", label = "" }: Props = $props();
 
-  let found = $state<{ code: string; city: string } | null>(null);
-
-  $effect(() => {
-    const wanted = code;
-    if (!wanted) return;
-    let current = true;
-    void airportInfo(wanted).then((airport) => { if (current) found = { code: wanted, city: airport?.city ?? "" }; });
-    return () => { current = false; };
-  });
-
-  const zoneCity = $derived((zone.split("/").pop() ?? zone).replaceAll("_", " "));
-  const city = $derived((code && found && found.code === code ? found.city : "") || zoneCity);
+  const words = $derived(zoneLabel(zone, local));
   const shiftText = $derived(`${shift > 0 ? "+" : "−"}${Math.abs(shift)}`);
 </script>
 
@@ -32,5 +20,5 @@
     {/if}
   </p>
   <p class="mt-1 text-sm text-muted-foreground">{dayLabel(local)}</p>
-  {#if !unknown}<p class="text-sm text-muted-foreground">{city} time</p>{/if}
+  {#if !unknown && words}<p class="text-sm text-muted-foreground">{words}</p>{/if}
 </div>

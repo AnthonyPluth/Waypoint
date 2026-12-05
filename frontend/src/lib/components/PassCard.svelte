@@ -163,8 +163,8 @@
           </div>
         {:else}
           <div class="grid grid-cols-2 gap-x-4" class:line-through={cancelled}>
-            <BoardingTime local={s.start_local} zone={s.start_zone} code={flight ? s.origin : null} {unknown} />
-            <BoardingTime local={s.end_local} zone={s.end_zone} code={flight ? s.destination : null} {unknown} align="end" shift={daysLater} shiftWords={dayShiftWords(s.start_local, s.end_local)} />
+            <BoardingTime local={s.start_local} zone={s.start_zone} {unknown} />
+            <BoardingTime local={s.end_local} zone={s.end_zone} {unknown} align="end" shift={daysLater} shiftWords={dayShiftWords(s.start_local, s.end_local)} />
           </div>
         {/if}
       {:else}

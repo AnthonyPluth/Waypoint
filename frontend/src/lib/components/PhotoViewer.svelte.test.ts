@@ -28,7 +28,7 @@ describe("PhotoViewer", () => {
     await dialog("Photo 1 of 3");
     expect(info().querySelector("img")?.getAttribute("src")).toBe("/api/photos/11/preview");
     expect(screen.getByText("10:42 AM")).toBeTruthy();
-    expect(screen.getByText("Mon, Mar 9, 2026 · Denver time")).toBeTruthy();
+    expect(screen.getByText("Mon, Mar 9, 2026 · MDT")).toBeTruthy();
     expect(screen.getByText("Near Marlow Springs")).toBeTruthy();
     expect(screen.getByText("From the photo’s location · 3 km from Juniper House")).toBeTruthy();
     expect(screen.getByText("From Ada Brook’s library")).toBeTruthy();
@@ -144,7 +144,7 @@ describe("PhotoViewer", () => {
     render(PhotoViewer, { open: true, index: 1, photos, people: [ada], segments });
     await dialog("Video 2 of 3");
     expect(screen.getByRole("img", { name: "Video still" }).getAttribute("src")).toBe("/api/photos/12/preview");
-    expect(screen.getByText("Tue, Mar 10, 2026 · Denver time · Video")).toBeTruthy();
+    expect(screen.getByText("Tue, Mar 10, 2026 · MDT · Video")).toBeTruthy();
     expect(screen.getByText("From the itinerary")).toBeTruthy();
     expect(screen.getByText("This video has no location. You were staying at Juniper House, Marlow Springs.")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Play video" }));
@@ -162,7 +162,7 @@ describe("PhotoViewer", () => {
     render(PhotoViewer, { open: true, index: 2, photos, people: [ada], segments });
     await dialog("Photo 3 of 3");
     expect(screen.getByText("7:55 AM")).toBeTruthy();
-    expect(screen.getByText("Tue, Mar 10, 2026 · Los Angeles time")).toBeTruthy();
+    expect(screen.getByText("Tue, Mar 10, 2026 · PDT")).toBeTruthy();
     expect(screen.getByText("Far from the trip’s bookings")).toBeTruthy();
     expect(screen.getByText("Far: 612 km from every booking")).toBeTruthy();
   });

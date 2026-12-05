@@ -75,7 +75,8 @@ describe("the confirmation codes on the hero", () => {
   it("draws one copy field for a code that two bookings share", async () => {
     draw(first(), at("2026-03-07T05:00"), { codes: ["KQ7M2X", "KQ7M2X"] });
     const card = await screen.findByRole("article");
-    expect(card.querySelectorAll("[data-copy-field]")).toHaveLength(1);
-    expect(card.querySelector("[data-copy-field]")).toHaveAccessibleName("Copy confirmation code KQ7M2X");
+    expect(card.querySelectorAll("[data-confirmation] button")).toHaveLength(1);
+    expect(card.querySelector("[data-confirmation] button")).toHaveAccessibleName("Copy confirmation code KQ7M2X");
+    expect(card.querySelector("[data-confirmation]")).toHaveTextContent("Confirmation");
   });
 });

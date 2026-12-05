@@ -18,7 +18,7 @@
     onmove: (segment: Segment) => void; onremove: (segment: Segment) => void;
     above?: Snippet; below?: Snippet; footer?: Snippet; withTimes?: boolean; datesShown?: boolean; timesShown?: boolean; lounges?: boolean;
   };
-  let { card, everyone, canChange, onedit, onmove, onremove, above, below, footer, withTimes = false, datesShown = false, timesShown = datesShown, lounges = true }: Props = $props();
+  let { card, everyone, canChange, onedit, onmove, onremove, above, below, footer, withTimes = false, datesShown = false, timesShown = true, lounges = true }: Props = $props();
 
   const MAX_FLIGHTS = 4;
   const loungeFlights = $derived.by(() => {

@@ -520,9 +520,9 @@ describe("the boarding-pass variant", () => {
     expect(screen.getByText("7:00 PM")).toBeInTheDocument();
     expect(screen.getByText("7:10 AM")).toBeInTheDocument();
     expect(await screen.findByText("Fri, Nov 20")).toBeInTheDocument();
-    expect(await screen.findByText("New York time")).toBeInTheDocument();
+    expect(screen.queryByText("New York time")).toBeNull();
     expect(await screen.findByText("Sat, Nov 21")).toBeInTheDocument();
-    expect(await screen.findByText("London time")).toBeInTheDocument();
+    expect(await screen.findByText("GMT")).toBeInTheDocument();
     expect(document.querySelector("[data-day-shift]")).toHaveTextContent("+1");
   });
   it("shows no countdown for a cancelled booking, and strikes the route", () => {
@@ -631,7 +631,7 @@ describe("the boarding-pass variant", () => {
       expect(screen.getByText("412")).toBeInTheDocument();
       expect(screen.getByText("Check-in in 7 h")).toBeInTheDocument();
       expect(screen.queryByTestId("avatar-stack")).toBeNull();
-      expect((await screen.findAllByText("London time")).length).toBeGreaterThan(0);
+      expect((await screen.findAllByText("GMT")).length).toBeGreaterThan(0);
     });
     it("shows a rental car's pick-up and drop-off", () => {
       const car = segment({ id: 3, kind: "car", provider: "Hertz", origin: "Heathrow", destination: null, start_local: "2026-11-21T09:00", start_zone: LON, end_local: "2026-11-24T09:00", end_zone: LON, details: { car_class: "Compact" } });

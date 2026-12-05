@@ -12,10 +12,18 @@ export async function tripOptions(u: Pick<UserEvent, "click">, item: "People on 
   await u.click(await screen.findByRole("menuitem", { name: item }));
 }
 
+export const heroFlight: { leave: (() => Promise<void>) | null } = { leave: null };
+
 export async function openBooking(u: Pick<UserEvent, "click">, name: string | RegExp): Promise<HTMLElement | null> {
   await screen.findByTestId("trip-bookings");
-  const textOf = (b: HTMLElement) => (b.hasAttribute("data-detail") ? (b.closest("[data-hero]")?.textContent ?? "") : (b.textContent ?? ""));
-  const card = (await screen.findAllByRole("button")).find((b) => (b.hasAttribute("data-booking") || b.hasAttribute("data-detail")) && (typeof name === "string" ? textOf(b).includes(name) : name.test(textOf(b))));
+  const textOf = (b: HTMLElement) => (b.hasAttribute("data-detail") ? (b.closest("[data-hero]")?.textContent ?? "") : `${b.textContent ?? ""}${b.getAttribute("aria-label") ?? ""}`);
+  const find = async () => (await screen.findAllByRole("button")).find((b) => (b.hasAttribute("data-booking") || b.hasAttribute("data-detail")) && (typeof name === "string" ? textOf(b).includes(name) : name.test(textOf(b))));
+  let card = await find();
+  if (!card && heroFlight.leave && document.querySelector("[data-hero]")) {
+    await heroFlight.leave();
+    await screen.findByTestId("trip-bookings");
+    card = await find();
+  }
   if (!card) return null;
   await u.click(card);
   if (!card.hasAttribute("aria-controls")) return screen.findByRole("dialog");

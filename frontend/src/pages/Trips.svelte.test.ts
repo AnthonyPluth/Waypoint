@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,7 @@ import { app, backToTrips, layout, route } from "$lib/app.svelte";
 import { panes } from "$lib/panes.svelte";
 import { viewport } from "$lib/phone.svelte";
 import { segment, state, trip } from "../test/fixtures";
-import { bookingOptions, editFrom, openBooking, topDialog } from "../test/menu";
+import { bookingOptions, editFrom, heroFlight, openBooking, topDialog } from "../test/menu";
 import Trips from "./Trips.svelte";
 
 const jane: Person = { id: 1, display_name: "Jane Doe", first_name: "Jane", legal_name: null, aliases: [], member: true, links: [] };
@@ -210,8 +210,7 @@ describe("the traveller filter’s address", () => {
 });
 
 describe("two panes", () => {
-  function serveTrips() {
-    const all = [london, auckland, orlando];
+  function serveTrips(all = [london, auckland, orlando]) {
     vi.mocked(api).mockImplementation(async (path) => {
     if (numbers(path)) return numbers(path) as never;
       if (path === "/api/people") return { people: [jane, sam] };
@@ -294,8 +293,9 @@ describe("two panes", () => {
   it("asks before another trip is picked, or the filter swaps it, over a changed booking, and stays on the trip on Keep editing", async () => {
     panes.two = true;
     serveTrips();
+    heroFlight.leave = async () => { serveTrips([{ ...london, end_date: "2026-12-31" }, auckland, orlando]); cleanup(); vi.setSystemTime(new Date("2026-11-22T12:00:00Z")); render(Trips); };
     render(Trips);
-    const pane = await screen.findByRole("region", { name: "Selected trip" });
+    await screen.findByRole("region", { name: "Selected trip" });
     const u = user();
     const detail = await openBooking(u, "JFK → LHR");
     await editFrom(u, detail!);
@@ -308,7 +308,7 @@ describe("two panes", () => {
     };
     fireEvent.click(links[1]);
     await keepEditing();
-    expect(within(pane).getByRole("heading", { level: 1, name: "Trip to London" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Selected trip" })).getByRole("heading", { level: 1, name: "Trip to London" })).toBeInTheDocument();
     expect((screen.getByLabelText("Confirmation code") as HTMLInputElement).value.endsWith("Z")).toBe(true);
     fireEvent.click(person("Sam Doe"));
     await keepEditing();
@@ -432,17 +432,19 @@ describe("changing a trip in the pane", () => {
 
   it("falls back to the next trip, and stays on the page, when the last booking of the selected trip is removed", async () => {
     store = [trip([london.segments[0]], { id: 1, name: "Trip to London" }), auckland, orlando];
+    heroFlight.leave = async () => { store = store.map((t) => (t.id === 1 ? { ...t, end_date: "2026-12-31" } : t)); cleanup(); vi.setSystemTime(new Date("2026-11-22T12:00:00Z")); render(Trips); };
     render(Trips);
     const pane = await screen.findByRole("region", { name: "Selected trip" });
     await within(pane).findByRole("heading", { level: 1, name: "Trip to London" });
     await confirmRemove(user(), "Remove JFK → LHR");
-    expect(await within(pane).findByRole("heading", { level: 1, name: "Trip to Auckland" })).toBeInTheDocument();
+    expect(await within(screen.getByRole("region", { name: "Selected trip" })).findByRole("heading", { level: 1, name: "Trip to Auckland" })).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "Upcoming trips" })).queryByText("Trip to London")).toBeNull();
     expect(location.hash).toBe("#trips");
   });
 
   it("clears the pane when the last trip is gone", async () => {
     store = [trip([london.segments[0]], { id: 1, name: "Trip to London" })];
+    heroFlight.leave = async () => { store = store.map((t) => (t.id === 1 ? { ...t, end_date: "2026-12-31" } : t)); cleanup(); vi.setSystemTime(new Date("2026-11-22T12:00:00Z")); render(Trips); };
     render(Trips);
     const pane = await screen.findByRole("region", { name: "Selected trip" });
     await within(pane).findByRole("heading", { level: 1, name: "Trip to London" });

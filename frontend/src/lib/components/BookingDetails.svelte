@@ -12,7 +12,7 @@
     card: Card; everyone: TripTraveller[]; now: number; over: boolean; canChange: boolean; loyalty: LoyaltyEntry[]; changes: Changes;
     onchanged: () => Promise<void> | void; withTimes?: boolean; datesShown?: boolean; timesShown?: boolean; lounges?: boolean; status?: boolean;
   };
-  let { card, everyone, now, over, canChange, loyalty, changes, onchanged, withTimes = false, datesShown = false, timesShown = datesShown, lounges = true, status = true }: Props = $props();
+  let { card, everyone, now, over, canChange, loyalty, changes, onchanged, withTimes = false, datesShown = false, timesShown = true, lounges = true, status = true }: Props = $props();
 
   const staticDemo = import.meta.env.MODE === "demo";
   const links = $derived(!over || staticDemo);

@@ -4,8 +4,8 @@
   import { Button } from "$lib/components/ui/button";
   import StatusChip from "$lib/components/StatusChip.svelte";
   import { initials } from "$lib/nav";
-  import { FAR_FROM_BOOKINGS, FROM_ITINERARY, fullName, isFar, isInferred, kilometres, originalUrl, placeOf, previewUrl, zoneCity } from "$lib/photos";
-  import { clock, dayLabel, headline } from "$lib/trips";
+  import { FAR_FROM_BOOKINGS, FROM_ITINERARY, fullName, isFar, isInferred, kilometres, originalUrl, placeOf, previewUrl } from "$lib/photos";
+  import { clock, dayLabel, headline, zoneLabel } from "$lib/trips";
   import { Dialog } from "bits-ui";
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
@@ -40,7 +40,7 @@
   const owner = $derived(photo ? fullName(people, photo.person_id) : "");
   const word = $derived(photo?.kind === "video" ? "Video" : "Photo");
   const title = $derived(gone ? "Photo no longer shared" : failed ? `${word} can’t be loaded` : `${word} ${index + 1} of ${photos.length}`);
-  const zoneWords = $derived(!photo?.zone ? "" : photo.zone.includes("/") ? `${zoneCity(photo.zone)} time` : photo.zone);
+  const zoneWords = $derived(!photo?.zone ? "" : photo.zone.includes("/") ? zoneLabel(photo.zone, photo.taken_local) : photo.zone);
 
   $effect(() => {
     void photoId;

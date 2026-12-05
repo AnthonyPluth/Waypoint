@@ -20,6 +20,14 @@ function utcOf(local: string): number {
   return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
 }
 
+const zoneAbbreviation = (zone: string, at: number): string => {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "short" }).formatToParts(new Date(at)).find((p) => p.type === "timeZoneName")?.value ?? "";
+  } catch {
+    return "";
+  }
+};
+
 export function instant(local: string, zone: string): number {
   const guess = utcOf(local);
   if (Number.isNaN(guess)) return NaN;
@@ -27,6 +35,17 @@ export function instant(local: string, zone: string): number {
   const t = guess - first * 60000;
   const second = offsetAt(t, zone);
   return second === first ? t : guess - second * 60000;
+}
+
+export function zoneLabel(zone: string, local: string, viewer: string = viewerZone()): string {
+  const at = instant(local, zone);
+  if (zone === viewer) return "";
+  if (!Number.isNaN(at)) {
+    const short = zoneAbbreviation(zone, at);
+    if (short && short === zoneAbbreviation(viewer, at) && offsetAt(at, zone) === offsetAt(at, viewer)) return "";
+    if (/^[A-Za-z]+$/.test(short)) return short;
+  }
+  return `${(zone.split("/").pop() ?? zone).replaceAll("_", " ")} time`;
 }
 
 export function dayIn(ms: number, zone: string): string {

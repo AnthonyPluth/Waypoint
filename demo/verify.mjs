@@ -109,7 +109,18 @@ try {
             await detail.waitFor({state:'detached'});
           }
         }
-        assert.equal(onPage + behindCards,trip.segments.length,`${route}: missing source emails`);
+        let behindHero = 0;
+        const heroLink = page.locator('article[data-hero] a[data-live-link]');
+        if (await heroLink.count()) {
+          await heroLink.first().press('Enter');
+          const booking = page.locator('[data-testid=flight-booking] [data-testid=booking-detail]');
+          await booking.first().waitFor();
+          behindHero = await viewEmails(page.locator('[data-testid=flight-booking]'));
+          if (behindHero) await page.getByText('SIMULATED BOOKING EMAIL',{exact:false}).first().waitFor();
+          await page.goto(`${origin}${prefix}#${route}`);
+          await page.locator('h1').first().waitFor();
+        }
+        assert.equal(onPage + behindCards + behindHero,trip.segments.length,`${route}: missing source emails`);
         if (trip.end_date < data.asOf) assert.equal(await page.locator('[data-testid="offline-status"]').count(),0);
       }
       await page.screenshot({path:`artifacts/static-demo/${route.replace('/','-')}-${width}.png`,fullPage:true});
