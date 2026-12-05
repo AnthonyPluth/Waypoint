@@ -23,8 +23,7 @@ const reply = (extra: Partial<SegmentLounges> = {}): SegmentLounges => ({ enable
 
 const serve = (...replies: SegmentLounges[]) => {
   const queue = [...replies];
-  vi.mocked(api).mockImplementation(async (path: string, opts?: { method?: string }) => {
-    if (opts?.method === "POST") return { iata: "JFK", started: true } as never;
+  vi.mocked(api).mockImplementation(async (path: string) => {
     expect(path).toBe("/api/segments/7/lounges");
     return (queue.length > 1 ? queue.shift() : queue[0]) as never;
   });
@@ -107,17 +106,13 @@ describe("a flight’s lounges", () => {
     expect(screen.getByText("Admirals Club")).toBeInTheDocument();
   });
 
-  it("refreshes on demand, waits while Waypoint reads and shows the new lounges", async () => {
-    serve(reply(), reply({ airports: [airport({ refreshing: true })] }), reply({ airports: [airport({ lounges: [lounge({ name: "Fresh Lounge" })] })] }));
+  it("waits while Waypoint reads the lounges in the background and shows them when they arrive", async () => {
+    serve(reply({ airports: [airport({ lounges: [], fetched_at: null, sources: [], refreshing: true })] }), reply({ airports: [airport({ lounges: [lounge({ name: "Fresh Lounge" })] })] }));
     render(Lounges, { segment: seg });
-    await screen.findByText("Terrace Lounge");
-    const click = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    await click.click(screen.getByRole("button", { name: "Refresh lounges" }));
-    expect(api).toHaveBeenCalledWith("/api/airports/JFK/lounges/refresh", expect.objectContaining({ method: "POST" }));
-    expect(await screen.findByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    expect(await screen.findByRole("status")).toHaveTextContent("Reading the lounges at JFK…");
     await vi.advanceTimersByTimeAsync(3_100);
     expect(await screen.findByText("Fresh Lounge")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh lounges" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /refresh/i })).toBeNull();
   });
 
   it("says it couldn’t load, and tries again when asked", async () => {

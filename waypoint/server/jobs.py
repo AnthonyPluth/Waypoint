@@ -19,7 +19,7 @@ SCAN_EVERY = 4 * 3600
 SCAN_FIRST = 300
 PHOTO_SYNC_EVERY = 6 * 3600
 PHOTO_SYNC_FIRST = 600
-LOUNGES_EVERY = 6 * 3600
+LOUNGES_EVERY = 24 * 3600
 LOUNGES_FIRST = 900
 
 
@@ -157,22 +157,6 @@ def refresh_lounges() -> None:
             lounges.run_due(conn, date.today(), time.time())
     except Exception as e:
         monitoring.report(e, values=False)
-
-
-def refresh_lounges_now(iata: str) -> bool:
-    if not lounges.begin(iata):
-        return False
-
-    def run() -> None:
-        try:
-            with db.session() as conn:
-                lounges.refresh(conn, iata, time.time())
-        except Exception as e:
-            monitoring.report(e, values=False)
-        finally:
-            lounges.finish(iata)
-    threading.Thread(target=run, daemon=True, name="lounges-now").start()
-    return True
 
 
 def start(stop: threading.Event) -> list[threading.Thread]:

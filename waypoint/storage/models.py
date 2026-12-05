@@ -239,6 +239,12 @@ class AirportLounges(Base):
     lounges: Mapped[str]
 
 
+class LoungeCheck(Base):
+    __table__ = schema.lounge_checks
+    segment_id: Mapped[int]
+    checked_at: Mapped[float]
+
+
 class Setting(Base):
     __table__ = schema.settings
     key: Mapped[str]

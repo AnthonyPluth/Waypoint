@@ -14,7 +14,7 @@ from .. import monitoring
 from ..providers import ollamaweb
 from ..storage import db
 from ..storage import settings_keys as sk
-from ..storage.models import AirportLounges, Segment
+from ..storage.models import AirportLounges, LoungeCheck, Segment
 from . import flightstatus, trips, visibility
 from .mail import ai
 
@@ -46,9 +46,7 @@ SNIPPET_CHARS = 1200
 TEXT_CHARS = 24000
 ASK_TIMEOUT = 900
 WINDOW_DAYS = 7
-STALE_AFTER = timedelta(days=7).total_seconds()
-RETRY_AFTER = timedelta(hours=6).total_seconds()
-ON_DEMAND_GAP = timedelta(minutes=10).total_seconds()
+REUSE_FOR = timedelta(days=7).total_seconds()
 MAX_PER_RUN = 5
 CONNECTION_WITHIN = timedelta(hours=24)
 IATA = ollamaweb.IATA
@@ -380,48 +378,50 @@ def finish(iata: str) -> None:
         _running.discard(iata)
 
 
-def may_start(conn: db.Connection, iata: str, now: float) -> bool:
-    row = stored(conn, iata)
-    return not (row and row.attempted_at is not None and now - row.attempted_at < ON_DEMAND_GAP)
-
-
-def known_airport(conn: db.Connection, iata: str) -> bool:
-    from . import airports
-    return bool(IATA.fullmatch(iata)) and airports.lookup(conn, iata) is not None
-
-
-def due(conn: db.Connection, today: date, now: float) -> list[str]:
+def due(conn: db.Connection, today: date) -> list[tuple[int, list[str]]]:
+    """The flights leaving within the window that haven't been looked up yet, each with the airports to look up for it."""
     last = (today + timedelta(days=WINDOW_DAYS + 1)).isoformat()
     rows = conn.orm.scalars(select(Segment).where(
         Segment.kind == "flight", Segment.status != "cancelled", Segment.start_local >= today.isoformat(),
-        Segment.start_local < last).order_by(Segment.start_local, Segment.id)).all()
-    found: list[str] = []
+        Segment.start_local < last, ~select(LoungeCheck.segment_id).where(LoungeCheck.segment_id == Segment.id).exists())
+        .order_by(Segment.start_local, Segment.id)).all()
+    found: list[tuple[int, list[str]]] = []
     for seg in rows:
-        code = (seg.origin or "").strip().upper()
-        if not IATA.fullmatch(code) or code in found:
-            continue
-        have = stored(conn, code)
-        if have and ((have.fetched_at is not None and now - have.fetched_at < STALE_AFTER)
-                     or (have.attempted_at is not None and now - have.attempted_at < RETRY_AFTER)):
-            continue
-        found.append(code)
-    return found[:MAX_PER_RUN]
+        origin = (seg.origin or "").strip().upper()
+        codes = [origin] if IATA.fullmatch(origin) else []
+        if (hub := _connection(conn, seg)) and hub not in codes:
+            codes.append(hub)
+        found.append((seg.id, codes))
+    return found
 
 
 def run_due(conn: db.Connection, today: date, now: float, search: Search = ollamaweb.search, fetch: Fetch = ollamaweb.fetch,
             ask: Ask = ai.ask_text) -> int:
+    """Looks up each due flight's airports once, reusing a reading of the same airport from the last REUSE_FOR, and marks the flight
+    done. A flight with an airport that couldn't be read is tried again by the next run. Returns how many airports it asked about."""
     if ready(conn) is None:
         return 0
-    done = 0
-    for iata in due(conn, today, now):
-        if not begin(iata):
-            continue
-        try:
-            done += refresh(conn, iata, now, search, fetch, ask)
+    asked: dict[str, bool] = {}
+    for segment_id, codes in due(conn, today):
+        complete = True
+        for iata in codes:
+            have = stored(conn, iata)
+            if have and have.fetched_at is not None and 0 <= now - have.fetched_at < REUSE_FOR:
+                continue
+            if iata not in asked:
+                if len(asked) >= MAX_PER_RUN or not begin(iata):
+                    complete = False
+                    continue
+                try:
+                    asked[iata] = refresh(conn, iata, now, search, fetch, ask)
+                    conn.commit()
+                finally:
+                    finish(iata)
+            complete = complete and asked[iata]
+        if complete:
+            db.upsert(conn, LoungeCheck, {"segment_id": segment_id, "checked_at": now}, key=["segment_id"])
             conn.commit()
-        finally:
-            finish(iata)
-    return done
+    return len(asked)
 
 
 def _when(ts: float | None) -> str | None:

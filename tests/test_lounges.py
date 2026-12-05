@@ -1,12 +1,10 @@
 import json
-import threading
-import time
 import unittest
 import urllib.error
 from datetime import UTC, date, datetime
 from unittest import mock
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from tests.privacy import no_leaks
 from tests.test_trips import Household, RouteCase
@@ -17,7 +15,7 @@ from waypoint.providers import ollamaweb
 from waypoint.server import jobs
 from waypoint.storage import backup, db
 from waypoint.storage import settings_keys as sk
-from waypoint.storage.models import AirportLounges, Segment, Setting
+from waypoint.storage.models import AirportLounges, LoungeCheck, Segment, Setting
 
 KEY = "ollama-web-key-4f9a1c07"
 CANARY = "CANARY-TRIP-NAME-7731"
@@ -356,67 +354,90 @@ class WhenToReadTests(Household):
     def book(self, fields, who=None):
         return self.add(who or self.jane, fields, None, self.on((who or self.jane).person_id))
 
-    def test_an_airport_is_read_about_a_week_before_a_flight_leaves_it(self):
-        self.book(leg("ORD", "LAX", 10))
-        self.book(leg("DEN", "SEA", 12, "10:00"))
-        self.book(leg("BOS", "JFK", 13))
-        self.assertEqual(lounges.due(self.c, TODAY, NOW), ["ORD", "DEN"])
+    def run_day(self, day=TODAY, net=None):
+        net = net or Network()
+        with mock.patch.object(tls, "urlopen", net):
+            asked = lounges.run_due(self.c, day, datetime(day.year, day.month, day.day, 8, tzinfo=UTC).timestamp())
+        return asked, [s for s in net.to("https://ollama.com") if s[0].endswith("web_search")]
 
-    def test_a_flight_through_an_airport_counts_and_one_later_does_not(self):
-        self.book(leg("JFK", "ORD", 6, "07:00"))
-        self.book(leg("ORD", "LAX", 6, "13:00"))
-        self.book(leg("LAX", "SFO", 20))
-        self.assertEqual(lounges.due(self.c, TODAY, NOW), ["JFK", "ORD"])
+    def due(self, day=TODAY):
+        return lounges.due(self.c, day)
+
+    def test_a_flight_leaving_within_a_week_is_due_and_a_later_one_is_not(self):
+        a, b = self.book(leg("ORD", "LAX", 10)), self.book(leg("DEN", "SEA", 12, "10:00"))
+        self.book(leg("BOS", "JFK", 13))
+        self.assertEqual(self.due(), [(a["id"], ["ORD"]), (b["id"], ["DEN"])])
+
+    def test_a_connection_airport_is_looked_up_with_the_flight(self):
+        first = self.book(leg("JFK", "ORD", 6, "07:00"))
+        second = self.book(leg("ORD", "LAX", 6, "13:00"))
+        self.assertEqual(self.due(), [(first["id"], ["JFK", "ORD"]), (second["id"], ["ORD"])])
+        asked, searches = self.run_day()
+        self.assertEqual((asked, len(searches)), (2, 2))
+        self.assertEqual(self.due(), [])
 
     def test_a_cancelled_flight_and_one_in_the_past_are_left_out(self):
         gone = self.book(leg("ORD", "LAX", 8))
         self.book(leg("DEN", "SEA", 4))
         self.c.execute(update(Segment).where(Segment.id == gone["id"]).values(status="cancelled"))
-        self.assertEqual(lounges.due(self.c, TODAY, NOW), [])
+        self.assertEqual(self.due(), [])
 
-    def test_a_fresh_reading_waits_and_a_week_old_one_is_read_again(self):
+    def test_a_flight_is_looked_up_once_and_the_next_day_makes_no_calls(self):
         self.book(leg("ORD", "LAX", 8))
-        net = Network()
-        with mock.patch.object(tls, "urlopen", net):
-            self.assertEqual(lounges.run_due(self.c, TODAY, NOW), 1)
-        self.assertEqual(lounges.due(self.c, TODAY, NOW + 3 * DAY), [])
-        self.assertEqual(lounges.due(self.c, TODAY, NOW + 8 * DAY), ["ORD"])
+        self.assertEqual(self.run_day()[0], 1)
+        for later in (date(2026, 12, 6), date(2026, 12, 7), date(2027, 1, 20)):
+            self.assertEqual(self.run_day(later), (0, []), later)
 
-    def test_a_failed_try_is_not_repeated_for_hours(self):
+    def test_a_new_flight_entering_the_window_triggers_exactly_one_lookup(self):
         self.book(leg("ORD", "LAX", 8))
-        with mock.patch.object(tls, "urlopen", Network(search=http_error(500))):
-            self.assertEqual(lounges.run_due(self.c, TODAY, NOW), 0)
-        self.assertEqual(lounges.due(self.c, TODAY, NOW + 3600), [])
-        self.assertEqual(lounges.due(self.c, TODAY, NOW + lounges.RETRY_AFTER + 1), ["ORD"])
+        self.run_day()
+        self.book(leg("DEN", "SEA", 14))
+        self.assertEqual(self.run_day(date(2026, 12, 6)), (0, []))
+        asked, searches = self.run_day(date(2026, 12, 7))
+        self.assertEqual((asked, [s[2]["query"] for s in searches]), (1, ["lounges at DEN airport terminals"]))
+        self.assertEqual(self.run_day(date(2026, 12, 8)), (0, []))
+
+    def test_an_airport_read_for_another_flight_within_a_week_is_reused_without_a_call(self):
+        self.book(leg("ORD", "LAX", 8))
+        self.run_day()
+        self.book(leg("ORD", "SFO", 11))
+        self.assertEqual(self.run_day(date(2026, 12, 6)), (0, []))
+        self.assertEqual(self.due(date(2026, 12, 6)), [])
+
+    def test_an_airport_read_more_than_a_week_ago_is_looked_up_again_for_a_new_flight(self):
+        self.book(leg("ORD", "LAX", 8))
+        self.run_day()
+        self.book(leg("ORD", "SFO", 20))
+        self.assertEqual(self.run_day(date(2026, 12, 14))[0], 1)
+
+    def test_a_failed_read_leaves_the_flight_for_the_next_day(self):
+        got = self.book(leg("ORD", "LAX", 8))
+        self.assertEqual(self.run_day(net=Network(search=http_error(500)))[0], 1)
+        self.assertEqual(self.due(), [(got["id"], ["ORD"])])
+        self.assertEqual(self.run_day(date(2026, 12, 6))[0], 1)
+        self.assertEqual(self.due(date(2026, 12, 6)), [])
 
     def test_a_run_reads_a_few_airports_at_most_and_the_rest_wait_for_the_next(self):
         for code, day in (("ORD", 6), ("DEN", 6), ("SEA", 7), ("PDX", 7), ("SLC", 8), ("PHX", 8), ("LAS", 9)):
             self.book(leg(code, "LAX", day, f"{10 + day}:00"))
-        self.assertEqual(len(lounges.due(self.c, TODAY, NOW)), lounges.MAX_PER_RUN)
+        self.assertEqual(self.run_day()[0], lounges.MAX_PER_RUN)
+        self.assertEqual(len(self.due()), 2)
+        self.assertEqual(self.run_day(date(2026, 12, 6))[0], 2)
+        self.assertEqual(self.due(date(2026, 12, 6)), [])
 
     def test_something_that_is_not_an_airport_code_is_never_asked_about(self):
         got = self.book(leg("ORD", "LAX", 8))
         for place in ("Chicago O’Hare", "ORDX", "O1D", ""):
             self.c.execute(update(Segment).where(Segment.id == got["id"]).values(origin=place))
-            self.assertEqual(lounges.due(self.c, TODAY, NOW), [], place)
-        self.c.execute(update(Segment).where(Segment.id == got["id"]).values(origin=" ord "))
-        self.assertEqual(lounges.due(self.c, TODAY, NOW), ["ORD"])
+            self.assertEqual(self.due(), [(got["id"], [])], place)
+        self.assertEqual(self.run_day(), (0, []))
+        self.assertEqual(self.due(), [])
 
-    def test_one_reading_at_a_time_per_airport(self):
-        self.assertTrue(lounges.begin("ORD"))
-        self.addCleanup(lounges.finish, "ORD")
-        self.assertFalse(lounges.begin("ORD"))
-        self.assertTrue(lounges.refreshing("ORD"))
-        lounges.finish("ORD")
-        self.assertFalse(lounges.refreshing("ORD"))
-        self.assertTrue(lounges.begin("ORD"))
-
-    def test_asking_again_at_once_is_held_off_for_a_few_minutes(self):
-        self.assertTrue(lounges.may_start(self.c, "ORD", NOW))
-        with mock.patch.object(tls, "urlopen", Network(search=http_error(500))):
-            lounges.refresh(self.c, "ORD", NOW)
-        self.assertFalse(lounges.may_start(self.c, "ORD", NOW + 60))
-        self.assertTrue(lounges.may_start(self.c, "ORD", NOW + lounges.ON_DEMAND_GAP + 1))
+    def test_a_removed_flight_takes_its_mark_with_it(self):
+        got = self.book(leg("ORD", "LAX", 8))
+        self.run_day()
+        self.c.execute(delete(Segment).where(Segment.id == got["id"]))
+        self.assertEqual(self.c.orm.scalars(select(LoungeCheck)).all(), [])
 
 
 class SegmentViewTests(Household):
@@ -615,41 +636,6 @@ class LoungeRouteTests(RouteCase):
             status, got = self.call(who, "GET", f"/api/segments/{number}/lounges")
             self.assertEqual((status, got), (404, {"error": "No such segment"}))
         self.assertEqual(self.call("ana", "GET", "/api/segments/abc/lounges")[0], 404)
-
-    def test_asking_to_refresh_needs_the_feature_a_real_airport_and_a_pause_between_tries(self):
-        status, got = self.call("ana", "POST", "/api/airports/ORD/lounges/refresh", {})
-        self.assertEqual(status, 400)
-        self.assertIn("Ollama address", got["error"])
-        self.turn_on()
-        for bad in ("XXX", "ord1", "Paris", "12"):
-            self.assertEqual(self.call("ana", "POST", f"/api/airports/{bad}/lounges/refresh", {})[0], 404, bad)
-        with mock.patch.object(jobs, "refresh_lounges_now", return_value=True) as start:
-            self.assertEqual(self.ok("ana", "POST", "/api/airports/ord/lounges/refresh", {}), {"iata": "ORD", "started": True})
-        start.assert_called_once_with("ORD")
-        self.assertTrue(lounges.begin("ORD"))
-        self.addCleanup(lounges.finish, "ORD")
-        self.assertEqual(self.ok("ana", "POST", "/api/airports/ORD/lounges/refresh", {}), {"iata": "ORD", "started": False})
-        lounges.finish("ORD")
-        with db.session() as conn:
-            conn.orm.add(AirportLounges(iata="ORD", attempted_at=time.time(), failed=True, sources="[]", lounges="[]"))
-        status, got = self.call("ana", "POST", "/api/airports/ORD/lounges/refresh", {})
-        self.assertEqual(status, 429)
-
-    def test_the_background_read_runs_through_the_job_and_frees_the_airport(self):
-        self.turn_on()
-        net = Network()
-        with mock.patch.object(tls, "urlopen", net):
-            self.assertTrue(jobs.refresh_lounges_now("DEN"))
-            for thread in threading.enumerate():
-                if thread.name == "lounges-now":
-                    thread.join(10)
-        self.assertFalse(lounges.refreshing("DEN"))
-        with db.session() as conn:
-            have = lounges.stored(conn, "DEN")
-        assert have
-        self.assertEqual(have.lounges[0]["name"], "Admirals Club")
-        self.assertEqual([s[2] for s in net.to("https://ollama.com") if s[0].endswith("web_search")],
-                         [{"query": "lounges at DEN airport terminals", "max_results": 6}])
 
 
 class JobTests(Household):

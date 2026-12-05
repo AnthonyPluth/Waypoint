@@ -26,8 +26,7 @@ The text of those pages goes to your own Ollama server, with the airport’s cod
 
 ## When lounges are read
 
-- **About a week before a flight.** A background job, a few times a day, reads each airport a flight leaves within the next 7 days, when its lounges were last read more than a week ago (at most five airports a run, and a failed try is not repeated for six hours).
-- **On demand.** **Refresh lounges** on a flight’s page reads that airport again (once every ten minutes at most). It runs in the background and the list updates when it is done. If a read fails, the earlier lounges stay and the page says the last try failed.
+Once a day a background job looks at the flights leaving within the next 7 days that haven’t had their lounges looked up yet. For each one it reads the airport the flight leaves from, and the airport where you change planes if the next flight leaves from it, then marks the flight done: a flight is looked up once and never again. If another flight already had the same airport read in the last 7 days, that reading is reused and nothing is sent to ollama.com. A day with no such flight makes no calls at all. At most five airports are read in a run; any left over are read the next day. There is no button to read an airport by hand; lounges don’t change often. If a read fails, the earlier lounges stay, the page says the last try failed and the flight is tried again the next day.
 
 ## Nearest the gate
 
