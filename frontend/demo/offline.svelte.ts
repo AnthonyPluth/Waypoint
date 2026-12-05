@@ -2,6 +2,7 @@ export const offline = $state({ checked: false, setUp: false, hasCopy: false, sa
 export async function refreshOffline(): Promise<void> {}
 export async function syncSavedTrip(): Promise<void> {}
 export async function saveTripCopy(_loaded?: unknown): Promise<void> {}
+export async function syncNativeCopy(): Promise<void> {}
 export async function removeOffline(): Promise<void> {}
 export async function turnOnOffline(): Promise<null> { return null; }
 export async function switchSaving(_on: boolean): Promise<void> {}

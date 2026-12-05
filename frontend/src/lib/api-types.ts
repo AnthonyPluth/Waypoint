@@ -633,6 +633,18 @@ export interface OfflineAirport {
   longitude: number;
 }
 
+export interface OfflineLounge {
+  name: string;
+  terminal: string | null;
+}
+
+export interface OfflineLoungeAirport {
+  segment_id: number;
+  iata: string;
+  connection: boolean;
+  lounges: OfflineLounge[];
+}
+
 export interface OfflineMessages {
   segment_id: number;
   emails: StoredEmail[];
@@ -649,6 +661,7 @@ export interface OfflineTrip {
   messages: OfflineMessages[];
   cities: Record<string, string>;
   airports?: OfflineAirport[];
+  lounges?: OfflineLoungeAirport[];
   codes?: OfflinePicture[];
 }
 
@@ -904,6 +917,7 @@ export interface Reminders {
   check_in: boolean;
   day_of: boolean;
   review: boolean;
+  lounge: boolean;
   devices: ReminderDevice[];
   feed: boolean;
 }
@@ -912,6 +926,7 @@ export interface RemindersBody {
   check_in: boolean;
   day_of: boolean;
   review?: boolean;
+  lounge?: boolean;
 }
 
 export interface Restored {

@@ -340,7 +340,7 @@ class Replies(DbCase):
         from tests.test_reminders import subscription
         _current.user = {"name": None, "email": None, "local": True}
         self.check("GET /api/reminders", reminders_api.api_reminders(self.c, {}, {}))
-        self.check("POST /api/reminders", reminders_api.api_reminders_set(self.c, {}, {"check_in": False, "day_of": True}))
+        self.check("POST /api/reminders", reminders_api.api_reminders_set(self.c, {}, {"check_in": False, "day_of": True, "lounge": False}))
         endpoint, p256dh, auth = subscription()
         added = reminders_api.api_device_add(self.c, {}, {"endpoint": endpoint, "p256dh": p256dh, "auth": auth})
         self.check("POST /api/reminders/devices", added)

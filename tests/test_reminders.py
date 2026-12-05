@@ -521,7 +521,7 @@ class ApiTests(RouteCase):
         status, got = self.call("ana", "GET", "/api/reminders")
         self.assertEqual(status, 200)
         self.assertTrue(webpush.valid_public_key(got.pop("public_key")))
-        self.assertEqual(got, {"check_in": True, "day_of": True, "review": True, "devices": [], "feed": False})
+        self.assertEqual(got, {"check_in": True, "day_of": True, "review": True, "lounge": True, "devices": [], "feed": False})
 
     def test_a_member_chooses_their_reminders_and_only_their_own(self):
         self.assertEqual(self.call("ana", "POST", "/api/reminders", {"check_in": False, "day_of": True})[0], 200)
@@ -537,6 +537,17 @@ class ApiTests(RouteCase):
         self.assertEqual(self.call("ben", "GET", "/api/reminders")[1]["check_in"], True)
         for body in ({}, {"check_in": "yes", "day_of": True}, {"check_in": True, "day_of": 1}):
             self.assertEqual(self.call("ana", "POST", "/api/reminders", body)[0], 400)
+
+    def test_a_member_turns_their_lounge_alerts_off_and_on_without_touching_the_rest(self):
+        self.assertEqual(self.call("ana", "POST", "/api/reminders", {"check_in": False, "day_of": True, "review": False, "lounge": False})[0], 200)
+        got = self.call("ana", "GET", "/api/reminders")[1]
+        self.assertEqual((got["check_in"], got["day_of"], got["review"], got["lounge"]), (False, True, False, False))
+        self.assertEqual(self.call("ana", "POST", "/api/reminders", {"check_in": True, "day_of": True})[0], 200)
+        self.assertEqual(self.call("ana", "GET", "/api/reminders")[1]["lounge"], False)
+        self.assertEqual(self.call("ana", "POST", "/api/reminders", {"check_in": True, "day_of": True, "lounge": True})[0], 200)
+        self.assertEqual(self.call("ana", "GET", "/api/reminders")[1]["lounge"], True)
+        self.assertEqual(self.call("ana", "POST", "/api/reminders", {"check_in": True, "day_of": True, "lounge": "no"})[0], 400)
+        self.assertEqual(self.call("ben", "GET", "/api/reminders")[1]["lounge"], True)
 
     def test_devices_are_added_checked_and_removed_by_their_owner_alone(self):
         endpoint, p256dh, auth = subscription()

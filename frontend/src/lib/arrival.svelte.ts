@@ -42,7 +42,11 @@ export async function takePendingArrival(): Promise<void> {
   let found: ShellArrival | null;
   try { found = await shellPendingArrival(); } catch { return; }
   if (!found) return;
-  arrival.target = { ...found, at: Date.now() };
+  if (found.lounge) {
+    location.hash = `#trip/${found.tripId}/flight/${found.segmentId}`;
+    return;
+  }
+  arrival.target = { segmentId: found.segmentId, tripId: found.tripId, at: Date.now() };
   showTrip(found.tripId);
 }
 

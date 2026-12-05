@@ -335,11 +335,24 @@ class OfflineAirport(TypedDict):
     longitude: float
 
 
+class OfflineLounge(TypedDict):
+    name: str
+    terminal: str | None
+
+
+class OfflineLoungeAirport(TypedDict):
+    segment_id: int
+    iata: str
+    connection: bool
+    lounges: list[OfflineLounge]
+
+
 class OfflineTrip(TypedDict):
     trip: Trip
     messages: list[OfflineMessages]
     cities: dict[str, str]
     airports: NotRequired[list[OfflineAirport]]
+    lounges: NotRequired[list[OfflineLoungeAirport]]
     codes: NotRequired[list[OfflinePicture]]
 
 
@@ -1336,6 +1349,7 @@ class Reminders(TypedDict):
     check_in: bool
     day_of: bool
     review: bool
+    lounge: bool
     devices: list[ReminderDevice]
     feed: bool
 
@@ -1344,6 +1358,7 @@ class RemindersBody(TypedDict):
     check_in: bool
     day_of: bool
     review: NotRequired[bool]
+    lounge: NotRequired[bool]
 
 
 class DeviceBody(TypedDict):
