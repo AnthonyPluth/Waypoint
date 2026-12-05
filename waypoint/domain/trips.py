@@ -642,6 +642,10 @@ def _segment_outs(conn: db.Connection, segs: Sequence[Segment], travs: Sequence[
         who = [(t["person_id"], t["name"]) for t in by_segment.get(s.id, [])]
         return links.last_name(who, viewer.person_id if viewer else None)
 
+    def first_name(s: Segment) -> str | None:
+        who = [(t["person_id"], t["name"]) for t in by_segment.get(s.id, [])]
+        return links.first_name(who, viewer.person_id if viewer else None)
+
     decoded = [decode_details(s.details) for s in segs]
     brands = logos.brand_names(conn, segs, decoded)
     with_logo = logos.have(conn, brands)
@@ -662,7 +666,7 @@ def _segment_outs(conn: db.Connection, segs: Sequence[Segment], travs: Sequence[
          "email_update": email_update_of(s),
          "gate_code": {"state": codes[s.id][0], "day": codes[s.id][1]} if s.id in codes else None,
          "price": priced(s),
-         "links": links.segment_links(s.kind, s.provider, s.confirmation, last_name(s), s.manage_url, details, s.origin)}
+         "links": links.segment_links(s.kind, s.provider, s.confirmation, last_name(s), s.manage_url, details, s.origin, first_name(s))}
         for s, details, brand in zip(segs, decoded, brands, strict=True)]
     return sorted(out, key=lambda s: (instant(s["start_local"], s["start_zone"]), s["id"]))
 

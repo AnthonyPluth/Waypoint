@@ -9,7 +9,7 @@ from waypoint.domain.mail import query
 class ManageLinks(unittest.TestCase):
     def test_every_table_entry_builds_its_url_for_a_sample_booking(self):
         for provider, (host, _path) in links.MANAGE.items():
-            url = links.manage_link(provider, "ABC123", "Doe")
+            url = links.manage_link(provider, "ABC123", "Doe", "Jane")
             self.assertTrue(url and url.startswith(f"https://{host}/"), provider)
 
     def test_awkward_codes_and_names_are_encoded_and_stay_on_the_providers_host(self):
@@ -22,6 +22,44 @@ class ManageLinks(unittest.TestCase):
     def test_a_provider_without_an_entry_has_no_prefilled_link(self):
         self.assertIsNone(links.manage_link("Nobody Air", "ABC123", "Doe"))
         self.assertIsNone(links.manage_link(None, "ABC123", "Doe"))
+
+
+class DeltaAndAmericanLinks(unittest.TestCase):
+    def test_both_carry_the_code_and_both_names_encoded(self):
+        self.assertEqual(links.manage_link("Delta", "A&B=1", "O'Neil", "Mary Ann"),
+                         "https://www.delta.com/managetrip?confirmationNumber=A%26B%3D1&firstName=Mary%20Ann&lastName=O%27Neil")
+        self.assertEqual(links.manage_link("American Airlines", "ABC123", "Doe", "J/ane"),
+                         "https://www.aa.com/reservation/view/find-your-trip?recordLocator=ABC123&firstName=J%2Fane&lastName=Doe")
+
+    def test_a_missing_code_or_name_gives_no_link_and_the_fallbacks_apply(self):
+        for provider in ("Delta", "American Airlines"):
+            self.assertIsNone(links.manage_link(provider, "ABC123", "Doe", None), provider)
+            self.assertIsNone(links.manage_link(provider, "ABC123", "Doe", ""), provider)
+            self.assertIsNone(links.manage_link(provider, "ABC123", None, "Jane"), provider)
+            self.assertIsNone(links.manage_link(provider, None, "Doe", "Jane"), provider)
+            built = links.segment_links("flight", provider, "ABC123", "Doe", None, {}, "JFK")
+            self.assertIsNone(built["app"], provider)
+            self.assertTrue(built["boarding"] and "?" not in built["boarding"], provider)
+
+    def test_the_boarding_link_uses_the_same_page_when_the_booking_has_names(self):
+        built = links.segment_links("flight", "Delta Air Lines", "ABC123", "Doe", "https://www.perk.com/t", {}, "JFK", "Jane")
+        self.assertEqual(built["app"], "https://www.perk.com/t")
+        self.assertEqual(built["boarding"], "https://www.delta.com/managetrip?confirmationNumber=ABC123&firstName=Jane&lastName=Doe")
+
+
+class FirstName(unittest.TestCase):
+    def test_it_follows_the_same_traveller_as_the_last_name(self):
+        travellers = [(1, "Mia Doe"), (2, "Sam Roe")]
+        self.assertEqual(links.first_name(travellers, 2), "Sam")
+        self.assertEqual(links.first_name(travellers, 9), "Mia")
+        self.assertEqual(links.first_name([(1, ""), (2, "Sam Roe")], 1), "Sam")
+
+    def test_a_title_is_skipped_and_a_lone_word_has_no_first_name(self):
+        self.assertEqual(links.first_name([(None, "MR AMBROSE LINDQVIST")], None), "AMBROSE")
+        self.assertEqual(links.first_name([(None, "Dr. Ann Lee")], None), "Ann")
+        self.assertIsNone(links.first_name([(None, "Doe")], None))
+        self.assertIsNone(links.first_name([(None, "Mr Doe")], None))
+        self.assertIsNone(links.first_name([], 1))
 
 
 class LastName(unittest.TestCase):
@@ -69,34 +107,33 @@ class Others(unittest.TestCase):
         built = links.segment_links("flight", "United Airlines", "ABC123", "Doe", None, {}, "JFK")
         self.assertEqual(built["app"], "https://www.united.com/en/us/manageres/mytrips")
         insecure = links.segment_links("flight", "Delta", "ABC123", "Doe", "http://example.com/m", {}, "JFK")
-        self.assertEqual(insecure["app"], "https://www.delta.com/my-trips/search")
+        self.assertIsNone(insecure["app"])
 
     def test_only_a_flight_gets_the_airlines_page(self):
         self.assertIsNone(links.segment_links("hotel", "Delta", "H1", "Doe", None, {}, "Harbour")["app"])
         self.assertIsNone(links.segment_links("flight", "Nobody Air", "ABC123", "Doe", None, {}, "JFK")["app"])
 
-    def test_the_airlines_page_carries_nothing_from_the_booking(self):
+    def test_a_parameter_free_airline_page_carries_nothing_from_the_booking(self):
         code, name = "ZQXJ7K", "Quillfeather"
-        for provider in links.MANAGE:
-            built = links.segment_links("flight", provider, code, name, None, {}, "JFK")["app"]
+        for provider in ("united", "alaska airlines", "southwest airlines"):
+            built = links.segment_links("flight", provider, code, name, None, {}, "JFK", "Wren")["app"]
             self.assertTrue(built and built.startswith("https://") and "?" not in built, provider)
-            self.assertNotIn(code.lower(), built.lower())
-            self.assertNotIn(name.lower(), built.lower())
+            for secret in (code, name, "Wren"):
+                self.assertNotIn(secret.lower(), built.lower())
 
     def test_each_airline_is_known_by_its_common_names(self):
         expected = {
             "united airlines": "https://www.united.com/en/us/manageres/mytrips",
             "united": "https://www.united.com/en/us/manageres/mytrips",
-            "delta air lines": "https://www.delta.com/my-trips/search",
-            "delta": "https://www.delta.com/my-trips/search",
+            "delta air lines": "https://www.delta.com/managetrip?confirmationNumber=ABC123&firstName=Jane&lastName=Doe",
+            "delta": "https://www.delta.com/managetrip?confirmationNumber=ABC123&firstName=Jane&lastName=Doe",
             "alaska airlines": "https://www.alaskaair.com/booking/reservation-lookup",
-            "american airlines": "https://www.aa.com/reservation/view/find-your-reservation",
+            "american airlines": "https://www.aa.com/reservation/view/find-your-trip?recordLocator=ABC123&firstName=Jane&lastName=Doe",
             "southwest airlines": "https://www.southwest.com/air/check-in/",
         }
         self.assertEqual(set(links.MANAGE), set(expected))
         for provider, url in expected.items():
-            self.assertEqual(links.manage_link(provider, None, None), url, provider)
-            self.assertEqual(links.manage_link(provider.upper(), "ABC123", "Doe"), url, provider)
+            self.assertEqual(links.manage_link(provider.upper(), "ABC123", "Doe", "Jane"), url, provider)
 
     def test_a_flight_without_a_last_name_keeps_the_emails_manage_link(self):
         with mock.patch.dict(links.MANAGE, {"example air": ("www.example.com", "/m?c={code}&n={name}")}):
@@ -122,7 +159,7 @@ class BoardingLinkTests(unittest.TestCase):
     def test_an_agencys_manage_link_never_becomes_the_boarding_pass_link(self):
         built = self.build("American Airlines", "https://www.perk.com/trips/1")
         self.assertEqual(built["app"], "https://www.perk.com/trips/1")
-        self.assertEqual(built["boarding"], "https://www.aa.com/reservation/view/find-your-reservation")
+        self.assertEqual(built["boarding"], "https://www.aa.com/reservation/view/find-your-trip")
 
     def test_a_manage_link_on_the_airlines_own_site_or_a_subdomain_is_kept(self):
         for url in ("https://www.aa.com/manage/XYZ", "https://AA.com/manage", "https://book.aa.com/x"):
@@ -130,7 +167,7 @@ class BoardingLinkTests(unittest.TestCase):
 
     def test_a_lookalike_host_is_not_the_airline(self):
         for url in ("https://aa.com.evil.example/m", "https://notaa.com/m", "https://evil.example/aa.com"):
-            self.assertEqual(self.build("American Airlines", url)["boarding"], "https://www.aa.com/reservation/view/find-your-reservation", url)
+            self.assertEqual(self.build("American Airlines", url)["boarding"], "https://www.aa.com/reservation/view/find-your-trip", url)
 
     def test_an_airline_without_a_manage_page_falls_back_to_its_own_website(self):
         self.assertEqual(self.build("JetBlue Airways", "https://www.perk.com/t")["boarding"], "https://www.jetblue.com/")
@@ -159,13 +196,13 @@ class BoardingFallbackTests(unittest.TestCase):
 
     def test_the_airlines_own_link_leaves_the_by_line_empty(self):
         built = self.build("American Airlines", "https://www.perk.com/trips/1")
-        self.assertEqual((built["boarding"], built["boarding_by"]), ("https://www.aa.com/reservation/view/find-your-reservation", None))
+        self.assertEqual((built["boarding"], built["boarding_by"]), ("https://www.aa.com/reservation/view/find-your-trip", None))
 
 
 class VendorLinkTests(unittest.TestCase):
     def test_a_delta_flight_with_no_manage_link_opens_deltas_app_page(self):
         built = links.segment_links("flight", "Delta Air Lines", None, None, None, {}, "JFK")
-        self.assertEqual(built["app"], "https://www.delta.com/my-trips/search")
+        self.assertEqual((built["app"], built["open"], built["open_kind"]), (None, "https://www.delta.com/managetrip", "app"))
 
     def test_a_vendor_with_an_app_page_gets_it_marked_as_the_app(self):
         built = links.segment_links("hotel", "Marriott", "H1", "Doe", None, {}, "Harbour Hotel")

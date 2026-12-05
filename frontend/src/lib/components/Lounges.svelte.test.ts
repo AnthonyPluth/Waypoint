@@ -194,7 +194,7 @@ describe("a flight’s lounges", () => {
   });
 
   describe("the boarding pass and Priority Pass buttons", () => {
-    const withApp = segment({ id: 7, links: { app: "https://www.perk.com/trips/KQ7M2X", open: null, open_kind: null, boarding: "https://www.aa.com/reservation/view/find-your-reservation", boarding_by: null, directions: null, call: null } });
+    const withApp = segment({ id: 7, links: { app: "https://www.perk.com/trips/KQ7M2X", open: null, open_kind: null, boarding: "https://www.aa.com/reservation/view/find-your-trip", boarding_by: null, directions: null, call: null } });
     const ppLounge = lounge({ name: "Terrace Lounge", via: ["Priority Pass"], networks: ["Priority Pass"] });
     const realUA = navigator.userAgent;
     const asPhone = () => Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", configurable: true });
@@ -205,7 +205,7 @@ describe("a flight’s lounges", () => {
       serve(reply({ priority_pass: true, airports: [airport({ lounges: [ppLounge] })] }));
       render(Lounges, { segment: withApp });
       const boarding = await screen.findByRole("link", { name: /Boarding pass/ });
-      expect(boarding).toHaveAttribute("href", "https://www.aa.com/reservation/view/find-your-reservation");
+      expect(boarding).toHaveAttribute("href", "https://www.aa.com/reservation/view/find-your-trip");
       expect(boarding).toHaveAttribute("rel", "noopener noreferrer");
       expect(boarding).toHaveTextContent("In the American Airlines app");
       expect(boarding.getAttribute("href")).not.toContain("perk.com");
