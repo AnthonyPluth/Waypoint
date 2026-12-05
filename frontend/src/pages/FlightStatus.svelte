@@ -15,6 +15,7 @@
   import { flightLiveView } from "$lib/flightlive";
   import { flightStatus, followFlightStatus, loadFlightStatus, refreshFlightStatus, statusFor } from "$lib/flightstatus.svelte";
   import { flightRoute } from "$lib/nav";
+  import { offline, refreshOffline, saveTripCopy } from "$lib/offline.svelte";
   import { viewport } from "$lib/phone.svelte";
   import { flightDuration } from "$lib/flight-duration";
   import { endAt, untimed } from "$lib/trips";
@@ -58,6 +59,12 @@
   followFlightStatus(() => (segment ? [segment] : []), () => app.sessionExpired);
 
   let latest = 0;
+  async function afterChange() {
+    await load();
+    await refreshOffline();
+    if (offline.setUp && trip) await saveTripCopy(trip);
+  }
+
   async function load() {
     const mine = ++latest;
     loadError = "";
@@ -235,6 +242,6 @@
       </div>
     </div>
     <Lounges {segment} />
-    <FlightBookingSection {trip} {segment} {now} onchanged={load} />
+    <FlightBookingSection {trip} {segment} {now} onchanged={afterChange} />
   </div>
 {/if}

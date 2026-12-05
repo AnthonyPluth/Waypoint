@@ -4,6 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
+vi.mock("$lib/offline.svelte", async (original) => {
+  const real = await original<typeof import("$lib/offline.svelte")>();
+  return { ...real, refreshOffline: vi.fn(async () => {}), saveTripCopy: vi.fn(async () => {}) };
+});
 vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 import { api } from "$lib/api";
@@ -11,6 +15,7 @@ import { forgetAirportZones } from "$lib/airport-zones";
 import type { FlightStatus, FlightStatusList, SegmentLounges, Trip } from "$lib/api-types";
 import { app, route } from "$lib/app.svelte";
 import { flightStatus } from "$lib/flightstatus.svelte";
+import { offline, saveTripCopy } from "$lib/offline.svelte";
 import { viewport } from "$lib/phone.svelte";
 import { instant } from "$lib/trips";
 import { segment, trip } from "../test/fixtures";
@@ -63,6 +68,7 @@ function serve() {
     }
     if (path === "/api/trips/7") return held as never;
     if (path.endsWith("/lounges")) return lounges as never;
+    if (path === "/api/segments/3" && opts?.method === "POST") return booked as never;
     throw notFound();
   });
 }
@@ -480,6 +486,21 @@ describe("the Booking section", () => {
     expect(within(section).getByText(/Ada Brook/)).toBeInTheDocument();
     await userEvent.click(within(section).getByRole("button", { name: /More options/ }));
     expect(within(section).getByRole("button", { name: /^Edit / })).toBeInTheDocument();
+  });
+
+  it("refreshes the saved offline copy after a booking is edited here", async () => {
+    offline.setUp = true;
+    try {
+      open(NOW.scheduled, listOf([]), codes);
+      const section = await screen.findByRole("region", { name: "Booking" });
+      const user = userEvent.setup({ advanceTimers: () => {} });
+      await user.click(await within(section).findByRole("button", { name: /More options/ }));
+      await user.click(within(section).getByRole("button", { name: /^Edit / }));
+      await user.click(await screen.findByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(saveTripCopy).toHaveBeenCalled());
+    } finally {
+      offline.setUp = false;
+    }
   });
 
   it("offers no Edit once the trip is done", async () => {

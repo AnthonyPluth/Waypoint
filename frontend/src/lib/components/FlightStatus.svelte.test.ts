@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/svelte";
+import { render, screen, waitFor } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
+vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+
+import { api } from "$lib/api";
+import { toast } from "svelte-sonner";
 import type { FlightStatus as Status, FlightStatusList } from "$lib/api-types";
 import { flightStatus } from "$lib/flightstatus.svelte";
 import { segment } from "../../test/fixtures";
 import FlightStatus from "./FlightStatus.svelte";
+import LiveRefresh from "./LiveRefresh.svelte";
 
 const seg = segment({ id: 7 });
 const status = (extra: Partial<Status> = {}): Status => ({
@@ -21,7 +28,7 @@ const list = (extra: Partial<FlightStatusList> = {}): FlightStatusList =>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-20T09:00:00-05:00"));
-  flightStatus.list = list();
+  vi.mocked(api).mockReset(); vi.mocked(toast.error).mockReset(); vi.mocked(toast).mockReset(); flightStatus.list = list();
 });
 afterEach(() => { vi.useRealTimers(); flightStatus.list = null; });
 
@@ -115,5 +122,56 @@ describe("a flight’s live status", () => {
       expect(screen.getByTestId("flight-status")).toHaveTextContent("Delayed 50 min");
       unmount();
     }
+  });
+  const both = () => { const live = render(FlightStatus, { segment: seg }); const refresh = render(LiveRefresh, { segment: seg }); return () => { live.unmount(); refresh.unmount(); }; };
+
+  it("refreshes: asks for this segment, then shows the new answer and the month’s count", async () => {
+    vi.mocked(api).mockResolvedValue(list({ used: 13, statuses: [status({ state: "departed", dep_actual: "2026-11-20T19:55", delay_minutes: 55 })] }));
+    flightStatus.list = list({ statuses: [status(), status({ segment_id: 8, state: "landed" })] });
+    both();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh live status" }));
+    expect(api).toHaveBeenCalledWith("/api/flight-status/7", { method: "POST", failed: "Couldn’t refresh the status" });
+    await waitFor(() => expect(screen.getByTestId("flight-status")).toHaveTextContent("Departed"));
+    expect(flightStatus.list?.used).toBe(13);
+    expect(flightStatus.list?.statuses.map((x) => x.segment_id).sort()).toEqual([7, 8]);
+  });
+
+  it("says so when the service has no status for the flight", async () => {
+    vi.mocked(api).mockResolvedValue(list({ statuses: [] }));
+    flightStatus.list = list({ statuses: [] });
+    both();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh live status" }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("No live status found for this flight yet."));
+  });
+
+  it("reloads the list after a refused refresh, so a pause shows", async () => {
+    const paused = list({ paused: { until: "2026-11-20T10:00:00-05:00", reason: "rate" } });
+    vi.mocked(api).mockImplementation(async (path: string) => { if (path === "/api/flight-status") return paused; throw new Error("too many requests"); });
+    both();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh live status" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("(rate limit)"));
+  });
+
+  it("says what went wrong when the refresh fails, and keeps what it had", async () => {
+    vi.mocked(api).mockRejectedValue(new Error("Couldn’t reach the flight status service."));
+    both();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh live status" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn’t reach the flight status service."));
+    expect(screen.getByTestId("flight-status")).toHaveTextContent("Delayed 50 min");
+    expect(screen.getByRole("button", { name: "Refresh live status" })).toBeEnabled();
+  });
+
+  it("shows nothing without the key, and nothing for a flight with no status but a way to ask", async () => {
+    flightStatus.list = list({ enabled: false });
+    const off = both();
+    expect(screen.queryByTestId("flight-status")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    off();
+    flightStatus.list = null;
+    both();
+    expect(screen.queryByTestId("flight-status")).toBeNull();
+    flightStatus.list = list({ statuses: [] });
+    expect(await screen.findByRole("button", { name: "Refresh live status" })).toBeInTheDocument();
+    expect(screen.queryByTestId("flight-status")).toBeNull();
   });
 });
