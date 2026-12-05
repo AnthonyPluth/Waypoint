@@ -503,11 +503,12 @@ describe("the Booking section", () => {
     }
   });
 
-  it("keeps the booked departure and arrival beside a live schedule that differs from them", async () => {
+  it("lists no Departs or Arrives, which the flight’s own times above already show, and keeps the cabin and confirmation", async () => {
     open(NOW.delayed, listOf([]), codes);
     const section = await screen.findByRole("region", { name: "Booking" });
-    expect(within(section).getByText("Departs")).toBeInTheDocument();
-    expect(within(section).getByText("Arrives")).toBeInTheDocument();
+    expect(within(section).queryByText("Departs")).toBeNull();
+    expect(within(section).queryByText("Arrives")).toBeNull();
+    expect(within(section).getByText("Confirmation")).toBeInTheDocument();
   });
 
   it("offers no Edit once the trip is done", async () => {

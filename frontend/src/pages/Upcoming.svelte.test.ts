@@ -1293,7 +1293,7 @@ describe("the Next up card", () => {
     const card = (await screen.findByRole("heading", { name: "Harbour Hotel", level: 2 })).closest("section")!;
     expect(within(card).getByRole("button", { name: "Copy confirmation code H88231" })).toBeInTheDocument();
     expect(within(card).getByText("3:00 PM")).toBeInTheDocument();
-    expect(within(card).getByText(/London time/)).toBeInTheDocument();
+    expect(within(card).getByText(/· GMT$/)).toBeInTheDocument();
     expect(within(card).queryByText(/Jane/)).toBeNull();
     expect(within(card).queryByText(/310/)).toBeNull();
     expect(card.querySelector("[data-cost]")).toBeNull();
@@ -1365,21 +1365,45 @@ describe("the Next up card, in detail", () => {
 describe("the arrival on the Next up card", () => {
   it("names the arrival's own place when it is in another time zone", async () => {
     at("2026-11-15T09:00:00-05:00");
-    const crossing = segment({ id: 1, origin: "LHR", destination: "JFK", start_local: "2026-11-20T11:30", start_zone: LON, end_local: "2026-11-20T14:25", end_zone: NY });
+    const crossing = segment({ id: 1, origin: "LHR", destination: "JFK", start_local: "2026-11-20T11:30", start_zone: LON, end_local: "2026-11-20T14:25", end_zone: "America/Los_Angeles" });
     serve([trip([crossing])]);
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: "LHR → JFK" })).closest("section")!;
-    expect(card.querySelector("[data-facts]")).toHaveTextContent("Fri, Nov 20, 2:25 PM New York time");
+    expect(card.querySelector("[data-facts]")).toHaveTextContent("Fri, Nov 20, 2:25 PM PST");
+  });
+});
+
+describe("the zone on the Next up card", () => {
+  it("leaves out the device's own zone, and shows another as its short name", async () => {
+    at("2026-11-15T09:00:00-05:00");
+    const crossing = segment({ id: 1, origin: "JFK", destination: "PHX", start_local: "2026-11-20T11:30", start_zone: NY, end_local: "2026-11-20T14:25", end_zone: "America/Phoenix" });
+    serve([trip([crossing])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "JFK → PHX" })).closest("section")!;
+    expect(card.querySelector("[data-when]")).toHaveTextContent(/^Fri, Nov 20$/);
+    expect(card.querySelector("[data-facts]")).toHaveTextContent("Fri, Nov 20, 2:25 PM MST");
+    expect(card.textContent).not.toMatch(/New York time|Phoenix time/);
+  });
+
+  it("folds the confirmation code into the facts as a row, not a box of its own", async () => {
+    at("2026-11-15T09:00:00-05:00");
+    const crossing = segment({ id: 1, origin: "JFK", destination: "PHX", start_local: "2026-11-20T11:30", start_zone: NY, end_local: "2026-11-20T14:25", end_zone: "America/Phoenix", confirmation: "WGOXTW" });
+    serve([trip([crossing])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "JFK → PHX" })).closest("section")!;
+    expect(card.querySelector("[data-facts]")).toHaveTextContent(/Confirmation\s*WGOXTW/);
+    expect(within(card).getByRole("button", { name: "Copy confirmation code WGOXTW" })).toBeInTheDocument();
+    expect(card.querySelector("[data-copy-field]")).toBeNull();
   });
 });
 
 describe("the end time of a rental on the Next up card", () => {
   it("names the return's own place when it is in another time zone", async () => {
     at("2026-11-15T09:00:00-05:00");
-    const rental = segment({ id: 1, kind: "car", provider: "Example Rentals", origin: "LHR", destination: "JFK", start_local: "2026-11-20T11:30", start_zone: LON, end_local: "2026-11-22T14:25", end_zone: NY, details: {} });
+    const rental = segment({ id: 1, kind: "car", provider: "Example Rentals", origin: "LHR", destination: "JFK", start_local: "2026-11-20T11:30", start_zone: LON, end_local: "2026-11-22T14:25", end_zone: "America/Los_Angeles", details: {} });
     serve([trip([rental])]);
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: /Example Rentals/ })).closest("section")!;
-    expect(card.querySelector("[data-facts]")).toHaveTextContent("Sun, Nov 22, 2:25 PM New York time");
+    expect(card.querySelector("[data-facts]")).toHaveTextContent("Sun, Nov 22, 2:25 PM PST");
   });
 });

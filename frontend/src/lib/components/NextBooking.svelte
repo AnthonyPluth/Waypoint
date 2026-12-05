@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { Segment } from "$lib/api-types";
   import AddressLink from "$lib/components/AddressLink.svelte";
-  import CopyField from "$lib/components/CopyField.svelte";
+  import CopyCode from "$lib/components/CopyCode.svelte";
   import KindTile from "$lib/components/KindTile.svelte";
   import PlaceTime from "$lib/components/PlaceTime.svelte";
   import ProgressLine from "$lib/components/ProgressLine.svelte";
@@ -10,7 +10,7 @@
   import { Badge } from "$lib/components/ui/badge";
   import { flightStatus, statusFor } from "$lib/flightstatus.svelte";
   import { segmentChips } from "$lib/status";
-  import { clock, dayLabel, END_WORD, endAt, extraAddress, flightEvidence, flightProgress, headline, passHeadline, placeOf, routeProgress, seatsInOrder, START_WORD, startAt, timesDiffer, untimed } from "$lib/trips";
+  import { clock, dayLabel, END_WORD, endAt, extraAddress, flightEvidence, flightProgress, headline, passHeadline, placeOf, routeProgress, seatsInOrder, START_WORD, startAt, timesDiffer, untimed, zoneLabel } from "$lib/trips";
 
   type Props = { segment: Segment; bookings?: Segment[]; now?: number; eyebrow?: string; tripName?: string; class?: string; href?: string; refresh?: Snippet; live?: Snippet; footer?: Snippet };
   let { segment: s, bookings = [s], now = Date.now(), eyebrow = "", tripName = "", class: cls = "", href, refresh, live: liveArea, footer }: Props = $props();
@@ -28,7 +28,7 @@
   const phase = $derived(underway && !flight ? "end" : "start");
   const local = $derived(phase === "end" ? s.end_local : s.start_local);
   const zone = $derived(phase === "end" ? s.end_zone : s.start_zone);
-  const place = $derived((zone.split("/").pop() ?? zone).replaceAll("_", " "));
+  const place = $derived(zoneLabel(zone, local));
   const kindWord = $derived(phase === "end" ? END_WORD[s.kind] : START_WORD[s.kind]);
   const headlineText = $derived(passHeadline(s, now, status, online));
   const countdown = $derived(flight ? null : /^.*\sin\s(.+)$/.exec(headlineText));
@@ -37,13 +37,14 @@
   const differ = $derived(bookings.length > 1 && timesDiffer(bookings));
   const seat = $derived(seatsInOrder(s.details.seat || s.travelers.map((t) => t.seat).filter(Boolean).join(", ")));
 
-  type Fact = { label: string; value: string; address?: string };
+  type Fact = { label: string; value: string; address?: string; codes?: string[] };
   const street = (a: string) => a.split(/\s*\n\s*/).filter(Boolean).join(", ");
-  const endTime = () => `${when(s.end_local)}${s.end_zone !== s.start_zone ? ` ${(s.end_zone.split("/").pop() ?? s.end_zone).replaceAll("_", " ")} time` : ""}`;
+  const endTime = () => [when(s.end_local), s.end_zone !== s.start_zone ? zoneLabel(s.end_zone, s.end_local) : ""].filter(Boolean).join(" ");
   const when = (l: string) => `${dayLabel(l)}, ${clock(l)}`;
   const facts = $derived.by<Fact[]>(() => {
     const d = s.details;
     const out: (Fact | null)[] = [];
+    if (codes.length) out.push({ label: codes.length > 1 ? "Confirmations" : "Confirmation", value: "", codes: codes.map((b) => b.confirmation ?? "") });
     if (flight) {
       out.push({ label: "Terminal", value: status?.dep_terminal || d.terminal || "" }, { label: "Gate", value: status?.dep_gate || "" }, { label: seat.includes(",") ? "Seats" : "Seat", value: seat }, { label: "Arrives", value: unknown ? "" : endTime() }, { label: "Baggage claim", value: status && status.state !== "diverted" && status.state !== "cancelled" ? status.arr_baggage || "" : "" });
     } else if (s.kind === "hotel") {
@@ -66,7 +67,7 @@
       if (d.room) out.push({ label: "Cabin", value: d.room });
       if (!unknown && phase === "start") out.push({ label: END_WORD.cruise, value: endTime() });
     }
-    return out.filter((f): f is Fact => !!f && !!f.value);
+    return out.filter((f): f is Fact => !!f && (!!f.value || !!f.codes?.length));
   });
   const trackerLabel = $derived(flight ? `${s.origin ?? ""} to ${s.destination ?? ""}, under way` : `${START_WORD[s.kind]} to ${END_WORD[s.kind]}, under way`);
 </script>
@@ -106,13 +107,7 @@
     <p class="mt-2 text-muted-foreground">{dayLabel(local)}, time not recorded</p>
   {:else}
     <p class="mt-2 text-[52px] font-semibold leading-none tracking-tight" class:line-through={cancelled} data-big><PlaceTime {local} /></p>
-    <p class="mt-2 text-[15px] text-muted-foreground" data-when>{dayLabel(local)} · {place} time</p>
-  {/if}
-
-  {#if codes.length}
-    <div class="relative z-10 mt-5 flex flex-col gap-2">
-      {#each codes as b (b.id)}<CopyField code={b.confirmation ?? ""} />{/each}
-    </div>
+    <p class="mt-2 text-[15px] text-muted-foreground" data-when>{[dayLabel(local), place].filter(Boolean).join(" · ")}</p>
   {/if}
 
   {#if facts.length}
@@ -120,8 +115,9 @@
       {#each facts as f (f.label)}
         <div class="flex min-h-11 items-center justify-between gap-4 py-2">
           <dt class="shrink-0 text-[15px] text-muted-foreground">{f.label}</dt>
-          <dd class="min-w-0 break-words text-right text-[15px] font-medium">
-            {#if f.address}<AddressLink address={f.address} text={f.value} />{:else}{f.value}{/if}
+          <dd class={`min-w-0 break-words text-right text-[15px] font-medium ${f.codes ? "relative z-10 flex flex-col items-end" : ""}`}>
+            {#if f.codes}{#each f.codes as code (code)}<CopyCode {code} class="mono text-[15px] tracking-[0.04em]" />{/each}
+            {:else if f.address}<AddressLink address={f.address} text={f.value} />{:else}{f.value}{/if}
           </dd>
         </div>
       {/each}

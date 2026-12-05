@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { chooseZone } from "../test/zone";
-import { render, screen, waitFor, within } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,7 +14,7 @@ import { app, layout, route } from "$lib/app.svelte";
 import { flightStatus } from "$lib/flightstatus.svelte";
 import { viewport } from "$lib/phone.svelte";
 import { membership, segment, state, trip } from "../test/fixtures";
-import { bookingOptions, closeBooking, editFrom, fromMore, openMore, openBooking, tripOptions, topDialog } from "../test/menu";
+import { bookingOptions, closeBooking, editFrom, fromMore, heroFlight, openMore, openBooking, tripOptions, topDialog } from "../test/menu";
 import TripPage from "./Trip.svelte";
 
 const jane: Person = { id: 1, display_name: "Jane Doe", first_name: "Jane", legal_name: null, aliases: [], member: true, links: [] };
@@ -65,6 +65,7 @@ beforeEach(() => {
   summary = { days: 7, nights: 6, distance_km: 5570.2, flight_km: 5570.2, road_km: 0, road_estimated: false, states: [], countries: ["United Kingdom", "United States"], photos: { total: 0, inferred: 0 }, kinds: { flight: 1, hotel: 1, car: 0, train: 0, cruise: 0, parking: 0, visit: 0 } };
   loyalty = [membership(), membership({ id: 12, kind: "hotel", program: "Marriott Bonvoy", masked: "••••8899" })];
   route.page = "trip"; route.sub = "1"; route.query = ""; location.hash = "#trip/1";
+  heroFlight.leave = async () => { held = { ...held, end_date: "2026-12-31" }; cleanup(); vi.setSystemTime(Date.UTC(2026, 10, 22, 12)); render(TripPage); };
   serve();
 });
 afterEach(() => { app.state = null; vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); flightStatus.list = null; delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView; });
@@ -84,7 +85,7 @@ describe("Trip", () => {
     expect(within(cards[1]).queryByText(/Updated /)).toBeNull();
   });
 
-  it("opens the booking’s detail from the hero card’s last row", async () => {
+  it("has no Details row on the hero card, whose tap opens the flight’s page", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 10, 20, 14, 30));
     const answer = vi.mocked(api).getMockImplementation()!;
@@ -92,28 +93,9 @@ describe("Trip", () => {
     render(TripPage);
     const cards = within(await screen.findByTestId("trip-bookings")).getAllByRole("listitem").filter(isCard);
     await within(cards[0]).findByText("Delayed");
-    const row = within(cards[0]).getByRole("button", { name: "Details" });
-    expect(row).toHaveAttribute("aria-expanded", "false");
-    await userEvent.setup().click(row);
-    expect(row).toHaveAttribute("aria-expanded", "true");
-    expect(row).toHaveFocus();
-    expect(row.getAttribute("aria-controls")).toBe(within(cards[0]).getByRole("region", { name: "Booking detail" }).id);
-    expect(within(cards[0]).getByTestId("booking-detail")).toHaveTextContent("KQ7M2X");
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("keeps the booked departure and arrival in the live hero card’s detail, whose times are the live ones", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.UTC(2026, 10, 20, 14, 30));
-    const answer = vi.mocked(api).getMockImplementation()!;
-    vi.mocked(api).mockImplementation(async (path, opts) => (path === "/api/flight-status" ? delayed : answer(path, opts)) as never);
-    render(TripPage);
-    const cards = within(await screen.findByTestId("trip-bookings")).getAllByRole("listitem").filter(isCard);
-    await within(cards[0]).findByText("Delayed");
-    await userEvent.setup().click(within(cards[0]).getByRole("button", { name: "Details" }));
-    const detail = within(cards[0]).getByTestId("booking-detail");
-    expect(within(detail).getByText("Departs")).toBeInTheDocument();
-    expect(within(detail).getByText("Arrives")).toBeInTheDocument();
+    expect(within(cards[0]).queryByRole("button", { name: "Details" })).toBeNull();
+    expect(cards[0].querySelector("[data-detail], [data-testid='booking-detail']")).toBeNull();
+    expect(within(cards[0]).getByRole("link", { name: /, open live status$/ })).toHaveAttribute("href", "#trip/1/flight/1");
   });
 
   it("opens the flight’s live status view from its card, and from no other booking", async () => {
@@ -856,7 +838,7 @@ describe("Trip", () => {
     expect(within(flightDetail).getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toBeInTheDocument();
     expect(within(flightDetail).queryByText(/American AAdvantage/)).toBeNull();
     await closeDetail(flightDetail);
-    const hotel = within(cards[1]);
+    const hotel = within(document.querySelector<HTMLElement>("[data-booking-card='hotel']")!);
     expect(hotel.getByText("Changed")).toBeInTheDocument();
     expect(hotel.queryByRole("button", { name: /Marriott Bonvoy number/ })).toBeNull();
     const detail = (await open("Harbour Hotel"))!;
@@ -1315,14 +1297,14 @@ describe("Trip", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    it("scrolls to and opens a flight that is the hero card, by its own id", async () => {
+    it("scrolls to a flight that is the hero card, by its own id, which has no detail row to open", async () => {
       const scroll = vi.fn();
       Element.prototype.scrollIntoView = scroll;
       route.query = "segment=1";
       render(TripPage);
       const hero = (await screen.findByRole("list", { name: "Next up" })).querySelector("#segment-1");
       await waitFor(() => expect(scroll.mock.contexts[0]).toBe(hero));
-      await waitFor(() => expect(hero!.querySelector("[data-detail]")).toHaveAttribute("aria-expanded", "true"));
+      expect(hero!.querySelector("[data-detail]")).toBeNull();
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
@@ -1755,7 +1737,7 @@ describe("Trip", () => {
         withStatus();
         const view = render(TripPage);
         const { dialog } = await openBooking(/JFK to LHR/);
-        expect(dialog).toHaveTextContent("JFK");
+        expect(dialog).toHaveTextContent("KQ7M2X");
         expect(within(dialog).queryByText(/Updated |Delayed|On time|Gate/)).toBeNull();
         expect(document.querySelector("article")).toBeNull();
         view.unmount();
@@ -2034,6 +2016,7 @@ describe("beside a list of trips", () => {
   it("tells the list instead of leaving the page when the last booking of an automatic trip is removed", async () => {
     held = trip([flight], { auto: true });
     const onchanged = vi.fn();
+    heroFlight.leave = async () => { held = { ...held, end_date: "2026-12-31" }; cleanup(); vi.setSystemTime(Date.UTC(2026, 10, 22, 12)); render(TripPage, { tripId: 1, onchanged }); };
     render(TripPage, { tripId: 1, onchanged });
     await removeFlightAndConfirm(userEvent.setup());
     expect(onchanged).toHaveBeenCalledTimes(1);
@@ -2042,6 +2025,7 @@ describe("beside a list of trips", () => {
 
   it("tells the list which trip a saved booking moved to, without leaving the page", async () => {
     const onchanged = vi.fn();
+    heroFlight.leave = async () => { held = { ...held, end_date: "2026-12-31" }; cleanup(); vi.setSystemTime(Date.UTC(2026, 10, 22, 12)); render(TripPage, { tripId: 1, onchanged }); };
     render(TripPage, { tripId: 1, onchanged });
     const u = userEvent.setup();
     await editBooking("JFK → LHR");
@@ -2409,12 +2393,14 @@ describe("Trip summary", () => {
     summary = { ...summary, states: [], countries: ["Spain"] };
     render(TripPage);
     expect(await screen.findByTestId("trip-summary")).toHaveTextContent("Spain");
-    expect(vi.mocked(api).mock.calls.filter(([p]) => p === "/api/trips/1/summary")).toHaveLength(1);
+    await heroFlight.leave!();
+    expect(await screen.findByTestId("trip-summary")).toHaveTextContent("Spain");
+    const asked = vi.mocked(api).mock.calls.filter(([p]) => p === "/api/trips/1/summary").length;
     let release: (v: TripSummaryT) => void = () => {};
     const answer = vi.mocked(api).getMockImplementation()!;
     vi.mocked(api).mockImplementation(async (path, opts) => (String(path).endsWith("/summary") ? new Promise((r) => { release = r as never; }) : answer(path, opts)) as never);
     await saveTerminal();
-    await waitFor(() => expect(vi.mocked(api).mock.calls.filter(([p]) => p === "/api/trips/1/summary")).toHaveLength(2));
+    await waitFor(() => expect(vi.mocked(api).mock.calls.filter(([p]) => p === "/api/trips/1/summary")).toHaveLength(asked + 1));
     expect(screen.getByTestId("trip-summary")).toHaveTextContent("Spain");
     release({ ...summary, countries: ["Portugal"] });
     await waitFor(() => expect(screen.getByTestId("trip-summary")).toHaveTextContent("Portugal"));

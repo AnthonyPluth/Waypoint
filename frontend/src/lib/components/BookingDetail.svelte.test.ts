@@ -44,8 +44,7 @@ describe("BookingDetail fields by kind", () => {
   it("lists a flight's fields, with the seats in order", async () => {
     const { dialog } = await open([flight], /DEN to GJT/);
     expect(dialog).toHaveAccessibleName("DEN to GJT");
-    expect(labels(dialog)).toEqual(["Departs", "Arrives", "Terminal", "Seat", "Cabin", "Confirmation", "Travellers", "Price"]);
-    expect(value(dialog, "Departs")).toHaveTextContent("9:40 AM · DEN");
+    expect(labels(dialog)).toEqual(["Terminal", "Seat", "Cabin", "Confirmation", "Travellers", "Price"]);
     expect(value(dialog, "Seat")).toHaveTextContent("12A, 12B");
     expect(value(dialog, "Travellers")).toHaveTextContent("Ada Brook, June Brook");
     expect(value(dialog, "Price")).toHaveTextContent("$412.00");
@@ -133,7 +132,7 @@ describe("BookingDetail header", () => {
     const { u, dialog } = await open([first, second], /DEN to GJT/);
     await u.click(within(dialog).getByRole("button", { name: /^More options/ }));
     for (const name of ["Edit DEN → GJT booking K7QX2M", "Move DEN → GJT booking K7QX2M", "Remove DEN → GJT booking K7QX2M", "Edit DEN → GJT booking BBBBBB", "Move DEN → GJT booking BBBBBB", "Remove DEN → GJT booking BBBBBB"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
-    expect(labels(dialog).filter((l) => l === "Departs")).toHaveLength(1);
+    expect(labels(dialog).filter((l) => l === "Departs")).toHaveLength(0);
     expect(within(dialog).getAllByRole("button", { name: /^Copy confirmation code/ })).toHaveLength(2);
   });
 });
@@ -220,8 +219,7 @@ describe("BookingDetail seats, overnight trains and combined cancellations", () 
     const { dialog } = await open([dead, live], /DEN to GJT/);
     for (const label of ["Departs", "Arrives"]) {
       const shown = [...dialog.querySelectorAll("dt")].filter((d) => d.textContent?.trim() === label);
-      expect(shown).toHaveLength(1);
-      expect(shown[0].nextElementSibling?.querySelector(".line-through")).toBeNull();
+      expect(shown).toHaveLength(0);
     }
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AIRBORNE_MAX, flightEvidence, flightProgress, bookingCards, appWord, checkInOpen, CHECK_IN_WINDOW_HOURS, passHeadline, routeProgress, shipProgress, shipLeft, shipTrail, clock, dayIn, dayShift, dayShiftWords, currentTrip, featuredTrip, isCurrent, flightKey, headline, instant, isPast, membershipFor, nextUp, placeOf, programFor, vendorLink, splitTrips, matchesText, inYear, tripYears, START_WORD, tripKinds, END_WORD, subline, seatsInOrder, cityState, extraAddress, samePlace, upcomingTitle, tripDays, untimed, until, when, tripTravellers, stubWords, tripRangeLabel, stripLabel, countdown, nightsWords, pastByYear, tripPeople, showTripTravellers, showBookingTravellers, loyaltyNumbers, bookingCounts, UNNAMED_TRAVELLER, type Traveler, cardRange, cardLabel, nameList, bookingTravellers, bookingGroups, dayLabel } from "./trips";
+import { AIRBORNE_MAX, flightEvidence, flightProgress, bookingCards, appWord, checkInOpen, CHECK_IN_WINDOW_HOURS, passHeadline, routeProgress, shipProgress, shipLeft, shipTrail, clock, dayIn, dayShift, dayShiftWords, currentTrip, featuredTrip, isCurrent, flightKey, headline, instant, isPast, membershipFor, nextUp, placeOf, programFor, vendorLink, splitTrips, matchesText, inYear, tripYears, START_WORD, tripKinds, END_WORD, subline, seatsInOrder, cityState, extraAddress, samePlace, upcomingTitle, tripDays, untimed, until, when, tripTravellers, stubWords, tripRangeLabel, stripLabel, countdown, nightsWords, pastByYear, tripPeople, showTripTravellers, showBookingTravellers, loyaltyNumbers, bookingCounts, UNNAMED_TRAVELLER, type Traveler, cardRange, cardLabel, nameList, bookingTravellers, bookingGroups, dayLabel, zoneLabel } from "./trips";
 import type { FlightStatus } from "./api-types";
 import { membership, segment, trip } from "../test/fixtures";
 
@@ -1020,5 +1020,24 @@ describe("bookingGroups", () => {
   it("keeps one booking's legs on one row", () => {
     const leg = { ...back, id: 7, details: { flight_number: "AA 9" } };
     expect(bookingGroups([back, leg]).flatMap((g) => g.cards)).toHaveLength(1);
+  });
+});
+
+describe("zoneLabel", () => {
+  it("says nothing for the viewer's own zone, or one on the same clock", () => {
+    expect(zoneLabel("America/Chicago", "2026-12-07T07:04", "America/Chicago")).toBe("");
+    expect(zoneLabel("America/Menominee", "2026-12-07T07:04", "America/Chicago")).toBe("");
+  });
+
+  it("names another zone by its short abbreviation for that date", () => {
+    expect(zoneLabel("America/Phoenix", "2026-12-07T10:00", "America/Chicago")).toBe("MST");
+    expect(zoneLabel("America/Los_Angeles", "2026-07-07T10:00", "America/Chicago")).toBe("PDT");
+    expect(zoneLabel("America/Denver", "2026-07-07T10:00", "America/Chicago")).toBe("MDT");
+    expect(zoneLabel("America/Chicago", "2026-12-07T10:00", "America/New_York")).toBe("CST");
+  });
+
+  it("falls back to the city when the zone has no letter abbreviation", () => {
+    expect(zoneLabel("Asia/Karachi", "2026-12-07T10:00", "America/Chicago")).toBe("Karachi time");
+    expect(zoneLabel("America/Argentina/Buenos_Aires", "2026-12-07T10:00", "America/Chicago")).toBe("Buenos Aires time");
   });
 });
