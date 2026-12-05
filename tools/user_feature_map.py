@@ -14,7 +14,7 @@ DOCS = "docs/src/content/docs/start"
 DOCS_LINK = "../../../../docs/src/content/docs/start"
 SETTINGS_DOCS = ("ai", "gmail", "import", "mcp", "offline", "reminders")
 VIEWPORT_ORDER = ["phone", "desktop", "laptop", "wide", "zoomed"]
-FOLLOWED = {"flight": ("its return flight card (LHR → JFK)", "#trip/<id>")}
+FOLLOWED = {"flight": ("its return flight card (LHR → JFK)", "#trip/<id>/flight/<segment id>")}
 
 
 def exported_list(verify: str, name: str) -> list[str]:
