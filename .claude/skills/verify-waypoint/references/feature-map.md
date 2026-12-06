@@ -129,6 +129,13 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **What usually breaks:**
   - Desktop only: it clicks the sidebar's Settings link, which isn't there on a phone.
 
+#### `parking-card-actions`
+
+- **Starts at:** `#upcoming`.
+- **Widths:** phone, desktop.
+- **Expects to see:** `Leave by`, `Choose another picture`.
+- **Drive it:** `tools/control flow parking-card-actions`; or `poetry run python run.py verify --flow parking-card-actions`.
+
 #### `upcoming-earlier-days`
 
 - **Starts at:** `#upcoming`.
