@@ -1383,6 +1383,7 @@ export interface StoredEmail {
   truncated: boolean;
   original: boolean;
   images: number;
+  likely?: number[];
 }
 
 export interface SyncStarted {

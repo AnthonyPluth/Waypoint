@@ -229,6 +229,28 @@ describe("Choose the code", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("lists only the pictures the server says look like a QR code, and the rest after Show all pictures", async () => {
+    vi.mocked(api).mockImplementation(async (path) => {
+      if (path === "/api/segments/7/emails") return { emails: [{ subject: "x", sender_domain: "d.example", received: "2026-10-16", text: "", html: null, truncated: false, original: true, images: 3, likely: [1] }] };
+      return {};
+    });
+    render(GateCode, { segment: pending, now: NOW });
+    await user.click(screen.getByRole("button", { name: "Choose the code for Example Airport Long-Term Lot" }));
+    const list = await screen.findByRole("list", { name: "Pictures in the emails" });
+    expect(within(list).getAllByRole("button")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Show all pictures (3)" }));
+    expect(within(screen.getByRole("list", { name: "Pictures in the emails" })).getAllByRole("button")).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: /Show all pictures/ })).toBeNull();
+  });
+
+  it("lists every picture, with no Show all pictures button, when the server names none as likely", async () => {
+    render(GateCode, { segment: pending, now: NOW });
+    await user.click(screen.getByRole("button", { name: "Choose the code for Example Airport Long-Term Lot" }));
+    const list = await screen.findByRole("list", { name: "Pictures in the emails" });
+    expect(within(list).getAllByRole("button")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /Show all pictures/ })).toBeNull();
+  });
+
   it("keeps the sheet open and says why when the choice can’t be saved", async () => {
     const changed = vi.fn();
     const answer = vi.mocked(api).getMockImplementation()!;

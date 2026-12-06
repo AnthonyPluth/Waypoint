@@ -13,6 +13,7 @@ dependencies = [
     "python-dateutil (>=2.9,<3.0)",      # month arithmetic (waypoint/dates.py)
     "httpx[http2] (>=0.28.1,<0.29.0)",
     "tzdata (>=2026.6)",                 # zoneinfo falls back to this when the host lacks a zone
+    "pillow (>=13.0,<14.0)",              # reads a booking email's pictures to tell a QR code from an icon or photo (waypoint/domain/mail/qrlike.py)
 ]
 
 [tool.poetry]

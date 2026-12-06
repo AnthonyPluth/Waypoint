@@ -10397,6 +10397,12 @@
           },
           "images": {
             "type": "integer"
+          },
+          "likely": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
           }
         },
         "required": [

@@ -312,6 +312,7 @@ class StoredEmail(TypedDict):
     truncated: bool
     original: bool
     images: int
+    likely: NotRequired[list[int]]
 
 
 class SegmentEmails(TypedDict):

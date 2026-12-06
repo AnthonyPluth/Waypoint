@@ -297,10 +297,15 @@ def api_segment(conn, _q, _b, segment_id) -> Segment:
 
 
 def api_segment_emails(conn, _q, _b, segment_id) -> SegmentEmails:
-    found = trips.emails_of(conn, viewer(conn), row_id(segment_id, NO_SEGMENT))
+    who = viewer(conn)
+    this = row_id(segment_id, NO_SEGMENT)
+    found = trips.emails_of(conn, who, this)
     if found is None:
         raise ApiError(NO_SEGMENT, 404)
-    return {"emails": [StoredEmail(**e) for e in found]}
+    likely = trips.likely_gate_pictures(conn, who, this)
+    if likely is None or len(likely) != len(found):
+        return {"emails": [StoredEmail(**e) for e in found]}
+    return {"emails": [StoredEmail(**e, likely=picks) for e, picks in zip(found, likely, strict=True)]}
 
 
 def api_segment_email_image(conn, _q, _b, segment_id, email, index) -> Response:

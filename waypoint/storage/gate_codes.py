@@ -11,7 +11,7 @@ from typing import Any, Literal, NamedTuple
 
 from sqlalchemy import delete, exists, or_, select, update
 
-from . import db, secretbox
+from . import db, qrlike, secretbox
 from .models import Segment, SegmentCode, SegmentMessage, StoredMessage
 from .stored_mail import Image, _images, _parsed
 
@@ -65,9 +65,17 @@ def looks_like_a_code(data: bytes) -> bool:
     return width <= height and height - width <= SQUARE_WITHIN * height
 
 
-def qualifying(images: Sequence[Image]) -> list[int]:
+def eligible(images: Sequence[Image]) -> list[int]:
     seen = Counter(hashlib.sha256(i["data"]).digest() for i in images if i["data"])
     return [n for n, i in enumerate(images) if i["data"] and seen[hashlib.sha256(i["data"]).digest()] == 1 and looks_like_a_code(i["data"])]
+
+
+def likely(images: Sequence[Image]) -> list[int]:
+    return [n for n in eligible(images) if qrlike.looks_like_a_qr_code(images[n]["data"])]
+
+
+def qualifying(images: Sequence[Image]) -> list[int]:
+    return likely(images) or eligible(images)
 
 
 def _sealed(image: Image) -> str:
@@ -146,6 +154,10 @@ def _emails_of(conn: db.Connection, segment_id: int) -> list[tuple[int, dict[str
                         .where(SegmentMessage.segment_id == segment_id).order_by(StoredMessage.created.desc(), StoredMessage.id.desc())).fetchall()
     opened = [(int(r["mailbox_id"]), _parsed(r["content"])) for r in rows]
     return [(box, found) for box, found in opened if found is not None]
+
+
+def likely_by_email(conn: db.Connection, segment_id: int) -> list[list[int]]:
+    return [likely(_images(found.get("images"))) for _, found in _emails_of(conn, segment_id)]
 
 
 def choose(conn: db.Connection, segment_id: int, email: int, index: int, now: float) -> bool:

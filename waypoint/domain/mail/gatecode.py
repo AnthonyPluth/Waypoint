@@ -58,14 +58,19 @@ def _config(segment_id: int) -> ai.Config | None:
 
 
 def _settle(segment_id: int, mailbox_id: int, message_id: str, now: float, timeout: float | None) -> bool:
-    cfg = _config(segment_id)
-    if cfg is None:
-        return False
     with db.session() as conn:
+        if not gate_codes.waiting(conn, segment_id):
+            return False
         stored = gate_codes.stored_id(conn, mailbox_id, message_id)
         found = [] if stored is None else gate_codes.candidates(conn, segment_id, stored)
         opens = gate_codes.opens_choice(conn, segment_id, stored)
-    if len(found) < 2 or not opens:
+        cfg = ai.mail_config(conn)
+    if not found or not opens:
+        return False
+    if len(found) == 1:
+        with db.session() as conn:
+            return gate_codes.keep_candidate(conn, segment_id, found[0], now)
+    if cfg is None:
         return False
     picked = ai.pick_picture(cfg, [c.image["data"] for c in found], timeout)
     if picked is None:

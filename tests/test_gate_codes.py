@@ -2,7 +2,9 @@ import base64
 import dataclasses
 import email.message
 import itertools
+import io
 import json
+import random
 import secrets
 import struct
 import threading
@@ -13,6 +15,7 @@ import zlib
 from unittest import mock
 from datetime import datetime
 
+from PIL import Image, ImageDraw
 from sqlalchemy import delete, func, insert, select, update
 
 from tests.privacy import no_leaks
@@ -27,7 +30,7 @@ from waypoint.server import mcp_server
 from waypoint.server.api import assistant as assistant_api
 from waypoint.server.api import review as review_api
 from waypoint.server.common import _current
-from waypoint.storage import backup, db, gate_codes, secretbox, stored_mail
+from waypoint.storage import backup, db, gate_codes, qrlike, secretbox, stored_mail
 from waypoint.storage import settings_keys as sk
 from waypoint.storage.models import AuthSession, Mailbox, Person, ReviewItem, Segment, SegmentCode, SegmentMessage, StoredMessage, Trip, User
 
@@ -101,6 +104,137 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(gate_codes.qualifying([header, qr, header]), [1])
         self.assertEqual(gate_codes.qualifying([qr, {"type": "image/png", "data": OTHER_QR}]), [0, 1])
         self.assertEqual(gate_codes.qualifying([{"type": "image/png", "data": b""}]), [])
+
+
+def encoded(frame: Image.Image, kind: str = "PNG", **options) -> bytes:
+    out = io.BytesIO()
+    frame.save(out, kind, **options)
+    return out.getvalue()
+
+
+def qr_like(seed: int = 1, modules: int = 29, scale: int = 6, quiet: int = 4) -> Image.Image:
+    rnd = random.Random(seed)
+    grid = [[rnd.random() < 0.5 for _ in range(modules)] for _ in range(modules)]
+    for top, left in ((0, 0), (0, modules - 7), (modules - 7, 0)):
+        for r in range(-1, 8):
+            for c in range(-1, 8):
+                if 0 <= top + r < modules and 0 <= left + c < modules:
+                    grid[top + r][left + c] = 0 <= r < 7 and 0 <= c < 7 and max(abs(r - 3), abs(c - 3)) != 2
+    side = (modules + 2 * quiet) * scale
+    frame = Image.new("RGB", (side, side), "white")
+    pen = ImageDraw.Draw(frame)
+    for r in range(modules):
+        for c in range(modules):
+            if grid[r][c]:
+                x, y = (c + quiet) * scale, (r + quiet) * scale
+                pen.rectangle((x, y, x + scale - 1, y + scale - 1), fill="black")
+    return frame
+
+
+def glyph(size: int, seed: int) -> Image.Image:
+    frame = Image.new("RGB", (size, size), "white")
+    pen = ImageDraw.Draw(frame)
+    pen.ellipse((size * 0.3, size * 0.1, size * 0.7, size * 0.5), fill="black")
+    pen.rectangle((size * 0.2, size * 0.6, size * 0.8, size * 0.9), fill="black")
+    pen.line((0, seed, size, size - seed), fill="black", width=3)
+    return frame
+
+
+def photo(size: int, seed: int) -> Image.Image:
+    rnd = random.Random(seed)
+    frame = Image.new("RGB", (size, size))
+    frame.putdata([(rnd.randrange(256), rnd.randrange(256), rnd.randrange(256)) for _ in range(size * size)])
+    return frame
+
+
+def disc(size: int) -> Image.Image:
+    frame = Image.new("RGB", (size, size), "white")
+    ImageDraw.Draw(frame).ellipse((4, 4, size - 4, size - 4), fill=(30, 60, 120))
+    return frame
+
+
+def picture(data: bytes) -> dict:
+    return {"type": "image/png", "data": data}
+
+
+REAL_QR = encoded(qr_like(1))
+REAL_QR_TWO = encoded(qr_like(2, modules=25, scale=7))
+NOT_QR = {
+    "icon": encoded(glyph(120, 5)),
+    "icon larger": encoded(glyph(240, 9)),
+    "photo": encoded(photo(200, 1)),
+    "blank": encoded(Image.new("RGB", (200, 200), "white")),
+    "black": encoded(Image.new("RGB", (200, 200), "black")),
+    "round logo": encoded(disc(180)),
+    "noise": encoded(Image.frombytes("L", (160, 160), random.Random(7).randbytes(160 * 160).translate(bytes(0 if n < 128 else 255 for n in range(256))))),
+}
+
+
+class QrLookTests(unittest.TestCase):
+    def test_a_picture_with_three_corner_squares_and_modules_between_looks_like_a_qr_code(self):
+        for seed, modules, scale in ((1, 29, 6), (2, 21, 5), (3, 41, 3), (4, 57, 10), (5, 25, 4)):
+            with self.subTest(modules=modules, scale=scale):
+                self.assertTrue(qrlike.looks_like_a_qr_code(encoded(qr_like(seed, modules, scale))))
+
+    def test_it_survives_jpeg_blur_a_transparent_background_and_a_dark_colour(self):
+        frame = qr_like(1)
+        self.assertTrue(qrlike.looks_like_a_qr_code(encoded(frame, "JPEG", quality=40)))
+        self.assertTrue(qrlike.looks_like_a_qr_code(encoded(frame.resize((100, 100)).resize((400, 400), Image.Resampling.BILINEAR))))
+        clear = frame.convert("RGBA")
+        clear.putdata([(0, 0, 0, 0) if r > 200 else (r, g, b, a) for r, g, b, a in clear.get_flattened_data()])
+        self.assertTrue(qrlike.looks_like_a_qr_code(encoded(clear)))
+        navy = frame.point(lambda v: 60 if v < 128 else v)
+        self.assertTrue(qrlike.looks_like_a_qr_code(encoded(navy)))
+
+    def test_an_icon_a_photo_a_blank_picture_a_logo_and_noise_do_not(self):
+        for name, data in NOT_QR.items():
+            with self.subTest(name):
+                self.assertFalse(qrlike.looks_like_a_qr_code(data))
+
+    def test_a_picture_with_only_two_corner_squares_or_squares_in_a_line_does_not(self):
+        frame = qr_like(1)
+        side = frame.width
+        patched = frame.copy()
+        ImageDraw.Draw(patched).rectangle((0, side * 0.6, side * 0.3, side), fill="white")
+        self.assertFalse(qrlike.looks_like_a_qr_code(encoded(patched)))
+        row = Image.new("RGB", (300, 300), "white")
+        pen = ImageDraw.Draw(row)
+        for left in (10, 110, 210):
+            pen.rectangle((left, 130, left + 70, 200), fill="black")
+            pen.rectangle((left + 10, 140, left + 60, 190), fill="white")
+            pen.rectangle((left + 20, 150, left + 50, 180), fill="black")
+        self.assertFalse(qrlike.looks_like_a_qr_code(encoded(row)))
+
+    def test_bytes_that_are_not_a_png_or_a_jpeg_never_look_like_a_code_and_never_raise(self):
+        for data in (b"", b"GIF89a" + bytes(60), PNG_HEADER_ONLY, REAL_QR[:200], REAL_QR[:-20] + bytes(20), b"\xff\xd8\xff" + bytes(80)):
+            self.assertFalse(qrlike.looks_like_a_qr_code(data))
+
+    def test_a_picture_larger_than_the_limit_is_not_decoded(self):
+        self.assertFalse(qrlike.looks_like_a_qr_code(encoded(qr_like(1, 29, 40))))
+
+    def test_the_qualifying_rule_keeps_only_the_qr_like_pictures_and_falls_back_to_all_when_none_is_one(self):
+        mixed = [picture(NOT_QR["icon"]), picture(REAL_QR), picture(NOT_QR["photo"]), picture(REAL_QR_TWO), picture(NOT_QR["blank"])]
+        self.assertEqual(gate_codes.qualifying(mixed), [1, 3])
+        self.assertEqual(gate_codes.likely(mixed), [1, 3])
+        none = [picture(NOT_QR["icon"]), picture(NOT_QR["photo"]), picture(NOT_QR["blank"])]
+        self.assertEqual(gate_codes.qualifying(none), [0, 1, 2])
+        self.assertEqual(gate_codes.likely(none), [])
+        self.assertEqual(gate_codes.qualifying([picture(REAL_QR), picture(REAL_QR)]), [])
+
+    def test_small_pictures_never_reach_the_pixel_check(self):
+        tiny = encoded(qr_like(1, 21, 2, 1))
+        self.assertLess(qrlike_side(tiny), gate_codes.MIN_SIDE)
+        self.assertEqual(gate_codes.qualifying([picture(tiny), picture(REAL_QR)]), [1])
+        self.assertEqual(gate_codes.likely([picture(tiny)]), [])
+
+
+PNG_HEADER_ONLY = b"\x89PNG\r\n\x1a\n" + bytes(20)
+
+
+def qrlike_side(data: bytes) -> int:
+    found = gate_codes.dimensions(data)
+    assert found
+    return found[0]
 
 
 class Kept(ScanCase):
@@ -492,6 +626,26 @@ class CodeRouteTests(ServerCase):
             self.assertEqual(self.code(None)[0], 401)
             for bad in ("99999", "x", "-1"):
                 self.assertEqual(self.code("ana", bad)[0], 404, bad)
+
+    def test_the_emails_reply_names_the_qr_like_pictures_of_each_email_for_the_chooser(self):
+        self.keep(NOT_QR["icon"], REAL_QR, NOT_QR["photo"], REAL_QR_TWO)
+        status, got = self.call("ana", "GET", f"/api/segments/{self.segment}/emails")
+        self.assertEqual(status, 200)
+        [shown] = got["emails"]
+        self.assertEqual((shown["images"], shown["likely"]), (4, [1, 3]))
+        self.assertEqual(self.call("ben", "GET", f"/api/segments/{self.segment}/emails")[0], 404)
+
+    def test_a_booking_that_is_not_parking_has_no_likely_list(self):
+        status, stay = self.call("ana", "POST", "/api/segments", {**STAY, "travelers": [{"person_id": self.person["ana"]}]})
+        self.assertEqual(status, 200)
+        content = {"subject": "Your stay", "sender_domain": "mail.exampleparking.example", "received": "2026-10-16", "text": "x", "html": None,
+                   "truncated": False, "original": True, "images": 1}
+        with db.session() as conn:
+            stored_mail.put(conn, self.box, "stay1", content, 1.0, [{"type": "image/png", "data": REAL_QR}])   # type: ignore[list-item]
+            stored_mail.link(conn, stay["id"], self.box, "stay1")
+        status, got = self.call("ana", "GET", f"/api/segments/{stay['id']}/emails")
+        self.assertEqual(status, 200)
+        self.assertNotIn("likely", got["emails"][0])
 
     def test_a_booking_without_a_code_and_one_still_to_be_chosen_serve_none(self):
         self.assertEqual(self.code("ana")[0], 404)
@@ -1333,3 +1487,63 @@ class ReviewPathTests(ScanAiCase, Kept):
         self.fake.reset()
         self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, item["id"])
         self.assertEqual(self.fake.requests, [])
+
+
+GLYPHS = {f"glyph{n}": encoded(glyph(110 + 7 * n, 3 + n)) for n in range(12)}
+PHOTOS = {"hero": encoded(photo(300, 4)), "blank": NOT_QR["blank"], "round": NOT_QR["round logo"]}
+
+
+class FilteredPicturesTests(ScanAiCase, Kept):
+    def keep_message(self, mid: str, images: dict[str, bytes]) -> None:
+        scan._keep_quietly(self.mailbox, mid, raw_of("Your parking reservation", images), [self.segment], NOW)
+
+    def reopen(self, mid: str) -> None:
+        stored = self.read(lambda conn: gate_codes.stored_id(conn, self.mailbox, mid))
+        with db.session() as conn:
+            conn.execute(update(SegmentCode).values(content=None, opened_by=stored))
+
+    def test_one_qr_like_picture_among_icons_a_photo_and_a_blank_one_is_kept_without_asking_the_ai(self):
+        self.turn_on()
+        with no_leaks(self, CANARY_TEXT, database=self.path):
+            self.keep_message("m1", {**GLYPHS, **PHOTOS, "code": REAL_QR})
+        self.assertEqual((self.state(), self.image()), (("ready", "2026-10-16"), {"type": "image/png", "data": REAL_QR}))
+        self.assertEqual(self.fake.requests, [])
+
+    def test_several_qr_like_pictures_are_the_only_ones_the_ai_is_asked_about_however_many_icons_came_with_them(self):
+        self.turn_on()
+        self.fake.content, self.fake.status = '{"picture": 2}', 200
+        with no_leaks(self, CANARY_TEXT, database=self.path, sent_ok=True):
+            self.keep_message("m1", {**GLYPHS, "first": REAL_QR, **PHOTOS, "second": REAL_QR_TWO})
+        self.assertEqual((self.state(), self.image()), (("ready", "2026-10-16"), {"type": "image/png", "data": REAL_QR_TWO}))
+        [(_, _, body)] = self.fake.requests
+        self.assertEqual(body["messages"][1]["images"], [base64.b64encode(REAL_QR).decode(), base64.b64encode(REAL_QR_TWO).decode()])
+
+    def test_with_no_ollama_address_several_qr_like_pictures_leave_the_choice_to_a_person_and_say_which_ones_look_like_codes(self):
+        self.turn_off()
+        self.keep_message("m1", {**GLYPHS, "first": REAL_QR, "second": REAL_QR_TWO})
+        self.assertEqual((self.state(), self.image(), self.fake.requests), (("choose", "2026-10-16"), None, []))
+        self.assertEqual(self.read(lambda conn: gate_codes.likely_by_email(conn, self.segment)), [[len(GLYPHS), len(GLYPHS) + 1]])
+
+    def test_when_none_looks_like_a_qr_code_every_picture_that_fits_is_still_a_candidate_and_the_ai_sees_them_all(self):
+        self.turn_on()
+        self.fake.content, self.fake.status = '{"picture": 1}', 200
+        self.keep_message("m1", {"a": NOT_QR["icon larger"], "b": PHOTOS["hero"]})
+        self.assertEqual(self.state(), ("ready", "2026-10-16"))
+        [(_, _, body)] = self.fake.requests
+        self.assertEqual(len(body["messages"][1]["images"]), 2)
+        self.assertEqual(self.read(lambda conn: gate_codes.likely_by_email(conn, self.segment)), [[]])
+
+    def test_a_choice_already_open_is_settled_without_the_ai_once_only_one_picture_is_qr_like(self):
+        self.turn_on()
+        self.keep_message("m1", {**GLYPHS, "code": REAL_QR})
+        self.reopen("m1")
+        self.assertEqual(self.state(), ("choose", "2026-10-16"))
+        self.assertTrue(gatecode.settle(self.segment, self.mailbox, "m1", NOW))
+        self.assertEqual((self.image(), self.fake.requests), ({"type": "image/png", "data": REAL_QR}, []))
+
+    def test_a_choice_already_open_is_settled_when_only_one_is_qr_like_even_with_no_ollama_address(self):
+        self.turn_off()
+        self.keep_message("m1", {**GLYPHS, "code": REAL_QR})
+        self.reopen("m1")
+        self.assertTrue(gatecode.settle(self.segment, self.mailbox, "m1", NOW))
+        self.assertEqual((self.image(), self.fake.requests), ({"type": "image/png", "data": REAL_QR}, []))

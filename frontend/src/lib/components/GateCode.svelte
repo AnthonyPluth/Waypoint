@@ -16,7 +16,7 @@
   type Props = { segment: Segment; now: number; onchanged?: () => void; showing?: boolean; buttons?: boolean; readOnly?: boolean; returnFocus?: HTMLElement | null };
   let { segment, now, onchanged, showing = $bindable(false), buttons = true, readOnly = false, returnFocus = null }: Props = $props();
 
-  type Picture = { email: number; image: number; src: string };
+  type Picture = { email: number; image: number; src: string; likely: boolean };
 
   let choosing = $state(false);
   let src = $state<string | null>(null);
@@ -25,6 +25,7 @@
   let natural = $state(0);
   let stage = $state({ width: 0, height: 0 });
   let pictures = $state<Picture[] | null>(null);
+  let showAll = $state(false);
   let pictureError = $state("");
   let showButton = $state<HTMLElement | null>(null);
   let chooseButton = $state<HTMLElement | null>(null);
@@ -34,6 +35,9 @@
   const live = $derived(segment.kind === "parking" && segment.status !== "cancelled" && code !== null && endAt(segment) > now);
   const lot = $derived(headline(segment));
   const side = $derived(squareSide(Math.min(stage.width, stage.height), natural));
+  const likelyOnly = $derived(pictures?.some((p) => p.likely) ?? false);
+  const shown = $derived(pictures === null ? [] : likelyOnly && !showAll ? pictures.filter((p) => p.likely) : pictures);
+  const hidden = $derived((pictures?.length ?? 0) - shown.length);
 
   const GATEWAY = [502, 503, 504];
   const unreachable = (err: unknown) => !(err && typeof err === "object" && "status" in err && typeof err.status === "number" && err.status > 0 && !GATEWAY.includes(err.status));
@@ -86,12 +90,13 @@
   async function loadPictures() {
     pictures = null;
     pictureError = "";
+    showAll = false;
     const found: Picture[] = [];
     try {
       const { emails } = await apiCall<"GET /api/segments/{id}/emails">(`/api/segments/${segment.id}/emails`);
       for (const [email, kept] of emails.entries()) {
         for (let image = 0; image < kept.images; image++) {
-          try { found.push({ email, image, src: await apiImage(`/api/segments/${segment.id}/emails/${email}/images/${image}`) }); }
+          try { found.push({ email, image, src: await apiImage(`/api/segments/${segment.id}/emails/${email}/images/${image}`), likely: kept.likely?.includes(image) ?? false }); }
           catch (err) { if (err && typeof err === "object" && "status" in err && (err.status === 401 || err.status === 403)) throw err; }
         }
       }
@@ -172,7 +177,7 @@
     <p class="text-sm text-muted-foreground">These emails have no pictures to choose from.</p>
   {:else}
     <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Pictures in the emails">
-      {#each pictures as p, n (`${p.email}-${p.image}`)}
+      {#each shown as p, n (`${p.email}-${p.image}`)}
         <li>
           <button type="button" class="flex w-full items-center justify-center rounded-xl border border-border bg-white p-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 phone:min-h-11"
             aria-label={`Use picture ${n + 1} as the code`} onclick={() => pick(p)}>
@@ -181,5 +186,8 @@
         </li>
       {/each}
     </ul>
+    {#if hidden > 0}
+      <Button variant="ghost" size="sm" class="mt-3" onclick={() => (showAll = true)}>Show all pictures ({pictures.length})</Button>
+    {/if}
   {/if}
 </Sheet>
