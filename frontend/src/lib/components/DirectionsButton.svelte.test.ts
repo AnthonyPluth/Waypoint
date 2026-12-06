@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { toast } from "svelte-sonner";
+import { describe, expect, it, vi } from "vitest";
 import DirectionsButton from "./DirectionsButton.svelte";
 
 describe("DirectionsButton", () => {
@@ -14,6 +15,14 @@ describe("DirectionsButton", () => {
     for (const name of ["Google Maps", "Uber", "Lyft"]) expect(screen.getByRole("link", { name })).toBeTruthy();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(button).toHaveFocus());
+  });
+
+  it("dismisses any toast so nothing covers the sheet's options", async () => {
+    const dismiss = vi.spyOn(toast, "dismiss");
+    render(DirectionsButton, { url: "https://www.google.com/maps/search/?api=1&query=Somewhere" });
+    await userEvent.click(screen.getByRole("button", { name: "Directions" }));
+    expect(dismiss).toHaveBeenCalled();
+    dismiss.mockRestore();
   });
 
   it("stays a plain link when the link names no place", () => {
