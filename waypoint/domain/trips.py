@@ -1044,6 +1044,12 @@ def edit_segment(conn: db.Connection, viewer: Viewer, segment_id: int, changes: 
     ports = check_itinerary(merged.get("kind") or "", merged.get("itinerary") or [], _span(values, "start"), _span(values, "end"))
     travelers = _keep_seats(_travelers(conn, merged.get("travelers") or []), old)
     new_details = decode_details(values["details"])
+    shown = travelers
+    seat_by_hand = False
+    if "travelers" not in changes and "details" in changes and len(old) == 1 and len(travelers) == 1 \
+            and new_details.get("seat") != decode_details(seg.details).get("seat"):
+        shown = [cast(TravelerIn, {**travelers[0], "seat": new_details.get("seat")})]   # the card shows the traveller's seat first
+        seat_by_hand = not new_details.get("seat")   # a seat cleared by hand is remembered as "seat" in locked_fields, so no email refills it
     kept_details = _stale_position(decode_details(seg.details), new_details,
                                    _seats(old, decode_details(seg.details)) != _seats(travelers, new_details))
     if kept_details != new_details:
@@ -1069,9 +1075,11 @@ def edit_segment(conn: db.Connection, viewer: Viewer, segment_id: int, changes: 
     if "travelers" in changed or becomes_shared:
         trippeople.uncut(conn, [seg.id], {t["person_id"] for t in travelers if t["person_id"] is not None}
                          - {t["person_id"] for t in old if t["person_id"] is not None})
-        _set_travelers(conn, seg.id, [] if becomes_shared else travelers)
+        _set_travelers(conn, seg.id, [] if becomes_shared else shown)
         seg.travelers_from_trip = becomes_shared
         trippeople.keep_lists_inside(conn, seg.trip_id)
+    elif shown != travelers:
+        _set_travelers(conn, seg.id, shown)
     if "price" in changes:
         set_price(seg, check_price(changes["price"]), "manual")
     if any(f in changes for f in TIME_FIELDS):
@@ -1079,7 +1087,7 @@ def edit_segment(conn: db.Connection, viewer: Viewer, segment_id: int, changes: 
             changed += [f for f in ("start_local", "end_local") if f not in changed]
         seg.check_times = False
     if changed:
-        seg.locked_fields = json.dumps(sorted(set(decode_locked(seg.locked_fields)) | set(changed)))
+        seg.locked_fields = json.dumps(sorted(set(decode_locked(seg.locked_fields)) | set(changed) | ({"seat"} if seat_by_hand else set())))
     conn.orm.flush()
     trip = conn.orm.get(Trip, seg.trip_id)
     if trip:
@@ -1206,7 +1214,33 @@ def same_booking(seg: Segment, values: Mapping[str, str | None], details: Mappin
 def find_same_booking(conn: db.Connection, viewer: Viewer, fields: SegmentIn) -> Segment | None:
     values = check(conn, fields)
     details = fields.get("details") or {}
-    return next((s for s in visibility.visible_segments(conn, viewer) if same_booking(s, values, details)), None)
+    return next((s for s in visibility.visible_segments(conn, viewer)
+                 if same_booking(s, values, details) and not _new_seat(conn, s, fields)), None)
+
+
+def _reseated(old: Sequence[TravelerIn], mentioned: Sequence[TravelerIn], fill_only: bool, pinned: str | None = None,
+              by_hand: bool = False) -> list[TravelerIn]:
+    """Seats an email gives the travellers already on a booking; `pinned` is a seat a person fixed by hand on a one-traveller booking."""
+    said = {_who(t): t["seat"] for t in mentioned if t.get("seat") and not (by_hand and len(old) <= 1)
+            and not (pinned and len(old) <= 1 and t["seat"] != pinned)}
+    return [cast(TravelerIn, {**o, "seat": said[_who(o)]}) if _who(o) in said and o.get("seat") != said[_who(o)]
+            and not (fill_only and o.get("seat")) else o for o in old]
+
+
+def _new_seat(conn: db.Connection, seg: Segment, fields: SegmentIn) -> bool:
+    """An email that gives a seat other than the one saved, where a person hasn't fixed the seat by hand."""
+    locked = decode_locked(seg.locked_fields)
+    stored = decode_details(seg.details).get("seat")
+    said = (fields.get("details") or {}).get("seat")
+    held = {_who(t): t.get("seat") for t in effective_travelers(conn, seg)}
+    mentioned = fields.get("travelers") or []
+    if "details" not in locked and stored and said and said != stored and all(_who(t) in held for t in mentioned):
+        return True
+    if "travelers" in locked or ("seat" in locked and len(held) <= 1):
+        return False
+    pinned = stored if "details" in locked and len(held) <= 1 else None
+    return any(_who(t) in held and held[_who(t)] and t.get("seat") and t["seat"] != held[_who(t)] and not (pinned and t["seat"] != pinned)
+               for t in mentioned)
 
 
 def find_same_reservation(conn: db.Connection, viewer: Viewer, fields: SegmentIn, sure: bool = False, cancelled: bool = False) -> Segment | None:
@@ -1344,11 +1378,15 @@ def merge_email_segment(conn: db.Connection, viewer: Viewer, fields: SegmentIn, 
         changed.append("check_times")
     if "travelers" not in locked:
         have = {_who(t) for t in old}
-        extra = [t for t in _unbarred(conn, seg.trip_id, _travelers(conn, fields.get("travelers") or []), seg.id) if _who(t) not in have
+        mentioned = _travelers(conn, fields.get("travelers") or [])
+        extra = [t for t in _unbarred(conn, seg.trip_id, mentioned, seg.id) if _who(t) not in have
                  and not (t["person_id"] is None and any(o["person_id"] is None and (o["name"] or "").casefold() == (t["name"] or "").casefold()
                                                          for o in old))]
-        if extra:
-            _set_travelers(conn, seg.id, [*old, *extra])
+        by_hand = stored.get("seat") if "details" in locked else None
+        with_seats = _reseated(old, mentioned, fill_only, by_hand, "seat" in locked)
+        reseated = with_seats != list(old)
+        if extra or reseated:
+            _set_travelers(conn, seg.id, [*with_seats, *extra])
             trippeople.keep_lists_inside(conn, seg.trip_id)
             changed.append("travelers")
     wanted = email_price(fields.get("price"))

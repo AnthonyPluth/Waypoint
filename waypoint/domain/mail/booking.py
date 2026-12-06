@@ -19,6 +19,7 @@ class Place:
 class Passenger:
     name: str
     member_number: str | None = None
+    seat: str | None = None
 
 
 @dataclass(frozen=True)

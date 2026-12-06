@@ -296,14 +296,35 @@ def _flight(res: Mapping[str, Any]) -> Booking | None:
     start, end = _text(trip.get("departureTime")), _text(trip.get("arrivalTime"))
     if not (IATA.fullmatch(origin) and IATA.fullmatch(destination) and start and end):
         return None
-    seat = _node(_node(res.get("reservedTicket")).get("ticketedSeat"))
-    seat_number, seat_position = seats.seat_with_position(_text(seat.get("seatNumber")))
+    who = _passengers(res)
+    held = _ticket_seats(res)
+    seat_number, seat_position = held[0][1] if len(who) <= 1 and held else (None, None)
+    cabins = {c for c in (seats.clean_cabin(_text(_node(t.get("ticketedSeat")).get("seatingType"))) for t in _nodes(res.get("reservedTicket"))) if c}
     return Booking("flight", _status(res), _text(res.get("reservationNumber")), _text(airline.get("name")) or code, start, end,
                    origin, destination, details=_details(flight_number=number, terminal=_text(trip.get("departureTerminal")),
                                                          seat=seat_number, seat_position=seat_position,
                                                          aircraft=seatmaps.family(_text(trip.get("aircraft"))),
-                                                         cabin=_text(seat.get("seatingType"))),
-                   manage_url=_link(res.get("modifyReservationUrl")) or _link(res.get("url")), passengers=_passengers(res))
+                                                         cabin=next(iter(cabins)) if len(cabins) == 1 else None),
+                   manage_url=_link(res.get("modifyReservationUrl")) or _link(res.get("url")),
+                   passengers=(replace(who[0], seat=seat_number),) if len(who) == 1 and seat_number else who if len(who) <= 1 else _seated(who, res))
+
+
+def _ticket_seats(res: Mapping[str, Any]) -> list[tuple[str | None, tuple[str, str | None]]]:
+    found = []
+    for ticket in _nodes(res.get("reservedTicket")):
+        seat, position = seats.seat_and_position(_text(_node(ticket.get("ticketedSeat")).get("seatNumber")))
+        if seat:
+            found.append((_text(_node(ticket.get("underName")).get("name")), (seat, position)))
+    return found
+
+
+def _seated(who: tuple[Passenger, ...], res: Mapping[str, Any]) -> tuple[Passenger, ...]:
+    """Each passenger's own seat, only from a ticket that names that passenger and names no one else's seat twice."""
+    named: dict[str, list[str]] = {}
+    for name, (seat, _) in _ticket_seats(res):
+        if name:
+            named.setdefault(name.casefold(), []).append(seat)
+    return tuple(replace(p, seat=named[p.name.casefold()][0]) if len(named.get(p.name.casefold(), [])) == 1 else p for p in who)
 
 
 def _hotel(res: Mapping[str, Any]) -> Booking | None:

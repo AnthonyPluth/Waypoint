@@ -30,7 +30,10 @@ def travelers(conn: db.Connection, passengers: tuple[extract.Passenger, ...]) ->
         pid = loyalty.person_for_number(conn, p.member_number) if p.member_number else None
         if pid is None:
             pid = people.match_name(conn, p.name)
-        found.append({"person_id": pid, "name": None if pid is not None else p.name})
+        one: trips.TravelerIn = {"person_id": pid, "name": None if pid is not None else p.name}
+        if p.seat:
+            one["seat"] = p.seat
+        found.append(one)
     return found
 
 
