@@ -633,7 +633,7 @@ describe("the reads started before the page opened", () => {
   });
   it("puts Show QR code on the Next up card of a parking booking with a code, and on nothing else", async () => {
     const lot = segment({ id: 9, kind: "parking", provider: "Example Parking", origin: "Example Airport Long-Term Lot", destination: null, confirmation: "PK30417",
-      start_local: "2099-01-10T05:15", start_zone: NY, end_local: "2099-01-13T03:00", end_zone: NY, details: {}, gate_code: { state: "ready", day: "2098-12-20" }, travelers: [] });
+      start_local: "2099-01-10T05:15", start_zone: NY, end_local: "2099-01-13T03:00", end_zone: NY, details: {}, gate_code: { state: "ready", day: "2098-12-20" }, travelers: [], has_email: true });
     at("2099-01-09T09:00:00-05:00");
     serve([trip([lot])]);
     render(Upcoming);
@@ -641,6 +641,7 @@ describe("the reads started before the page opened", () => {
     const show = within(card).getByRole("button", { name: "Show QR code for Example Airport Long-Term Lot" });
     expect(show).toBeInTheDocument();
     expect(show.closest(".phone\\:hidden")).toBeNull();
+    expect(within(card).queryByRole("button", { name: /Choose another picture/ })).toBeNull();
     expect(within(card).getByRole("link", { name: /Open / })).toBeInTheDocument();
   });
 

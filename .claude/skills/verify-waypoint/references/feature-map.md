@@ -133,7 +133,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#upcoming`.
 - **Widths:** phone, desktop.
-- **Expects to see:** `Leave by`, `Choose another picture`.
+- **Expects to see:** `Leave by`.
 - **Drive it:** `tools/control flow parking-card-actions`; or `poetry run python run.py verify --flow parking-card-actions`.
 
 #### `upcoming-earlier-days`

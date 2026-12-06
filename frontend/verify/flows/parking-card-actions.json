@@ -6,7 +6,7 @@
     { "reload": true },
     { "wait_for": "main button:has-text('Show QR code')" },
     { "expect_text": { "selector": "main", "text": "Leave by" } },
-    { "expect_text": { "selector": "main", "text": "Choose another picture" } },
+    { "expect_absent": "main button:has-text('Choose another picture')" },
     { "screenshot": "parking" }
   ]
 }
