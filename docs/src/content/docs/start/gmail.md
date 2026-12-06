@@ -64,6 +64,10 @@ Skipped, with nothing kept but the message’s Gmail id so it isn’t looked at 
 
 A message that was read but can’t become a booking goes to Review when its sender is known, it is in a label you picked, it has booking markup or it has two or more travel words. With only one travel word from an unknown sender, it is dropped like a skipped one.
 
+### Matching a parking, hotel or car booking to a trip
+
+A new parking, hotel or car booking joins a trip that is close in time (overlapping it or within six hours) and that you are already on, and at the airport it names ([How segments are grouped](/Waypoint/start/trips/#how-segments-are-grouped)). At the end of each scan Waypoint also looks again at such bookings that are still alone in a trip of their own and moves them to a trip that now fits. A booking you moved or took out of a trip yourself is never moved again.
+
 ### Merging into your trips
 
 An email is the same reservation as a booking you can see when it has the same kind and confirmation code and starts within three days of it or overlaps its dates (for a flight, also the same airports and flight number; for a train, the same stations). Spelling isn’t a difference.
