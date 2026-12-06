@@ -13,7 +13,7 @@ from sqlalchemy import delete, select, update
 from .. import dates
 from ..storage import db, gate_codes, geocode, reference, stored_mail
 from ..storage.models import Segment, SegmentPort, SegmentRecipient, SegmentTraveler, Trip
-from . import airports, links, logos, money, people, photogrants, place_zones, regions, trippeople, visibility
+from . import airports, links, logos, money, nearby, people, photogrants, place_zones, regions, trippeople, visibility
 from .visibility import Viewer
 
 if TYPE_CHECKING:
@@ -25,6 +25,7 @@ SHARED_KINDS = frozenset({"hotel", "car", "parking"})
 KINDS: tuple[Kind, ...] = ("flight", "hotel", "car", "train", "cruise", "parking", "visit")
 STATUSES: tuple[Status, ...] = ("confirmed", "changed", "cancelled")
 TIME_UNKNOWN = "time_unknown"
+PLACED = "trip"
 STATE = "state"
 ADDRESS_LIMIT = 300
 EMAILS_CLEARABLE_AFTER_DAYS = 7
@@ -794,6 +795,32 @@ def _candidates(conn: db.Connection, viewer: Viewer) -> list[Candidate]:
     return found
 
 
+def _nearby_options(conn: db.Connection, viewer: Viewer, people: frozenset[int], apart: int | None = None) -> list[nearby.Option]:
+    seen = [t for t in visibility.visible_trips(conn, viewer) if t.id != apart]
+    segs, who = _involved(conn, [t.id for t in seen])
+    out = trippeople.excluded_from(conn, [t.id for t in seen])
+    found = []
+    for t in seen:
+        live = [s for s in segs if s.trip_id == t.id and s.status != "cancelled"]
+        on = (set(who[t.id]) | ({t.booked_by} if t.booked_by is not None else set())) - out[t.id]
+        if not live or not people <= on:
+            continue
+        span = nearby.Span(min(instant(s.start_local, s.start_zone) for s in live), max(instant(s.end_local, s.end_zone) for s in live))
+        ports = frozenset(code.upper() for s in live if s.kind in LEGS for code in (s.origin, s.destination) if code)
+        found.append(nearby.Option(t.id, span, ports))
+    return found
+
+
+def _nearby_trip(conn: db.Connection, viewer: Viewer, values: Mapping[str, str | None], people: frozenset[int],
+                 apart: int | None = None, point: tuple[float, float] | None = None) -> int | None:
+    if values["kind"] not in nearby.NEARBY_KINDS or not people:
+        return None
+    where = decode_details(values["details"]).get("address")
+    here = nearby.places_near((values["origin"], values["destination"], values["provider"], where), point)
+    span = nearby.Span(instant(values["start_local"] or "", values["start_zone"] or ""), instant(values["end_local"] or "", values["end_zone"] or ""))
+    return nearby.choose(_nearby_options(conn, viewer, people, apart), span, here)
+
+
 def visit_place(state: str | None, country: str) -> str:
     country = country.upper()
     if country == "US" and state and state.upper() in place_zones.STATE_NAMES:
@@ -971,7 +998,12 @@ def add_segment(conn: db.Connection, viewer: Viewer, fields: SegmentIn, trip_id:
     else:
         first, last = _dates(values["start_local"] or "", values["end_local"] or "")
         leg = (values["origin"], values["destination"]) if values["kind"] in ("flight", "train") else None
-        found = choose_trip(_candidates(conn, viewer), Facts(first, last, _involves(travelers, viewer.person_id), leg))
+        who = _involves(travelers, viewer.person_id)
+        found = choose_trip(_candidates(conn, viewer), Facts(first, last, who, leg))
+        if found is None:
+            point = located(values)
+            lat, lon = point["latitude"], point["longitude"]
+            found = _nearby_trip(conn, viewer, values, who, None, (float(lat), float(lon)) if isinstance(lat, float) and isinstance(lon, float) else None)
         trip = visibility.visible_trip(conn, viewer, found) if found is not None else None
         if trip is not None:
             photogrants.lock_trips(conn, [trip.id])
@@ -1741,7 +1773,8 @@ def _needs_confirmation(conn: db.Connection, seg: Segment, target: Trip) -> None
     raise NeedsConfirmation(f"Moving this changes who sees what. {said[0].upper()}{said[1:]}. Confirm to move it anyway.", see_booking, see_trip)
 
 
-def move_segment(conn: db.Connection, viewer: Viewer, segment_id: int, trip_id: int | None, confirmed: bool = False) -> TripOut | None:
+def move_segment(conn: db.Connection, viewer: Viewer, segment_id: int, trip_id: int | None, confirmed: bool = False,
+                 automatic: bool = False) -> TripOut | None:
     seg = visibility.visible_segment(conn, viewer, segment_id)
     if seg is None:
         return None
@@ -1766,7 +1799,9 @@ def move_segment(conn: db.Connection, viewer: Viewer, segment_id: int, trip_id: 
         _refuse_excluded(conn, target, _tied(conn, seg))
         if not viewer.household and not confirmed:
             _needs_confirmation(conn, seg, target)
-        target.auto = False
+        target.auto = target.auto and automatic
+    if not automatic:
+        seg.locked_fields = json.dumps(sorted(set(decode_locked(seg.locked_fields)) | {PLACED}))
     from_id = seg.trip_id
     if seg.travelers_from_trip:
         aboard = trippeople.of(conn, [from_id, target.id])
@@ -1785,6 +1820,30 @@ def move_segment(conn: db.Connection, viewer: Viewer, segment_id: int, trip_id: 
             refresh(conn, source)
             photogrants.trips_changed(conn, [source.id], windows)
     return _trip_outs(conn, viewer, [conn.orm.get(Trip, target.id) or target])[0]
+
+
+def rematch_nearby(conn: db.Connection, viewer: Viewer, today: date) -> list[int]:
+    moved = []
+    for seg in visibility.visible_segments(conn, viewer):
+        if seg.kind not in nearby.NEARBY_KINDS or seg.source != "email" or seg.status == "cancelled" or seg.end_local[:10] < today.isoformat():
+            continue
+        trip = conn.orm.get(Trip, seg.trip_id)
+        alone = conn.orm.scalars(select(Segment.id).where(Segment.trip_id == seg.trip_id, Segment.id != seg.id)).first() is None
+        if (trip is None or not trip.auto or trip.destination_manual or trip.notes or not alone or PLACED in decode_locked(seg.locked_fields)):
+            continue
+        point = (seg.latitude, seg.longitude) if seg.latitude is not None and seg.longitude is not None else None
+        values = {"kind": seg.kind, "origin": seg.origin, "destination": seg.destination, "provider": seg.provider, "details": seg.details,
+                  "start_local": seg.start_local, "start_zone": seg.start_zone, "end_local": seg.end_local, "end_zone": seg.end_zone}
+        target = _nearby_trip(conn, viewer, values, frozenset(_tied(conn, seg)), seg.trip_id, point)
+        if target is None:
+            continue
+        try:
+            moved_to = move_segment(conn, viewer, seg.id, target, confirmed=False, automatic=True)
+        except Invalid:
+            continue
+        if moved_to is not None:
+            moved.append(seg.id)
+    return moved
 
 
 def unmatched(conn: db.Connection, viewer: Viewer) -> list[tuple[SegmentTraveler, SegmentOut]]:
