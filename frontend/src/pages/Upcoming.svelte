@@ -197,7 +197,7 @@
   {#if next}
     {@const s = next.segment}
     <div class="flex flex-wrap gap-2" role="group" aria-label={`Actions for ${headline(s)}`}>
-      <GateCode segment={s} {now} onchanged={load} /><Button href={`#trip/${s.trip_id}?segment=${s.id}`} variant="outline" size="sm" onclick={() => (heroDetailOpen = false)}>Open trip<span class="sr-only">: {next.trip.name}</span></Button>
+      <GateCode segment={s} {now} onchanged={load} rechoose={false} /><Button href={`#trip/${s.trip_id}?segment=${s.id}`} variant="outline" size="sm" onclick={() => (heroDetailOpen = false)}>Open trip<span class="sr-only">: {next.trip.name}</span></Button>
     </div>
   {/if}
 {/snippet}
@@ -327,7 +327,7 @@
             {#if manage}<Button variant="action" href={manage} target="_blank" rel="noopener noreferrer">{appWord(s, now, isMobile())}</Button>
             {:else if vendor}<Button variant="action" href={vendor.href}>{vendor.label}</Button>{/if}
           {/if}
-          <GateCode segment={s} {now} onchanged={load} /><Button href={`#trip/${s.trip_id}?segment=${s.id}`} variant="secondary">Open trip<span class="sr-only">: {next.trip.name}</span></Button></span>{/snippet}
+          <GateCode segment={s} {now} onchanged={load} rechoose={false} /><Button href={`#trip/${s.trip_id}?segment=${s.id}`} variant="secondary">Open trip<span class="sr-only">: {next.trip.name}</span></Button></span>{/snippet}
       </NextBooking>
     {/if}
     {#if next.alongside.length}
@@ -420,7 +420,7 @@
   {#if detail}
     {@const d = detail}
     <PassCard segment={d.segment} bookings={d.bookings} {now} level={3} class="mb-4">
-        {#snippet footer()}<span class="flex flex-wrap gap-2"><GateCode segment={d.segment} {now} onchanged={load} /><Button href={`#trip/${d.segment.trip_id}?segment=${d.segment.id}`} variant="outline" size="sm" onclick={() => (detail = null)}>Open trip</Button></span>{/snippet}
+        {#snippet footer()}<span class="flex flex-wrap gap-2"><GateCode segment={d.segment} {now} onchanged={load} rechoose={false} /><Button href={`#trip/${d.segment.trip_id}?segment=${d.segment.id}`} variant="outline" size="sm" onclick={() => (detail = null)}>Open trip</Button></span>{/snippet}
       </PassCard>
   {/if}
 </Sheet>

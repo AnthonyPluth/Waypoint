@@ -13,8 +13,8 @@
   import X from "@lucide/svelte/icons/x";
   import { toast } from "svelte-sonner";
 
-  type Props = { segment: Segment; now: number; onchanged?: () => void; showing?: boolean; buttons?: boolean; readOnly?: boolean; returnFocus?: HTMLElement | null };
-  let { segment, now, onchanged, showing = $bindable(false), buttons = true, readOnly = false, returnFocus = null }: Props = $props();
+  type Props = { segment: Segment; now: number; onchanged?: () => void; showing?: boolean; buttons?: boolean; readOnly?: boolean; rechoose?: boolean; returnFocus?: HTMLElement | null };
+  let { segment, now, onchanged, showing = $bindable(false), buttons = true, readOnly = false, rechoose = true, returnFocus = null }: Props = $props();
 
   type Picture = { email: number; image: number; src: string };
 
@@ -115,7 +115,7 @@
 {#if buttons && live && code}
   {#if code.state === "ready"}
     <Button bind:ref={showButton} variant="outline" size="sm" aria-label={`Show QR code for ${lot}`} onclick={() => open(showButton)}>Show QR code</Button>
-    {#if segment.has_email && !readOnly}
+    {#if segment.has_email && !readOnly && rechoose}
       <Button bind:ref={chooseButton} variant="ghost" size="sm" aria-label={`Choose another picture for the code of ${lot}`} onclick={() => { returnTo = chooseButton; choosing = true; }}>Choose another picture</Button>
     {/if}
   {:else if !readOnly}
