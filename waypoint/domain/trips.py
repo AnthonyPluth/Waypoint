@@ -1044,6 +1044,10 @@ def edit_segment(conn: db.Connection, viewer: Viewer, segment_id: int, changes: 
     ports = check_itinerary(merged.get("kind") or "", merged.get("itinerary") or [], _span(values, "start"), _span(values, "end"))
     travelers = _keep_seats(_travelers(conn, merged.get("travelers") or []), old)
     new_details = decode_details(values["details"])
+    shown = travelers
+    if "travelers" not in changes and "details" in changes and len(old) == 1 and len(travelers) == 1 \
+            and new_details.get("seat") != decode_details(seg.details).get("seat"):
+        shown = [cast(TravelerIn, {**travelers[0], "seat": new_details.get("seat")})]   # the card shows the traveller's seat first
     kept_details = _stale_position(decode_details(seg.details), new_details,
                                    _seats(old, decode_details(seg.details)) != _seats(travelers, new_details))
     if kept_details != new_details:
@@ -1069,9 +1073,11 @@ def edit_segment(conn: db.Connection, viewer: Viewer, segment_id: int, changes: 
     if "travelers" in changed or becomes_shared:
         trippeople.uncut(conn, [seg.id], {t["person_id"] for t in travelers if t["person_id"] is not None}
                          - {t["person_id"] for t in old if t["person_id"] is not None})
-        _set_travelers(conn, seg.id, [] if becomes_shared else travelers)
+        _set_travelers(conn, seg.id, [] if becomes_shared else shown)
         seg.travelers_from_trip = becomes_shared
         trippeople.keep_lists_inside(conn, seg.trip_id)
+    elif shown != travelers:
+        _set_travelers(conn, seg.id, shown)
     if "price" in changes:
         set_price(seg, check_price(changes["price"]), "manual")
     if any(f in changes for f in TIME_FIELDS):

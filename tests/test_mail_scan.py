@@ -1049,14 +1049,29 @@ class MergeTests(ScanCase):
         self.put("flight_jsonld")
         self.scan()
         [seg] = self.segments()
-        self.read(lambda conn: trips.edit_segment(conn, self.jane, seg["id"], {"details": {**seg["details"], "seat": "1A"}}))
+        edited = self.read(lambda conn: trips.edit_segment(conn, self.jane, seg["id"], {"details": {**seg["details"], "seat": "1A"}}))
+        assert edited is not None
+        self.assertEqual([t["seat"] for t in edited["travelers"]], ["1A"])
+        self.assertEqual(edited["locked_fields"], ["details"])
         two = (eml("flight_jsonld_two_seats").replace(b"ZX9P4T", b"QX7M2K").replace(b'"202"', b'"101"')
                .replace(b"Pat Roe", b"Jane Doe").replace(b"Date: Mon, 12 Oct 2026", b"Date: Tue, 13 Oct 2026"))
         self.add_mail("later", two)
         self.scan(now=NOW + 3600)
         [after] = self.segments()
         self.assertEqual(after["details"]["seat"], "1A")
-        self.assertNotIn("14C", [t["seat"] for t in after["travelers"]])
+        self.assertEqual({t["name"]: t["seat"] for t in after["travelers"]}, {"Jane Doe": "1A", "Lee Roe": "14D"})
+        cleared = self.read(lambda conn: trips.edit_segment(conn, self.jane, seg["id"], {"details": {k: v for k, v in after["details"].items() if k != "seat"}}))
+        assert cleared is not None
+        self.assertEqual({t["name"]: t["seat"] for t in cleared["travelers"]}, {"Jane Doe": "1A", "Lee Roe": "14D"})
+
+    def test_a_hand_edit_of_the_seat_on_a_one_traveller_booking_sets_and_clears_the_travellers_seat(self):
+        self.put("flight_jsonld")
+        self.scan()
+        [seg] = self.segments()
+        self.assertEqual([t["seat"] for t in seg["travelers"]], ["21C"])
+        cleared = self.read(lambda conn: trips.edit_segment(conn, self.jane, seg["id"], {"details": {k: v for k, v in seg["details"].items() if k != "seat"}}))
+        assert cleared is not None
+        self.assertEqual(([t["seat"] for t in cleared["travelers"]], "seat" in cleared["details"], cleared["locked_fields"]), ([None], False, ["details"]))
 
     def test_a_seat_that_is_not_a_seat_is_never_stored(self):
         self.add_mail("only", eml("flight_jsonld").replace(b'"21C"', b'"Not assigned"'))
