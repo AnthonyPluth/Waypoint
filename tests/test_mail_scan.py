@@ -1037,6 +1037,27 @@ class MergeTests(ScanCase):
         [after] = self.segments()
         self.assertEqual(after["details"]["seat"], "1A")
 
+    def test_a_one_passenger_seat_change_moves_that_travellers_seat_on_a_multi_passenger_booking(self):
+        self.put("flight_jsonld_two_seats")
+        self.scan()
+        self.add_mail("later", eml("flight_jsonld_one_seat"))
+        self.scan(now=NOW + 3600)
+        [seg] = self.segments()
+        self.assertEqual({t["name"]: t["seat"] for t in seg["travelers"]}, {"Pat Roe": "22A", "Lee Roe": "14D"})
+
+    def test_a_hand_set_seat_is_not_contradicted_by_a_later_multi_passenger_email(self):
+        self.put("flight_jsonld")
+        self.scan()
+        [seg] = self.segments()
+        self.read(lambda conn: trips.edit_segment(conn, self.jane, seg["id"], {"details": {**seg["details"], "seat": "1A"}}))
+        two = (eml("flight_jsonld_two_seats").replace(b"ZX9P4T", b"QX7M2K").replace(b'"202"', b'"101"')
+               .replace(b"Pat Roe", b"Jane Doe").replace(b"Date: Mon, 12 Oct 2026", b"Date: Tue, 13 Oct 2026"))
+        self.add_mail("later", two)
+        self.scan(now=NOW + 3600)
+        [after] = self.segments()
+        self.assertEqual(after["details"]["seat"], "1A")
+        self.assertNotIn("14C", [t["seat"] for t in after["travelers"]])
+
     def test_a_seat_that_is_not_a_seat_is_never_stored(self):
         self.add_mail("only", eml("flight_jsonld").replace(b'"21C"', b'"Not assigned"'))
         self.scan()

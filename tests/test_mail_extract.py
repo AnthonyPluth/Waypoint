@@ -42,7 +42,7 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual((b.start, b.end), ("2026-11-20T19:00:00-05:00", "2026-11-21T07:10:00+00:00"))
         self.assertEqual(dict(b.details), {"flight_number": "EX 101", "terminal": "7", "seat": "21C", "cabin": "Economy"})
         self.assertEqual(b.manage_url, "https://example-air.example/manage/QX7M2K")
-        self.assertEqual(b.passengers, (extract.Passenger("Jane Doe", "FXLOY-4400123"),))
+        self.assertEqual(b.passengers, (extract.Passenger("Jane Doe", "FXLOY-4400123", "21C"),))
 
     def test_the_seats_word_and_the_aircraft_in_json_ld(self):
         node = ('{"@type":"FlightReservation","reservationNumber":"ABC123","underName":{"name":"Jane Doe"},'

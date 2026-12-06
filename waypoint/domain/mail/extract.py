@@ -306,7 +306,7 @@ def _flight(res: Mapping[str, Any]) -> Booking | None:
                                                          aircraft=seatmaps.family(_text(trip.get("aircraft"))),
                                                          cabin=next(iter(cabins)) if len(cabins) == 1 else None),
                    manage_url=_link(res.get("modifyReservationUrl")) or _link(res.get("url")),
-                   passengers=who if len(who) <= 1 else _seated(who, res))
+                   passengers=(replace(who[0], seat=seat_number),) if len(who) == 1 and seat_number else who if len(who) <= 1 else _seated(who, res))
 
 
 def _ticket_seats(res: Mapping[str, Any]) -> list[tuple[str | None, tuple[str, str | None]]]:

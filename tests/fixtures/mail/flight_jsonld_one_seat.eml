@@ -1,0 +1,38 @@
+From: Example Air <reservations@example-air.example>
+To: traveller@gmail.example
+Subject: Your seats are confirmed ZX9P4T
+Date: Tue, 13 Oct 2026 10:30:00 -0400
+Message-ID: <fx-flight-one-seat@example-air.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="fxb2"
+
+--fxb2
+Content-Type: text/plain; charset=utf-8
+
+Your seats are confirmed. CANARY-BODY-ONE-SEAT-5M2D is only in this made-up body.
+
+--fxb2
+Content-Type: text/html; charset=utf-8
+
+<html><head>
+<script type="application/ld+json">
+{
+  "@context": "http://schema.org",
+  "@type": "FlightReservation",
+  "reservationNumber": "ZX9P4T",
+  "reservationStatus": "http://schema.org/ReservationConfirmed",
+  "underName": {"@type": "Person", "name": "Pat Roe"},
+  "reservedTicket": {"@type": "Ticket", "ticketedSeat": {"@type": "Seat", "seatNumber": "22A", "seatingType": "Comfort+"}},
+  "reservationFor": {
+    "@type": "Flight",
+    "flightNumber": "202",
+    "airline": {"@type": "Airline", "name": "Example Air", "iataCode": "EX"},
+    "departureAirport": {"@type": "Airport", "name": "John F. Kennedy", "iataCode": "JFK"},
+    "departureTime": "2026-11-20T19:00:00-05:00",
+    "arrivalAirport": {"@type": "Airport", "name": "Heathrow", "iataCode": "LHR"},
+    "arrivalTime": "2026-11-21T07:10:00+00:00"
+  }
+}
+</script></head>
+<body><p>CANARY-BODY-ONE-SEAT-5M2D</p></body></html>
+--fxb2--
