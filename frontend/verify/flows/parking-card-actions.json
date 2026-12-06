@@ -1,0 +1,12 @@
+{
+  "name": "parking-card-actions",
+  "page": "upcoming",
+  "steps": [
+    { "clock": "2026-07-05T08:30:00Z" },
+    { "reload": true },
+    { "wait_for": "main button:has-text('Show QR code')" },
+    { "expect_text": { "selector": "main", "text": "Leave by" } },
+    { "expect_absent": "main button:has-text('Choose another picture')" },
+    { "screenshot": "parking" }
+  ]
+}

@@ -277,6 +277,17 @@ describe("Choose the code", () => {
     render(GateCode, { segment: { ...lot, has_email: false }, now: NOW });
     expect(screen.queryByRole("button", { name: /Choose another picture/ })).toBeNull();
   });
+
+  it("leaves out Choose another picture where rechoose is off, keeping Show QR code", () => {
+    render(GateCode, { segment: lot, now: NOW, rechoose: false });
+    expect(screen.getByRole("button", { name: /Show QR code/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Choose another picture/ })).toBeNull();
+  });
+
+  it("still offers Choose the code when rechoose is off and no code is chosen yet", () => {
+    render(GateCode, { segment: pending, now: NOW, rechoose: false });
+    expect(screen.getByRole("button", { name: /Choose the code/ })).toBeInTheDocument();
+  });
 });
 
 describe("the saved picture in the iPhone app with no connection", () => {
