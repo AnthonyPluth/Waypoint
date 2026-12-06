@@ -1,0 +1,46 @@
+{
+  "name": "address-copy-directions",
+  "page": "upcoming",
+  "steps": [
+    {
+      "expect_text": {
+        "selector": "h1",
+        "text": "Upcoming"
+      }
+    },
+    {
+      "wait_for": "[data-next-booking] button[aria-label^='Copy address'] >> visible=true"
+    },
+    {
+      "click": "[data-next-booking] button[aria-label^='Copy address'] >> visible=true"
+    },
+    {
+      "expect_text": {
+        "selector": "[data-sonner-toast]",
+        "text": "Copied"
+      }
+    },
+    {
+      "screenshot": "address-copied"
+    },
+    {
+      "expect_absent": "[data-sonner-toast]",
+      "timeout": 15000
+    },
+    {
+      "click": "[data-next-booking] button:has-text('Directions') >> visible=true"
+    },
+    {
+      "wait_for": "[data-slot='sheet']"
+    },
+    {
+      "expect_text": {
+        "selector": "[data-slot='sheet']",
+        "text": "Get directions"
+      }
+    },
+    {
+      "screenshot": "directions-sheet"
+    }
+  ]
+}

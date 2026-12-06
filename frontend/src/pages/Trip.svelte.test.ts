@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
-vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }) }));
 
 import { api } from "$lib/api";
 import { toast } from "svelte-sonner";
@@ -402,7 +402,7 @@ describe("Trip", () => {
       expect(within(detail).getByRole("button", { name: "Copy confirmation code H88231" })).toBeInTheDocument();
       expect(within(detail).getByRole("button", { name: /Copy address 1 Quay Street/ })).toBeInTheDocument();
       expect(within(detail).getByText(/£310\.00/)).toBeInTheDocument();
-      expect(within(detail).getByRole("link", { name: "Directions" })).toBeInTheDocument();
+      expect(within(detail).getByRole("button", { name: "Directions" })).toBeInTheDocument();
       await openMore(userEvent, within(detail));
       expect(within(detail).getByRole("link", { name: "Call" })).toBeInTheDocument();
       expect(within(detail).getByRole("button", { name: "View email for Harbour Hotel" })).toBeInTheDocument();
@@ -762,7 +762,7 @@ describe("Trip", () => {
     await open("Harbour Hotel");
     const hotel = within(screen.getByRole("group", { name: /Actions for Harbour Hotel/ }));
     await openMore(userEvent, hotel);
-    expect(hotel.getByRole("link", { name: "Directions" })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=1%20Quay%20Street%2C%20London");
+    expect(hotel.getByRole("button", { name: "Directions" })).toHaveAttribute("aria-haspopup", "dialog");
     expect(hotel.getByRole("link", { name: "Call" })).toHaveAttribute("href", "tel:+442079460000");
     expect(hotel.queryByRole("link", { name: "Manage booking" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Wallet" })).toBeNull();
@@ -773,8 +773,8 @@ describe("Trip", () => {
     render(TripPage);
     await open("JFK → LHR");
     const group = within(await screen.findByRole("group", { name: /Actions for JFK → LHR/ }));
-    expect(group.getByRole("link", { name: "Directions" })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=JFK%20Airport");
-    expect(group.queryByRole("link", { name: /Directions to/ })).toBeNull();
+    expect(group.getByRole("button", { name: "Directions" })).toHaveAttribute("aria-haspopup", "dialog");
+    expect(group.queryByRole("link", { name: /Directions/ })).toBeNull();
   });
 
   it("offers a phone the vendor's app or website on a booking with no manage link, in the actions row and without a new tab", async () => {
@@ -814,7 +814,7 @@ describe("Trip", () => {
     await open("Harbour Hotel");
     const group = within(screen.getByRole("group", { name: /Actions for Harbour Hotel/ }));
     expect(group.getByRole("link", { name: "Manage booking" })).toHaveAttribute("href", "https://example.com/manage");
-    expect(group.queryByRole("link", { name: "Directions" })).toBeNull();
+    expect(group.queryByRole("button", { name: "Directions" })).toBeNull();
     expect(group.queryByRole("link", { name: "Call" })).toBeNull();
   });
 
@@ -1124,7 +1124,7 @@ describe("Trip", () => {
       expect(within(detail).getByText("Blue hatchback")).toBeInTheDocument();
       expect(within(detail).getByText("Address")).toBeInTheDocument();
       expect(screen.queryByTestId("stay-zone")).toBeNull();
-      expect(screen.getByRole("link", { name: "Directions" })).toHaveAttribute("href", lot.links.directions!);
+      expect(screen.getByRole("button", { name: "Directions" })).toBeInTheDocument();
     });
 
     it("edits the lot and keeps the details it does not show", async () => {
@@ -1332,16 +1332,20 @@ describe("Trip", () => {
       await userEvent.click(await screen.findByRole("button", { name: /Copy address 1 Quay Street/ }));
       expect(writeText).toHaveBeenCalledWith("1 Quay Street\nLondon E1 0AA");
       expect(screen.queryByRole("button", { name: /Add address/ })).toBeNull();
-      expect(screen.getByRole("link", { name: "Directions" })).toHaveAttribute("href", stay.links.directions!);
+      expect(screen.getByRole("button", { name: "Directions" })).toBeInTheDocument();
     });
 
-    it("offers other maps from its menu, and for a cancelled stay only copies the address", async () => {
+    it("opens the other maps from Directions, and for a cancelled stay only copies the address", async () => {
       Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn().mockResolvedValue(undefined) }, configurable: true });
       held = trip([{ ...stay, details: { address: "1 Quay Street\nLondon E1 0AA" } }]);
       const first = render(TripPage);
       const detail = (await open("Harbour Hotel"))!;
-      await fromMore(userEvent, within(detail), /Directions in other apps/);
+      const trigger = within(detail).getByRole("button", { name: "Directions" });
+      await userEvent.click(trigger);
       expect(await screen.findByRole("link", { name: "Google Maps" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Uber" })).toBeTruthy();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(trigger).toHaveFocus());
       first.unmount();
       document.body.style.pointerEvents = "";
       held = trip([{ ...stay, status: "cancelled", details: { address: "1 Quay Street\nLondon E1 0AA" } }]);
@@ -1349,7 +1353,7 @@ describe("Trip", () => {
       await open("Harbour Hotel");
       await userEvent.click(await screen.findByRole("button", { name: /Copy address 1 Quay Street/ }));
       expect(screen.queryByRole("link", { name: "Google Maps" })).toBeNull();
-      expect(screen.queryByRole("button", { name: /Directions in other apps/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Directions" })).toBeNull();
     });
 
     it("shows no address line for a rental whose address is its pick-up, and never offers Add address for it", async () => {
@@ -1409,7 +1413,7 @@ describe("Trip", () => {
       expect(group).toHaveClass("flex", "flex-wrap");
       expect(Array.from(group.querySelectorAll(":scope > a, :scope > button"), (el) => el.textContent?.trim())).toEqual(["Directions"]);
       await openMore(userEvent, within(group));
-      expect(Array.from(within(group).getByRole("group", { name: /More options for/ }).querySelectorAll("a, button"), (el) => el.textContent?.trim())).toEqual(["Call", "Directions in other apps", "View email", "Edit", "Move", "Remove"]);
+      expect(Array.from(within(group).getByRole("group", { name: /More options for/ }).querySelectorAll("a, button"), (el) => el.textContent?.trim())).toEqual(["Call", "View email", "Edit", "Move", "Remove"]);
     });
 
     it("offers View email from the menu when the booking has no action links", async () => {
@@ -1418,7 +1422,7 @@ describe("Trip", () => {
       await open("Harbour Hotel");
       await openMore(userEvent);
       expect(await screen.findByRole("button", { name: "View email for Harbour Hotel" })).toHaveTextContent("View email");
-      expect(screen.queryByRole("link", { name: "Directions" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Directions" })).toBeNull();
     });
 
     it("opens the email below the whole row of buttons, and the buttons stay where they are", async () => {
@@ -1433,7 +1437,7 @@ describe("Trip", () => {
       expect(group.contains(region)).toBe(false);
       expect(group.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(within(region).getByTestId("message-subject")).toHaveTextContent("Your stay");
-      expect(within(group).getByRole("link", { name: "Directions" })).toHaveAttribute("href", stay.links.directions!);
+      expect(within(group).getByRole("button", { name: "Directions" })).toBeInTheDocument();
       await openMore(userEvent, within(group));
       expect(within(group).getByRole("link", { name: "Call" })).toHaveAttribute("href", stay.links.call!);
       expect(within(group).getByRole("button", { name: "Hide email for Harbour Hotel" })).toBeInTheDocument();
@@ -1466,7 +1470,7 @@ describe("Trip", () => {
       expect(rows[3]).toHaveTextContent(/Day 4 · Wed, Mar 4\s*Cozumel\s*Time not recorded/);
       expect(rows[4]).toHaveTextContent(/Day 5 · Thu, Mar 5\s*Miami\s*arrives .*7:00 AM/);
       expect(screen.getByText("Terminal address")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Directions" })).toHaveAttribute("href", ship.links.directions!);
+      expect(screen.getByRole("button", { name: "Directions" })).toBeInTheDocument();
       expect(within(detail).getByText("Embarks")).toBeInTheDocument();
     });
 
@@ -1641,7 +1645,7 @@ describe("Trip", () => {
       const { dialog } = await openBooking();
       expect(dialog).toHaveTextContent("H88231");
       expect(dialog).toHaveTextContent("1 Quay Street, London");
-      expect(within(dialog).queryByRole("link", { name: "Directions" })).toBeNull();
+      expect(within(dialog).queryByRole("button", { name: "Directions" })).toBeNull();
       expect(within(dialog).queryByRole("link", { name: "Call" })).toBeNull();
       expect(within(dialog).queryByRole("button", { name: /email/i })).toBeNull();
       expect(dialog).not.toHaveTextContent(/Marriott Bonvoy|821L/);
@@ -1775,7 +1779,7 @@ describe("Trip", () => {
       render(TripPage);
       await cardOf(hotel);
       const card = (await open("Harbour Hotel"))!;
-      expect(within(card).getByRole("link", { name: "Directions" })).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Directions" })).toBeInTheDocument();
       await openMore(userEvent, within(card));
       expect(within(card).getByRole("link", { name: "Call" })).toBeInTheDocument();
       expect(card.querySelector("[data-membership]")).not.toBeNull();

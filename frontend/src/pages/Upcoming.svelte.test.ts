@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
-vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }) }));
 
 import { api } from "$lib/api";
 import { app } from "$lib/app.svelte";
@@ -219,6 +219,25 @@ describe("Upcoming", () => {
     expect(within(card).getByRole("button", { name: /Copy confirmation code H88231/ })).toBeInTheDocument();
   });
 
+  it("copies the address on a tap, and Directions opens the map apps and gives focus back", async () => {
+    at("2026-11-21T08:00:00Z");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const here = segment({ ...stay, links: { app: "https://example.test/app", open: null, open_kind: null, boarding: null, boarding_by: null, directions: "https://www.google.com/maps/search/?api=1&query=1%20Quay%20Street%2C%20London", call: null } });
+    serve([trip([outbound, here])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "Harbour Hotel" })).closest("section")!;
+    await userEvent.click(within(card).getByRole("button", { name: /^Copy address 1 Quay Street/ }));
+    expect(writeText).toHaveBeenCalledWith("1 Quay Street, London");
+    expect(screen.queryByRole("link", { name: "Google Maps" })).toBeNull();
+    const directions = within(card).getByRole("button", { name: "Directions" });
+    await userEvent.click(directions);
+    expect(await screen.findByRole("link", { name: "Google Maps" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Uber" })).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(directions).toHaveFocus());
+  });
+
   it("counts down to check-in until it opens, 24 hours before departure", async () => {
     at("2026-11-18T09:00:00-05:00");
     serve([london]);
@@ -338,7 +357,7 @@ describe("Upcoming", () => {
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: "Harbour Hotel" })).closest("section")!;
     expect(within(card).getByText("Check-in in 7 h")).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Copy address 1 Quay Street, London and get directions" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Copy address 1 Quay Street, London" })).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: /1 Quay Street, London/ })).toHaveTextContent("London");
     expect(within(card).getByText("3:00 PM")).toBeInTheDocument();
   });
@@ -354,7 +373,7 @@ describe("Upcoming", () => {
       const card = (await screen.findByRole("heading", { name: "Example Long-Term Lot" })).closest("section")!;
       expect(within(card).getByText("Next up")).toBeInTheDocument();
       expect(within(card).getByText("Entry in 6 h")).toBeInTheDocument();
-      expect(within(card).getByRole("button", { name: "Copy address 1 Terminal Road, Jamaica, NY and get directions" })).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Copy address 1 Terminal Road, Jamaica, NY" })).toBeInTheDocument();
       expect(within(card).getByText("Leave by")).toBeInTheDocument();
     });
 

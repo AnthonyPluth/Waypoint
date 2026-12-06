@@ -2,14 +2,14 @@
   import { errMsg } from "$lib/act";
   import type { Segment, StoredEmail } from "$lib/api-types";
   import { apiCall } from "$lib/contract";
-  import DirectionsSheet from "$lib/components/DirectionsSheet.svelte";
+  import DirectionsButton from "$lib/components/DirectionsButton.svelte";
   import GateCode from "$lib/components/GateCode.svelte";
   import MessageView from "$lib/components/MessageView.svelte";
   import { Button } from "$lib/components/ui/button";
   import { OptionsMenu, type OptionsMenuItem } from "$lib/components/ui/options-menu";
   import { changeItems, legName, type BookingActions } from "$lib/booking-menu";
   import { isMobile } from "$lib/platform";
-  import { appWord, extraAddress, headline, untimed, vendorLink, type Card } from "$lib/trips";
+  import { appWord, headline, untimed, vendorLink, type Card } from "$lib/trips";
 
   type Props = { card: Card; segment: Segment; now: number; links: boolean; canChange: boolean; changes: BookingActions; onchanged: () => Promise<void> | void; status?: boolean };
   let { card, segment: s, now, links, canChange, changes, onchanged, status = true }: Props = $props();
@@ -23,8 +23,6 @@
   const call = $derived(links && active && s.links.call);
   const noAddress = $derived(links && (s.kind === "hotel" || s.kind === "cruise" || s.kind === "parking") && !s.details.address && active);
   const email = $derived(links && s.has_email);
-  const address = $derived(active && links && ["hotel", "car", "cruise", "parking"].includes(s.kind) ? extraAddress(s)?.trim() : undefined);
-  let mapping = $state(false);
 
   type Mail = { state: "loading" } | { state: "ready"; emails: StoredEmail[] } | { state: "error"; message: string };
   let mail = $state<Mail | undefined>(undefined);
@@ -39,7 +37,6 @@
   const items = $derived<OptionsMenuItem[]>([
     ...(live ? [{ label: "Live status", href: `#trip/${s.trip_id}/flight/${s.id}` }] : []),
     ...(call ? [{ label: "Call", href: s.links.call as string }] : []),
-    ...(address ? [{ label: "Directions in other apps", name: `Directions in other apps for ${name}`, onselect: () => { mapping = true; } }] : []),
     ...(email ? [{ label: mail ? "Hide email" : "View email", name: `${mail ? "Hide" : "View"} email for ${name}`, onselect: () => void toggleMail() }] : []),
     ...(canChange ? changeItems(card, s, changes) : []),
   ]);
@@ -51,7 +48,7 @@
     <GateCode segment={s} {now} onchanged={() => void onchanged()} />
     {#if open}<Button variant="outline" size="sm" href={s.links.app} target="_blank" rel="noopener noreferrer">{appWord(s, now, isMobile())}</Button>
     {:else if links && vendor}<Button variant="outline" size="sm" href={vendor.href}>{vendor.label}</Button>{/if}
-    {#if directions}<Button variant="outline" size="sm" href={s.links.directions} target="_blank" rel="noopener noreferrer">Directions</Button>{/if}
+    {#if directions}<DirectionsButton url={directions} size="sm" />{/if}
     {#if noAddress && canChange}<Button variant="outline" size="sm" aria-label={`Add address to ${headline(s)}`} onclick={() => changes.onedit(s, "segment-address")}>Add address</Button>{/if}
     {#if items.length}
       <span class="ml-auto"><OptionsMenu iconOnly up align="right" label={`More options for ${name}`} text="More" {items} /></span>
@@ -73,4 +70,3 @@
     {/if}
   </div>
 {/if}
-{#if address}<DirectionsSheet {address} bind:open={mapping} />{/if}
