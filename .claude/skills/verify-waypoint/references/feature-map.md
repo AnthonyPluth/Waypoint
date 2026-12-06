@@ -26,6 +26,14 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **What usually breaks:**
   - Starts with `fake_first_run` and a `reload`: the page then believes the household has a connected mailbox and no trips, so it isn't the demo trips you see on Upcoming.
 
+#### `address-copy-directions`
+
+- **Starts at:** `#upcoming`.
+- **Widths:** phone, desktop.
+- **Touches:** `Copy address`, `Directions`.
+- **Expects to see:** `Upcoming`, `Copied`, `Get directions`.
+- **Drive it:** `tools/control flow address-copy-directions`; or `poetry run python run.py verify --flow address-copy-directions`.
+
 #### `arrival-card`
 
 - **Starts at:** `#upcoming`.

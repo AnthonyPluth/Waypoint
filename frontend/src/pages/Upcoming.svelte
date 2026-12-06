@@ -6,6 +6,7 @@
   import { Alert, AlertDescription } from "$lib/components/ui/alert";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
+  import DirectionsButton from "$lib/components/DirectionsButton.svelte";
   import PlaceTime from "$lib/components/PlaceTime.svelte";
   import BrandLogo from "$lib/components/BrandLogo.svelte";
   import FlightHome from "$lib/components/FlightHome.svelte";
@@ -188,7 +189,7 @@
     {:else if !(s.links.directions || s.links.call) && vendor}
       <Button variant="action" href={vendor.href}>{vendor.label}</Button>
     {/if}
-    {#if s.links.directions}<Button href={s.links.directions} target="_blank" rel="noopener noreferrer" variant="action">Directions</Button>{/if}
+    {#if s.links.directions}<DirectionsButton url={s.links.directions} variant="action" />{/if}
     {#if s.links.call}<Button href={s.links.call} variant="secondary">Call</Button>{/if}
   {/if}
 {/snippet}
@@ -319,7 +320,7 @@
         {#snippet refresh()}{#if hasFlightPage(s)}<LiveRefresh segment={s} />{/if}{/snippet}
         {#snippet live()}{#if hasFlightPage(s)}<FlightStatus segment={s} /><LoungeNear segment={s} />{/if}{/snippet}
         {#snippet footer()}<span class="contents">
-          {#if s.status !== "cancelled" && s.links.directions}<Button href={s.links.directions} target="_blank" rel="noopener noreferrer" variant="action">Directions</Button>{/if}
+          {#if s.status !== "cancelled" && s.links.directions}<DirectionsButton url={s.links.directions} variant="action" />{/if}
           {#if s.status !== "cancelled" && s.links.call}<Button href={s.links.call} variant="secondary">Call</Button>{/if}
           {#if !(s.links.directions || s.links.call)}
             {@const manage = s.links.app ?? s.manage_url}
