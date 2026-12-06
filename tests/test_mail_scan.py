@@ -1071,7 +1071,23 @@ class MergeTests(ScanCase):
         self.assertEqual([t["seat"] for t in seg["travelers"]], ["21C"])
         cleared = self.read(lambda conn: trips.edit_segment(conn, self.jane, seg["id"], {"details": {k: v for k, v in seg["details"].items() if k != "seat"}}))
         assert cleared is not None
-        self.assertEqual(([t["seat"] for t in cleared["travelers"]], "seat" in cleared["details"], cleared["locked_fields"]), ([None], False, ["details"]))
+        self.assertEqual(([t["seat"] for t in cleared["travelers"]], "seat" in cleared["details"], cleared["locked_fields"]),
+                         ([None], False, ["details", "seat"]))
+        later = eml("flight_jsonld").replace(b'"21C"', b'"12F"').replace(b"Date: Mon, 12 Oct 2026", b"Date: Tue, 13 Oct 2026")
+        self.add_mail("later", later)
+        self.scan(now=NOW + 3600)
+        [after] = self.segments()
+        self.assertEqual(([t["seat"] for t in after["travelers"]], "seat" in after["details"]), ([None], False))
+
+    def test_editing_another_detail_does_not_mark_the_seat_as_set_by_hand(self):
+        self.put("flight_jsonld")
+        self.scan()
+        [seg] = self.segments()
+        self.read(lambda conn: conn.execute(Segment.__table__.update().where(Segment.id == seg["id"]).values(details='{"flight_number":"EX 101"}')))
+        self.read(lambda conn: conn.execute(SegmentTraveler.__table__.update().where(SegmentTraveler.segment_id == seg["id"]).values(seat=None)))
+        edited = self.read(lambda conn: trips.edit_segment(conn, self.jane, seg["id"], {"details": {"flight_number": "EX 101", "cabin": "First"}}))
+        assert edited is not None
+        self.assertNotIn("seat", edited["locked_fields"])
 
     def test_a_seat_that_is_not_a_seat_is_never_stored(self):
         self.add_mail("only", eml("flight_jsonld").replace(b'"21C"', b'"Not assigned"'))

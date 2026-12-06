@@ -62,7 +62,7 @@ class EmailBookingsForEveryone(IngestCase):
         self.file(self.jane, b)
         flight = self.c.orm.scalars(select(Segment).where(Segment.kind == "flight")).first()
         self.assertFalse(flight.travelers_from_trip)
-        self.assertEqual([(t.person_id, t.seat) for t in self.rows(flight.id)], [(self.jid, None)])
+        self.assertEqual([(t.person_id, t.seat) for t in self.rows(flight.id)], [(self.jid, "21C")])
 
     def test_a_cruise_email_keeps_its_travellers_including_a_name_nobody_matches(self):
         cruise = dataclasses.replace(booking("hotel_jsonld"), kind="cruise", start_zone="Europe/London", end_zone="Europe/London",
