@@ -616,6 +616,16 @@ def _fail(mailbox_id: int, text: str, partial: tuple[int, int, int]) -> Result:
     return Result("failed", text, *partial)
 
 
+def _rematch(viewer: Viewer, today: date) -> None:
+    try:
+        with _filing, db.session() as conn:
+            trips.rematch_nearby(conn, viewer, today)
+    except Exception as e:
+        if db.is_busy(e):
+            raise
+        monitoring.report(e, values=False)
+
+
 def _scan(mailbox_id: int, now: float, today: date, again: bool = False, backfill: bool = False) -> Result:
     with db.session() as conn:
         row = conn.execute(select(Mailbox.owner_sub, Mailbox.address, Mailbox.history_id, Mailbox.last_scan, Mailbox.scan_labels)
@@ -765,6 +775,7 @@ def _scan(mailbox_id: int, now: float, today: date, again: bool = False, backfil
             asked_by_ai, ai_made, ai_cleared = _ask_waiting(mailbox_id, current, started, known)
             asked_by_ai += _fill_gaps(current, started, viewer, gaps)
             made, queued = made + ai_made, max(0, queued - ai_cleared)
+        _rematch(viewer, today)
         if not again and not backfill:
             with db.session() as conn:
                 conn.execute(update(Mailbox).where(Mailbox.id == mailbox_id).values(
