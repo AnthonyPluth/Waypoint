@@ -1,5 +1,6 @@
 import unittest
-from datetime import date, datetime
+from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 
 from tests.test_trips import Household
@@ -74,10 +75,18 @@ class MatchTests(Nearby):
         self.assertNotEqual(self.parked(self.sam)["trip_id"], trip)
 
 
+class StationTests(Nearby):
+    def test_a_train_only_trip_is_not_held_to_an_airport(self):
+        ride = {"kind": "train", "origin": "CHI", "destination": "MKE", "start_local": "2026-12-07T08:05", "end_local": "2026-12-07T09:30",
+                "start_zone": "America/Chicago", "end_zone": "America/Chicago", "provider": "Example Rail"}
+        trip = self.own_trip(self.jane, "By rail", ride)
+        self.assertEqual(self.parked(self.jane)["trip_id"], trip)
+
+
 class ChooseTests(unittest.TestCase):
     def test_the_nearer_trip_wins_and_ties_give_nothing(self):
         def at(hour):
-            return datetime(2026, 12, 7, hour)
+            return datetime(2026, 12, 7, hour, tzinfo=UTC)
         near = nearby.Option(1, nearby.Span(at(8), at(12)), frozenset({"MSP"}))
         far = nearby.Option(2, nearby.Span(at(10), at(20)), frozenset({"MSP"}))
         lot = nearby.Span(at(5), at(7))
@@ -86,6 +95,24 @@ class ChooseTests(unittest.TestCase):
         self.assertEqual(nearby.choose([near], lot, frozenset()), 1)
         self.assertIsNone(nearby.choose([near], nearby.Span(at(0), at(1)), frozenset()))
         self.assertEqual(nearby.choose([near, nearby.Option(4, near.span, frozenset({"ORD"}))], lot, frozenset({"MSP"})), 1)
+
+
+class ClockChangeTests(unittest.TestCase):
+    def span(self, zone, start, end):
+        tz = ZoneInfo(zone)
+        return nearby.Span(datetime.fromisoformat(start).replace(tzinfo=tz), datetime.fromisoformat(end).replace(tzinfo=tz))
+
+    def test_the_gap_is_elapsed_time_across_the_fall_back(self):
+        trip = nearby.Option(1, self.span("America/New_York", "2026-10-31T20:00", "2026-11-01T00:30"), frozenset())
+        booking = self.span("America/New_York", "2026-11-01T06:30", "2026-11-01T09:00")
+        self.assertEqual(nearby.gap_hours(trip.span, booking), 7.0)
+        self.assertIsNone(nearby.choose([trip], booking, frozenset()))
+
+    def test_the_gap_is_elapsed_time_across_the_spring_forward(self):
+        trip = nearby.Option(1, self.span("America/New_York", "2026-03-07T20:00", "2026-03-08T01:30"), frozenset())
+        booking = self.span("America/New_York", "2026-03-08T07:45", "2026-03-08T09:00")
+        self.assertEqual(nearby.gap_hours(trip.span, booking), 5.25)
+        self.assertEqual(nearby.choose([trip], booking, frozenset()), 1)
 
 
 class RematchTests(Nearby):

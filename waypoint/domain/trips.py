@@ -806,7 +806,7 @@ def _nearby_options(conn: db.Connection, viewer: Viewer, people: frozenset[int],
         if not live or not people <= on:
             continue
         span = nearby.Span(min(instant(s.start_local, s.start_zone) for s in live), max(instant(s.end_local, s.end_zone) for s in live))
-        ports = frozenset(code.upper() for s in live if s.kind in LEGS for code in (s.origin, s.destination) if code)
+        ports = frozenset(code.upper() for s in live if s.kind == "flight" for code in (s.origin, s.destination) if code)
         found.append(nearby.Option(t.id, span, ports))
     return found
 

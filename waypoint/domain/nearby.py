@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from ..storage import reference
 from . import airports
@@ -29,10 +29,11 @@ class Option:
 
 
 def gap_hours(a: Span, b: Span) -> float:
-    if a.end < b.start:
-        return (b.start - a.end).total_seconds() / 3600
-    if b.end < a.start:
-        return (a.start - b.end).total_seconds() / 3600
+    a_start, a_end, b_start, b_end = (t.astimezone(UTC) for t in (a.start, a.end, b.start, b.end))
+    if a_end < b_start:
+        return (b_start - a_end).total_seconds() / 3600
+    if b_end < a_start:
+        return (a_start - b_end).total_seconds() / 3600
     return 0.0
 
 
