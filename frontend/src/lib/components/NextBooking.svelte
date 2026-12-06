@@ -135,5 +135,5 @@
 
   {#if liveArea}<div class="relative z-10 mt-4">{@render liveArea()}</div>{/if}
 
-  {#if footer}<div class="relative z-10 mt-4 flex flex-wrap items-center gap-2 phone:[&_a]:flex-1 phone:[&_button]:flex-1">{@render footer()}</div>{/if}
+  {#if footer}<div class="relative z-10 mt-4 flex flex-wrap items-center gap-2 phone:[&_a]:min-w-max! phone:[&_button]:min-w-max! phone:[&_a]:flex-1 phone:[&_button]:flex-1">{@render footer()}</div>{/if}
 </section>
