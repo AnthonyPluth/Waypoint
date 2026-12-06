@@ -31,23 +31,11 @@ class CalendarGroups(Reminders):
         self.assertIn("Confirmations: AAAAAA\\, BBBBBB", text)
         self.assertIn("UID:segment-1@waypoint", lines)
 
-    def test_the_event_is_cancelled_only_when_every_booking_is(self):
-        one = self.lines(segment(id=1, status="cancelled"), segment(id=2))
-        self.assertIn("STATUS:CONFIRMED", one)
-        both = self.lines(segment(id=1, status="cancelled"), segment(id=2, status="cancelled"))
-        self.assertIn("STATUS:CANCELLED", both)
-
     def test_bookings_that_disagree_on_the_time_say_so_and_give_each_ones(self):
         text = "\n".join(self.lines(segment(id=1, confirmation="AAAAAA"),
                                     segment(id=2, confirmation="BBBBBB", start_local="2026-03-01T23:30:00"))).replace("\\n", "\n")
         self.assertIn("Times differ between bookings", text)
         self.assertIn("BBBBBB: departs 23:30", text)
-
-
-    def test_a_cancelled_booking_with_other_times_is_not_a_disagreement(self):
-        text = "\n".join(self.lines(segment(id=1, confirmation="AAAAAA"),
-                                    segment(id=2, confirmation="BBBBBB", status="cancelled", start_local="2026-03-01T23:30:00"))).replace("\\n", "\n")
-        self.assertNotIn("Times differ between bookings", text)
 
 
 class ReminderGroups(Reminders):

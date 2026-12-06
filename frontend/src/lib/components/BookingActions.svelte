@@ -17,11 +17,10 @@
   const name = $derived(legName(card, s));
   const vendor = $derived(vendorLink(s, isMobile()));
   const open = $derived(links && !!s.links.app);
-  const live = $derived(status && links && s.kind === "flight" && s.status !== "cancelled" && !untimed(s));
-  const active = $derived(s.status !== "cancelled");
-  const directions = $derived(links && active && s.links.directions);
-  const call = $derived(links && active && s.links.call);
-  const noAddress = $derived(links && (s.kind === "hotel" || s.kind === "cruise" || s.kind === "parking") && !s.details.address && active);
+  const live = $derived(status && links && s.kind === "flight" && !untimed(s));
+  const directions = $derived(links && s.links.directions);
+  const call = $derived(links && s.links.call);
+  const noAddress = $derived(links && (s.kind === "hotel" || s.kind === "cruise" || s.kind === "parking") && !s.details.address);
   const email = $derived(links && s.has_email);
 
   type Mail = { state: "loading" } | { state: "ready"; emails: StoredEmail[] } | { state: "error"; message: string };

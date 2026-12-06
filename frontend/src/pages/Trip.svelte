@@ -326,7 +326,7 @@
           <p class="eyebrow">{eyebrowOf(s)}</p>
           <p class="mt-1 break-words font-medium">{headline(s)}</p>
           {#if s.confirmation}<p class="mt-1 text-lg"><CopyCode code={s.confirmation} /></p>{/if}
-          {#if s.price && costsShown}<p class="mt-1 text-sm" class:line-through={s.status === "cancelled"}>{formatMoney(s.price.amount_minor, s.price.currency)}</p>{/if}
+          {#if s.price && costsShown}<p class="mt-1 text-sm">{formatMoney(s.price.amount_minor, s.price.currency)}</p>{/if}
         </li>
       {/each}
     </ul>

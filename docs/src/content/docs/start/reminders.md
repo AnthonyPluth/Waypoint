@@ -38,7 +38,7 @@ An iPhone ends when its owner can no longer sign in, and none of it is in a back
 
 ## Calendar feed
 
-**Make my calendar address** gives you a private address that your calendar app (Apple Calendar, Google Calendar, Outlook, …) can subscribe to. It holds the trips you can see, with each flight, stay, car, train, cruise and parking booking as an event. A flight booked on two reservations is one event, listing both confirmation codes. Calendar apps poll the address on their own schedule, often every few hours.
+**Make my calendar address** gives you a private address that your calendar app (Apple Calendar, Google Calendar, Outlook, …) can subscribe to. It holds the trips you can see, with each flight, stay, car, train, cruise and parking booking as an event. A flight booked on two reservations is one event, listing both confirmation codes. A cancelled booking isn’t in the feed, so a calendar app drops its event when it next polls. Calendar apps poll the address on their own schedule, often every few hours.
 
 - Each event’s start and end carry the time zone of their own place, so a flight that leaves Auckland at 22:15 and lands in Los Angeles at 15:10 the same day shows exactly that, wherever your calendar is.
 - The address is shown once. It holds a random key and Waypoint keeps only a hash of it, so it can’t show it again. Make a **new address** if you lose it; the old one stops working at once.

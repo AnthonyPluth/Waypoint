@@ -12,7 +12,7 @@ const trip = [
   segment({ id: 1, kind: "flight", origin: "DEN", destination: "GJT", start_local: "2025-06-12T09:40", end_local: "2025-06-12T10:52", confirmation: "ZQ9X7K" }),
   segment({ id: 2, kind: "hotel", origin: "Red Rock Lodge", destination: "Moab", start_local: "2025-06-12T15:00", end_local: "2025-06-15T11:00", confirmation: "ZQ9X7K" }),
   segment({ id: 3, kind: "car", provider: "Example Rentals", origin: "Grand Junction", destination: null, start_local: "2025-06-12T11:30", end_local: "2025-06-19T16:00", confirmation: "ZQ9X7K" }),
-  segment({ id: 4, kind: "hotel", origin: "Cliffside Inn", destination: "Page", start_local: "2025-06-15T15:00", end_local: "2025-06-18T11:00", status: "cancelled", confirmation: "ZQ9X7K" }),
+  segment({ id: 4, kind: "hotel", origin: "Cliffside Inn", destination: "Page", start_local: "2025-06-15T15:00", end_local: "2025-06-18T11:00", confirmation: "ZQ9X7K" }),
   segment({ id: 5, kind: "flight", origin: "FLG", destination: "DEN", start_local: "2025-06-19T18:15", end_local: "2025-06-19T20:55", confirmation: "ZQ9X7K" }),
   segment({ id: 6, kind: "parking", origin: "Airport long-term parking", destination: null, start_local: "2025-06-12T06:00", end_local: "2025-06-19T22:00", confirmation: "ZQ9X7K" }),
 ];
@@ -49,12 +49,6 @@ describe("PastBookings grouped", () => {
     expect(screen.getByRole("link", { name: "FLG to DEN 6:15 PM – 8:55 PM" })).toBeInTheDocument();
   });
 
-  it("keeps a cancelled stay in its group with a quiet label", () => {
-    render(PastBookings, { segments: trip, ontoggle: vi.fn() });
-    const row = screen.getByRole("button", { name: /Cliffside Inn, Page/ });
-    expect(within(screen.getByRole("list", { name: "Sun, Jun 15, 2025" })).getByRole("button", { name: /Cancelled/ })).toBe(row);
-  });
-
   it("shows no confirmation code anywhere", () => {
     const { container } = render(PastBookings, { segments: trip, ontoggle: vi.fn() });
     expect(container.textContent).not.toContain("ZQ9X7K");
@@ -79,10 +73,9 @@ describe("PastBookings changed", () => {
     expect(within(screen.getByRole("button", { name: /Red Rock Lodge/ })).queryByText("Changed")).toBeNull();
   });
 
-  it("shows it in the flat list too, and not as the cancelled label", () => {
+  it("shows it in the flat list too", () => {
     render(PastBookings, { segments: [...trip, changed], grouped: false, ontoggle: vi.fn() });
     expect(within(screen.getByRole("list", { name: "Bookings" })).getAllByText("Changed")).toHaveLength(1);
-    expect(within(screen.getByRole("button", { name: /Red Cliff Lodge/ })).queryByText(/Cancelled/)).toBeNull();
   });
 
   it("shows no chip when nothing changed", () => {
@@ -100,7 +93,7 @@ describe("PastBookings flat", () => {
       "Example Rentals · Grand Junction Whole trip · Jun 12–19",
       "DEN to GJT Thu, Jun 12, 2025 · 9:40 AM",
       "Red Rock Lodge, Moab Jun 12–15 · 3 nights",
-      "Cliffside Inn, Page Jun 15–18 · 3 nights · Cancelled",
+      "Cliffside Inn, Page Jun 15–18 · 3 nights",
       "FLG to DEN Thu, Jun 19, 2025 · 6:15 PM",
       "Airport long-term parking Jun 12–19",
     ]);
@@ -118,15 +111,15 @@ describe("PastBookings flat", () => {
 });
 
 describe("PastBookings in its sheet", () => {
-  it("is a dialog named Bookings · 5 that takes focus and returns focus to the row", async () => {
+  it("is a dialog named Bookings · 6 that takes focus and returns focus to the row", async () => {
     viewport.phone = true;
     render(Harness, { segments: trip, ontoggle: vi.fn() });
     const user = userEvent.setup();
     const opener = screen.getByRole("button", { name: "Bookings row" });
     await user.click(opener);
-    const dialog = await screen.findByRole("dialog", { name: "Bookings · 5" });
+    const dialog = await screen.findByRole("dialog", { name: "Bookings · 6" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(dialog).toHaveAccessibleDescription("2 flights · 1 stay · 1 car · 1 parking");
+    expect(dialog).toHaveAccessibleDescription("2 flights · 2 stays · 1 car · 1 parking");
     await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
     await user.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

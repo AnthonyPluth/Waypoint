@@ -30,7 +30,7 @@ Every status ink meets WCAG AA (4.5:1) on its soft colour, the card and the page
 
 | Source | States | Tone |
 | --- | --- | --- |
-| Booking (only for an exception) | Changed / Cancelled | warn / bad |
+| Booking (only for an exception) | Changed | warn |
 | Live (only when live flight status is on) | On time / Delayed N min / Departed | info / warn / info |
 | | Landed | quiet |
 | | Cancelled / Diverted | bad |
@@ -55,12 +55,12 @@ Every status ink meets WCAG AA (4.5:1) on its soft colour, the card and the page
 `BookingCard.svelte` is the card for a stay, car, train, cruise, parking booking or past visit on a trip that is not over (`pages/Trip.svelte`). The design is `docs/design/clean-and-bold/` (#876, #878); the card is built in #882.
 
 - A raised slate card (`bg-card`) with 24 px corners and no border or shadow. The header row is the tap target (at least 64 px): a button with `aria-expanded` and `aria-controls` that expands the card in place (one card open at a time, focus staying on the button) to show the booking’s detail, `BookingDetailBody.svelte`, the body `BookingDetail.svelte` shows in its sheet on Upcoming (#924).
-- The header: the kind icon as a coloured outline with no chip (`KindTile` with `outline`), the name in bold, a grey line such as “Stay · Alfama” or “Train · Sat, Mar 13” ending in an amber “Changed” or “Cancelled” only when the booking is one of those (a confirmed booking shows no status word), and a chevron that turns over when the card is open.
+- The header: the kind icon as a coloured outline with no chip (`KindTile` with `outline`), the name in bold, a grey line such as “Stay · Alfama” or “Train · Sat, Mar 13” ending in an amber “Changed” only when the booking is one (a confirmed booking shows no status word), and a chevron that turns over when the card is open.
 - Three label-over-value facts from `cardFacts` in `frontend/src/lib/trips.ts`: stay Check-in, Nights, Check-out; car Pick-up, Days, Return; train Departs, From, Arrives; cruise Embarks, Nights, Disembarks; parking Entry, Days, Exit; visit From, Days, To. The mockup words Nights, Days, Return and From sit beside today’s `START_WORD` and `END_WORD`. Times are in Geist Mono.
 - “Show code” is the one blue button, on a parking booking that has a QR code and has not ended (`showsCode` in `gate-code.ts`, the rule `GateCode` uses), and nowhere else.
 - No confirmation code, cost, address, traveller or loyalty number is on the card. They are in the detail, with the actions (booking link, directions, call, the email, Edit, Move, Remove), which `Trip.svelte` passes to `BookingDetailBody` as its `above` and `below` snippets while the trip is not over, with Edit and **More** (Move, Remove) at the foot of the open card for a trip that is not Done.
 
-`PassCard.svelte` is still the card for flights `FlightCard` does not draw (cancelled, or with no time recorded), for the Upcoming page’s next booking and day list, for the offline trip and for this design page.
+`PassCard.svelte` is still the card for flights `FlightCard` does not draw (a flight with no time recorded), for the Upcoming page’s next booking and day list, for the offline trip and for this design page.
 
 ## Pass card
 
@@ -70,7 +70,7 @@ Every status ink meets WCAG AA (4.5:1) on its soft colour, the card and the page
 - the confirmation code as the largest element (the first focusable control, tap to copy);
 - the flight, its date and departure time, and the booking link;
 - the airport codes with the route line and the times at each airport;
-- below the tear line, the terminal, gate, seat and cabin, the booking chip (only when the booking is changed or cancelled) and, when live flight status is on, the live chip and a quiet line.
+- below the tear line, the terminal, gate, seat and cabin, the booking chip (only when the booking is changed) and, when live flight status is on, the live chip and a quiet line.
 
 The headline, the plane and the Next up card follow set rules:
 
@@ -86,7 +86,7 @@ The headline, the plane and the Next up card follow set rules:
 
   Hotels, rental cars and parking are background reservations: while one is under way and something else is still ahead, it never takes the card. It appears under “Also under way”, soonest end first, with its check-out, drop-off or exit time, and opens like any booking (QR code included). Ties break by segment id. Times are compared as instants from each place’s own zone, across every trip the person can see.
 - **Times.** They are the wall-clock times at each place, as stored, and are never shown in the viewer’s own zone. A zone is named only where it differs from the device’s own, by its short abbreviation for that date (MST, PDT; `zoneLabel` in `frontend/src/lib/trips.ts`), or “<City> time” when the zone has no letter abbreviation. The confirmation code is a **Confirmation** row among the card’s facts, in monospace and tap to copy, not a boxed section.
-- **Boarding card.** On the Next up (boarding) card a flight draws the same arched `RouteLine` as the standard card, with the plane at `flightProgress` (the booked times without live status: at the start before departure, at the end once the arrival has passed). A train keeps a straight line with a train icon. A cruise keeps a straight dashed line with the ship tile at `shipLeft(shipProgress(segment, now))`: `routeProgress`, or 0 for a cancelled cruise, placed by `calc((100% - 2.25rem) * progress)` so the tile and its card-coloured padding stay inside the line (left edge at 0, right edge at 1); the line carries `data-progress` and the tile `data-ship`, and nothing animates. Behind the ship a solid `border-kind-cruise` segment (`shipTrail`, from the line’s start to the middle of the tile, `aria-hidden`, absent at progress 0) covers the dashed grey line, as the flight’s travelled path does in `--primary`. A stay, car, parking booking or visit keeps its centered tile. The departure and arrival times sit side by side on one row at every width (two equal columns), each with the time, then the day, then the zone’s city (“New York time”) on lines of their own, so a phone as narrow as an iPhone 17 Pro Max (440 px) never wraps them onto two rows.
+- **Boarding card.** On the Next up (boarding) card a flight draws the same arched `RouteLine` as the standard card, with the plane at `flightProgress` (the booked times without live status: at the start before departure, at the end once the arrival has passed). A train keeps a straight line with a train icon. A cruise keeps a straight dashed line with the ship tile at `shipLeft(shipProgress(segment, now))`: `routeProgress`, placed by `calc((100% - 2.25rem) * progress)` so the tile and its card-coloured padding stay inside the line (left edge at 0, right edge at 1); the line carries `data-progress` and the tile `data-ship`, and nothing animates. Behind the ship a solid `border-kind-cruise` segment (`shipTrail`, from the line’s start to the middle of the tile, `aria-hidden`, absent at progress 0) covers the dashed grey line, as the flight’s travelled path does in `--primary`. A stay, car, parking booking or visit keeps its centered tile. The departure and arrival times sit side by side on one row at every width (two equal columns), each with the time, then the day, then the zone’s city (“New York time”) on lines of their own, so a phone as narrow as an iPhone 17 Pro Max (440 px) never wraps them onto two rows.
 - **Data.** The card does not read the API for gate or city: a gate shows only from live flight status, and the airport name is not shown.
 
 ## Flight card

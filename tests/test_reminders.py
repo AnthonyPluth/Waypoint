@@ -144,9 +144,6 @@ class CalendarTests(unittest.TestCase):
         i = zone.index("DTSTART:20260927T020000")
         self.assertEqual(zone[i - 1:i + 3], ["BEGIN:DAYLIGHT", "DTSTART:20260927T020000", "TZOFFSETFROM:+1200", "TZOFFSETTO:+1300"])
 
-    def test_a_cancelled_booking_stays_in_the_feed_as_cancelled(self):
-        self.assertIn("STATUS:CANCELLED", self.lines(segment(status="cancelled")))
-
     def test_text_is_escaped_and_long_lines_are_folded_at_75_octets(self):
         lines = calendar.feed([trip_of(segment(provider="Example, Air; Ltd", confirmation="AB12CD", origin="Zürich" * 12,
                                                manage_url="https://air.example/manage?id=AB12CD"))], NOW)

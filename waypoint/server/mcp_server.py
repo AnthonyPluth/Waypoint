@@ -85,7 +85,7 @@ def upcoming(fetch: Fetch, a: dict) -> Any:
     out = []
     for t in fetch("trips", {})["trips"]:
         for s in t.get("segments", []):
-            if s["status"] != "cancelled" and start.isoformat() <= s["end_local"][:10] and s["start_local"][:10] <= last.isoformat():
+            if start.isoformat() <= s["end_local"][:10] and s["start_local"][:10] <= last.isoformat():
                 out.append({"trip_id": t["id"], "trip": t["name"], **s})
     out.sort(key=lambda s: (s["start_local"], s["id"]))
     return {"today": today.isoformat(), "from": start.isoformat(), "through": last.isoformat(), "segments": out}

@@ -134,21 +134,6 @@
       "wait_for": "[data-testid=past-bookings]"
     },
     {
-      "click": "[data-testid=past-bookings] button[data-booking]:has-text(\"Canyon Rim Motel\") >> visible=true"
-    },
-    {
-      "wait_for": "[data-testid=booking-detail]"
-    },
-    {
-      "screenshot": "cancelled-stay"
-    },
-    {
-      "click": "[data-testid=past-bookings] button[data-booking][aria-expanded=true]"
-    },
-    {
-      "wait_for": "[data-testid=past-bookings]"
-    },
-    {
       "click": "[data-testid=past-bookings] button[data-booking]:has-text(\"Hôtel du Parc\") >> visible=true"
     },
     {

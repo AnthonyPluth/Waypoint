@@ -168,17 +168,6 @@ describe("live status on a pass", () => {
   });
 });
 
-describe("a cancelled pass", () => {
-  it("shows the cancelled chip and never reads as current", () => {
-    flightStatus.list = list();
-    const { container } = render(PassCard, { segment: { ...flight, status: "cancelled" }, now: dep - 3 * HOUR });
-    expect(screen.getAllByText("Cancelled")).toHaveLength(2);
-    expect(screen.queryByText(/Check-in/)).toBeNull();
-    expect(screen.queryByText("Delayed 50 min")).toBeNull();
-    expect(progressOf(container)).toBe("0");
-  });
-});
-
 describe("the other kinds of pass", () => {
   const stay = segment({ id: 2, kind: "hotel", provider: "Marriott", origin: "Harbour Hotel", destination: null, confirmation: "HT5521", start_local: "2026-11-21T15:00", start_zone: LON, end_local: "2026-11-27T10:00", end_zone: LON, details: { address: "1 Quay Street, London", room: "412" } });
   const nowStay = instant("2026-11-21T10:00", LON);
@@ -237,11 +226,6 @@ describe("the other kinds of pass", () => {
       expect(tile(container).style.left).toBe(leftOf(1));
       expect(trail(container)?.style.width).toBe(trailOf(1));
     });
-    it("keeps a cancelled cruise at the start", () => {
-      const { container } = render(PassCard, { ...board, segment: { ...ship, status: "cancelled" }, now: (from + to) / 2 });
-      expect(line(container).dataset.progress).toBe("0");
-      expect(trail(container)).toBeNull();
-    });
     it("keeps an untimed cruise at the start", () => {
       const { container } = render(PassCard, { ...board, segment: { ...ship, details: { ...ship.details, time_unknown: "yes" } }, now: (from + to) / 2 });
       expect(line(container).dataset.progress).toBe("0");
@@ -266,11 +250,6 @@ describe("the other kinds of pass", () => {
     render(PassCard, { segment: { ...stay, details: { time_unknown: "yes" } }, now: nowStay });
     expect(screen.getByText("Time not recorded")).toBeInTheDocument();
   });
-  it("shows a cancelled stay as cancelled", () => {
-    render(PassCard, { segment: { ...stay, status: "cancelled" }, now: nowStay });
-    expect(screen.getAllByText("Cancelled")).toHaveLength(2);
-    expect(screen.queryByText(/Check-in in/)).toBeNull();
-  });
 });
 
 describe("a booking's cost", () => {
@@ -285,11 +264,6 @@ describe("a booking's cost", () => {
   it("is absent when the booking has none", () => {
     render(PassCard, { segment: stay, now: nowStay });
     expect(screen.queryByText("Cost")).toBeNull();
-  });
-  it("is struck through and noted as not counted when the booking is cancelled", () => {
-    render(PassCard, { segment: { ...stay, status: "cancelled", price: { amount_minor: 124000, currency: "USD", source: "manual" } }, now: nowStay });
-    expect(screen.getByText(/\$1,240\.00/)).toHaveClass("line-through");
-    expect(screen.getByText("Cancelled, so not in the trip’s total")).toBeInTheDocument();
   });
   it("is left to the caller on a card that holds several bookings", () => {
     const other = { ...stay, id: 99, price: { amount_minor: 100, currency: "USD", source: "email" as const } };
@@ -374,11 +348,6 @@ describe("evidence on a pass", () => {
     expect(progressOf(stale.container)).not.toBe("1");
     expect(stale.container.querySelector("[data-headline]")?.textContent).toMatch(/^Under way/);
   });
-  it("parks a past flight with a cancelled booking at the start, with no airline status", () => {
-    const { container } = render(PassCard, { segment: { ...flight, status: "cancelled" }, now: arr + 40 * 24 * HOUR });
-    expect(container.querySelector("[data-headline]")?.textContent).toBe("Cancelled");
-    expect(progressOf(container)).toBe("0");
-  });
   it("leads with a delay instead of under way", () => {
     flightStatus.list = fresh();
     render(PassCard, { segment: flight, now: midway });
@@ -460,7 +429,7 @@ describe("airports and days on a flight pass", () => {
 describe("the boarding-pass variant", () => {
   const board = (extra: Record<string, unknown> = {}, seg: object = {}) => ({ segment: { ...flight, ...seg }, now: dep - 3 * HOUR, boarding: true, tripName: "Trip to London", eyebrow: "Next up", ...extra });
 
-  it("shows a changed or cancelled booking chip in the header, readable by screen readers", () => {
+  it("shows a changed booking chip in the header, readable by screen readers", () => {
     render(PassCard, board({}, { status: "changed" }));
     expect(screen.getByText("Changed")).toBeInTheDocument();
     expect(screen.getByText("Changed")).not.toHaveAttribute("aria-hidden");
@@ -496,12 +465,10 @@ describe("the boarding-pass variant", () => {
     render(PassCard, board({ now: dep + ((arr - dep) * 3) / 4 }));
     expect(screen.getByRole("img", { name: "Route" }).dataset.progress).toBe("0.75");
   });
-  it("parks the plane at the end of the arc once the booked arrival has passed and at the start when cancelled", () => {
+  it("parks the plane at the end of the arc once the booked arrival has passed", () => {
     const landed = render(PassCard, board({ now: arr + HOUR }));
     expect(screen.getByRole("img", { name: "Route" }).dataset.progress).toBe("1");
     landed.unmount();
-    render(PassCard, board({}, { status: "cancelled" }));
-    expect(screen.getByRole("img", { name: "Route" }).dataset.progress).toBe("0");
   });
   it("keeps the airport names out of the grid that holds the codes and the arc, so long names cannot squeeze the route", async () => {
     const { container } = render(PassCard, board());
@@ -524,12 +491,6 @@ describe("the boarding-pass variant", () => {
     expect(await screen.findByText("Sat, Nov 21")).toBeInTheDocument();
     expect(await screen.findByText("GMT")).toBeInTheDocument();
     expect(document.querySelector("[data-day-shift]")).toHaveTextContent("+1");
-  });
-  it("shows no countdown for a cancelled booking, and strikes the route", () => {
-    const { container } = render(PassCard, board({}, { status: "cancelled" }));
-    expect(container.querySelector("[data-countdown]")).toBeNull();
-    expect(screen.getByText("Cancelled")).toBeInTheDocument();
-    expect(container.querySelector("[data-code='origin']")?.parentElement).toHaveClass("line-through");
   });
   it("shows no countdown for a booking without a time", () => {
     const { container } = render(PassCard, board({}, { details: { flight_number: "AA 101", time_unknown: "yes" } }));
@@ -661,11 +622,6 @@ describe("the boarding-pass variant", () => {
       expect(screen.getByText("Embarks")).toBeInTheDocument();
       expect(screen.getByText("Disembarks")).toBeInTheDocument();
       expect(screen.getByText("Example Star")).toBeInTheDocument();
-    });
-    it("shows no countdown for a cancelled stay and strikes its name", () => {
-      const { container } = render(PassCard, take({ ...stay, status: "cancelled" }));
-      expect(container.querySelector("[data-countdown]")).toBeNull();
-      expect(screen.getByRole("heading", { name: "Harbour Hotel" })).toHaveClass("line-through");
     });
   });
 });

@@ -393,7 +393,7 @@ def matches(conn: db.Connection, owner: str, viewer: Viewer) -> list[MatchOut]:
     if not rows:
         return []
     subjects = stored_mail.subjects(conn, (r["mailbox_id"] for r in rows))
-    seen = {s.id: s for s in visibility.visible_segments(conn, viewer)}
+    seen = {s.id: s for s in visibility.visible_segments(conn, viewer) if s.status != "cancelled"}
     names = {t.id: t.name for t in visibility.visible_trips(conn, viewer)}
     out: list[MatchOut] = []
     for r in rows:

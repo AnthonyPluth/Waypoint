@@ -240,6 +240,7 @@
         "tests/test_app_sign_in.py",
         "tests/test_flight_import.py",
         "tests/test_gate_codes.py",
+        "tests/test_hidden_cancelled.py",
         "tests/test_mail_scan.py",
         "tests/test_mcp_routes.py",
         "tests/test_routes.py",
@@ -261,6 +262,7 @@
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_app_sign_in.py",
+        "tests/test_hidden_cancelled.py",
         "tests/test_mcp.py",
         "tests/test_mcp_routes.py",
         "tests/test_offline.py",
@@ -286,6 +288,7 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
+        "tests/test_hidden_cancelled.py",
         "tests/test_mcp.py",
         "tests/test_monitoring.py",
         "tests/test_onboarding.py",
@@ -954,6 +957,7 @@
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
+        "tests/test_hidden_cancelled.py",
         "tests/test_logos.py",
         "tests/test_lounges.py",
         "tests/test_mail_scan.py",
@@ -1052,6 +1056,7 @@
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
+        "tests/test_hidden_cancelled.py",
         "tests/test_logos.py",
         "tests/test_mail_scan.py",
         "tests/test_mcp.py",
@@ -2162,6 +2167,7 @@
         "tests/test_api_contract.py",
         "tests/test_app_sign_in.py",
         "tests/test_gate_codes.py",
+        "tests/test_hidden_cancelled.py",
         "tests/test_offline.py"
       ],
       "docs": [

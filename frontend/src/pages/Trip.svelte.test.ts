@@ -807,17 +807,6 @@ describe("Trip", () => {
     expect(screen.getAllByRole("link", { name: "Open in app" })[0]).toHaveAttribute("href", "https://example.com/manage");
   });
 
-  it("keeps a cancelled booking’s manage link and drops its other actions", async () => {
-    held = trip([{ ...stay, status: "cancelled", links: { app: "https://example.com/manage", open: null, open_kind: null, boarding: null, boarding_by: null, directions: "https://www.google.com/maps/search/?api=1&query=x", call: "tel:+442079460000" } }]);
-    render(TripPage);
-    await screen.findByRole("heading", { name: "Trip to London" });
-    await open("Harbour Hotel");
-    const group = within(screen.getByRole("group", { name: /Actions for Harbour Hotel/ }));
-    expect(group.getByRole("link", { name: "Manage booking" })).toHaveAttribute("href", "https://example.com/manage");
-    expect(group.queryByRole("button", { name: "Directions" })).toBeNull();
-    expect(group.queryByRole("link", { name: "Call" })).toBeNull();
-  });
-
   it("shows each booking with its local times, who is on it and the number each would use", async () => {
     render(TripPage);
     expect(await screen.findByRole("heading", { name: "Trip to London" })).toBeInTheDocument();
@@ -1335,10 +1324,10 @@ describe("Trip", () => {
       expect(screen.getByRole("button", { name: "Directions" })).toBeInTheDocument();
     });
 
-    it("opens the other maps from Directions, and for a cancelled stay only copies the address", async () => {
+    it("opens the other maps from Directions", async () => {
       Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn().mockResolvedValue(undefined) }, configurable: true });
       held = trip([{ ...stay, details: { address: "1 Quay Street\nLondon E1 0AA" } }]);
-      const first = render(TripPage);
+      render(TripPage);
       const detail = (await open("Harbour Hotel"))!;
       const trigger = within(detail).getByRole("button", { name: "Directions" });
       await userEvent.click(trigger);
@@ -1346,14 +1335,6 @@ describe("Trip", () => {
       expect(screen.getByRole("link", { name: "Uber" })).toBeTruthy();
       await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(trigger).toHaveFocus());
-      first.unmount();
-      document.body.style.pointerEvents = "";
-      held = trip([{ ...stay, status: "cancelled", details: { address: "1 Quay Street\nLondon E1 0AA" } }]);
-      render(TripPage);
-      await open("Harbour Hotel");
-      await userEvent.click(await screen.findByRole("button", { name: /Copy address 1 Quay Street/ }));
-      expect(screen.queryByRole("link", { name: "Google Maps" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Directions" })).toBeNull();
     });
 
     it("shows no address line for a rental whose address is its pick-up, and never offers Add address for it", async () => {
@@ -2083,18 +2064,17 @@ describe("on its own page", () => {
       expect(document.querySelector("[data-trip-total]")).toBeNull();
     });
 
-    it("shows a booking's cost on its card, and a cancelled one's struck through", async () => {
-      held = trip([paid(flight, 124000, "USD"), { ...paid(stay, 31000, "EUR"), status: "cancelled" }], { costs: { ...costs, totals: [costs.totals[0]], priced: 1, bookings: 1 } });
+    it("shows a booking's cost in its detail and not on its card", async () => {
+      held = trip([paid(flight, 124000, "USD"), paid(stay, 31000, "EUR")], { costs: { ...costs, totals: [costs.totals[0]], priced: 1, bookings: 1 } });
       render(TripPage);
       const cards = within(await screen.findByTestId("trip-bookings")).getAllByRole("listitem").filter(isCard);
       expect(cards[0]).not.toHaveTextContent(/\$1,240/);
       expect(cards[1]).not.toHaveTextContent(/€310/);
       const flightDetail = (await open("JFK → LHR"))!;
-      expect(within(flightDetail).getByText(/\$1,240\.00/)).not.toHaveClass("line-through");
+      expect(within(flightDetail).getByText(/\$1,240\.00/)).toBeInTheDocument();
       await closeDetail(flightDetail);
       const detail = (await open("Harbour Hotel"))!;
-      expect(within(detail).getByText(/€310\.00/)).toHaveClass("line-through");
-      expect(within(detail).getByText("Cancelled, so not in the trip’s total")).toBeInTheDocument();
+      expect(within(detail).getByText(/€310\.00/)).toBeInTheDocument();
     });
 
     it("shows each booking's cost when several share one card", async () => {
@@ -2311,14 +2291,14 @@ describe("Trip layout", () => {
     expect(hero.querySelector("[data-then]")).toBeNull();
   });
 
-  it("shows a later flight, a cancelled one and an untimed one as compact booking cards that open their booking", async () => {
-    held = trip([flight, later, { ...later, id: 5, status: "cancelled", confirmation: "CNL555", details: { flight_number: "AA 103" } }, stay]);
+  it("shows a later flight and an untimed one as compact booking cards that open their booking", async () => {
+    held = trip([flight, later, { ...later, id: 5, confirmation: "CNL555", details: { flight_number: "AA 103", time_unknown: "yes" } }, stay]);
     render(TripPage);
     const then = await screen.findByRole("list", { name: "Bookings" });
     const cards = [...then.querySelectorAll("[data-booking-card='flight']")];
     expect(cards.map((c) => c.id)).toEqual(["segment-3", "segment-5"]);
     expect(cards[0]).toHaveTextContent("AA 102");
-    expect(cards[1]).toHaveAttribute("data-cancelled");
+    expect(cards[1]).toHaveAttribute("id", "segment-5");
     expect(document.querySelectorAll("[data-hero]")).toHaveLength(1);
     const button = within(cards[0] as HTMLElement).getByRole("button");
     await userEvent.click(button);

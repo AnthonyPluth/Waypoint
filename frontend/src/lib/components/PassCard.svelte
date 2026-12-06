@@ -33,16 +33,15 @@
     live: liveArea, footer, times: timesArea, details }: Props = $props();
 
   const flight = $derived(s.kind === "flight");
-  const cancelled = $derived(s.status === "cancelled");
   const unknown = $derived(untimed(s));
-  const noHeadline = $derived(s.kind === "visit" && unknown && !cancelled);
-  const status = $derived(flight && !cancelled && flightStatus.list?.enabled ? statusFor(s.id) : undefined);
+  const noHeadline = $derived(s.kind === "visit" && unknown);
+  const status = $derived(flight && flightStatus.list?.enabled ? statusFor(s.id) : undefined);
   const chips = $derived(segmentChips(s.status, status, !!flightStatus.list?.enabled));
   const codes = $derived(bookings.filter((b) => b.confirmation));
   const differ = $derived(bookings.length > 1 && timesDiffer(bookings));
   const online = $derived(typeof navigator === "undefined" || navigator.onLine !== false);
   const evidence = $derived(flight ? flightEvidence(status, now, online) : "scheduled");
-  const grounded = $derived(cancelled || evidence === "cancelled");
+  const grounded = $derived(evidence === "cancelled");
   const progress = $derived(flight ? flightProgress(s, now, status, online) : routeProgress(s, now));
   const headlineText = $derived(passHeadline(s, now, status, online));
   const bad = $derived(grounded || evidence === "diverted");
@@ -73,7 +72,7 @@
   const pad = $derived(compact ? "p-4 md:p-5" : "p-5 md:p-6");
 
   const routed = $derived(flight || s.kind === "train");
-  const showCountdown = $derived(!cancelled && !unknown);
+  const showCountdown = $derived(!unknown);
   const countdown = $derived(/^(.*\sin\s)(.+)$/.exec(headlineText));
   const flightSeconds = $derived((endAt(s) - startAt(s)) / 1000);
   const length = $derived(flight && !unknown && flightSeconds > 0 ? duration(flightSeconds) : "");
@@ -89,7 +88,7 @@
   const firstNames = $derived(travellers.names);
 </script>
 
-<svelte:element this={tag} {id} class={`pass scroll-mt-20 ${cls}`} class:ring-2={highlight} class:ring-ring={highlight} class:opacity-80={cancelled} aria-label={label ?? (tag === "section" ? headline(s) : undefined)} data-kind={s.kind} data-progress={flight ? progress : undefined}>
+<svelte:element this={tag} {id} class={`pass scroll-mt-20 ${cls}`} class:ring-2={highlight} class:ring-ring={highlight} aria-label={label ?? (tag === "section" ? headline(s) : undefined)} data-kind={s.kind} data-progress={flight ? progress : undefined}>
 {#if boarding}
   <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-card-header px-5 py-3 md:px-6">
     <p class="flex min-w-0 items-center gap-2 text-sm">
@@ -122,20 +121,20 @@
         <div class="min-w-0">
           {#if flight}
             <svelte:element this={`h${level}`} class="sr-only">{headline(s)}</svelte:element>
-            <p class="break-words font-medium" class:line-through={cancelled}>{[s.provider, number].filter(Boolean).join(" ")}</p>
+            <p class="break-words font-medium">{[s.provider, number].filter(Boolean).join(" ")}</p>
             {#if length}<p class="text-sm text-muted-foreground">{length} · nonstop</p>{/if}
           {:else if s.kind === "train"}
             <svelte:element this={`h${level}`} class="sr-only">{headline(s)}</svelte:element>
-            <p class="break-words font-medium" class:line-through={cancelled}>{s.provider ?? "Train"}</p>
+            <p class="break-words font-medium">{s.provider ?? "Train"}</p>
           {:else}
-            <svelte:element this={`h${level}`} class="break-words text-title font-semibold" class:line-through={cancelled}>{headline(s)}</svelte:element>
+            <svelte:element this={`h${level}`} class="break-words text-title font-semibold">{headline(s)}</svelte:element>
           {/if}
         </div>
       </div>
 
       {#if routed}
         <div class="flex flex-col gap-1">
-          <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 desktop:gap-x-5" class:line-through={cancelled}>
+          <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 desktop:gap-x-5">
             <p class="break-words text-[44px] font-semibold leading-none tracking-tight desktop:text-[64px]" data-code="origin">{s.origin ?? "—"}</p>
             {#if flight}
               <RouteLine progress={grounded ? 0 : progress} label={evidence === "landed" ? "Route, with the plane at the destination" : "Route"} />
@@ -148,7 +147,7 @@
             <p class="break-words text-right text-[44px] font-semibold leading-none tracking-tight desktop:text-[64px]" data-code="destination">{s.destination ?? "—"}</p>
           </div>
           {#if flight}
-            <div class="grid grid-cols-2 gap-x-3" class:line-through={cancelled}>
+            <div class="grid grid-cols-2 gap-x-3">
               <div class="min-w-0"><AirportName code={s.origin ?? ""} /></div>
               <div class="min-w-0 text-right"><AirportName code={s.destination ?? ""} /></div>
             </div>
@@ -162,13 +161,13 @@
             {/each}
           </div>
         {:else}
-          <div class="grid grid-cols-2 gap-x-4" class:line-through={cancelled}>
+          <div class="grid grid-cols-2 gap-x-4">
             <BoardingTime local={s.start_local} zone={s.start_zone} {unknown} />
             <BoardingTime local={s.end_local} zone={s.end_zone} {unknown} align="end" shift={daysLater} shiftWords={dayShiftWords(s.start_local, s.end_local)} />
           </div>
         {/if}
       {:else}
-        <div class="flex items-end gap-4" class:line-through={cancelled}>
+        <div class="flex items-end gap-4">
           <BoardingTime local={s.start_local} zone={s.start_zone} {unknown} label={START_WORD[s.kind]} />
           {#if s.kind === "cruise"}
             <span class="relative mb-5 flex h-7 min-w-8 flex-1 items-center" aria-hidden="true" data-progress={shipProgress(s, now)}>
@@ -212,8 +211,7 @@
         {#each boardFacts as [name, value], i (name)}
           <div class={`min-w-0 ${i >= (hasCode ? 3 : 4) ? "phone:hidden" : ""}`}>
             <dt class="eyebrow">{name}</dt>
-            {#if value}<dd class="mt-1 break-words text-base font-medium phone:flex phone:min-h-11 phone:items-center" class:line-through={name === "Cost" && cancelled}>{#if fullAddress[name]}<AddressLink address={fullAddress[name] ?? ""} text={value} />{:else}{value}{/if}</dd>{:else}<dd class="mt-1 text-base text-muted-foreground phone:flex phone:min-h-11 phone:items-center">Not yet</dd>{/if}
-            {#if name === "Cost" && cancelled}<dd class="text-sm text-muted-foreground">Cancelled, so not in the trip’s total</dd>{/if}
+            {#if value}<dd class="mt-1 break-words text-base font-medium phone:flex phone:min-h-11 phone:items-center">{#if fullAddress[name]}<AddressLink address={fullAddress[name] ?? ""} text={value} />{:else}{value}{/if}</dd>{:else}<dd class="mt-1 text-base text-muted-foreground phone:flex phone:min-h-11 phone:items-center">Not yet</dd>{/if}
           </div>
         {/each}
       </dl>
@@ -242,12 +240,12 @@
       <BrandLogo src={s.logo} label={s.logo_label} size={40} />
       <div class="min-w-0">
         {#if flight}
-          <p class="break-words font-medium" class:line-through={cancelled}>{[s.provider, number].filter(Boolean).join(" ")}</p>
+          <p class="break-words font-medium">{[s.provider, number].filter(Boolean).join(" ")}</p>
           <p class="text-sm text-muted-foreground">
             {#if !timesArea}{dayLabel(s.start_local)}{#if unknown}, time not recorded{:else if !differ}, <PlaceTime local={s.start_local} />{/if}{/if}
           </p>
         {:else}
-          <svelte:element this={`h${level}`} class="break-words text-title font-semibold" class:line-through={cancelled}>{headline(s)}</svelte:element>
+          <svelte:element this={`h${level}`} class="break-words text-title font-semibold">{headline(s)}</svelte:element>
         {/if}
       </div>
     </div>
@@ -306,8 +304,7 @@
     {#if facts.length}
       <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
         {#each facts as [label, value] (label)}
-          <div class="min-w-0"><dt class="eyebrow">{label}</dt><dd class="mt-1 break-words text-base font-medium" class:line-through={label === "Cost" && cancelled}>{#if fullAddress[label]}<AddressLink address={fullAddress[label] ?? ""} text={value} />{:else}{value}{/if}</dd>
-            {#if label === "Cost" && cancelled}<dd class="text-sm text-muted-foreground">Cancelled, so not in the trip’s total</dd>{/if}</div>
+          <div class="min-w-0"><dt class="eyebrow">{label}</dt><dd class="mt-1 break-words text-base font-medium">{#if fullAddress[label]}<AddressLink address={fullAddress[label] ?? ""} text={value} />{:else}{value}{/if}</dd></div>
         {/each}
       </dl>
     {/if}

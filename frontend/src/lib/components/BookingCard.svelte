@@ -21,20 +21,19 @@
   const name = $derived(s.kind === "train" ? bookingName(s) : headline(s));
   const where = $derived(s.kind === "hotel" ? placeOf(s.details.address) || s.destination : dayLabel(s.start_local));
   const subtitle = $derived([KIND_WORD[s.kind], where].filter(Boolean).join(" · "));
-  const status = $derived(card.cancelled ? { word: "Cancelled", tone: "text-signal" } : card.changed ? { word: "Changed", tone: "text-signal" } : null);
+  const status = $derived(card.changed ? { word: "Changed", tone: "text-signal" } : null);
   const facts = $derived(cardFacts(s));
-  const struck = $derived(card.cancelled);
-  const code = $derived(!card.cancelled && showsCode(s, endAt(s), now));
+  const code = $derived(showsCode(s, endAt(s), now));
   let showing = $state(false);
   let showButton = $state<HTMLElement | null>(null);
   const lot = $derived(headline(s));
 </script>
 
-<li {id} class="scroll-mt-20 rounded-booking bg-card px-4 pb-4 text-card-foreground" class:ring-2={highlight} class:ring-inset={highlight} class:ring-ring={highlight} data-booking-card={s.kind} data-cancelled={struck ? "" : undefined}>
+<li {id} class="scroll-mt-20 rounded-booking bg-card px-4 pb-4 text-card-foreground" class:ring-2={highlight} class:ring-inset={highlight} class:ring-ring={highlight} data-booking-card={s.kind}>
   {#snippet title()}
-    <span class={struck ? "opacity-55" : ""}><KindTile kind={s.kind} outline /></span>
+    <KindTile kind={s.kind} outline />
     <span class="flex min-w-0 flex-1 flex-col">
-      <b class={`truncate text-[17px] font-bold ${struck ? "text-muted-foreground" : ""}`}>{name}</b>
+      <b class="truncate text-[17px] font-bold">{name}</b>
       <span class="text-sm text-muted-foreground">{subtitle}{#if status}{" · "}<span class={`font-semibold ${status.tone}`}>{status.word}</span>{/if}</span>
     </span>
     <BrandLogo src={s.logo} size={32} />
@@ -69,7 +68,7 @@
     {@const shifted = /^(.*?) ([+−]\d+ days?)$/.exec(value)}
       <div class={`min-w-0 ${i === 1 ? "text-center" : i === 2 ? "text-right" : ""}`}>
         <dt class="eyebrow whitespace-nowrap">{label}</dt>
-        <dd class={`mt-[3px] text-[17px] font-bold ${shifted ? "" : "truncate"} ${struck ? "text-label line-through" : ""} ${/\d:\d\d/.test(value) ? "tabular-nums" : ""}`}>{#if shifted}{shifted[1]}<span class="ml-1 text-xs font-medium text-label" data-shift>{shifted[2]}</span>{:else}{value}{/if}</dd>
+        <dd class={`mt-[3px] text-[17px] font-bold ${shifted ? "" : "truncate"} ${/\d:\d\d/.test(value) ? "tabular-nums" : ""}`}>{#if shifted}{shifted[1]}<span class="ml-1 text-xs font-medium text-label" data-shift>{shifted[2]}</span>{:else}{value}{/if}</dd>
       </div>
     {/each}
   </dl>

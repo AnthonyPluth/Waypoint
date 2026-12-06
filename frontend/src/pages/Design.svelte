@@ -57,12 +57,13 @@
   const tileKinds = ["flight", "hotel", "train", "car", "cruise", "parking", "visit"] as const;
   const crew = ["Jane Doe", "Mia Doe", "Sam Roe", "Lee Poe", "Ann Coe", "Bob Foe"].map((name, i) => ({ id: i + 1, name }));
   const stacks = [1, 3, 6].map((n) => ({ n, people: crew.slice(0, n) }));
-  const booking = (["confirmed", "changed", "cancelled"] as const).map(bookingChip);
+  const booking = (["confirmed", "changed"] as const).map(bookingChip);
   const live = [
     liveChip({ state: "scheduled", delay_minutes: null }),
     liveChip({ state: "delayed", delay_minutes: 25 }),
     liveChip({ state: "departed", delay_minutes: null }),
     liveChip({ state: "landed", delay_minutes: null }),
+    liveChip({ state: "cancelled", delay_minutes: null }),
     liveChip({ state: "diverted", delay_minutes: null }),
   ];
   const routes = [

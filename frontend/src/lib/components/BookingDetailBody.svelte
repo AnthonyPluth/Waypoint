@@ -24,7 +24,7 @@
   const loungeFlights = $derived.by(() => {
     const seen = new Set<string>();
     return card.segments.filter((s) => {
-      if (s.kind !== "flight" || s.status === "cancelled") return false;
+      if (s.kind !== "flight") return false;
       const key = `${s.origin}|${s.destination}|${s.start_local}`;
       if (seen.has(key)) return false;
       seen.add(key);
@@ -32,11 +32,10 @@
     }).slice(0, MAX_FLIGHTS);
   });
 
-  type Row = { label: string; value?: string; lines?: boolean; strike?: boolean; address?: string; code?: string; codes?: string[]; people?: { id: number | null; name: string; notes: string[] }[] };
+  type Row = { label: string; value?: string; lines?: boolean; address?: string; codes?: string[]; people?: { id: number | null; name: string; notes: string[] }[] };
 
   const first = $derived(card.lead);
   const showCosts = $derived(app.state?.show_costs !== false);
-  const cancelled = $derived(card.cancelled);
 
   const at = (s: Segment, local: string, place: string | null | undefined, dated: boolean, always = false): string => {
     const time = untimed(s) ? "time not recorded" : clock(local);
@@ -45,10 +44,9 @@
   };
 
   function rowsOf(s: Segment): Row[] {
-    const struck = s.status === "cancelled";
     const seat = seatsInOrder(s.details.seat || s.travelers.map((t) => t.seat).filter(Boolean).join(", "));
-    const when = (label: string, value: string): Row => ({ label, value, lines: true, strike: struck });
-    const dates = (): Row => ({ label: "Dates", value: datesShown ? "" : bookingSpan(s), strike: struck });
+    const when = (label: string, value: string): Row => ({ label, value, lines: true });
+    const dates = (): Row => ({ label: "Dates", value: datesShown ? "" : bookingSpan(s) });
     const rows: Row[] = [];
     if (s.kind === "flight" || s.kind === "train") {
       const unnamed = seat.split(", ").filter((x) => x && !(shownTravellers && seatsNamed.has(x))).join(", ");
@@ -70,30 +68,26 @@
         { label: "Vehicle", value: s.details.vehicle }, { label: "Notes", value: s.details.notes, lines: true });
     } else {
       const from = dayOf(s, s.start_local), to = dayOf(s, s.end_local);
-      rows.push({ label: "Dates", value: from === to ? from : `${from} – ${to}`, strike: struck }, { label: "Place", value: headline(s) }, { label: "Notes", value: s.details.notes, lines: true });
+      rows.push({ label: "Dates", value: from === to ? from : `${from} – ${to}` }, { label: "Place", value: headline(s) }, { label: "Notes", value: s.details.notes, lines: true });
     }
-    if (struck && !card.cancelled) rows.push({ label: "Status", value: "Cancelled, so not in the trip’s total", code: s.confirmation ?? undefined });
     return rows.filter((r) => r.value);
   }
 
   const codes = $derived([...new Set(card.segments.map((s) => s.confirmation).filter((c): c is string => !!c))]);
   const isPerson = (p: { id: number | null; name: string }) => (t: { person_id: number | null; name: string }): boolean =>
     p.id != null ? t.person_id === p.id : t.person_id == null && t.name.trim().toLowerCase() === p.name.trim().toLowerCase();
-  const split = $derived(!card.cancelled && card.segments.some((s) => s.status === "cancelled"));
   const combined = $derived(card.segments.length > 1);
   const travellers = $derived(bookingTravellers(card.segments));
   const shownTravellers = $derived(travellers.people.length > 0 && showBookingTravellers(first, everyone));
   const people = $derived(travellers.people.map((p) => {
     const legs = card.segments.flatMap((s) => { const t = s.travelers.find(isPerson(p)); return t ? [{ s, seat: t.seat }] : []; });
-    const live = legs.filter((l) => l.s.status !== "cancelled");
-    const seated = (live.length ? live : legs).filter((l) => l.seat);
+    const seated = legs.filter((l) => l.seat);
     const tag = (c: string | null) => (combined && c ? ` (${c})` : "");
     const differ = new Set(seated.map((l) => l.seat)).size > 1;
-    const dead = split ? legs.find((l) => l.s.status === "cancelled") : undefined;
     return {
       ...p,
       seats: seated.map((l) => l.seat as string),
-      notes: [...(differ ? seated.map((l) => `Seat ${l.seat}${tag(l.s.confirmation)}`) : seated.length ? [`Seat ${seated[0].seat}`] : []), ...(dead ? [`On cancelled booking${dead.s.confirmation ? ` ${dead.s.confirmation}` : ""}`] : [])],
+      notes: [...(differ ? seated.map((l) => `Seat ${l.seat}${tag(l.s.confirmation)}`) : seated.length ? [`Seat ${seated[0].seat}`] : [])],
     };
   }));
   const seatsNamed = $derived(new Set(people.flatMap((p) => p.seats)));
@@ -103,19 +97,18 @@
     const out: Row[] = [];
     const at = new Map<string, number>();
     for (const r of list) {
-      if (r.codes || r.people || r.label === "Price" || r.label === "Status" || r.label === "Booking") { out.push(r); continue; }
+      if (r.codes || r.people || r.label === "Price" || r.label === "Booking") { out.push(r); continue; }
       const key = `${r.label}|${r.value}`;
       const i = at.get(key);
       if (i === undefined) { at.set(key, out.length); out.push(r); }
-      else if (out[i].strike && !r.strike) out[i] = r;
     }
     return out;
   };
   const rows = $derived<Row[]>(once([
-    ...card.segments.flatMap((s): Row[] => [...(perBooking && (s.status !== "cancelled" || card.cancelled) ? [s.confirmation ? { label: "Booking", codes: [s.confirmation] } : { label: "Booking", value: "No confirmation code" }] : []), ...rowsOf(s)]),
+    ...card.segments.flatMap((s): Row[] => [...(perBooking ? [s.confirmation ? { label: "Booking", codes: [s.confirmation] } : { label: "Booking", value: "No confirmation code" }] : []), ...rowsOf(s)]),
     ...(codes.length && !perBooking ? [{ label: codes.length > 1 ? "Confirmations" : "Confirmation", codes }] : []),
     ...(shownTravellers ? [{ label: "Travellers", people }] : []),
-    ...(showCosts ? card.segments.filter((s) => s.price).map((s): Row => ({ label: combined && first.kind === "hotel" && s.confirmation ? `Price (${s.confirmation})` : "Price", value: formatMoney(s.price!.amount_minor, s.price!.currency), strike: s.status === "cancelled" })) : []),
+    ...(showCosts ? card.segments.filter((s) => s.price).map((s): Row => ({ label: combined && first.kind === "hotel" && s.confirmation ? `Price (${s.confirmation})` : "Price", value: formatMoney(s.price!.amount_minor, s.price!.currency) })) : []),
   ]));
 
   const items = $derived(moreItems(card, { onedit, onmove, onremove }));
@@ -126,12 +119,7 @@
 </script>
 
 <div class="flex flex-col gap-4" data-testid="booking-detail">
-  {#if cancelled}
-    <div class="flex flex-col gap-1.5">
-      <StatusChip chip={bookingChip("cancelled")} />
-      <p class="text-caption text-muted-foreground">Cancelled, so not in the trip’s total</p>
-    </div>
-  {:else if card.changed}
+  {#if card.changed}
     <StatusChip chip={bookingChip("changed")} />
   {/if}
   {#each notes as note (note)}<p class="text-sm text-signal-ink" role="note">{note}</p>{/each}
@@ -154,8 +142,7 @@
           {:else if row.address}
             <CopyCode code={row.address} label="address" multiline class="min-w-0 underline decoration-border decoration-dotted underline-offset-4 phone:py-1" />
           {:else}
-            <span class={`min-w-0 break-words ${row.strike ? "text-muted-foreground line-through" : ""}`}>{row.value}</span>
-            {#if row.code}<span class="mono text-muted-foreground">{row.code}</span>{/if}
+            <span class="min-w-0 break-words">{row.value}</span>
           {/if}
         </dd>
       {/each}

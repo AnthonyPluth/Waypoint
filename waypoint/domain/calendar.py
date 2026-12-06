@@ -119,7 +119,7 @@ def _description(group: Sequence[SegmentOut], trip: TripOut) -> str:
         lines.append(f"Confirmations: {', '.join(codes)}")
     elif codes:
         lines.append(f"Confirmation: {codes[0]}")
-    live = [g for g in group if g["status"] != "cancelled" and not untimed(g["details"])]
+    live = [g for g in group if not untimed(g["details"])]
     if len({(g["start_local"], g["end_local"]) for g in live}) > 1:
         lines.append("Times differ between bookings:")
         lines += [f"{g['confirmation'] or 'Booking'}: departs {_clock(g['start_local'])}, arrives {_clock(g['end_local'])}" for g in live]
@@ -150,15 +150,14 @@ def _times(seg: SegmentOut) -> list[str]:
 
 
 def _event(group: Sequence[SegmentOut], trip: TripOut, now: datetime) -> list[str]:
-    seg = next((g for g in group if g["status"] != "cancelled"), group[0])
+    seg = group[0]
     lines = ["BEGIN:VEVENT", f"UID:segment-{group[0]['id']}@waypoint", f"DTSTAMP:{now.astimezone(UTC):%Y%m%dT%H%M%SZ}",
              *_times(seg),
              f"SUMMARY:{escape(_title(seg))}", f"DESCRIPTION:{escape(_description(group, trip))}"]
     place = (seg["details"].get("address") or seg["origin"]) if seg["kind"] in ("hotel", "car", "cruise", "parking") else None
     if place:
         lines.append(f"LOCATION:{escape(place)}")
-    cancelled = all(g["status"] == "cancelled" for g in group)
-    lines += [f"STATUS:{'CANCELLED' if cancelled else 'CONFIRMED'}", "END:VEVENT"]
+    lines += ["STATUS:CONFIRMED", "END:VEVENT"]
     return lines
 
 
@@ -166,7 +165,7 @@ def feed(trips: Sequence[TripOut], now: datetime) -> str:
     pairs = [(group, trip) for trip in trips for group in flight_groups(trip["segments"])]
     spans: dict[str, tuple[date, date]] = {}
     for group, _trip in pairs:
-        seg = next((g for g in group if g["status"] != "cancelled"), group[0])
+        seg = group[0]
         if untimed(seg["details"]):
             continue
         for zone, local in ((seg["start_zone"], seg["start_local"]), (seg["end_zone"], seg["end_local"])):
