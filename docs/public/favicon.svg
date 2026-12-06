@@ -1,11 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Waypoint">
-  <rect width="64" height="64" rx="14" fill="#07090e"/>
-  <g>
-    <path d="M18 11h28a7 7 0 0 1 7 7v14H11V18a7 7 0 0 1 7-7z" fill="#1a1e29"/>
-    <path d="M11 32h42v14a7 7 0 0 1-7 7H18a7 7 0 0 1-7-7z" fill="#12151d"/>
-    <path d="M18 22L24 43L32 29L40 43L46 22" fill="none" stroke="#f2a516" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M11 32h42" stroke="#07090e" stroke-width="2.2"/>
-    <circle cx="11" cy="32" r="2.2" fill="#4f9dff"/>
-    <circle cx="53" cy="32" r="2.2" fill="#4f9dff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Waypoint">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#24356a"/><stop offset="1" stop-color="#0e1736"/></linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="22" fill="url(#g)"/>
+  <g transform="rotate(-12 50 50)" stroke="#f2c14e" fill="none">
+    <circle cx="50" cy="50" r="31" stroke-width="4"/>
+    <circle cx="50" cy="50" r="24.5" stroke-width="1.6" stroke-dasharray="2 2.6"/>
   </g>
+  <circle cx="22" cy="50" r="2.2" fill="#f2c14e"/>
+  <circle cx="78" cy="50" r="2.2" fill="#f2c14e"/>
+  <path d="M50 30C53 30 53.5 35 53.5 39V47L70 56V61L53.5 56.5V65L59 69V72.5L50 70.5L41 72.5V69L46.5 65V56.5L30 61V56L46.5 47V39C46.5 35 47 30 50 30Z" fill="#f2c14e" transform="rotate(40 50 51) translate(0 -1)"/>
 </svg>
