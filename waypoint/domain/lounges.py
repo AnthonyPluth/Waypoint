@@ -411,6 +411,12 @@ def correct(conn: db.Connection, iata: str, name: str, terminal: str | None, net
         conn.execute(delete(LoungeCorrection).where(LoungeCorrection.iata == iata, LoungeCorrection.name_key == applied[0],
                                                     LoungeCorrection.terminal_key == applied[1]))
     if networks is None:
+        # Back to what was read: a same-name correction for a lounge the reading no longer has would otherwise take over through the
+        # unique-name fallback, so reset drops those too.
+        present = {_key(each) for each in have.lounges}
+        for gone in [each for each in found if each[0] == key[0] and each != key and each not in present]:
+            conn.execute(delete(LoungeCorrection).where(LoungeCorrection.iata == iata, LoungeCorrection.name_key == gone[0],
+                                                        LoungeCorrection.terminal_key == gone[1]))
         return None
     kept = [n for n in NETWORKS if n in networks]
     db.upsert(conn, LoungeCorrection, {"iata": iata, "name_key": key[0], "terminal_key": key[1], "networks": json.dumps(kept)},

@@ -1317,6 +1317,15 @@ class CorrectionTests(Household):
         self.assertIsNone(self.fix("Sky Club", None, "5"))
         self.assertEqual({e["terminal"]: e["corrected"] for e in self.view()["airports"][0]["lounges"]}, {"3": True, "5": False})
 
+    def test_back_to_what_was_read_is_not_undone_by_a_correction_for_a_terminal_the_reading_dropped(self):
+        self.read([lounge("Sky Club", terminal="3", networks=("Priority Pass",)), lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        self.fix("Sky Club", ["United Club"], "3")
+        self.fix("Sky Club", ["Delta Sky Club"], "5")
+        self.read([lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        self.assertIsNone(self.fix("Sky Club", None, "5"))
+        got = self.view()["airports"][0]["lounges"][0]
+        self.assertEqual((got["corrected"], got["networks"]), (False, ["Priority Pass"]))
+
     def test_a_correction_for_one_airport_does_not_touch_another(self):
         self.read([lounge("Near Club", networks=("United Club",))], "DEN")
         self.fix("Near Club", ["Priority Pass"])
