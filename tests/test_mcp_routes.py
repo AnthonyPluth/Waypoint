@@ -39,7 +39,7 @@ BLOCKED = [
     "GET /api/trips/{id}/photo-sharing", "POST /api/trips/{id}/photo-sharing", "DELETE /api/trips/{id}/photo-sharing",
     "POST /api/trips/{id}/photo-exclusions", "DELETE /api/trips/{id}/photo-exclusions/{id}", "GET /api/trips/{id}/photo-exclusions/{id}/thumbnail", "GET /api/photo-grants", "POST /api/photo-sharing-prefs/{id}",
     "GET /api/mapkit/token", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trip-summaries",
-    "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/refresh", "GET /api/segments/{id}/lounges",
+    "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/refresh", "POST /api/lounges/corrections", "GET /api/segments/{id}/lounges",
     "GET /api/flightaware-settings", "POST /api/flightaware-settings", "GET /api/aerodatabox-settings", "POST /api/aerodatabox-settings",
 ]
 NEVER = re.compile(r"^/api/(mailboxes|review|ai|backup|restore|state|offline|feed|reminders|mcp-settings|import|loyalty|home|show-costs|photo-sources|mapkit|flightaware-settings|aerodatabox-settings)(/|$)|^/api/flight-status/|^/api/segments/\{id\}/emails(/|$)|^/api/segments/\{id\}/code(/|$)|^/api/trips/\{id\}/emails(/|$)|^/api/trips/\{id\}/destination(/|$)|^/api/trips/\{id\}/driving-routes(/|$)|^/api/driving-routes(/|$)|^/api/map-snapshots(/|$)|^/api/trip-summaries(/|$)|^/api/photos(/|$)|^/api/trips/\{id\}/photos(/|$)|^/api/trips/\{id\}/photo-(sharing|exclusions)(/|$)|^/api/photo-grants(/|$)|^/api/photo-sharing-prefs(/|$)")

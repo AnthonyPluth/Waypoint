@@ -241,6 +241,14 @@ class AirportLounges(Base):
     airside_groups: Mapped[str | None]
 
 
+class LoungeCorrection(Base):
+    __table__ = schema.lounge_corrections
+    iata: Mapped[str]
+    name_key: Mapped[str]
+    terminal_key: Mapped[str]
+    networks: Mapped[str]
+
+
 class LoungeCheck(Base):
     __table__ = schema.lounge_checks
     segment_id: Mapped[int]

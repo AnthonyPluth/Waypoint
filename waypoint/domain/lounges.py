@@ -3,18 +3,20 @@ from __future__ import annotations
 import json
 import re
 import threading
+import unicodedata
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, TypedDict, get_args
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from .. import monitoring
 from ..providers import searxng, web, webpage
 from ..storage import db
 from ..storage import settings_keys as sk
-from ..storage.models import AirportLounges, LoungeCheck, Segment
+from ..storage.models import AirportLounges, LoungeCheck, LoungeCorrection, Segment
 from . import flightstatus, trips, visibility
 from .mail import ai
 
@@ -72,7 +74,15 @@ class Lounge(TypedDict):
     hours: str | None
 
 
+class Listed(Lounge):
+    corrected: bool
+
+
 class BadReply(Exception):
+    pass
+
+
+class NotListed(Exception):
     pass
 
 
@@ -309,6 +319,7 @@ class LoungeOut(TypedDict):
     gates: list[str]
     networks: list[str]
     hours: str | None
+    corrected: bool
     accessible: bool
     via: list[str]
     other_terminal: bool
@@ -343,8 +354,68 @@ class Stored:
     failed: bool
     failure: Failure | None
     sources: list[str]
-    lounges: list[Lounge]
+    lounges: list[Listed]
     airside_groups: list[list[str]] | None = None
+
+
+def name_key(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", text).casefold() if c.isalnum())
+
+
+def _key(lounge: Lounge) -> tuple[str, str]:
+    return name_key(lounge["name"]), terminal_key(lounge["terminal"]) or ""
+
+
+def _corrections(conn: db.Connection, iata: str) -> dict[tuple[str, str], list[str]]:
+    found: dict[tuple[str, str], list[str]] = {}
+    for row in conn.orm.scalars(select(LoungeCorrection).where(LoungeCorrection.iata == iata)).all():
+        try:
+            chosen = json.loads(row.networks)
+        except ValueError:
+            continue
+        if isinstance(chosen, list):
+            found[(row.name_key, row.terminal_key)] = [n for n in NETWORKS if n in chosen]
+    return found
+
+
+def _applying(found: dict[tuple[str, str], list[str]], names: Counter[str], key: tuple[str, str]) -> tuple[str, str] | None:
+    if key in found:
+        return key
+    same = [each for each in found if each[0] == key[0]]
+    return same[0] if names[key[0]] == 1 and len(same) == 1 else None
+
+
+def _corrected(conn: db.Connection, iata: str, kept: list[Lounge]) -> list[Listed]:
+    found = _corrections(conn, iata)
+    names = Counter(name_key(each["name"]) for each in kept)
+    out: list[Listed] = []
+    for each in kept:
+        applied = _applying(found, names, _key(each)) if found and _key(each)[0] else None
+        if applied is None:
+            out.append({**each, "corrected": False})
+        else:
+            out.append({**each, "networks": [*found[applied], *(n for n in each["networks"] if n.startswith(OTHER))], "corrected": True})
+    return out
+
+
+def correct(conn: db.Connection, iata: str, name: str, terminal: str | None, networks: list[str] | None) -> list[str] | None:
+    have = stored(conn, iata) if IATA.fullmatch(iata) else None
+    shown = next((each for each in have.lounges if each["name"] == name and each["terminal"] == (terminal or None)), None) if have else None
+    if have is None or shown is None or not _key(shown)[0]:
+        raise NotListed("not a lounge in the reading")
+    key = _key(shown)
+    found = _corrections(conn, iata)
+    names = Counter(name_key(each["name"]) for each in have.lounges)
+    applied = _applying(found, names, key)
+    if applied is not None and (networks is None or applied != key):
+        conn.execute(delete(LoungeCorrection).where(LoungeCorrection.iata == iata, LoungeCorrection.name_key == applied[0],
+                                                    LoungeCorrection.terminal_key == applied[1]))
+    if networks is None:
+        return None
+    kept = [n for n in NETWORKS if n in networks]
+    db.upsert(conn, LoungeCorrection, {"iata": iata, "name_key": key[0], "terminal_key": key[1], "networks": json.dumps(kept)},
+              key=["iata", "name_key", "terminal_key"])
+    return kept
 
 
 def stored(conn: db.Connection, iata: str) -> Stored | None:
@@ -362,7 +433,7 @@ def stored(conn: db.Connection, iata: str) -> Stored | None:
         groups = None
     urls = [u for u in sources if isinstance(u, str) and web.clean_url(u)] if isinstance(sources, list) else []
     failure = FAILURES.get(row.failure) if row.failed and row.failure else None
-    return Stored(row.iata, row.fetched_at, row.attempted_at, row.failed, failure, urls, kept, groups)
+    return Stored(row.iata, row.fetched_at, row.attempted_at, row.failed, failure, urls, _corrected(conn, row.iata, kept), groups)
 
 
 def _save(conn: db.Connection, iata: str, now: float, lounges: list[Lounge], sources: list[str],
@@ -383,10 +454,13 @@ SYSTEM = (
     "airport lounges. Reply only with JSON of this shape: {\"lounges\": [{\"name\": text, \"terminal\": text or null, "
     "\"side\": \"airside\" or \"landside\" or null, \"location\": a short note on where it is, or null, "
     "\"gates\": [the nearest gates the text states, such as \"B12\"], "
-    "\"networks\": [the programmes the text says get a traveller in, such as \"Priority Pass\", \"Amex Centurion\", \"Admirals Club\", "
+    "\"networks\": [the programmes the text says get a traveller into this lounge, such as \"Priority Pass\", \"Amex Centurion\", \"Admirals Club\", "
     "\"Chase Sapphire Lounge\", \"Capital One Lounge\", \"Delta Sky Club\", \"United Club\", or another programme's name], "
     "\"hours\": text or null}], \"airside_groups\": [[the terminals of this airport that are connected to each other past security, "
     "so a traveller can walk between them without going through security again, such as \"A\", \"B\", \"C\"], ...] or null}. "
+    "List a programme for a lounge only when the text says that lounge accepts it. A page or search result about one programme, or a list of "
+    "that programme's lounges, does not make every lounge it mentions a member, and a lounge described as a partner of one programme, or as "
+    "not accepting another, is not in the others; leave networks empty when the text doesn't say. "
     "Put each terminal that is not connected past security to the others in a group of its own, for example [[\"1\"], [\"2\"]]; use plain short "
     "terminal names only. Use null or [] where the text doesn't say; never guess, and use null for airside_groups unless the text says which "
     "terminals are connected past security. Leave out lounges that are at other airports.")
@@ -539,7 +613,7 @@ def _when(ts: float | None) -> str | None:
     return datetime.fromtimestamp(ts, UTC).isoformat(timespec="seconds") if ts is not None else None
 
 
-def _out(lounge: Lounge, via: list[str], terminal: str | None, groups: list[list[str]] | None) -> LoungeOut:
+def _out(lounge: Listed, via: list[str], terminal: str | None, groups: list[list[str]] | None) -> LoungeOut:
     return {**lounge, "accessible": bool(via), "via": via, "other_terminal": _different_terminal(lounge, terminal),
             "security_again": needs_security_again(lounge, terminal, groups)}
 

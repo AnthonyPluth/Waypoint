@@ -508,10 +508,25 @@ export interface Lounge {
   gates: string[];
   networks: string[];
   hours: string | null;
+  corrected: boolean;
   accessible: boolean;
   via: string[];
   other_terminal: boolean;
   security_again: boolean;
+}
+
+export interface LoungeCorrection {
+  iata: string;
+  name: string;
+  terminal: string | null;
+  networks: string[] | null;
+}
+
+export interface LoungeCorrectionBody {
+  iata: string;
+  name: string;
+  terminal: string | null;
+  networks: string[] | null;
 }
 
 export interface LoungeLookup {
@@ -1667,6 +1682,7 @@ export interface Endpoints {
   "GET /api/lounge-settings": { body: never; reply: LoungeSettings };
   "POST /api/lounge-settings": { body: LoungeSettingsBody; reply: LoungeSettings };
   "POST /api/lounges/refresh": { body: never; reply: LoungeLookup };
+  "POST /api/lounges/corrections": { body: LoungeCorrectionBody; reply: LoungeCorrection };
   "GET /api/airports": { body: never; reply: AirportMatches };
   "GET /api/airports/{id}": { body: never; reply: Airport };
   "POST /api/import/preview": { body: never; reply: ImportPreview };

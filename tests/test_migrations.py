@@ -800,6 +800,29 @@ class MigrationTests(unittest.TestCase):
             command.upgrade(db.alembic_config(c), "head")
         self.assertEqual(drift(self.path), [])
 
+    def test_0058_adds_the_lounge_corrections_and_downgrading_drops_them_keeping_the_readings(self):
+        from alembic import command
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "0057")
+            c.execute(insert(schema.airport_lounges).values(iata="ORD", sources="[]", lounges="[]"))
+        self.assertNotIn("lounge_corrections", shape(self.path))
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+        self.assertEqual([col[0] for col in shape(self.path)["lounge_corrections"]["columns"]], ["iata", "name_key", "terminal_key", "networks"])
+        self.assertEqual(shape(self.path)["lounge_corrections"]["pk"], ["iata", "name_key", "terminal_key"])
+        with db.engine(self.path).begin() as c:
+            c.execute(insert(schema.lounge_corrections).values(iata="ORD", name_key="sunriselounge", terminal_key="", networks='["Priority Pass"]'))
+        with self.assertRaises(sa.exc.IntegrityError), db.engine(self.path).begin() as c:
+            c.execute(insert(schema.lounge_corrections).values(iata="ORD", name_key="sunriselounge", terminal_key="", networks="[]"))
+        with db.engine(self.path).begin() as c:
+            command.downgrade(db.alembic_config(c), "0057")
+        self.assertNotIn("lounge_corrections", shape(self.path))
+        self.assertEqual(rows_of(self.path, "airport_lounges")[0][0], "ORD")
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+
     def test_0056_removes_the_retired_ollama_com_lounge_key_on_upgrade_and_backup_restore(self):
         from alembic import command
         with mock.patch.dict(os.environ, {"WAYPOINT_SECRET_KEY": "synthetic-key-for-retired-lounge-key-migration"}):

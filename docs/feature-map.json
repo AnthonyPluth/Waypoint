@@ -1133,6 +1133,7 @@
       "path": "/api/lounge-settings",
       "handler": "waypoint/server/api/lounges.py:api_lounge_settings",
       "web": [
+        "frontend/src/lib/components/LoungeCorrection.svelte",
         "frontend/src/lib/components/settings/LoungesSection.svelte"
       ],
       "tests": [
@@ -1167,6 +1168,20 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
+        "tests/test_lounges.py"
+      ],
+      "docs": [
+        "start/lounges"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/lounges/corrections",
+      "handler": "waypoint/server/api/lounges.py:api_lounge_correct",
+      "web": [
+        "frontend/src/lib/components/LoungeCorrection.svelte"
+      ],
+      "tests": [
         "tests/test_lounges.py"
       ],
       "docs": [

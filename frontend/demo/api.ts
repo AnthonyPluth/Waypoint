@@ -1,7 +1,7 @@
 import source from "./data.json";
 import type { Options } from "../src/lib/api";
-import { loungeSettings, loungesFor } from "./lounges";
-import type { Trip, Person, Review, Stats, TripPlaces, FlightStatusList } from "../src/lib/api-types";
+import { correctLounge, loungeSettings, loungesFor } from "./lounges";
+import type { LoungeCorrectionBody, Trip, Person, Review, Stats, TripPlaces, FlightStatusList } from "../src/lib/api-types";
 
 export const data = source as unknown as { asOf: string; trips: Trip[]; people: Person[]; loyalty: unknown[]; programs: unknown; numbers: Record<string,string>; stats: Record<string,Stats>; places: Record<string,TripPlaces>; airports: Record<string,unknown>; review: Review; emails: Record<string,unknown[]>; previews: Record<string,unknown>; flight_status: FlightStatusList };
 export class ApiError extends Error {
@@ -16,6 +16,11 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
   const method = options.method ?? "GET";
   const reveal = /^\/api\/loyalty\/(\d+)\/reveal$/.exec(url.pathname);
   if (method === "POST" && reveal) return {number:data.numbers[reveal[1]]} as T;
+  if (method === "POST" && url.pathname === "/api/lounges/corrections") {
+    const corrected = correctLounge(options.body as LoungeCorrectionBody);
+    if (!corrected) throw new ApiError("That lounge isn’t in the list for this airport.",404);
+    return corrected as T;
+  }
   if (method !== "GET") throw new ApiError("This demo is read only. Changes and connections are disabled.",403);
   const trip = /^\/api\/trips\/(\d+)(\/places)?$/.exec(url.pathname);
   const emails = /^\/api\/segments\/(\d+)\/emails$/.exec(url.pathname);

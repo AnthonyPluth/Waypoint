@@ -6,7 +6,7 @@ from ...domain.mail import ai
 from ...storage import db
 from ...storage import settings_keys as sk
 from ..common import ApiError, row_id
-from ..contract import LoungeLookup, LoungeSettings, LoungeSettingsBody, SegmentLounges
+from ..contract import LoungeCorrection, LoungeCorrectionBody, LoungeLookup, LoungeSettings, LoungeSettingsBody, SegmentLounges
 from .. import jobs
 from .trips import NO_SEGMENT, viewer
 
@@ -41,6 +41,20 @@ def api_lounges_refresh(conn, _q, _b) -> LoungeLookup:
     if not jobs.refresh_lounges_now():
         raise ApiError("A lounge lookup is already running.", 409)
     return {"started": True}
+
+
+def api_lounge_correct(conn, _q, body: LoungeCorrectionBody) -> LoungeCorrection:
+    iata, name, terminal, chosen = body.get("iata"), body.get("name"), body.get("terminal"), body.get("networks")
+    if not isinstance(iata, str) or not isinstance(name, str) or not (terminal is None or isinstance(terminal, str)):
+        raise ApiError("Send “iata” and “name” as text, and “terminal” as text or null")
+    if chosen is not None and (not isinstance(chosen, list) or any(n not in lounges.NETWORKS for n in chosen)):
+        raise ApiError("Choose networks from the list")
+    try:
+        kept = lounges.correct(conn, iata, _v.text(name, "lounge name", lounges.NAME_LIMIT, required=True) or "",
+                               _v.text(terminal, "terminal", lounges.SHORT_LIMIT), chosen)
+    except lounges.NotListed:
+        raise ApiError("That lounge isn’t in the list for this airport.", 404) from None
+    return {"iata": iata, "name": name, "terminal": terminal or None, "networks": kept}
 
 
 def api_segment_lounges(conn, _q, _b, segment_id) -> SegmentLounges:

@@ -87,6 +87,18 @@ describe("standalone demo transport", () => {
     await expect(api("/api/lounge-settings", { method: "POST", body: {} })).rejects.toMatchObject({ status: 403 });
   });
 
+  it("lets a lounge’s access be corrected and put back in the demo, in memory, and refuses anything else", async () => {
+    const body = { iata: "LHR", name: "Skyline Lounge", terminal: "3" };
+    const before = (await api<SegmentLounges>("/api/segments/15/lounges")).airports[0].lounges.find(item=>item.name === "Skyline Lounge")!;
+    expect(before).toMatchObject({ corrected: false, accessible: false, networks: ["Amex Centurion"] });
+    expect(await api("/api/lounges/corrections", { method: "POST", body: { ...body, networks: ["Priority Pass", "Amex Centurion"] } })).toMatchObject({ networks: ["Amex Centurion", "Priority Pass"] });
+    const after = (await api<SegmentLounges>("/api/segments/15/lounges")).airports[0].lounges.find(item=>item.name === "Skyline Lounge")!;
+    expect(after).toMatchObject({ corrected: true, accessible: true, via: ["Priority Pass"], networks: ["Amex Centurion", "Priority Pass"] });
+    expect(await api("/api/lounges/corrections", { method: "POST", body: { ...body, networks: null } })).toMatchObject({ networks: null });
+    expect((await api<SegmentLounges>("/api/segments/15/lounges")).airports[0].lounges.find(item=>item.name === "Skyline Lounge")).toMatchObject({ corrected: false, accessible: false });
+    await expect(api("/api/lounges/corrections", { method: "POST", body: { ...body, name: "Made Up Club", networks: [] } })).rejects.toMatchObject({ status: 404 });
+  });
+
   it("keeps trip people and email aggregates consistent with the bundled bookings", () => {
     expect(data.trips.find(trip=>trip.id === 11)?.people).toEqual([1, 2, 3]);
     expect(data.trips.find(trip=>trip.id === 4)?.emails).toBe(6);

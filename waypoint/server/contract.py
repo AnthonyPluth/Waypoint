@@ -398,6 +398,20 @@ class LoungeLookup(TypedDict):
     started: bool
 
 
+class LoungeCorrectionBody(TypedDict):
+    iata: str
+    name: str
+    terminal: str | None
+    networks: list[str] | None
+
+
+class LoungeCorrection(TypedDict):
+    iata: str
+    name: str
+    terminal: str | None
+    networks: list[str] | None
+
+
 class Lounge(TypedDict):
     name: str
     terminal: str | None
@@ -406,6 +420,7 @@ class Lounge(TypedDict):
     gates: list[str]
     networks: list[str]
     hours: str | None
+    corrected: bool
     accessible: bool
     via: list[str]
     other_terminal: bool

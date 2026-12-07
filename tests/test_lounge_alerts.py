@@ -58,6 +58,13 @@ class LandedTests(Alerts):
         self.assertEqual(content["aps"]["alert"]["body"], "EX 202: Admirals Club (3), Club Aspire (5), Plaza Premium (2), 1 more")
         self.assertEqual((content["segmentId"], content["tripId"], content["lounge"]), (self.next["id"], self.next["trip_id"], True))
 
+    def test_a_household_correction_changes_which_lounges_are_listed_first_in_the_alert(self):
+        self.phone()
+        lounges.correct(self.c, "LHR", "Sky Lounge", None, ["Admirals Club"])
+        self.c.commit()
+        self.land()
+        self.assertEqual(self.pushes()[0][2]["aps"]["alert"]["body"], "EX 202: Admirals Club (3), Sky Lounge, Club Aspire (5), 1 more")
+
     def test_the_same_landing_reported_again_sends_nothing_more(self):
         self.phone()
         self.land()
@@ -222,6 +229,13 @@ class PhoneCopyTests(Alerts):
         self.assertEqual([(e["segment_id"], e["iata"], e["connection"]) for e in trip["lounges"]], [(self.next["id"], "LHR", True)])
         self.assertEqual(trip["lounges"][0]["lounges"][0], {"name": "Admirals Club", "terminal": "3"})
         self.assertIn("LHR", [a["code"] for a in trip["airports"]])
+
+    def test_the_copy_for_the_app_lists_corrected_lounges_the_way_the_page_does(self):
+        lounges.correct(self.c, "LHR", "Plaza Premium", "2", ["Admirals Club"])
+        self.c.commit()
+        [trip] = self.trips_of(with_lounges=True)
+        self.assertEqual([e["name"] for e in trip["lounges"][0]["lounges"]], ["Admirals Club", "Plaza Premium", "Club Aspire", "Sky Lounge"])
+        self.assertEqual(set(trip["lounges"][0]["lounges"][0]), {"name", "terminal"})
 
     def test_a_departure_with_no_inbound_flight_is_not_a_connection(self):
         lounges._save(self.c, "JFK", time.time(), [lounge("Sky Club", "4")], [])
