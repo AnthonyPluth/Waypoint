@@ -15,7 +15,7 @@ import Lounges from "./Lounges.svelte";
 
 const lounge = (extra: Partial<Lounge> = {}): Lounge => ({
   name: "Admirals Club", terminal: "8", side: "airside", location: "Past the central atrium", gates: ["6", "8"], networks: ["Admirals Club"], hours: "4:30 am to 11:00 pm",
-  accessible: true, via: ["Admirals Club"], other_terminal: false, security_again: false, ...extra,
+  accessible: true, via: ["Admirals Club"], other_terminal: false, security_again: false, corrected: false, ...extra,
 });
 const airport = (extra: Partial<AirportLounges> = {}): AirportLounges => ({
   iata: "JFK", role: "departure", fetched_at: "2026-11-18T10:00:00+00:00", sources: ["https://www.example.com/lounges/jfk"], failed: false, failure: null, refreshing: false,
@@ -355,6 +355,87 @@ describe("a flight’s lounges", () => {
       const [departure, connection] = screen.getAllByTestId("lounges");
       expect(departure.querySelector("[data-testid=lounge-actions]")).not.toBeNull();
       expect(connection.querySelector("[data-testid=lounge-actions]")).toBeNull();
+    });
+  });
+
+  describe("correcting a lounge’s access", () => {
+    const KNOWN = ["Amex Centurion", "Admirals Club", "Chase Sapphire Lounge", "Priority Pass", "Capital One Lounge", "Delta Sky Club", "United Club"];
+    const escape = lounge({ name: "Escape Club", terminal: "5", networks: ["Priority Pass", "other: Plaza Premium"], via: ["Priority Pass"], accessible: true });
+    let served: SegmentLounges;
+    let posts: Array<{ path: string; body: unknown }>;
+
+    const wire = (read: SegmentLounges) => {
+      served = read;
+      posts = [];
+      vi.mocked(api).mockImplementation(async (path: string, options?: { method?: string; body?: unknown }) => {
+        if (path === "/api/lounge-settings") return { ollama_ready: true, searxng_url: "http://searxng.home.invalid", enabled: true, known: KNOWN, networks: ["Priority Pass"] } as never;
+        if (path === "/api/lounges/corrections") { posts.push({ path, body: options?.body }); return {} as never; }
+        return served as never;
+      });
+    };
+
+    it("offers a control on each lounge that opens the networks pre-filled with what was read", async () => {
+      wire(reply({ airports: [airport({ lounges: [escape, lounge()] })] }));
+      render(Lounges, { segment: seg });
+      const button = await screen.findByRole("button", { name: "Correct access for Escape Club" });
+      expect(screen.getAllByRole("button", { name: /^Correct access for / })).toHaveLength(2);
+      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(button);
+      const dialog = await screen.findByRole("dialog", { name: "Correct access" });
+      expect(dialog).toHaveTextContent("Escape Club");
+      const boxes = await within(dialog).findAllByRole("checkbox");
+      expect(boxes.map((b) => b.parentElement?.textContent?.trim())).toEqual(KNOWN);
+      expect(boxes.filter((b) => (b as HTMLInputElement).checked).map((b) => b.parentElement?.textContent?.trim())).toEqual(["Priority Pass"]);
+      expect(dialog).toHaveTextContent("also name Plaza Premium");
+      expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(within(dialog).queryByRole("button", { name: "Back to what was read" })).toBeNull();
+    });
+
+    it("saves the chosen fixed networks for that lounge and shows the reloaded list", async () => {
+      wire(reply({ airports: [airport({ lounges: [escape] })] }));
+      render(Lounges, { segment: seg });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(await screen.findByRole("button", { name: "Correct access for Escape Club" }));
+      const dialog = await screen.findByRole("dialog", { name: "Correct access" });
+      await user.click(await within(dialog).findByRole("checkbox", { name: "Priority Pass" }));
+      await user.click(within(dialog).getByRole("checkbox", { name: "Amex Centurion" }));
+      served = reply({ airports: [airport({ lounges: [lounge({ ...escape, networks: ["Amex Centurion", "other: Plaza Premium"], via: [], accessible: false, corrected: true })] })] });
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(posts).toEqual([{ path: "/api/lounges/corrections", body: { iata: "JFK", name: "Escape Club", terminal: "5", networks: ["Amex Centurion"] } }]));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Correct access" })).toBeNull());
+      const row = (await screen.findByText("Escape Club")).closest("li");
+      expect(row).toHaveTextContent("Not on your networks: Amex Centurion, Plaza Premium");
+      expect(row).toHaveTextContent("Access corrected by your household");
+    });
+
+    it("says a lounge is corrected and goes back to what was read", async () => {
+      wire(reply({ airports: [airport({ lounges: [lounge({ ...escape, networks: ["Amex Centurion"], via: [], accessible: false, corrected: true })] })] }));
+      render(Lounges, { segment: seg });
+      expect(await screen.findByText("Access corrected by your household")).toBeInTheDocument();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole("button", { name: "Correct access for Escape Club" }));
+      const dialog = await screen.findByRole("dialog", { name: "Correct access" });
+      await within(dialog).findAllByRole("checkbox");
+      served = reply({ airports: [airport({ lounges: [escape] })] });
+      await user.click(within(dialog).getByRole("button", { name: "Back to what was read" }));
+      await waitFor(() => expect(posts).toEqual([{ path: "/api/lounges/corrections", body: { iata: "JFK", name: "Escape Club", terminal: "5", networks: null } }]));
+      await waitFor(() => expect(screen.queryByText("Access corrected by your household")).toBeNull());
+    });
+
+    it("keeps the sheet open and says why when saving fails", async () => {
+      wire(reply({ airports: [airport({ lounges: [escape] })] }));
+      const inner = vi.mocked(api).getMockImplementation()!;
+      vi.mocked(api).mockImplementation(async (path: string, options?: { method?: string; body?: unknown }) => {
+        if (path === "/api/lounges/corrections") throw new Error("That lounge isn’t in the list for this airport.");
+        return inner(path, options as never);
+      });
+      render(Lounges, { segment: seg });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(await screen.findByRole("button", { name: "Correct access for Escape Club" }));
+      const dialog = await screen.findByRole("dialog", { name: "Correct access" });
+      await user.click(await within(dialog).findByRole("checkbox", { name: "United Club" }));
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("isn’t in the list");
+      expect(screen.getByRole("dialog", { name: "Correct access" })).toBeInTheDocument();
     });
   });
 });

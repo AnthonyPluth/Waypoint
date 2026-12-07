@@ -7,10 +7,17 @@ export const PRIORITY_PASS_CARD_URL = "prioritypass://";
 
 export const networkLabel = (network: string): string => (network.startsWith(OTHER) ? network.slice(OTHER.length) : network);
 
+export const CORRECTED_LABEL = "Access corrected by your household";
+
+export const fixedNetworks = (networks: string[]): string[] => networks.filter((n) => !n.startsWith(OTHER));
+
+export const otherNetworks = (networks: string[]): string[] => networks.filter((n) => n.startsWith(OTHER)).map(networkLabel);
+
 export const gatesText = (gates: string[]): string => (gates.length === 2 ? `${gates[0]}–${gates[1]}` : gates.join(", "));
 
 export function accessText(lounge: Lounge): string {
   if (lounge.accessible) return `You can get in with ${lounge.via.map(networkLabel).join(" or ")}`;
+  if (lounge.corrected && !fixedNetworks(lounge.networks).length) return "No network gets you in";
   return lounge.networks.length ? `Not on your networks: ${lounge.networks.map(networkLabel).join(", ")}` : "How to get in isn’t stated";
 }
 

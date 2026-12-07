@@ -289,6 +289,15 @@ airport_lounges = Table(
     info={'doc': "the lounges read for an airport by its IATA code, when they were last read, when a read was last tried, whether that try failed and why (one of a fixed list of reason kinds, never an error text), the web addresses the reading came from and the validated lounges (JSON) and which of its terminals are connected past security (JSON lists of plain terminal names, or empty); public facts about an airport with no personal data, the only store of lounges (not part of a backup)"},
 )
 
+lounge_corrections = Table(
+    'lounge_corrections', metadata,
+    Column('iata', Text, primary_key=True),
+    Column('name_key', Text, primary_key=True),
+    Column('terminal_key', Text, primary_key=True),
+    Column('networks', Text, nullable=False),
+    info={'doc': "the household's correction of which lounge networks let you into one lounge, by the airport's IATA code and the lounge's name and terminal normalised to letters and digits, and the chosen networks (JSON list of the fixed network names, never free text); one answer for the whole household, applied over each reading of the airport and kept when the airport is read again"},
+)
+
 lounge_checks = Table(
     'lounge_checks', metadata,
     Column('segment_id', Integer, refers('lounge_checks', 'segment_id', 'segments.id', 'CASCADE'), primary_key=True),

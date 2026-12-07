@@ -127,7 +127,7 @@ describe("the headline", () => {
 
   it("lists the lounges at the airport the flight leaves from", async () => {
     lounges = { enabled: true, priority_pass: false, terminal: null, gate: null, nearest: null, airports: [{ iata: "JFK", role: "departure", fetched_at: "2026-06-10T10:00:00+00:00", sources: [], failed: false, failure: null, refreshing: false,
-      lounges: [{ name: "Admirals Club", terminal: "8", side: "airside", location: null, gates: [], networks: ["Admirals Club"], hours: null, accessible: true, via: ["Admirals Club"], other_terminal: false, security_again: false }] }] };
+      lounges: [{ name: "Admirals Club", terminal: "8", side: "airside", location: null, gates: [], networks: ["Admirals Club"], hours: null, corrected: false, accessible: true, via: ["Admirals Club"], other_terminal: false, security_again: false }] }] };
     open(NOW.air, listOf([]));
     expect(await screen.findByRole("heading", { name: /Lounges at/ })).toBeTruthy();
     expect(screen.getByText("Admirals Club")).toBeTruthy();

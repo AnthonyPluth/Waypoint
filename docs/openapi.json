@@ -2109,6 +2109,48 @@
         }
       }
     },
+    "/api/lounges/corrections": {
+      "post": {
+        "operationId": "api_lounge_correct",
+        "x-handler": "waypoint/server/api/lounges.py:api_lounge_correct",
+        "parameters": [
+          {
+            "name": "X-Waypoint",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoungeCorrectionBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoungeCorrection"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/airports": {
       "get": {
         "operationId": "api_airport_search",
@@ -6658,6 +6700,9 @@
               "null"
             ]
           },
+          "corrected": {
+            "type": "boolean"
+          },
           "accessible": {
             "type": "boolean"
           },
@@ -6682,10 +6727,85 @@
           "gates",
           "networks",
           "hours",
+          "corrected",
           "accessible",
           "via",
           "other_terminal",
           "security_again"
+        ],
+        "additionalProperties": false
+      },
+      "LoungeCorrection": {
+        "type": "object",
+        "properties": {
+          "iata": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "terminal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "networks": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "iata",
+          "name",
+          "terminal",
+          "networks"
+        ],
+        "additionalProperties": false
+      },
+      "LoungeCorrectionBody": {
+        "type": "object",
+        "properties": {
+          "iata": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "terminal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "networks": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "iata",
+          "name",
+          "terminal",
+          "networks"
         ],
         "additionalProperties": false
       },

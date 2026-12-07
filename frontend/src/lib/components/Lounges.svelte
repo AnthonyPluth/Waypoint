@@ -3,12 +3,15 @@
   import { errMsg } from "$lib/act";
   import type { Lounge, Segment, SegmentLounges } from "$lib/api-types";
   import { apiCall } from "$lib/contract";
+  import { Button } from "$lib/components/ui/button";
+  import LoungeCorrection from "$lib/components/LoungeCorrection.svelte";
   import Building2 from "@lucide/svelte/icons/building-2";
+  import Pencil from "@lucide/svelte/icons/pencil";
   import QrCode from "@lucide/svelte/icons/qr-code";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import Ticket from "@lucide/svelte/icons/ticket";
   import { statusFor } from "$lib/flightstatus.svelte";
-  import { accessText, detailsText, failureText, otherTerminalLabel, PRIORITY_PASS_CARD_URL, SECURITY_AGAIN_LABEL } from "$lib/lounges";
+  import { accessText, CORRECTED_LABEL, detailsText, failureText, otherTerminalLabel, PRIORITY_PASS_CARD_URL, SECURITY_AGAIN_LABEL } from "$lib/lounges";
   import { isMobile } from "$lib/platform";
   import { endAt, startAt } from "$lib/trips";
 
@@ -24,6 +27,8 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cutoff: ReturnType<typeof setTimeout> | undefined;
   let latest = 0;
+  let correcting = $state<{ iata: string; lounge: Lounge } | null>(null);
+  let correctOpen = $state(false);
 
   const over = $derived(Date.now() > endAt(segment) + AFTER);
   const online = $derived(typeof navigator === "undefined" || navigator.onLine !== false);
@@ -59,6 +64,8 @@
     return () => { clearTimeout(timer); clearTimeout(cutoff); };
   });
   onDestroy(() => { clearTimeout(timer); clearTimeout(cutoff); });
+
+  const correct = (iata: string, lounge: Lounge) => { correcting = { iata, lounge }; correctOpen = true; };
 
   const mobile = $derived(isMobile());
   const boardingHref = $derived(segment.links.boarding);
@@ -96,14 +103,18 @@
         <ul class="divide-y divide-border rounded-xl border border-border bg-surface-1">
           {#each list as lounge, i (i)}
             {@const nearest = found?.nearest != null && airport.role === "departure" && lounge.name === found.nearest.name && lounge.terminal === found.nearest.terminal}
-            <li class={`flex flex-col gap-0.5 px-3 py-2.5 ${lounge.accessible ? "" : "text-muted-foreground"}`}>
+            <li class={`relative flex flex-col gap-0.5 px-3 py-2.5 ${lounge.accessible ? "" : "text-muted-foreground"}`}>
               <p class="flex flex-wrap items-baseline justify-between gap-x-3"><span class="flex items-center gap-1.5"><span class={lounge.accessible ? "font-medium" : ""}>{lounge.name}</span>
                   {#if lounge.other_terminal}<span role="img" title={otherTerminalLabel(lounge)} aria-label={otherTerminalLabel(lounge)} class="text-muted-foreground" data-icon="other-terminal"><Building2 class="size-4" aria-hidden="true" /></span>{/if}
                   {#if lounge.security_again}<span role="img" title={SECURITY_AGAIN_LABEL} aria-label={SECURITY_AGAIN_LABEL} class="text-muted-foreground" data-icon="security-again"><ShieldAlert class="size-4" aria-hidden="true" /></span>{/if}</span>
                 {#if nearest}<span class="text-caption text-muted-foreground" data-nearest>Nearest to gate {found?.gate} (approximate)</span>{/if}</p>
               <p class="text-caption text-muted-foreground">{detailsText(lounge)}</p>
               {#if lounge.location}<p class="text-caption text-muted-foreground">{lounge.location}</p>{/if}
-              <p class={`text-caption ${lounge.accessible ? "text-foreground" : "text-muted-foreground"}`}>{accessText(lounge)}</p>
+              <div class="pr-9">
+                <p class={`text-caption ${lounge.accessible ? "text-foreground" : "text-muted-foreground"}`}>{accessText(lounge)}</p>
+                {#if lounge.corrected}<p class="text-caption text-muted-foreground" data-corrected>{CORRECTED_LABEL}</p>{/if}
+              </div>
+              <Button variant="ghost" size="icon" class="absolute bottom-0 right-0 size-11 rounded-br-xl rounded-tl-xl text-muted-foreground" aria-label={`Correct access for ${lounge.name}`} title="Correct access" onclick={() => correct(airport.iata, lounge)}><Pencil class="size-4" aria-hidden="true" /></Button>
             </li>
           {/each}
         </ul>
@@ -133,6 +144,7 @@
     </section>
   {/each}
   {#if !found.airports.some((a) => a.role === "departure")}{@render actions(boardingHref, false)}{/if}
+  {#if correcting}<LoungeCorrection bind:open={correctOpen} iata={correcting.iata} lounge={correcting.lounge} onchanged={() => load()} />{/if}
 {:else if shown && problem && wasEnabled}
   <p class="text-caption text-muted-foreground" role="status" data-testid="lounges-problem">Lounges couldn’t be loaded. <button type="button" class="underline underline-offset-2" onclick={() => load()}>Try again</button></p>
 {/if}

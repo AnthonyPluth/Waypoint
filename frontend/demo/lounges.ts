@@ -1,9 +1,9 @@
-import type { AirportLounges, Lounge, LoungeSettings, Segment, SegmentLounges } from "../src/lib/api-types";
+import type { AirportLounges, Lounge, LoungeCorrection, LoungeCorrectionBody, LoungeSettings, Segment, SegmentLounges } from "../src/lib/api-types";
 
 const AIRSIDE: Record<string, string[][]> = { LHR: [["2", "3"], ["5"]], JFK: [["7", "8"], ["4"]] };
 const key = (terminal: string | null | undefined): string => (terminal ?? "").toLowerCase().replace(/terminal|[\s.]/g, "");
 
-type Listed = Omit<Lounge, "accessible" | "via" | "other_terminal" | "security_again">;
+type Listed = Omit<Lounge, "accessible" | "via" | "other_terminal" | "security_again" | "corrected">;
 const lounge = (name: string, terminal: string, side: "airside" | "landside", location: string, gates: string[], networks: string[], hours: string): Listed => ({ name, terminal, side, location, gates, networks, hours });
 
 const LISTED: Record<string, Listed[]> = {
@@ -33,6 +33,19 @@ const LISTED: Record<string, Listed[]> = {
 export const KNOWN = ["Amex Centurion", "Admirals Club", "Chase Sapphire Lounge", "Priority Pass", "Capital One Lounge", "Delta Sky Club", "United Club"];
 const HOUSEHOLD = ["Priority Pass", "Admirals Club"];
 
+const OTHER = "other: ";
+const corrections = new Map<string, string[]>();
+const keyed = (iata: string, name: string, terminal: string | null | undefined): string => [iata, name.toLowerCase().replace(/[^a-z0-9]/g, ""), key(terminal)].join("|");
+
+export function correctLounge(body: LoungeCorrectionBody): LoungeCorrection | null {
+  const iata = body.iata.toUpperCase();
+  const found = (LISTED[iata] ?? []).find((one) => one.name === body.name && (one.terminal ?? null) === (body.terminal ?? null));
+  if (!found) return null;
+  if (body.networks === null) corrections.delete(keyed(iata, found.name, found.terminal));
+  else corrections.set(keyed(iata, found.name, found.terminal), KNOWN.filter((n) => body.networks?.includes(n)));
+  return { iata, name: body.name, terminal: body.terminal, networks: corrections.get(keyed(iata, found.name, found.terminal)) ?? null };
+}
+
 export const loungeSettings: LoungeSettings = { ollama_ready: true, searxng_url: "http://searxng.home.invalid", enabled: true, known: KNOWN, networks: HOUSEHOLD };
 
 export function loungesFor(segment: Segment, asOf: string): SegmentLounges {
@@ -42,12 +55,14 @@ export function loungesFor(segment: Segment, asOf: string): SegmentLounges {
   const mine = key(terminal);
   const groups = AIRSIDE[iata] ?? [];
   const home = (t: string): number => groups.findIndex((g) => g.some((each) => key(each) === t));
-  const shown = (LISTED[iata] ?? []).map((one): Lounge => {
+  const shown = (LISTED[iata] ?? []).map((read): Lounge => {
+    const fixed = corrections.get(keyed(iata, read.name, read.terminal));
+    const one = fixed ? { ...read, networks: [...fixed, ...read.networks.filter((n) => n.startsWith(OTHER))] } : read;
     const via = one.networks.filter((n) => HOUSEHOLD.includes(n));
     const theirs = key(one.terminal);
     const other = mine !== "" && theirs !== "" && mine !== theirs;
     const apart = home(mine) >= 0 && home(theirs) >= 0 && home(mine) !== home(theirs);
-    return { ...one, accessible: via.length > 0, via, other_terminal: other, security_again: one.side === "landside" || (other && apart) };
+    return { ...one, corrected: fixed !== undefined, accessible: via.length > 0, via, other_terminal: other, security_again: one.side === "landside" || (other && apart) };
   }).sort((a, b) => Number(b.accessible) - Number(a.accessible) || Number(a.security_again) - Number(b.security_again) || Number(a.other_terminal) - Number(b.other_terminal));
   const airport: AirportLounges = {
     iata, role: "departure", fetched_at: read, failed: false, failure: null, refreshing: false, lounges: shown,

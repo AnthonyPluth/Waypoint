@@ -21,7 +21,7 @@ from waypoint.providers import searxng, web, webpage
 from waypoint.server import jobs
 from waypoint.storage import backup, db
 from waypoint.storage import settings_keys as sk
-from waypoint.storage.models import AirportLounges, LoungeCheck, Segment
+from waypoint.storage.models import AirportLounges, LoungeCheck, LoungeCorrection, Segment
 
 SEARX = "http://searxng.home.example"
 CANARY = "CANARY-TRIP-NAME-7731"
@@ -295,6 +295,13 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(searxng.query_for("DFW", "Capital One Lounge"), "Capital One Lounge at DFW airport")
         self.assertEqual(searxng.query_for("DFW", "Amex Centurion"), "Amex Centurion lounge at DFW airport")
 
+    def test_the_model_is_told_a_page_about_one_network_does_not_put_every_lounge_it_names_in_it(self):
+        self.assertIn("List a programme for a lounge only when the text says that lounge accepts it", lounges.SYSTEM)
+        self.assertIn("does not make every lounge it mentions a member", lounges.SYSTEM)
+        self.assertIn("leave networks empty when the text doesn't say", lounges.SYSTEM)
+        for brand in ("Escape", "Studio Partner"):
+            self.assertNotIn(brand, lounges.SYSTEM)
+
     def test_the_queries_are_the_general_one_and_one_per_known_network_in_order(self):
         self.assertEqual(searxng.queries_for("DFW"), [
             "lounges at DFW airport terminals", "Amex Centurion lounge at DFW airport", "Admirals Club at DFW airport",
@@ -536,7 +543,7 @@ class SentToSearxngTests(Household):
         assert have
         self.assertEqual((have.fetched_at, have.attempted_at, have.failed), (NOW, NOW, False))
         self.assertEqual(have.lounges, [{"name": "Admirals Club", "terminal": "Terminal 3", "side": "airside", "location": None,
-                                         "gates": ["K10", "K18"], "networks": ["Admirals Club"], "hours": "5am to 10pm"}])
+                                         "gates": ["K10", "K18"], "networks": ["Admirals Club"], "hours": "5am to 10pm", "corrected": False}])
         self.assertEqual(have.sources, ["https://example.com/lounges/ord", "https://example.org/guide"])
 
     def test_a_failed_search_keeps_the_earlier_lounges_and_marks_the_try(self):
@@ -1199,6 +1206,198 @@ class SegmentViewTests(Household):
         self.assertEqual((got["airports"][0]["lounges"], got["airports"][0]["sources"]), ([], []))
 
 
+class CorrectionTests(Household):
+
+    def setUp(self):
+        super().setUp()
+        turn_on(self.c, networks=("Admirals Club", "Priority Pass"))
+        self.out = self.add(self.jane, leg("ORD", "DEN", 8, details={"terminal": "3"}), None, self.on(self.jane.person_id, self.sam.person_id))
+        self.now = datetime(2026, 12, 8, 6, tzinfo=UTC)
+        self.read([lounge("Far Club", gates=("A40",)), lounge("Near Club", gates=("A13",)), lounge("Closed", networks=("United Club",)),
+                   lounge("Escape Club", terminal="5", networks=("Priority Pass", "other: Plaza Premium"))])
+
+    def read(self, listed, iata="ORD"):
+        lounges._save(self.c, iata, NOW, listed, [])
+        self.c.commit()
+
+    def view(self, who=None, gate="A12"):
+        with mock.patch.object(flightstatus, "departure_place", return_value=("3", gate)):
+            got = lounges.for_segment(self.c, who or self.jane, self.out["id"], self.now)
+        assert got
+        return got
+
+    def shown(self, name, who=None):
+        return next(e for e in self.view(who)["airports"][0]["lounges"] if e["name"] == name)
+
+    def fix(self, name, networks, terminal="3", iata="ORD"):
+        got = lounges.correct(self.c, iata, name, terminal, networks)
+        self.c.commit()
+        return got
+
+    def names(self):
+        return [e["name"] for e in self.view()["airports"][0]["lounges"]]
+
+    def test_a_correction_replaces_the_networks_and_everything_that_reads_them_agrees(self):
+        self.assertEqual(self.names(), ["Near Club", "Far Club", "Escape Club", "Closed"])
+        self.assertEqual(self.view()["nearest"]["name"], "Near Club")
+        self.assertEqual(self.fix("Near Club", ["United Club"]), ["United Club"])
+        near = self.shown("Near Club")
+        self.assertEqual((near["corrected"], near["networks"], near["accessible"], near["via"]), (True, ["United Club"], False, []))
+        self.assertEqual(self.names(), ["Far Club", "Escape Club", "Near Club", "Closed"])
+        self.assertEqual(self.view()["nearest"]["name"], "Far Club")
+        self.assertEqual(self.fix("Closed", ["Priority Pass", "Amex Centurion"]), ["Amex Centurion", "Priority Pass"])
+        closed = self.shown("Closed")
+        self.assertEqual((closed["corrected"], closed["networks"], closed["accessible"], closed["via"]),
+                         (True, ["Amex Centurion", "Priority Pass"], True, ["Priority Pass"]))
+        self.assertFalse(self.shown("Far Club")["corrected"])
+
+    def test_the_priority_pass_card_is_the_households_membership_so_a_correction_does_not_move_it(self):
+        self.fix("Escape Club", ["Amex Centurion"], "5")
+        self.assertFalse(self.shown("Escape Club")["accessible"])
+        self.assertTrue(self.view()["priority_pass"])
+
+    def test_a_correction_keeps_what_the_web_said_that_is_not_a_fixed_network(self):
+        self.fix("Escape Club", ["Amex Centurion"], "5")
+        self.assertEqual(self.shown("Escape Club")["networks"], ["Amex Centurion", "other: Plaza Premium"])
+
+    def test_an_empty_correction_says_that_no_network_gets_you_in(self):
+        self.fix("Near Club", [])
+        near = self.shown("Near Club")
+        self.assertEqual((near["corrected"], near["networks"], near["accessible"]), (True, [], False))
+
+    def test_a_correction_survives_reading_the_airport_again(self):
+        self.fix("Escape Club", ["Amex Centurion"], "5")
+        answer = reply(lounge("Escape Club", terminal="5", networks=("Priority Pass", "Amex Centurion")), lounge("Near Club", gates=("A13",)))
+        net = Network(model={"message": {"content": answer}})
+        with mock.patch.object(tls, "urlopen", net):
+            self.assertTrue(lounges.refresh(self.c, "ORD", NOW + DAY))
+        self.c.commit()
+        self.assertEqual(lounges.stored(self.c, "ORD").fetched_at, NOW + DAY)
+        escape = self.shown("Escape Club")
+        self.assertEqual((escape["corrected"], escape["networks"], escape["accessible"]), (True, ["Amex Centurion"], False))
+        self.assertFalse(self.shown("Near Club")["corrected"])
+
+    def test_a_reading_that_changes_the_terminal_or_the_spelling_of_a_lounge_still_matches_it(self):
+        self.fix("Escape Club", ["Amex Centurion"], "5")
+        self.read([lounge("ESCAPE-club", terminal="Terminal 4", networks=("Priority Pass",))])
+        got = self.shown("ESCAPE-club")
+        self.assertEqual((got["corrected"], got["networks"]), (True, ["Amex Centurion"]))
+        self.read([lounge("The Escape Club", terminal="5", networks=("Priority Pass",))])
+        self.assertFalse(self.shown("The Escape Club")["corrected"])
+
+    def test_it_reverts_to_what_was_read(self):
+        self.fix("Near Club", ["United Club"])
+        self.assertIsNone(self.fix("Near Club", None))
+        near = self.shown("Near Club")
+        self.assertEqual((near["corrected"], near["networks"], near["accessible"]), (False, ["Admirals Club"], True))
+        self.assertEqual(self.c.orm.scalars(select(LoungeCorrection)).all(), [])
+        self.assertIsNone(self.fix("Near Club", None))
+
+    def test_saving_again_replaces_the_answer_without_a_second_row(self):
+        self.fix("Near Club", ["United Club"])
+        self.fix("Near Club", ["Priority Pass"])
+        self.assertEqual(self.shown("Near Club")["networks"], ["Priority Pass"])
+        self.assertEqual(len(self.c.orm.scalars(select(LoungeCorrection)).all()), 1)
+
+    def test_a_correction_stops_applying_when_the_lounge_leaves_the_reading_and_returns_with_it(self):
+        self.fix("Near Club", ["United Club"])
+        self.read([lounge("Far Club", gates=("A40",))])
+        self.assertEqual(self.names(), ["Far Club"])
+        self.assertFalse(self.shown("Far Club")["corrected"])
+        self.read([lounge("Far Club", gates=("A40",)), lounge("Near Club", gates=("A13",))])
+        self.assertTrue(self.shown("Near Club")["corrected"])
+
+    def test_two_lounges_with_one_name_are_told_apart_by_their_terminal(self):
+        self.read([lounge("Sky Club", terminal="3", networks=("Priority Pass",)), lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        self.fix("Sky Club", ["United Club"], "5")
+        both = {e["terminal"]: (e["corrected"], e["networks"]) for e in self.view()["airports"][0]["lounges"]}
+        self.assertEqual(both, {"3": (False, ["Priority Pass"]), "5": (True, ["United Club"])})
+        self.fix("Sky Club", ["Delta Sky Club"], "3")
+        self.assertEqual({e["terminal"]: e["networks"] for e in self.view()["airports"][0]["lounges"]}, {"3": ["Delta Sky Club"], "5": ["United Club"]})
+        self.assertIsNone(self.fix("Sky Club", None, "5"))
+        self.assertEqual({e["terminal"]: e["corrected"] for e in self.view()["airports"][0]["lounges"]}, {"3": True, "5": False})
+
+    def test_back_to_what_was_read_is_not_undone_by_a_correction_for_a_terminal_the_reading_dropped(self):
+        self.read([lounge("Sky Club", terminal="3", networks=("Priority Pass",)), lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        self.fix("Sky Club", ["United Club"], "3")
+        self.fix("Sky Club", ["Delta Sky Club"], "5")
+        self.read([lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        self.assertIsNone(self.fix("Sky Club", None, "5"))
+        got = self.view()["airports"][0]["lounges"][0]
+        self.assertEqual((got["corrected"], got["networks"]), (False, ["Priority Pass"]))
+        self.read([lounge("Sky Club", terminal="3", networks=("Priority Pass",)), lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        both = {e["terminal"]: (e["corrected"], e["networks"]) for e in self.view()["airports"][0]["lounges"]}
+        self.assertEqual(both, {"3": (True, ["United Club"]), "5": (False, ["Priority Pass"])})
+
+    def test_saving_over_a_correction_lent_by_another_terminal_keeps_that_terminals_own_answer(self):
+        self.read([lounge("Sky Club", terminal="3", networks=("Priority Pass",)), lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        self.fix("Sky Club", ["United Club"], "3")
+        self.read([lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        self.fix("Sky Club", ["Delta Sky Club"], "5")
+        self.read([lounge("Sky Club", terminal="3", networks=("Priority Pass",)), lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        both = {e["terminal"]: (e["corrected"], e["networks"]) for e in self.view()["airports"][0]["lounges"]}
+        self.assertEqual(both, {"3": (True, ["United Club"]), "5": (True, ["Delta Sky Club"])})
+
+    def test_a_correction_for_one_airport_does_not_touch_another(self):
+        self.read([lounge("Near Club", networks=("United Club",))], "DEN")
+        self.fix("Near Club", ["Priority Pass"])
+        got = lounges.stored(self.c, "DEN")
+        assert got
+        self.assertEqual((got.lounges[0]["corrected"], got.lounges[0]["networks"]), (False, ["United Club"]))
+
+    def test_another_household_member_sees_the_same_answer(self):
+        self.fix("Near Club", ["United Club"])
+        for who in (self.jane, self.sam):
+            got = self.shown("Near Club", who)
+            self.assertEqual((got["corrected"], got["networks"]), (True, ["United Club"]))
+
+    def test_a_member_who_cannot_see_the_trip_still_gets_nothing(self):
+        self.fix("Near Club", ["United Club"])
+        private = {**leg("ORD", "DEN", 8), "start_local": "2027-03-08T09:00", "end_local": "2027-03-08T10:00"}
+        solo = self.add(self.jane, private, None, self.on(self.jane.person_id))
+        self.assertNotEqual(solo["trip_id"], self.out["trip_id"])
+        self.assertIsNotNone(lounges.for_segment(self.c, self.jane, solo["id"], self.now))
+        self.assertIsNone(lounges.for_segment(self.c, self.sam, solo["id"], self.now))
+        self.assertIsNone(lounges.for_segment(self.c, self.sam, 999999, self.now))
+
+    def test_only_a_lounge_in_the_reading_can_be_corrected_and_nothing_the_caller_sent_is_stored(self):
+        for iata, name, terminal in (("ORD", "Made Up Club", "3"), ("ORD", "Near Club", "9"), ("DEN", "Near Club", "3"), ("ord", "Near Club", "3"),
+                                     ("ORD", "near club", "3"), ("ORD", "", "3")):
+            with self.subTest(iata=iata, name=name, terminal=terminal), self.assertRaises(lounges.NotListed):
+                lounges.correct(self.c, iata, name, terminal, ["United Club"])
+        self.assertEqual(self.c.orm.scalars(select(LoungeCorrection)).all(), [])
+
+    def test_the_stored_row_is_the_airport_a_normalised_name_and_terminal_and_fixed_network_names(self):
+        self.fix("Escape Club", ["Priority Pass", "Made Up", "other: Free Text"], "5")
+        [row] = self.c.orm.scalars(select(LoungeCorrection)).all()
+        self.assertEqual((row.iata, row.name_key, row.terminal_key, json.loads(row.networks)), ("ORD", "escapeclub", "5", ["Priority Pass"]))
+        self.assertTrue(set(json.loads(row.networks)) <= set(lounges.NETWORKS))
+
+    def test_a_stored_answer_that_is_not_a_list_is_ignored_and_unknown_names_in_it_are_dropped(self):
+        self.fix("Near Club", ["United Club"])
+        [row] = self.c.orm.scalars(select(LoungeCorrection)).all()
+        row.networks = json.dumps(["United Club", "Made Up", 5])
+        self.c.commit()
+        self.assertEqual(self.shown("Near Club")["networks"], ["United Club"])
+        row.networks = "not json"
+        self.c.commit()
+        self.assertFalse(self.shown("Near Club")["corrected"])
+        row.networks = json.dumps({"a": 1})
+        self.c.commit()
+        self.assertFalse(self.shown("Near Club")["corrected"])
+
+    def test_the_search_sends_the_same_whatever_was_corrected(self):
+        before = Network()
+        with mock.patch.object(tls, "urlopen", before):
+            lounges.refresh(self.c, "ORD", NOW + DAY)
+        self.fix("Admirals Club", ["United Club"], "Terminal 3")
+        after = Network()
+        with mock.patch.object(tls, "urlopen", after):
+            lounges.refresh(self.c, "ORD", NOW + 2 * DAY)
+        self.assertEqual([s[0] for s in before.sent], [s[0] for s in after.sent])
+        self.assertEqual(user_text(before), user_text(after))
+
+
 class SettingsTests(Household):
 
     def test_the_household_networks_are_saved_in_the_known_order_and_unknown_ones_are_dropped(self):
@@ -1299,6 +1498,75 @@ class LoungeRouteTests(RouteCase):
             status, got = self.call(who, "GET", f"/api/segments/{number}/lounges")
             self.assertEqual((status, got), (404, {"error": "No such segment"}))
         self.assertEqual(self.call("ana", "GET", "/api/segments/abc/lounges")[0], 404)
+
+
+class CorrectionRouteTests(RouteCase):
+
+    def setUp(self):
+        super().setUp()
+        with db.session() as conn:
+            conn.orm.query(LoungeCorrection).delete()
+            conn.orm.query(AirportLounges).delete()
+            turn_on(conn)
+            conn.orm.add(AirportLounges(iata="ORD", fetched_at=NOW, attempted_at=NOW, failed=False, sources="[]", lounges=json.dumps([lounge()])))
+        self.seg = self.ok("ana", "POST", "/api/segments", {**leg("ORD", "LAX", 8, details={"flight_number": "XX 123"}), "travelers": []})
+
+    def correct(self, who="ana", **body):
+        return self.call(who, "POST", "/api/lounges/corrections", {"iata": "ORD", "name": "Admirals Club", "terminal": "3", "networks": ["Priority Pass"], **body})
+
+    def listed(self, who="ana"):
+        return self.ok(who, "GET", f"/api/segments/{self.seg['id']}/lounges")["airports"][0]["lounges"][0]
+
+    def test_a_member_on_a_trip_through_the_airport_saves_one_answer_that_the_whole_household_then_sees(self):
+        status, got = self.correct("ana")
+        self.assertEqual((status, got), (200, {"iata": "ORD", "name": "Admirals Club", "terminal": "3", "networks": ["Priority Pass"]}))
+        self.ok("ana", "POST", "/api/lounge-settings", {"networks": ["Priority Pass"]})
+        seen = self.listed()
+        self.assertEqual((seen["corrected"], seen["networks"], seen["via"]), (True, ["Priority Pass"], ["Priority Pass"]))
+        status, got = self.correct("ana", networks=None)
+        self.assertEqual((status, got["networks"]), (200, None))
+        self.assertEqual((self.listed()["corrected"], self.listed()["networks"]), (False, ["Admirals Club"]))
+
+    def test_only_the_fixed_network_names_are_accepted_and_nothing_changes_otherwise(self):
+        for networks in (["Made Up"], ["other: Free text"], "Priority Pass", [5], [None]):
+            with self.subTest(networks=networks):
+                status, got = self.correct(networks=networks)
+                self.assertEqual(status, 400, got)
+                self.assertIn("from the list", got["error"])
+        for body in ({"iata": 5}, {"name": None}, {"terminal": 3}):
+            with self.subTest(body=body):
+                self.assertEqual(self.correct(**body)[0], 400)
+        with db.session() as conn:
+            self.assertEqual(conn.orm.scalars(select(LoungeCorrection)).all(), [])
+        self.assertFalse(self.listed()["corrected"])
+
+    def test_a_lounge_that_is_not_in_the_reading_is_a_404_and_stores_nothing(self):
+        for body in ({"name": "Made Up Club"}, {"iata": "DEN"}, {"terminal": "9"}, {"iata": "ordinary"}):
+            with self.subTest(body=body):
+                status, got = self.correct(**body)
+                self.assertEqual((status, got), (404, {"error": "That lounge isn’t in the list for this airport."}))
+        with db.session() as conn:
+            self.assertEqual(conn.orm.scalars(select(LoungeCorrection)).all(), [])
+
+    def test_a_member_with_no_visible_flight_through_the_airport_gets_404_and_nothing_is_stored(self):
+        for networks in (["Priority Pass"], None):
+            with self.subTest(networks=networks):
+                status, got = self.correct("ben", networks=networks)
+                self.assertEqual((status, got), (404, {"error": "That lounge isn’t in the list for this airport."}))
+        with db.session() as conn:
+            self.assertEqual(conn.orm.scalars(select(LoungeCorrection)).all(), [])
+
+    def test_a_member_who_cannot_see_the_trip_still_gets_nothing_from_the_flights_lounges_after_a_correction(self):
+        self.correct()
+        status, got = self.call("ben", "GET", f"/api/segments/{self.seg['id']}/lounges")
+        self.assertEqual((status, got), (404, {"error": "No such segment"}))
+        self.assertNotIn("Priority Pass", json.dumps(got))
+
+    def test_a_correction_sends_nothing_anywhere(self):
+        with mock.patch.object(tls, "urlopen", side_effect=AssertionError("went out")) as out:
+            self.assertEqual(self.correct()[0], 200)
+            self.assertEqual(self.correct(networks=None)[0], 200)
+        out.assert_not_called()
 
 
 class JobTests(Household):
@@ -1409,6 +1677,14 @@ class BackupTests(Household):
         self.assertNotIn("airport_lounges", backup.load(dumped)["tables"])
         self.assertIn([sk.LOUNGES_SEARXNG_URL, SEARX], backup.load(dumped)["tables"]["settings"]["rows"])
         self.assertNotIn(sk.LOUNGES_SEARXNG_URL, sk.SECRETS)
+
+    def test_the_households_corrections_are_in_a_backup(self):
+        turn_on(self.c)
+        lounges._save(self.c, "ORD", NOW, [lounge("Near Club")], [])
+        lounges.correct(self.c, "ORD", "Near Club", "3", ["United Club"])
+        self.c.commit()
+        rows = backup.load(backup.dump(self.c))["tables"]["lounge_corrections"]["rows"]
+        self.assertEqual(rows, [["ORD", "nearclub", "3", '["United Club"]']])
 
 
 if __name__ == "__main__":
