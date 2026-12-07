@@ -52,7 +52,6 @@
     void segment.id;
     void statusFor(segment.id)?.fetched_at;
     void load();
-    // The booked departure ends the departure lounges even with no live status, so ask again once it passes.
     const wait = startAt(segment) - Date.now() + 1_000;
     if (wait > 0 && wait < 2 ** 31) cutoff = setTimeout(() => void load(), wait);
     return () => { clearTimeout(timer); clearTimeout(cutoff); };
