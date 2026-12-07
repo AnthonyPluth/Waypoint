@@ -1339,6 +1339,7 @@
       "path": "/api/flightaware-settings",
       "handler": "waypoint/server/api/flightstatus.py:api_flightaware",
       "web": [
+        "frontend/src/lib/components/settings/FlightAwareSection.svelte",
         "frontend/src/lib/components/settings/FlightSourceForm.svelte"
       ],
       "tests": [
@@ -1354,6 +1355,7 @@
       "path": "/api/flightaware-settings",
       "handler": "waypoint/server/api/flightstatus.py:api_flightaware_save",
       "web": [
+        "frontend/src/lib/components/settings/FlightAwareSection.svelte",
         "frontend/src/lib/components/settings/FlightSourceForm.svelte"
       ],
       "tests": [
