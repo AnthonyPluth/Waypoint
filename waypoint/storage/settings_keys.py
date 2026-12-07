@@ -11,6 +11,11 @@ HOME = "home"
 FLIGHT_STATUS_MONTH = "flight_status_month"
 FLIGHT_STATUS_CALLS = "flight_status_calls"
 FLIGHT_STATUS_PAUSED = "flight_status_paused"
+FLIGHTAWARE_KEY = "flightaware_key"
+FLIGHTAWARE_LIMIT = "flightaware_limit"
+FLIGHTAWARE_MONTH = "flightaware_month"
+FLIGHTAWARE_CALLS = "flightaware_calls"
+FLIGHTAWARE_PAUSED = "flightaware_paused"
 FLIGHT_ALERT_TOKEN = "flight_alert_token"
 FLIGHT_ALERT_CREDITS = "flight_alert_credits"
 
@@ -29,4 +34,4 @@ PHOTOS_RELIST_GEN = "photos_relist_gen"
 
 VAPID_PRIVATE_KEY = "vapid_private_key"
 
-SECRETS = frozenset({VAPID_PRIVATE_KEY, FLIGHT_ALERT_TOKEN})
+SECRETS = frozenset({VAPID_PRIVATE_KEY, FLIGHT_ALERT_TOKEN, FLIGHTAWARE_KEY})

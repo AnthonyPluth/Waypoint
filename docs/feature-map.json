@@ -1336,12 +1336,43 @@
     },
     {
       "method": "GET",
+      "path": "/api/flightaware-settings",
+      "handler": "waypoint/server/api/flightstatus.py:api_flightaware",
+      "web": [
+        "frontend/src/lib/components/settings/FlightAwareSection.svelte"
+      ],
+      "tests": [
+        "tests/test_aeroapi.py",
+        "tests/test_api_contract.py"
+      ],
+      "docs": [
+        "start/flight-status"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/flightaware-settings",
+      "handler": "waypoint/server/api/flightstatus.py:api_flightaware_save",
+      "web": [
+        "frontend/src/lib/components/settings/FlightAwareSection.svelte"
+      ],
+      "tests": [
+        "tests/test_aeroapi.py",
+        "tests/test_api_contract.py"
+      ],
+      "docs": [
+        "start/flight-status"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/flight-status",
       "handler": "waypoint/server/api/flightstatus.py:api_flight_statuses",
       "web": [
         "frontend/src/lib/flightstatus.svelte.ts"
       ],
       "tests": [
+        "tests/test_aeroapi.py",
         "tests/test_api_contract.py",
         "tests/test_flightstatus.py",
         "tests/test_mcp_routes.py"

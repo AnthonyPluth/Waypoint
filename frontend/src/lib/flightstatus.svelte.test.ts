@@ -9,7 +9,7 @@ import { segment } from "../test/fixtures";
 import { flushSync } from "svelte";
 import { LIVE_EVERY, flightStatus, followFlightStatus, liveFlight, loadFlightStatus, refreshFlightStatus, statusFor, watchFlightStatus } from "./flightstatus.svelte";
 
-const reply = { enabled: true, month: "2026-11", used: 3, limit: 400, paused: null, statuses: [{ segment_id: 4, state: "landed" }] };
+const reply = { enabled: true, month: "2026-11", used: 3, limit: 400, paused: null, sources: [], statuses: [{ segment_id: 4, state: "landed" }] };
 
 beforeEach(() => { vi.mocked(api).mockReset(); flightStatus.list = null; flightStatus.problem = ""; });
 

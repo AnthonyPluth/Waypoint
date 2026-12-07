@@ -23,7 +23,7 @@ const status = (extra: Partial<Status> = {}): Status => ({
   arr_terminal: "5", arr_gate: "A10", arr_baggage: null, dep_check_in: null, delay_minutes: 50, fetched_at: "2026-11-20T14:05:00+00:00", ...extra,
 });
 const list = (extra: Partial<FlightStatusList> = {}): FlightStatusList =>
-  ({ enabled: true, month: "2026-11", used: 12, limit: 400, paused: null, statuses: [status()], ...extra });
+  ({ enabled: true, month: "2026-11", used: 12, limit: 400, paused: null, sources: [], statuses: [status()], ...extra });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });

@@ -1055,6 +1055,12 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Reach it:** a section of Settings, not a route of its own: open `#settings/travel`; control `tools/control goto settings`, then `click` the link to `#settings/travel`.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="lounges"`.
 
+## flightaware (`flightaware`)
+
+- **What exists:** No docs page of its own.
+- **Reach it:** a section of Settings, not a route of its own: open `#settings/account`; control `tools/control goto settings`, then `click` the link to `#settings/account`.
+- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="flightaware"`.
+
 ## design (`design`)
 
 - **What exists:** No docs page of its own.

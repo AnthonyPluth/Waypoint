@@ -21,7 +21,7 @@ const stay = segment({ id: 2, kind: "hotel", provider: "Marriott", origin: "Harb
   end_local: "2026-11-27T10:00", end_zone: LON, confirmation: "H88231", details: { address: "1 Quay Street, London" } });
 const home = segment({ id: 3, origin: "LHR", destination: "JFK", start_local: "2026-11-27T11:30", start_zone: LON, end_local: "2026-11-27T14:35", end_zone: NY });
 const london = trip([outbound, stay, home]);
-const delayed = { enabled: true, month: "2026-11", used: 3, limit: 400, paused: null, statuses: [{
+const delayed = { enabled: true, month: "2026-11", used: 3, limit: 400, paused: null, sources: [], statuses: [{
   segment_id: 1, state: "delayed", origin: "JFK", destination: "LHR", dep_scheduled: "2026-11-20T19:00", dep_estimated: "2026-11-20T19:50",
   dep_actual: null, dep_zone: "America/New_York", dep_terminal: "7", dep_gate: "B24", arr_scheduled: "2026-11-21T07:10", arr_estimated: "2026-11-21T08:05",
   arr_actual: null, arr_zone: "Europe/London", arr_terminal: null, arr_gate: null, arr_baggage: null, dep_check_in: null, delay_minutes: 50, fetched_at: "2026-11-20T14:05:00+00:00" }] };
@@ -1339,7 +1339,7 @@ describe("the Next up card", () => {
   });
 
   it("draws the flight's tracker only while it is in the air", async () => {
-    const statusOf = (state: string) => ({ enabled: true, month: "2026-11", used: 1, limit: 400, paused: null, statuses: [{
+    const statusOf = (state: string) => ({ enabled: true, month: "2026-11", used: 1, limit: 400, paused: null, sources: [], statuses: [{
       segment_id: 1, state, origin: "JFK", destination: "LHR", dep_scheduled: "2026-11-20T19:00", dep_estimated: null,
       dep_actual: state === "scheduled" ? null : "2026-11-20T19:05", dep_zone: NY, dep_terminal: "7", dep_gate: "B24", arr_scheduled: "2026-11-21T07:10", arr_estimated: "2026-11-21T07:10",
       arr_actual: null, arr_zone: LON, arr_terminal: null, arr_gate: null, arr_baggage: null, dep_check_in: null, delay_minutes: 0, fetched_at: "2026-11-21T01:00:00+00:00" }] });

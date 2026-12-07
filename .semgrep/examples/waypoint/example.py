@@ -120,6 +120,13 @@ OTHER = "https://example-api.rapidapi.com/status"
 # ok: waypoint-flightstatus-hosts
 flightstatus.fetch("EX101", "2026-11-20")
 
+# ruleid: waypoint-flightaware-hosts
+FLIGHT_URL = "https://aeroapi.flightaware.com/aeroapi/flights/EX101"
+# ruleid: waypoint-flightaware-hosts
+FLIGHT_HEADERS = {"x-apikey": "example-key"}
+# ok: waypoint-flightaware-hosts
+aeroapi.fetch("example-key", "EX101", "2026-11-20", departs, now)
+
 # ruleid: waypoint-immich-hosts
 SEARCH_URL = "https://photos.example.com:2283/api/search/metadata"
 # ruleid: waypoint-immich-hosts

@@ -1,0 +1,54 @@
+{
+ "flights": [
+  {
+   "ident": "EXA101",
+   "ident_icao": "EXA101",
+   "ident_iata": "EX101",
+   "operator_iata": "EX",
+   "flight_number": "101",
+   "fa_flight_id": "EXA101-1700000000-schedule-0001",
+   "cancelled": false,
+   "diverted": false,
+   "origin": {
+    "code": "KJFK",
+    "code_icao": "KJFK",
+    "code_iata": "JFK",
+    "timezone": "America/New_York",
+    "name": "Example International",
+    "city": "Exampleville"
+   },
+   "destination": {
+    "code": "EGLL",
+    "code_icao": "EGLL",
+    "code_iata": "LHR",
+    "timezone": "Europe/London",
+    "name": "Example Heath",
+    "city": "Sampleton"
+   },
+   "departure_delay": 0,
+   "arrival_delay": 0,
+   "scheduled_out": "2026-11-21T00:00:00Z",
+   "estimated_out": "2026-11-21T00:00:00Z",
+   "actual_out": null,
+   "scheduled_off": "2026-11-21T00:20:00Z",
+   "estimated_off": "2026-11-21T00:20:00Z",
+   "actual_off": null,
+   "scheduled_on": "2026-11-21T06:55:00Z",
+   "estimated_on": "2026-11-21T06:55:00Z",
+   "actual_on": null,
+   "scheduled_in": "2026-11-21T07:10:00Z",
+   "estimated_in": "2026-11-21T07:10:00Z",
+   "actual_in": null,
+   "status": "Scheduled",
+   "aircraft_type": "B77W",
+   "gate_origin": "B22",
+   "gate_destination": "A10",
+   "terminal_origin": "7",
+   "terminal_destination": "5",
+   "baggage_claim": null,
+   "type": "Airline"
+  }
+ ],
+ "links": null,
+ "num_pages": 1
+}

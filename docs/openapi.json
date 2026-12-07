@@ -2408,6 +2408,67 @@
         }
       }
     },
+    "/api/flightaware-settings": {
+      "get": {
+        "operationId": "api_flightaware",
+        "x-handler": "waypoint/server/api/flightstatus.py:api_flightaware",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightAwareSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "api_flightaware_save",
+        "x-handler": "waypoint/server/api/flightstatus.py:api_flightaware_save",
+        "parameters": [
+          {
+            "name": "X-Waypoint",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlightAwareBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightAwareSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/flight-status": {
       "get": {
         "operationId": "api_flight_statuses",
@@ -5689,6 +5750,54 @@
         ],
         "additionalProperties": false
       },
+      "FlightAwareBody": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "FlightAwareSettings": {
+        "type": "object",
+        "properties": {
+          "has_key": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "used": {
+            "type": "integer"
+          },
+          "month": {
+            "type": "string"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlightStatusPause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "has_key",
+          "limit",
+          "used",
+          "month",
+          "paused"
+        ],
+        "additionalProperties": false
+      },
       "FlightStatus": {
         "type": "object",
         "properties": {
@@ -5854,6 +5963,12 @@
               }
             ]
           },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlightStatusSource"
+            }
+          },
           "statuses": {
             "type": "array",
             "items": {
@@ -5867,6 +5982,7 @@
           "used",
           "limit",
           "paused",
+          "sources",
           "statuses"
         ],
         "additionalProperties": false
@@ -5888,6 +6004,40 @@
         "required": [
           "until",
           "reason"
+        ],
+        "additionalProperties": false
+      },
+      "FlightStatusSource": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "enum": [
+              "aerodatabox",
+              "flightaware"
+            ]
+          },
+          "used": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlightStatusPause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "used",
+          "limit",
+          "paused"
         ],
         "additionalProperties": false
       },

@@ -12,6 +12,7 @@ from sqlalchemy import delete, select
 from sqlalchemy import or_ as sa_or
 
 from .. import dates, monitoring
+from ..providers import aeroapi
 from ..providers import flightstatus as service
 from ..storage import db
 from ..storage import settings_keys as sk
@@ -20,6 +21,14 @@ from . import flightnotify, reminders, seatmaps, trips, visibility
 from .visibility import Viewer
 
 DEFAULT_LIMIT = 400
+FLIGHTAWARE_DEFAULT_LIMIT = 100
+SourceName = Literal["aerodatabox", "flightaware"]
+AERODATABOX: SourceName = "aerodatabox"
+FLIGHTAWARE: SourceName = "flightaware"
+BUDGETS: dict[SourceName, tuple[str, str, str]] = {
+    AERODATABOX: (sk.FLIGHT_STATUS_MONTH, sk.FLIGHT_STATUS_CALLS, sk.FLIGHT_STATUS_PAUSED),
+    FLIGHTAWARE: (sk.FLIGHTAWARE_MONTH, sk.FLIGHTAWARE_CALLS, sk.FLIGHTAWARE_PAUSED),
+}
 REDUCED_FROM = 0.9
 WEEK_AHEAD = timedelta(days=7)
 FIRST_ANNOUNCED = timedelta(hours=24)
@@ -72,6 +81,7 @@ class Pause:
 
 @dataclass(frozen=True)
 class Usage:
+    source: SourceName
     month: str
     used: int
     limit: int
@@ -110,12 +120,20 @@ class PauseOut(TypedDict):
     reason: Reason
 
 
+class SourceOut(TypedDict):
+    name: SourceName
+    used: int
+    limit: int
+    paused: PauseOut | None
+
+
 class Overview(TypedDict):
     enabled: bool
     month: str
     used: int
     limit: int
     paused: PauseOut | None
+    sources: list[SourceOut]
     statuses: list[StatusOut]
 
 
@@ -177,54 +195,78 @@ def limit() -> int:
     return n if n > 0 else DEFAULT_LIMIT
 
 
+def flightaware_limit(conn: db.Connection) -> int:
+    stored = (db.get_setting(conn, sk.FLIGHTAWARE_LIMIT) or "").strip()
+    return int(stored) if stored.isdigit() and int(stored) > 0 else FLIGHTAWARE_DEFAULT_LIMIT
+
+
+def _cap(conn: db.Connection, source: SourceName) -> int:
+    return flightaware_limit(conn) if source == FLIGHTAWARE else limit()
+
+
+def flightaware_key(conn: db.Connection) -> str | None:
+    return (db.get_setting(conn, sk.FLIGHTAWARE_KEY) or "").strip() or None
+
+
+def configured_sources(conn: db.Connection) -> list[SourceName]:
+    return [name for name, on in ((AERODATABOX, service.configured()), (FLIGHTAWARE, flightaware_key(conn) is not None)) if on]
+
+
+def configured(conn: db.Connection) -> bool:
+    return bool(configured_sources(conn))
+
+
 def _month(now: datetime) -> str:
     return dates.month_key(now.astimezone().date())
 
 
-def _calls(conn: db.Connection, month: str) -> int:
-    if db.get_setting(conn, sk.FLIGHT_STATUS_MONTH) != month:
+def _calls(conn: db.Connection, month: str, source: SourceName = "aerodatabox") -> int:
+    when, calls, _ = BUDGETS[source]
+    if db.get_setting(conn, when) != month:
         return 0
-    stored = db.get_setting(conn, sk.FLIGHT_STATUS_CALLS) or ""
+    stored = db.get_setting(conn, calls) or ""
     return int(stored) if stored.isdigit() else 0
 
 
-def _stored_pause(conn: db.Connection, now: datetime) -> Pause | None:
+def _stored_pause(conn: db.Connection, now: datetime, source: SourceName = "aerodatabox") -> Pause | None:
     try:
-        saved = json.loads(db.get_setting(conn, sk.FLIGHT_STATUS_PAUSED) or "null")
+        saved = json.loads(db.get_setting(conn, BUDGETS[source][2]) or "null")
         until, reason = datetime.fromtimestamp(float(saved["until"]), UTC), saved["reason"]
     except (ValueError, TypeError, KeyError, OverflowError, OSError):
         return None
     return Pause(until, reason) if until > now and reason in ("rate", "key") else None
 
 
-def usage(conn: db.Connection, now: datetime) -> Usage:
-    month, cap = _month(now), limit()
-    used = _calls(conn, month)
+def usage(conn: db.Connection, now: datetime, source: SourceName = "aerodatabox") -> Usage:
+    month, cap = _month(now), _cap(conn, source)
+    used = _calls(conn, month, source)
     if used >= cap:
         first = datetime.combine(dates.key_start(dates.next_month_key(month)), time.min).astimezone()
-        return Usage(month, used, cap, Pause(first, "limit"))
-    return Usage(month, used, cap, _stored_pause(conn, now))
+        return Usage(source, month, used, cap, Pause(first, "limit"))
+    return Usage(source, month, used, cap, _stored_pause(conn, now, source))
 
 
-def spend(conn: db.Connection, now: datetime, units: int = 1) -> None:
+def spend(conn: db.Connection, now: datetime, units: int = 1, source: SourceName = "aerodatabox") -> None:
+    when, calls, _ = BUDGETS[source]
     with _lock:
         month = _month(now)
-        db.set_setting(conn, sk.FLIGHT_STATUS_CALLS, str(_calls(conn, month) + units))
-        db.set_setting(conn, sk.FLIGHT_STATUS_MONTH, month)
+        db.set_setting(conn, calls, str(_calls(conn, month, source) + units))
+        db.set_setting(conn, when, month)
         conn.commit()
 
 
-def forget_key_pause(conn: db.Connection) -> None:
+def forget_key_pause(conn: db.Connection, source: SourceName = "aerodatabox") -> None:
+    paused = BUDGETS[source][2]
     try:
-        refused = json.loads(db.get_setting(conn, sk.FLIGHT_STATUS_PAUSED) or "null")["reason"] == "key"
+        refused = json.loads(db.get_setting(conn, paused) or "null")["reason"] == "key"
     except (ValueError, TypeError, KeyError):
         refused = False
     if refused:
-        db.set_setting(conn, sk.FLIGHT_STATUS_PAUSED, None)
+        db.set_setting(conn, paused, None)
 
 
-def _pause(conn: db.Connection, now: datetime, reason: Reason) -> None:
-    db.set_setting(conn, sk.FLIGHT_STATUS_PAUSED, json.dumps({"until": (now + PAUSE).timestamp(), "reason": reason}))
+def _pause(conn: db.Connection, now: datetime, reason: Reason, source: SourceName = "aerodatabox") -> None:
+    db.set_setting(conn, BUDGETS[source][2], json.dumps({"until": (now + PAUSE).timestamp(), "reason": reason}))
     conn.commit()
 
 
@@ -454,23 +496,48 @@ def _tell_landed(conn: db.Connection, flight: Flight, found: service.Status, now
         monitoring.report(e, values=False)
 
 
+def _plan(conn: db.Connection, flight: Flight, now: datetime) -> list[SourceName]:
+    wanted: list[SourceName] = []
+    if flightaware_key(conn) and aeroapi.answerable(flight.departs, now):
+        wanted.append("flightaware")
+    if service.configured():
+        wanted.append("aerodatabox")
+    return [name for name in wanted if not usage(conn, now, name).paused]
+
+
+def _ask(conn: db.Connection, source: SourceName, flight: Flight, now: datetime) -> service.Status | None:
+    if source == FLIGHTAWARE:
+        return aeroapi.fetch(flightaware_key(conn), flight.number, flight.day, flight.departs, now, flight.origin)
+    return service.fetch(flight.number, flight.day, flight.origin)
+
+
 def _check(conn: db.Connection, flight: Flight, now: datetime,
-           sender_for: Callable[[], reminders.Send] | None = None) -> None:
-    spend(conn, now)
+           sender_for: Callable[[], reminders.Send] | None = None, sources: list[SourceName] | None = None) -> None:
+    sources = _plan(conn, flight, now) if sources is None else sources
+    if not sources:
+        return
     early = now < flight.departs - FIRST_ANNOUNCED
     if early:
         sender_for = None
-    try:
-        found = service.fetch(flight.number, flight.day, flight.origin)
-    except service.FlightStatusError as e:
+    found: service.Status | None = None
+    failure: service.FlightStatusError | None = None
+    for source in sources:
+        spend(conn, now, 1, source)
+        try:
+            found, failure = _ask(conn, source, flight, now), None
+        except service.FlightStatusError as e:
+            found, failure = None, e
+            if isinstance(e, service.RateLimited):
+                _pause(conn, now, "rate", source)
+            elif isinstance(e, service.Refused):
+                _pause(conn, now, "key", source)
+        if found is not None:
+            break
+    if failure is not None:
         _note_failure(flight, True)
         _touch(conn, flight, now)
         conn.commit()
-        if isinstance(e, service.RateLimited):
-            _pause(conn, now, "rate")
-        elif isinstance(e, service.Refused):
-            _pause(conn, now, "key")
-        raise
+        raise failure
     _note_failure(flight, False)
     record(conn, flight, found, now, sender_for, early)
 
@@ -502,7 +569,7 @@ def announce_pending(conn: db.Connection, flight: Flight, now: datetime,
 
 
 def run_due(conn: db.Connection, now: datetime, sender_for: Callable[[], reminders.Send] | None = None) -> int:
-    if not service.configured():
+    if not configured(conn):
         return 0
     purge(conn, now)
     made = 0
@@ -511,22 +578,22 @@ def run_due(conn: db.Connection, now: datetime, sender_for: Callable[[], reminde
         for flight in flights:
             announce_pending(conn, flight, now, sender_for)
     for flight in flights:
-        spent = usage(conn, now)
-        if spent.paused:
+        if all(usage(conn, now, name).paused for name in configured_sources(conn)):
             break
         row = _final(conn, flight.number, flight.day)
         seen = None if row else _fresh(flight.number, flight.day, now)
         state = row.state if row else seen[0].state if seen else None
-        if not due(flight, now, _last_call(conn, flight), state, spent.reduced, seen[0] if seen else None, _last_failed(flight)):
+        last, failed = _last_call(conn, flight), _last_failed(flight)
+        sources = [name for name in _plan(conn, flight, now)
+                   if due(flight, now, last, state, usage(conn, now, name).reduced, seen[0] if seen else None, failed)]
+        if not sources:
             continue
         try:
-            _check(conn, flight, now, sender_for)
+            _check(conn, flight, now, sender_for, sources)
             made += 1
         except service.FlightStatusError as e:
             made += 1
             monitoring.log(f"Flight status: {e}", "warning")
-            if isinstance(e, service.RateLimited | service.Refused):
-                break
     return made
 
 
@@ -566,16 +633,45 @@ def _statuses(conn: db.Connection, segs: Sequence[Segment], now: datetime) -> li
     return found
 
 
+class FlightAwareSettings(TypedDict):
+    has_key: bool
+    limit: int
+    used: int
+    month: str
+    paused: PauseOut | None
+
+
+def flightaware_settings(conn: db.Connection, now: datetime) -> FlightAwareSettings:
+    spent = usage(conn, now, FLIGHTAWARE)
+    return {"has_key": flightaware_key(conn) is not None, "limit": spent.limit, "used": spent.used, "month": spent.month,
+            "paused": _pause_out(spent.paused)}
+
+
+def save_flightaware(conn: db.Connection, key: str | None, cap: int | None) -> None:
+    if key is not None:
+        db.set_setting(conn, sk.FLIGHTAWARE_KEY, key or None)
+        forget_key_pause(conn, FLIGHTAWARE)
+    if cap is not None:
+        db.set_setting(conn, sk.FLIGHTAWARE_LIMIT, str(cap))
+
+
+def _pause_out(pause: Pause | None) -> PauseOut | None:
+    return {"until": pause.until.isoformat(timespec="seconds"), "reason": pause.reason} if pause else None
+
+
 def _overview(conn: db.Connection, now: datetime, statuses: list[StatusOut]) -> Overview:
-    spent = usage(conn, now)
-    paused: PauseOut | None = {"until": spent.paused.until.isoformat(timespec="seconds"), "reason": spent.paused.reason} \
-        if spent.paused else None
-    return {"enabled": service.configured(), "month": spent.month, "used": spent.used, "limit": spent.limit,
-            "paused": paused, "statuses": statuses if service.configured() else []}
+    names = configured_sources(conn)
+    spent = [usage(conn, now, name) for name in names]
+    first = spent[0] if spent else usage(conn, now)
+    stopped = bool(spent) and all(u.paused for u in spent)
+    return {"enabled": bool(names), "month": first.month, "used": first.used, "limit": first.limit,
+            "paused": _pause_out(first.paused) if stopped else None,
+            "sources": [{"name": u.source, "used": u.used, "limit": u.limit, "paused": _pause_out(u.paused)} for u in spent],
+            "statuses": statuses if names else []}
 
 
 def departure_place(conn: db.Connection, seg: Segment, now: datetime) -> tuple[str | None, str | None]:
-    if not service.configured():
+    if not configured(conn):
         return None, None
     found = _statuses(conn, [seg], now)
     return (found[0]["dep_terminal"], found[0]["dep_gate"]) if found else (None, None)
@@ -593,8 +689,8 @@ def refresh(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime,
     flight = _flight(seg)
     if flight is None:
         raise NotAFlight("Live status is for flights that have a flight number.")
-    if not service.configured():
-        raise service.NotConfigured("Flight status isn’t set up: RAPIDAPI_KEY isn’t set.")
-    if not _answered(conn, flight.number, flight.day, now) and not usage(conn, now).paused:
+    if not configured(conn):
+        raise service.NotConfigured("Flight status isn’t set up: save a FlightAware key in Settings, or set RAPIDAPI_KEY.")
+    if not _answered(conn, flight.number, flight.day, now):
         _check(conn, flight, now, sender_for)
     return _overview(conn, now, _statuses(conn, [seg], now))

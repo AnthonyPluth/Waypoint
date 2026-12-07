@@ -140,6 +140,13 @@ modules = ["waypoint.providers.searxng", "waypoint.providers.webpage", "waypoint
            "waypoint.providers.flightstatus", "waypoint.providers.gmail", "waypoint.providers.webpush", "waypoint.providers.immich"]
 
 [[tool.importlinter.contracts]]
+id = "aeroapi-alone"
+name = "The FlightAware provider imports no other provider (the flight status types it shares are in waypoint.providers.flightdata), and none imports it"
+type = "independence"
+modules = ["waypoint.providers.aeroapi", "waypoint.providers.flightstatus", "waypoint.providers.searxng", "waypoint.providers.webpage", "waypoint.providers.mapkit",
+           "waypoint.providers.apns", "waypoint.providers.mailimages", "waypoint.providers.gmail", "waypoint.providers.webpush", "waypoint.providers.immich"]
+
+[[tool.importlinter.contracts]]
 id = "storage-at-the-bottom"
 name = "Storage imports nothing from the domain, the providers or the server"
 type = "forbidden"
