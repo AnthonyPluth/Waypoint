@@ -591,6 +591,8 @@ class Replies(DbCase):
         found = lounges_api.api_segment_lounges(self.c, {}, {}, str(seg["id"]))
         self.assertTrue(found["enabled"])
         self.check("GET /api/segments/{id}/lounges", found)
+        self.check("POST /api/lounges/corrections", lounges_api.api_lounge_correct(
+            self.c, {}, {"iata": "AKL", "name": "Koru Lounge", "terminal": "I", "networks": ["Amex Centurion"]}))
 
     def test_flight_status(self):
         _current.user = {"name": None, "email": None, "local": True}
@@ -652,7 +654,7 @@ class Generated(unittest.TestCase):
                                      "GET /api/trips", "POST /api/trips", "GET /api/trips/{id}", "POST /api/trips/{id}",
                                      "DELETE /api/trips/{id}", "POST /api/trips/{id}/emails/clear", "POST /api/trips/{id}/merge", "POST /api/trips/{id}/split", "POST /api/trips/{id}/destination/suggest",
                                      "POST /api/segments", "GET /api/segments/{id}", "POST /api/segments/{id}", "POST /api/segments/{id}/code",
-                                     "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/segments/{id}/lounges", "GET /api/flightaware-settings", "POST /api/flightaware-settings", "GET /api/aerodatabox-settings", "POST /api/aerodatabox-settings", "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/refresh", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
+                                     "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/segments/{id}/lounges", "GET /api/flightaware-settings", "POST /api/flightaware-settings", "GET /api/aerodatabox-settings", "POST /api/aerodatabox-settings", "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/corrections", "POST /api/lounges/refresh", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
                                      "POST /api/import/preview", "POST /api/import",
                                      "GET /api/stats", "GET /api/distance-unit", "POST /api/distance-unit", "GET /api/home", "POST /api/home", "DELETE /api/home", "GET /api/flight-status", "POST /api/flight-status/{id}",
                                      "GET /api/loyalty", "POST /api/loyalty", "POST /api/loyalty/{id}", "DELETE /api/loyalty/{id}",
