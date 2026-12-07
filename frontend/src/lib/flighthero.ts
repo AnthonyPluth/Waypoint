@@ -7,7 +7,7 @@ export type HeroTop = { text: string; tone: HeroTone; pill: boolean; plane: bool
 export type HeroFact = { label: string; value: string | null; mono: boolean };
 export type HeroSeat = { name: string; initials: string; seat: string | null; unmatched: boolean };
 export type HeroQuiet = { late: string; struck: string | null; text: string; onTime: boolean };
-export type HeroRoute = { origin: string; depart: Stamp; destination: string; arrive: Stamp };
+export type HeroRoute = { origin: string; depart: Stamp; destination: string; arrive: Stamp; arrivalKnown: boolean };
 export type HeroArc = { progress: number | null };
 export type HeroView = {
   carrierLine: string;
@@ -138,6 +138,6 @@ export function heroView(v: FlightCardView, segment: Segment, city: (code: strin
   const was = v.divertedTo ? segment.destination ?? null : null;
   return {
     carrierLine, top, sentence, big, bigTime, quiet, facts, seats, nobody: travellers && segment.travelers.length === 0, landed: arrived, underway: v.state === "in-the-air" || v.state === "diverted", cancelled: v.state === "cancelled", was,
-    route: { origin: v.origin, depart: v.depart, destination: v.destination, arrive: v.arrive }, arc: { progress: v.progress },
+    route: { origin: v.origin, depart: v.depart, destination: v.destination, arrive: v.arrive, arrivalKnown: !v.seenByPhone }, arc: { progress: v.progress },
   };
 }

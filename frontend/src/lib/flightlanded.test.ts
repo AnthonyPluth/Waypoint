@@ -55,6 +55,13 @@ describe("a landing that a phone saw", () => {
     expect(hero.landed).toBe(true);
   });
 
+  it("shows no arrival time under the destination of the hero, and does show one for a real landing", () => {
+    const seen = heroView(flightCardView(input(phoneStatus())), booked, (c) => c, NOW);
+    expect(seen.route.arrivalKnown).toBe(false);
+    const real = heroView(flightCardView(input(phoneStatus({ seen_by_phone: undefined, arr_actual: "2025-06-12T10:20" }))), booked, (c) => c, NOW);
+    expect(real.route.arrivalKnown).toBe(true);
+  });
+
   it("says so in a list row and the booking times without the booked arrival", () => {
     const card = flightCardView(input(phoneStatus()));
     expect(rowMeta(card, "2025-06-12", DEN)).toBe("Landed · seen by a phone on this trip");
