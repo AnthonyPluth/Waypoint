@@ -444,6 +444,14 @@ class KeyChanges(Alerts):
         commit.assert_not_called()
         self.assertIsNotNone(self.alert().ended_at)
 
+    def test_credits_are_not_bought_with_a_key_that_was_replaced_meanwhile(self):
+        self.subscribed()
+        flightstatus.save_aerodatabox(self.c, None, "replacement-key", None)
+        self.c.commit()
+        before = len(self.market.made("POST"))
+        self.assertFalse(flightalerts.ensure_credits(self.c, FIRST_DAY, MARKET_KEY))
+        self.assertEqual(len(self.market.made("POST")), before)
+
     def test_replacing_the_alerts_key_cancels_with_the_old_one_and_a_new_run_subscribes_with_the_new_one(self):
         self.subscribed()
         self.save("made-up-new-market-key-1")

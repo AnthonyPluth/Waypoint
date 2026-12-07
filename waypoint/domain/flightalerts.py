@@ -134,23 +134,26 @@ def _known_balance(conn: db.Connection, now: datetime) -> int | None:
 
 
 def ensure_credits(conn: db.Connection, now: datetime, key: str | None) -> bool:
+    db.lock_setting(conn, sk.AERODATABOX_ALERTS_KEY)
+    if flightstatus.aerodatabox_alerts_key(conn) != key:
+        conn.rollback()
+        return False
     left = _known_balance(conn, now)
     if left is None:
         left = service.credits_left(key)
         _balance(conn, now, left)
-        conn.commit()
-    if left >= LOW_CREDITS:
-        return True
-    spent = flightstatus.usage(conn, now)
-    room = spent.limit - spent.used
-    if spent.reduced or room < 1:
-        return left > 0
-    bought = min(REFILL_CREDITS, room)
-    left = service.refill(key, bought)
-    flightstatus.spend(conn, now, bought)
-    _balance(conn, now, left)
+    if left < LOW_CREDITS:
+        spent = flightstatus.usage(conn, now)
+        room = spent.limit - spent.used
+        if spent.reduced or room < 1:
+            conn.commit()
+            return left > 0
+        bought = min(REFILL_CREDITS, room)
+        left = service.refill(key, bought)
+        flightstatus.spend(conn, now, bought)
+        _balance(conn, now, left)
     conn.commit()
-    return left > 0
+    return left >= LOW_CREDITS or left > 0
 
 
 def _active(conn: db.Connection) -> list[FlightAlert]:
@@ -210,6 +213,8 @@ def run(conn: db.Connection, now: datetime) -> int:
             if key in started or not _departure_day_began(mine, now) or now >= ends_at(mine.flight, flightstatus.last_seen(conn, mine.flight, now)):
                 continue
             if not ensure_credits(conn, now, alerts_key):
+                if flightstatus.aerodatabox_alerts_key(conn) != alerts_key:
+                    break
                 _warn_once("Flight alerts are out of credits and this month's flight status budget leaves no room to buy more; the scheduled checks carry on.")
                 break
             hook = f"{base}{HOOK_PREFIX}{token(conn)}"
