@@ -25,15 +25,7 @@ Python goes through Poetry (Python 3.14). AGENTS.md, "Commands", has the table o
 - `fleet` is the shim that runs fleet's `fleet` command at the version `.fleet/version` names (the checks that replaced instructions, `fleet drift`, `fleet sync`, the coverage floor, `no-comments`, `next-version`).
 - `app_checks.py` is Waypoint's own checks that `tools/fleet checks` runs beside fleet's: each mail parser registered, with its three fixtures and a test; the app dark only; each manage link a bare host with a test; no committed screenshot that is one colour.
 
-## Which checks run where
+## What runs locally, and what the hook installs
 
-- Locally: ruff, mypy, import-linter, Waypoint's Semgrep rules, the Python tests (on a throwaway Postgres), the web app's checks, the docs build, and the fleet, feature-map and API-contract checks.
-- Only in CI: the Docker image build and run, the security scans (Semgrep's registry packs, Trivy, zizmor, pip-audit, npm audit, CodeQL), and the reviews of the pull request (they run per `.github/workflows/agent-review.yml`) beside Codex's comments (AGENTS.md, "Git and PRs"). A push reaches them; a local run doesn't.
-
-## The session-start hook
-
-The hook is fleet's (`.claude/hooks/fleet-session-start.sh`, vendored) and is configured, not edited: what it installs here is in `.claude/hooks/fleet.conf` (Python 3.14, the web app's packages, libfaketime for `make verify`, and PostgreSQL for the tests and `make verify`).
-
-## Postgres in proportion
-
-Work starts from an issue made with the "Agent task" template (`.github/ISSUE_TEMPLATE/agent-task.md`). CI runs the whole suite on every pull request: run the test files your change touches while working (`DATABASE_URL=… poetry run python -m unittest tests.test_x`, on the Postgres `make db-up` starts), and `make test` once for changes to the database, migrations or tests (AGENTS.md, "Tests that share the database"). `make verify` is how anything on screen is checked here.
+- Locally: ruff, mypy, import-linter, Waypoint's Semgrep rules, the Python tests (on a throwaway Postgres), the web app's checks, the docs build, and the fleet, feature-map and API-contract checks. What runs only in CI is listed in AGENTS.md, "Commands".
+- The session-start hook (`.claude/hooks/fleet-session-start.sh`, vendored from fleet) installs what `.claude/hooks/fleet.conf` lists: Python 3.14, the web app's packages, libfaketime for `make verify`, and PostgreSQL for the tests and `make verify`. Configure it there; AGENTS.md, "Working in a container", says not to edit the hook.
