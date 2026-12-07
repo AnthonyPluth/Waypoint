@@ -139,6 +139,34 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(status("cancelled").state, "cancelled")
         self.assertEqual(status("diverted").state, "diverted")
 
+    def test_a_runway_time_before_the_flight_has_happened_is_an_estimate_not_an_actual(self):
+        before = fixture("on_time")
+        before[0]["departure"]["runwayTime"] = {"utc": "2026-01-01 00:00Z", "local": "2026-11-20 19:05-05:00"}
+        before[0]["arrival"]["runwayTime"] = {"utc": "2026-01-01 00:00Z", "local": "2026-11-21 07:00+00:00"}
+        s = service.parse(before)
+        assert s
+        self.assertEqual((s.state, s.dep_actual, s.dep_estimated, s.arr_actual, s.arr_estimated),
+                         ("scheduled", None, "2026-11-20T19:05", None, "2026-11-21T07:00"))
+        before[0]["arrival"]["revisedTime"] = {"utc": "2026-01-01 00:00Z", "local": "2026-11-21 07:05+00:00"}
+        kept = service.parse(before)
+        assert kept
+        self.assertEqual((kept.arr_actual, kept.arr_estimated), (None, "2026-11-21T07:05"))
+
+    def test_an_arrival_runway_time_is_an_actual_only_once_landed_and_a_departure_one_once_departed(self):
+        flying = fixture("departed")
+        flying[0]["arrival"]["runwayTime"] = {"utc": "2026-01-01 00:00Z", "local": "2026-11-21 07:00+00:00"}
+        s = service.parse(flying)
+        assert s
+        self.assertEqual((s.state, s.dep_actual, s.arr_actual, s.arr_estimated), ("departed", "2026-11-20T19:12", None, "2026-11-21T07:05"))
+        for given in ("Expected", "Boarding", "Delayed", "Canceled"):
+            body = fixture("landed")
+            body[0]["status"] = given
+            s = service.parse(body)
+            assert s
+            self.assertEqual((s.dep_actual, s.arr_actual), (None, None), given)
+        self.assertEqual(status("landed").arr_actual, "2026-11-21T07:03")
+        self.assertEqual(status("landed").dep_actual, "2026-11-20T19:12")
+
     def test_an_unknown_flight_has_no_status(self):
         for body in (fixture("unknown_flight"), None, {}, "oops", 7, [None, "x", {}]):
             with self.subTest(body=body):
@@ -559,6 +587,18 @@ class CheckTests(Household):
         self.assertEqual(calls[5:], [DEPARTS + timedelta(minutes=m) for m in (0, 15, 30, 45, 60)])
         shown = flightstatus.overview(self.c, self.jane, ARRIVES - timedelta(minutes=5))["statuses"]
         self.assertEqual([(s["segment_id"], s["state"]) for s in shown], [(seg["id"], "departed")])
+
+    def test_a_runway_time_before_departure_never_shows_as_landed_or_left_and_keeps_the_checks_going(self):
+        seg = self.book(self.jane)
+        early = fixture("on_time")
+        early[0]["departure"]["runwayTime"] = {"utc": "2026-01-01 00:00Z", "local": "2026-11-20 18:55-05:00"}
+        early[0]["arrival"]["runwayTime"] = {"utc": "2026-01-01 00:00Z", "local": "2026-11-21 06:50+00:00"}
+        calls = self.fly(lambda now: early, until=DEPARTS - timedelta(minutes=30))
+        self.assertEqual(len(calls), 4)
+        (s,) = flightstatus.overview(self.c, self.jane, DEPARTS - timedelta(minutes=30))["statuses"]
+        self.assertEqual((s["segment_id"], s["state"], s["dep_actual"], s["arr_actual"], s["arr_estimated"]),
+                         (seg["id"], "scheduled", None, None, "2026-11-21T06:50"))
+        self.assertEqual(self.stored(), [])
 
     def test_a_delay_announced_after_the_last_checkpoint_shows_without_a_refresh(self):
         seg = self.book(self.jane)

@@ -71,6 +71,12 @@ def _side(block: Any) -> dict[str, str | None]:
             "baggage": _text(block.get("baggageBelt"), 10), "check_in": _text(block.get("checkInDesk"), 20)}
 
 
+def _happened(side: dict[str, str | None], trusted: bool) -> dict[str, str | None]:
+    if trusted or not side["actual"]:
+        return side
+    return {**side, "estimated": side["estimated"] or side["actual"], "actual": None}
+
+
 def minutes_later(later: str, earlier: str) -> int:
     return round((datetime.fromisoformat(later) - datetime.fromisoformat(earlier)).total_seconds() / 60)
 
@@ -82,6 +88,8 @@ def parse_flight(flight: Any) -> Status | None:
     aircraft: dict[str, Any] = flight["aircraft"] if isinstance(flight.get("aircraft"), dict) else {}
     raw = flight.get("status")
     state = STATE_OF.get(raw.replace(" ", "").lower(), UNKNOWN) if isinstance(raw, str) else UNKNOWN
+    dep = _happened(dep, state in (DEPARTED, LANDED, DIVERTED))
+    arr = _happened(arr, state == LANDED)
     expected = dep["actual"] or dep["estimated"]
     if state == SCHEDULED and expected and dep["scheduled"] and minutes_later(expected, dep["scheduled"]) >= DELAYED_AFTER_MINUTES:
         state = DELAYED
