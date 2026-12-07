@@ -49,6 +49,8 @@ PAUSE = timedelta(hours=1)
 CHECK_KEEP_DAYS = 7
 LANDED_RETRY_FOR = timedelta(hours=3)
 OVER = (service.LANDED, service.CANCELLED, service.DIVERTED)
+BOARDING_BEFORE = timedelta(minutes=40)
+STATUS_STALE_AFTER = timedelta(hours=3)
 
 Reason = Literal["limit", "rate", "key"]
 Shown = Literal["scheduled", "delayed", "departed", "landed", "cancelled", "diverted"]
@@ -720,6 +722,23 @@ def departure_place(conn: db.Connection, seg: Segment, now: datetime) -> tuple[s
         return None, None
     found = _statuses(conn, [seg], now)
     return (found[0]["dep_terminal"], found[0]["dep_gate"]) if found else (None, None)
+
+
+def boarding_or_departed(conn: db.Connection, seg: Segment, now: datetime) -> bool:
+    booked = None if trips.untimed(trips.decode_details(seg.details)) else _at(seg.start_local, seg.start_zone)
+    found = _statuses(conn, [seg], now) if configured(conn) else []
+    seen = found[0] if found else None
+    if seen is not None and seen["state"] in HELD_BACK:
+        return False
+    fetched = datetime.fromisoformat(seen["fetched_at"]) if seen else None
+    if seen is None or fetched is None or (seen["state"] not in OVER and now - fetched > STATUS_STALE_AFTER):
+        return booked is not None and booked <= now
+    if seen["state"] in (service.DEPARTED, service.LANDED):
+        return True
+    leaves = _at(seen["dep_actual"] or seen["dep_estimated"] or seen["dep_scheduled"], seen["dep_zone"]) or booked
+    if leaves is None:
+        return False
+    return now >= leaves - (BOARDING_BEFORE if seen["dep_gate"] else timedelta(0))
 
 
 def overview(conn: db.Connection, viewer: Viewer, now: datetime) -> Overview:

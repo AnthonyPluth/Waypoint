@@ -626,7 +626,7 @@ def for_segment(conn: db.Connection, viewer: visibility.Viewer, segment_id: int,
     terminal = terminal or trips.decode_details(seg.details).get("terminal")
     airports: list[AirportOut] = []
     origin = (seg.origin or "").strip().upper()
-    if IATA.fullmatch(origin):
+    if IATA.fullmatch(origin) and not flightstatus.boarding_or_departed(conn, seg, now):
         airports.append(airport_view(conn, origin, "departure", chosen, terminal, gate))
     if (onward := connecting(conn, seg)):
         there, at = flightstatus.departure_place(conn, onward, now)

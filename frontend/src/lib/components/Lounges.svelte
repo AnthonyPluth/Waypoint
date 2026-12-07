@@ -7,6 +7,7 @@
   import QrCode from "@lucide/svelte/icons/qr-code";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import Ticket from "@lucide/svelte/icons/ticket";
+  import { statusFor } from "$lib/flightstatus.svelte";
   import { accessText, detailsText, failureText, otherTerminalLabel, PRIORITY_PASS_CARD_URL, SECURITY_AGAIN_LABEL } from "$lib/lounges";
   import { isMobile } from "$lib/platform";
   import { endAt } from "$lib/trips";
@@ -41,10 +42,14 @@
   }
 
   $effect(() => {
-    if (!shown) return;
     void segment.id;
     found = null;
     problem = "";
+  });
+  $effect(() => {
+    if (!shown) return;
+    void segment.id;
+    void statusFor(segment.id)?.fetched_at;
     void load();
     return () => clearTimeout(timer);
   });
@@ -57,27 +62,31 @@
   const title = (role: "departure" | "connection", iata: string) => (role === "departure" ? `Lounges at ${iata}` : `Lounges at ${iata}, where you change`);
 </script>
 
+{#snippet actions(boarding: string | null, card: boolean)}
+  {#if boarding || card}
+    <div class="grid grid-cols-2 gap-2" data-testid="lounge-actions">
+      {#if boarding}
+        <a href={boarding} target="_blank" rel="noopener noreferrer" class="flex min-h-11 items-center gap-2.5 rounded-xl bg-action px-3 py-2 text-action-foreground transition-colors hover:bg-action/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <Ticket class="size-5 shrink-0" aria-hidden="true" />
+          <span class="flex min-w-0 flex-col"><span class="text-sm font-semibold">Boarding pass</span><span class="text-caption">{boardingCaption}</span></span>
+        </a>
+      {/if}
+      {#if card}
+        <a href={PRIORITY_PASS_CARD_URL} class="flex min-h-11 items-center gap-2.5 rounded-xl bg-secondary px-3 py-2 text-secondary-foreground transition-colors hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <QrCode class="size-5 shrink-0" aria-hidden="true" />
+          <span class="flex min-w-0 flex-col"><span class="text-sm font-semibold">Priority Pass card</span><span class="truncate text-caption text-muted-foreground">In the Priority Pass app</span></span>
+        </a>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#if shown && found?.enabled}
   {#each found.airports as airport (airport.iata)}
     {@const waiting = airport.refreshing}
     <section class="flex flex-col gap-2" aria-labelledby={`lounges-${segment.id}-${airport.iata}`} data-testid="lounges" data-airport={airport.iata}>
       <h3 id={`lounges-${segment.id}-${airport.iata}`} class="eyebrow text-muted-foreground">{title(airport.role, airport.iata)}</h3>
-      {#if airport.role === "departure" && (boardingHref || (mobile && found.priority_pass))}
-        <div class="grid grid-cols-2 gap-2" data-testid="lounge-actions">
-          {#if boardingHref}
-            <a href={boardingHref} target="_blank" rel="noopener noreferrer" class="flex min-h-11 items-center gap-2.5 rounded-xl bg-action px-3 py-2 text-action-foreground transition-colors hover:bg-action/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-              <Ticket class="size-5 shrink-0" aria-hidden="true" />
-              <span class="flex min-w-0 flex-col"><span class="text-sm font-semibold">Boarding pass</span><span class="text-caption">{boardingCaption}</span></span>
-            </a>
-          {/if}
-          {#if mobile && found.priority_pass}
-            <a href={PRIORITY_PASS_CARD_URL} class="flex min-h-11 items-center gap-2.5 rounded-xl bg-secondary px-3 py-2 text-secondary-foreground transition-colors hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-              <QrCode class="size-5 shrink-0" aria-hidden="true" />
-              <span class="flex min-w-0 flex-col"><span class="text-sm font-semibold">Priority Pass card</span><span class="truncate text-caption text-muted-foreground">In the Priority Pass app</span></span>
-            </a>
-          {/if}
-        </div>
-      {/if}
+      {#if airport.role === "departure"}{@render actions(boardingHref, mobile && found.priority_pass)}{/if}
       {#snippet rows(list: Lounge[])}
         <ul class="divide-y divide-border rounded-xl border border-border bg-surface-1">
           {#each list as lounge, i (i)}
@@ -118,6 +127,7 @@
       {/if}
     </section>
   {/each}
+  {#if !found.airports.some((a) => a.role === "departure")}{@render actions(boardingHref, false)}{/if}
 {:else if shown && problem && wasEnabled}
   <p class="text-caption text-muted-foreground" role="status" data-testid="lounges-problem">Lounges couldn’t be loaded. <button type="button" class="underline underline-offset-2" onclick={() => load()}>Try again</button></p>
 {/if}

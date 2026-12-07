@@ -980,6 +980,64 @@ class SegmentViewTests(Household):
         self.assertEqual((airport["fetched_at"], airport["sources"], airport["failed"], airport["refreshing"]),
                          (datetime.fromtimestamp(NOW, UTC).isoformat(timespec="seconds"), ["https://example.com/x"], False, False))
 
+    def seen(self, state="scheduled", gate=None, **times):
+        base = {"segment_id": self.out["id"], "state": state, "dep_scheduled": "2026-12-08T09:00", "dep_estimated": None, "dep_actual": None,
+                "dep_zone": "America/Chicago", "dep_gate": gate, **times}
+        return base
+
+    def departure_view(self, at, status=None):
+        out = self.c.orm.get(Segment, self.out["id"])
+        assert out
+        out.start_zone = "America/Chicago"
+        self.c.orm.flush()
+        self.now = at
+        places = {self.out["id"]: ("3", "A12"), self.next["id"]: (None, None)}
+        with mock.patch.object(flightstatus, "departure_place", side_effect=lambda _c, seg, _n: places[seg.id]), \
+                mock.patch.object(flightstatus, "configured", return_value=status is not None), \
+                mock.patch.object(flightstatus, "_statuses", return_value=[{**status, "fetched_at": at.isoformat(timespec="seconds")}] if status else []):
+            got = lounges.for_segment(self.c, self.jane, self.out["id"], self.now)
+        assert got
+        return got
+
+    def test_the_departure_lounges_show_before_boarding(self):
+        got = self.departure_view(datetime(2026, 12, 8, 14, 0, tzinfo=UTC), self.seen(gate="A12"))
+        self.assertEqual([a["role"] for a in got["airports"]], ["departure", "connection"])
+        self.assertIsNotNone(got["nearest"])
+
+    def test_the_departure_lounges_go_when_boarding_starts_at_the_gate(self):
+        got = self.departure_view(datetime(2026, 12, 8, 14, 21, tzinfo=UTC), self.seen(gate="A12"))
+        self.assertEqual([a["role"] for a in got["airports"]], ["connection"])
+        self.assertIsNone(got["nearest"])
+        self.assertEqual(got["gate"], "A12")
+
+    def test_without_a_gate_the_departure_lounges_stay_until_departure(self):
+        self.assertEqual([a["role"] for a in self.departure_view(datetime(2026, 12, 8, 14, 30, tzinfo=UTC), self.seen())["airports"]], ["departure", "connection"])
+
+    def test_a_delayed_flight_keeps_its_departure_lounges_past_the_booked_time(self):
+        got = self.departure_view(datetime(2026, 12, 8, 15, 30, tzinfo=UTC), self.seen("delayed", dep_estimated="2026-12-08T11:30"))
+        self.assertEqual([a["role"] for a in got["airports"]], ["departure", "connection"])
+
+    def test_the_departure_lounges_stay_gone_once_the_flight_has_left_the_gate_or_landed(self):
+        for state in ("departed", "landed"):
+            got = self.departure_view(datetime(2026, 12, 8, 16, 0, tzinfo=UTC), self.seen(state, dep_actual="2026-12-08T09:05"))
+            self.assertEqual([a["role"] for a in got["airports"]], ["connection"], state)
+
+    def test_a_flight_that_left_by_the_clock_hides_the_departure_lounges_without_live_status(self):
+        self.assertEqual([a["role"] for a in self.departure_view(datetime(2026, 12, 8, 14, 59, tzinfo=UTC))["airports"]], ["departure", "connection"])
+        self.assertEqual([a["role"] for a in self.departure_view(datetime(2026, 12, 8, 15, 0, tzinfo=UTC))["airports"]], ["connection"])
+
+    def test_a_cancelled_or_diverted_flight_keeps_its_departure_lounges(self):
+        for state in ("cancelled", "diverted"):
+            got = self.departure_view(datetime(2026, 12, 8, 16, 0, tzinfo=UTC), self.seen(state))
+            self.assertEqual([a["role"] for a in got["airports"]], ["departure", "connection"], state)
+
+    def test_the_next_flights_departure_lounges_show_while_the_first_is_in_the_air(self):
+        self.now = datetime(2026, 12, 8, 17, 0, tzinfo=UTC)
+        with mock.patch.object(flightstatus, "departure_place", return_value=(None, None)):
+            got = lounges.for_segment(self.c, self.jane, self.next["id"], self.now)
+        assert got
+        self.assertEqual([(a["iata"], a["role"]) for a in got["airports"]], [("DEN", "departure")])
+
     def test_each_lounge_says_whether_it_is_in_another_terminal_and_needs_security_again(self):
         with db.session(self.path) as conn:
             conn.orm.get(AirportLounges, "ORD").airside_groups = json.dumps([["3"], ["5"]])

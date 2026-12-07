@@ -215,6 +215,33 @@ describe("a flight’s lounges", () => {
     expect(container.textContent?.trim()).toBe("");
   });
 
+  describe("once the flight is boarding or has left", () => {
+    const withApp = segment({ id: 7, links: { app: null, open: null, open_kind: null, boarding: "https://www.aa.com/reservation/view/find-your-trip", boarding_by: null, directions: null, call: null } });
+
+    it("shows no departure lounges and no empty heading, and keeps the boarding pass", async () => {
+      serve(reply({ airports: [], nearest: null }));
+      render(Lounges, { segment: withApp });
+      expect(await screen.findByRole("link", { name: /Boarding pass/ })).toBeInTheDocument();
+      expect(screen.queryByTestId("lounges")).toBeNull();
+      expect(screen.queryByRole("heading")).toBeNull();
+    });
+
+    it("still shows the lounges where the traveller changes", async () => {
+      serve(reply({ airports: [airport({ iata: "DEN", role: "connection" })], nearest: null }));
+      render(Lounges, { segment: withApp });
+      expect(await screen.findByRole("heading", { name: "Lounges at DEN, where you change" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Lounges at JFK" })).toBeNull();
+      expect(screen.getAllByRole("link", { name: /Boarding pass/ })).toHaveLength(1);
+    });
+
+    it("shows nothing at all when there is nothing but no boarding pass either", async () => {
+      serve(reply({ airports: [], nearest: null }));
+      const { container } = render(Lounges, { segment: seg });
+      await waitFor(() => expect(api).toHaveBeenCalled());
+      expect(container.textContent?.trim()).toBe("");
+    });
+  });
+
   describe("the boarding pass and Priority Pass buttons", () => {
     const withApp = segment({ id: 7, links: { app: "https://www.perk.com/trips/KQ7M2X", open: null, open_kind: null, boarding: "https://www.aa.com/reservation/view/find-your-trip", boarding_by: null, directions: null, call: null } });
     const ppLounge = lounge({ name: "Terrace Lounge", via: ["Priority Pass"], networks: ["Priority Pass"] });
