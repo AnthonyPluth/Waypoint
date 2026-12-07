@@ -804,6 +804,8 @@ def arrived(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime,
     if not configured(conn):
         raise ArrivalRefused("Live flight status isn’t set up, so there is no flight state to change.")
     final = _final(conn, flight.number, flight.day)
+    if final is not None and final.origin and flight.origin and final.origin.upper() != flight.origin.upper():
+        final = None
     if final is not None and final.state in HELD_BACK:
         raise ArrivalRefused("The flight was cancelled or diverted.")
     opens, closes = phone_window(flight, last_seen(conn, flight, now))

@@ -196,6 +196,7 @@ actor LandedSignal: ArrivalLanding {
         encoder.outputFormatting = [.sortedKeys]
         if let data = try? encoder.encode(Ledger(version: Self.fileVersion, told: all)) {
             try? store.saveLanded(data, for: server)
+            if store.loadLanded(server: server) != nil { remembered[server] = nil }
         }
     }
 }

@@ -106,6 +106,20 @@ class LegTests(ArrivedCase):
         self.assertFalse(flightstatus.boarding_or_departed(self.c, self.c.orm.get(Segment, onward["id"]), SEEN))
 
 
+class OtherLegFinalTests(ArrivedCase):
+    def test_another_legs_final_status_neither_refuses_nor_swallows_the_signal(self):
+        onward = self.book(self.jane, {**OUT, "origin": "LHR", "destination": "DUB", "start_local": "2026-11-20T23:00", "end_local": "2026-11-20T23:50",
+                                       "start_zone": "America/Los_Angeles", "end_zone": "America/Los_Angeles"})
+        for state in ("landed", "cancelled"):
+            flightstatus.record(self.c, FLIGHT, status(state), SEEN - timedelta(hours=1))
+            with self.subTest(state=state):
+                self.assertTrue(self.arrive(datetime(2026, 11, 21, 7, 40, tzinfo=UTC), seg=onward["id"]))
+                self.assertEqual([r.segment_id for r in self.rows()], [onward["id"]])
+            self.c.execute(FlightArrival.__table__.delete())
+            self.c.execute(FlightStatus.__table__.delete())
+            self.c.commit()
+
+
 class EditedFlightTests(ArrivedCase):
     def test_a_fact_for_a_flight_number_the_booking_no_longer_has_is_not_shown_and_a_new_one_is_taken(self):
         self.assertTrue(self.arrive())

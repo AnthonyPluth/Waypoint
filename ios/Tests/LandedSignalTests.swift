@@ -112,6 +112,10 @@ final class LandedSignalTests: XCTestCase {
         XCTAssertTrue(String(data: try XCTUnwrap(store.loadLanded(server: home)), encoding: .utf8)?.contains("\"segmentId\":10") ?? false)
         try store.save(ArrivalFixtures.tripsJSON([ArrivalFixtures.flight(11)]), version: 1, for: home)
         XCTAssertNil(store.loadLanded(server: home))
+        await signal.arrived(segmentId: 11, closes: closes, server: home)
+        let text = String(data: try XCTUnwrap(store.loadLanded(server: home)), encoding: .utf8) ?? ""
+        XCTAssertFalse(text.contains("\"segmentId\":10"))
+        XCTAssertTrue(text.contains("\"segmentId\":11"))
     }
 
     func testAPurgeTakesTheListWithIt() async throws {
