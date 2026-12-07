@@ -1496,13 +1496,13 @@ class CorrectionRouteTests(RouteCase):
     def listed(self, who="ana"):
         return self.ok(who, "GET", f"/api/segments/{self.seg['id']}/lounges")["airports"][0]["lounges"][0]
 
-    def test_any_signed_in_member_saves_one_answer_that_the_whole_household_then_sees(self):
-        status, got = self.correct("ben")
+    def test_a_member_on_a_trip_through_the_airport_saves_one_answer_that_the_whole_household_then_sees(self):
+        status, got = self.correct("ana")
         self.assertEqual((status, got), (200, {"iata": "ORD", "name": "Admirals Club", "terminal": "3", "networks": ["Priority Pass"]}))
         self.ok("ana", "POST", "/api/lounge-settings", {"networks": ["Priority Pass"]})
         seen = self.listed()
         self.assertEqual((seen["corrected"], seen["networks"], seen["via"]), (True, ["Priority Pass"], ["Priority Pass"]))
-        status, got = self.correct("cy", networks=None)
+        status, got = self.correct("ana", networks=None)
         self.assertEqual((status, got["networks"]), (200, None))
         self.assertEqual((self.listed()["corrected"], self.listed()["networks"]), (False, ["Admirals Club"]))
 
@@ -1523,6 +1523,14 @@ class CorrectionRouteTests(RouteCase):
         for body in ({"name": "Made Up Club"}, {"iata": "DEN"}, {"terminal": "9"}, {"iata": "ordinary"}):
             with self.subTest(body=body):
                 status, got = self.correct(**body)
+                self.assertEqual((status, got), (404, {"error": "That lounge isn’t in the list for this airport."}))
+        with db.session() as conn:
+            self.assertEqual(conn.orm.scalars(select(LoungeCorrection)).all(), [])
+
+    def test_a_member_with_no_visible_flight_through_the_airport_gets_404_and_nothing_is_stored(self):
+        for networks in (["Priority Pass"], None):
+            with self.subTest(networks=networks):
+                status, got = self.correct("ben", networks=networks)
                 self.assertEqual((status, got), (404, {"error": "That lounge isn’t in the list for this airport."}))
         with db.session() as conn:
             self.assertEqual(conn.orm.scalars(select(LoungeCorrection)).all(), [])

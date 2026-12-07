@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ... import validate
-from ...domain import lounges
+from ...domain import lounges, visibility
 from ...domain.mail import ai
 from ...storage import db
 from ...storage import settings_keys as sk
@@ -49,6 +49,10 @@ def api_lounge_correct(conn, _q, body: LoungeCorrectionBody) -> LoungeCorrection
         raise ApiError("Send “iata” and “name” as text, and “terminal” as text or null")
     if chosen is not None and (not isinstance(chosen, list) or any(n not in lounges.NETWORKS for n in chosen)):
         raise ApiError("Choose networks from the list")
+    code = iata.strip().upper()
+    if not any(code in ((seg.origin or "").strip().upper(), (seg.destination or "").strip().upper())
+               for seg in visibility.visible_segments(conn, viewer(conn)) if seg.kind == "flight"):
+        raise ApiError("That lounge isn’t in the list for this airport.", 404)
     try:
         kept = lounges.correct(conn, iata, _v.text(name, "lounge name", lounges.NAME_LIMIT, required=True) or "",
                                _v.text(terminal, "terminal", lounges.SHORT_LIMIT), chosen)
