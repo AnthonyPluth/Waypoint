@@ -1454,6 +1454,7 @@
       "handler": "waypoint/server/api/flightstatus.py:api_flight_arrived",
       "web": [],
       "tests": [
+        "tests/test_api_contract.py",
         "tests/test_flight_arrived.py"
       ],
       "docs": [
