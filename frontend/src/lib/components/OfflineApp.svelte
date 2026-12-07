@@ -7,7 +7,7 @@
   import OfflineTrip from "$lib/components/OfflineTrip.svelte";
   import SavedTripLock from "$lib/components/SavedTripLock.svelte";
   import { ignoreFailure } from "$lib/act";
-  import { clearSaved, expiryOf, isSavedCopy, WHEN_SAVED, type SavedCopy } from "$lib/offline";
+  import { clearSaved, expiryOf, isSavedCopy, WHEN_SAVED, withoutCancelled, type SavedCopy } from "$lib/offline";
   import { offline, refreshOffline } from "$lib/offline.svelte";
   import { flightRoute } from "$lib/nav";
   import { inShell, shellLoad } from "$lib/offline-shell";
@@ -34,7 +34,7 @@
 
   async function opened(values: unknown) {
     if (!Array.isArray(values) || !values.every(isSavedCopy)) throw new Error("unreadable");
-    const kept = values.filter((c) => { const expires = expiryOf(c); return expires === null || Date.now() < expires; });
+    const kept = values.map(withoutCancelled).filter((c) => { const expires = expiryOf(c); return expires === null || Date.now() < expires; });
     if (kept.length === 0) {
       await clearSaved();
       await refreshOffline();

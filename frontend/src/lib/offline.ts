@@ -23,6 +23,10 @@ export function isSavedCopy(v: unknown): v is SavedCopy {
     && !!copy.trip && Array.isArray(copy.trip.segments) && typeof copy.trip.name === "string";
 }
 
+export function withoutCancelled<T extends Pick<OfflineTrip, "trip">>(copy: T): T {
+  return { ...copy, trip: { ...copy.trip, segments: copy.trip.segments.filter((s) => s.status !== "cancelled") } };
+}
+
 export function ago(savedAt: number, now: number): string {
   const minutes = Math.max(0, Math.round((now - savedAt) / 60_000));
   if (minutes < 1) return "just now";
