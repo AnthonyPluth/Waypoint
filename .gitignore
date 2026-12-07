@@ -37,3 +37,6 @@ artifacts/
 .claude/worktrees/
 
 frontend/demo-dist/
+
+# claude-security deep scan reports (never committed; the directory also carries its own .gitignore)
+CLAUDE-SECURITY-*/
