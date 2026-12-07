@@ -17,7 +17,7 @@ DOCS = ROOT / "docs/src/content/docs"
 AREA_DOCS = {
     "ai": "start/ai", "state": "start/docker", "mailboxes": "start/gmail", "backup": "start/docker", "restore": "start/docker",
     "people": "start/people", "loyalty": "start/loyalty", "review": "start/review",
-    "trips": "start/trips", "segments": "start/trips", "import": "start/import", "airports": "start/trips", "lounge-settings": "start/lounges", "lounges": "start/lounges", "flight-status": "start/flight-status",
+    "trips": "start/trips", "segments": "start/trips", "import": "start/import", "airports": "start/trips", "lounge-settings": "start/lounges", "lounges": "start/lounges", "flight-status": "start/flight-status", "flightaware-settings": "start/flight-status",
     "reminders": "start/reminders", "feed": "start/reminders",
     "stats": "start/stats", "distance-unit": "start/stats", "home": "start/trips", "show-costs": "start/trips", "mcp-settings": "start/mcp", "assistant": "start/mcp", "offline": "start/offline",
     "mapkit": "start/trips", "driving-routes": "start/trips", "map-snapshots": "start/trips", "trip-summaries": "start/trips", "photos": "start/photos", "photo-sources": "start/photos", "photo-grants": "start/photos", "photo-sharing-prefs": "start/photos",
