@@ -16,6 +16,7 @@
   $effect(() => {
     const id = segment.id;
     const forGate = known;
+    void statusFor(id)?.fetched_at;
     if (!forGate || !online || Date.now() > endAt(segment)) { near = null; gate = null; return; }
     let current = true;
     apiCall<"GET /api/segments/{id}/lounges">(`/api/segments/${id}/lounges`)

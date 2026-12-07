@@ -1,10 +1,15 @@
 <script lang="ts">
   import * as Card from "$lib/components/ui/card";
   import type { SavedCopy } from "$lib/offline";
+  import { instant, untimed } from "$lib/trips";
 
-  let { copy, segmentId }: { copy: SavedCopy; segmentId: number } = $props();
+  let { copy, segmentId, now = Date.now() }: { copy: SavedCopy; segmentId: number; now?: number } = $props();
 
-  const found = $derived(copy.lounges?.find((each) => each.segment_id === segmentId) ?? null);
+  const departed = $derived.by(() => {
+    const flight = copy.trip.segments.find((s) => s.id === segmentId);
+    return !!flight && !untimed(flight) && instant(flight.start_local, flight.start_zone) <= now;
+  });
+  const found = $derived(departed ? null : (copy.lounges?.find((each) => each.segment_id === segmentId) ?? null));
 </script>
 
 {#if found}

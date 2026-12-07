@@ -109,7 +109,7 @@
   {#if copies.length > 1 && wanted === null}
     <Button variant="ghost" class="mb-3" onclick={() => (chosen = null)}>All saved trips</Button>
   {/if}
-  {#if lounged !== null}<OfflineLounges copy={shown} segmentId={lounged} />{/if}
+  {#if lounged !== null}<OfflineLounges copy={shown} segmentId={lounged} {now} />{/if}
   <OfflineTrip copy={shown} />
 {:else if copies.length}
   <Card.Root class="mx-auto mt-10 max-w-md" data-testid="saved-trips">
