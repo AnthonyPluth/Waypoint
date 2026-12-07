@@ -1345,7 +1345,9 @@
         "tests/test_aeroapi.py",
         "tests/test_api_contract.py"
       ],
-      "docs": []
+      "docs": [
+        "start/flight-status"
+      ]
     },
     {
       "method": "POST",
@@ -1358,7 +1360,9 @@
         "tests/test_aeroapi.py",
         "tests/test_api_contract.py"
       ],
-      "docs": []
+      "docs": [
+        "start/flight-status"
+      ]
     },
     {
       "method": "GET",
