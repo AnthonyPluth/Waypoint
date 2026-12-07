@@ -239,8 +239,9 @@ final class OfflineStore: @unchecked Sendable {
                 try carried.write(to: staging.appendingPathComponent(Self.arrivalFile),
                                   options: .completeFileProtectionUntilFirstUserAuthentication)
             }
-            if let earlier = try? Data(contentsOf: folder.appendingPathComponent(Self.landedFile)) {
-                try earlier.write(to: staging.appendingPathComponent(Self.landedFile),
+            if let earlier = try? Data(contentsOf: folder.appendingPathComponent(Self.landedFile)),
+               let carried = Self.landedKept(earlier, trips: trips) {
+                try carried.write(to: staging.appendingPathComponent(Self.landedFile),
                                   options: .completeFileProtectionUntilFirstUserAuthentication)
             }
             if files.fileExists(atPath: folder.path) {
@@ -285,6 +286,19 @@ final class OfflineStore: @unchecked Sendable {
         let kept = listed.filter { ids.contains(($0["place"] as? [String: Any])?["tripId"] as? Int ?? -1) }
         guard !kept.isEmpty else { return nil }
         object["watched"] = kept
+        return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    /// The told-flights file as it stays when the saved trips become `trips`: only the flights of a trip still saved, none meaning no file, so
+    /// a trip that expires takes the record of its arrival with it.
+    private static func landedKept(_ landed: Data, trips: Data) -> Data? {
+        guard let saved = parse(trips),
+              var object = try? JSONSerialization.jsonObject(with: landed) as? [String: Any],
+              let listed = object["told"] as? [[String: Any]] else { return nil }
+        let ids = Set(saved.trips.flatMap { ($0["trip"] as? [String: Any])?["segments"] as? [[String: Any]] ?? [] }.compactMap { $0["id"] as? Int })
+        let kept = listed.filter { ids.contains($0["segmentId"] as? Int ?? -1) }
+        guard !kept.isEmpty else { return nil }
+        object["told"] = kept
         return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 

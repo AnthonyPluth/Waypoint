@@ -105,6 +105,15 @@ final class LandedSignalTests: XCTestCase {
         XCTAssertFalse(text.contains("latitude"))
     }
 
+    func testASaveThatDropsTheFlightsTripDropsItsRecordAndAKeptTripKeepsIt() async throws {
+        let signal = make(FakeLandedSender())
+        await signal.arrived(segmentId: 10, closes: closes, server: home)
+        try store.save(ArrivalFixtures.tripsJSON([ArrivalFixtures.flight(10), ArrivalFixtures.flight(11)]), version: 1, for: home)
+        XCTAssertTrue(String(data: try XCTUnwrap(store.loadLanded(server: home)), encoding: .utf8)?.contains("\"segmentId\":10") ?? false)
+        try store.save(ArrivalFixtures.tripsJSON([ArrivalFixtures.flight(11)]), version: 1, for: home)
+        XCTAssertNil(store.loadLanded(server: home))
+    }
+
     func testAPurgeTakesTheListWithIt() async throws {
         await make(FakeLandedSender()).arrived(segmentId: 10, closes: closes, server: home)
         XCTAssertNotNil(store.loadLanded(server: home))
