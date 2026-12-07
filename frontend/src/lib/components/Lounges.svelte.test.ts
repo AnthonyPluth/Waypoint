@@ -377,8 +377,8 @@ describe("a flight’s lounges", () => {
     it("offers a control on each lounge that opens the networks pre-filled with what was read", async () => {
       wire(reply({ airports: [airport({ lounges: [escape, lounge()] })] }));
       render(Lounges, { segment: seg });
-      const button = await screen.findByRole("button", { name: "Correct access to Escape Club" });
-      expect(screen.getAllByRole("button", { name: /^Correct access to / })).toHaveLength(2);
+      const button = await screen.findByRole("button", { name: "Correct access for Escape Club" });
+      expect(screen.getAllByRole("button", { name: /^Correct access for / })).toHaveLength(2);
       await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(button);
       const dialog = await screen.findByRole("dialog", { name: "Correct access" });
       expect(dialog).toHaveTextContent("Escape Club");
@@ -394,7 +394,7 @@ describe("a flight’s lounges", () => {
       wire(reply({ airports: [airport({ lounges: [escape] })] }));
       render(Lounges, { segment: seg });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      await user.click(await screen.findByRole("button", { name: "Correct access to Escape Club" }));
+      await user.click(await screen.findByRole("button", { name: "Correct access for Escape Club" }));
       const dialog = await screen.findByRole("dialog", { name: "Correct access" });
       await user.click(await within(dialog).findByRole("checkbox", { name: "Priority Pass" }));
       await user.click(within(dialog).getByRole("checkbox", { name: "Amex Centurion" }));
@@ -412,7 +412,7 @@ describe("a flight’s lounges", () => {
       render(Lounges, { segment: seg });
       expect(await screen.findByText("Access corrected by your household")).toBeInTheDocument();
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      await user.click(screen.getByRole("button", { name: "Correct access to Escape Club" }));
+      await user.click(screen.getByRole("button", { name: "Correct access for Escape Club" }));
       const dialog = await screen.findByRole("dialog", { name: "Correct access" });
       await within(dialog).findAllByRole("checkbox");
       served = reply({ airports: [airport({ lounges: [escape] })] });
@@ -430,7 +430,7 @@ describe("a flight’s lounges", () => {
       });
       render(Lounges, { segment: seg });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      await user.click(await screen.findByRole("button", { name: "Correct access to Escape Club" }));
+      await user.click(await screen.findByRole("button", { name: "Correct access for Escape Club" }));
       const dialog = await screen.findByRole("dialog", { name: "Correct access" });
       await user.click(await within(dialog).findByRole("checkbox", { name: "United Club" }));
       await user.click(within(dialog).getByRole("button", { name: "Save" }));
