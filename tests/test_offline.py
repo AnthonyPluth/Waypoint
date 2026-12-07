@@ -448,21 +448,29 @@ class OfflineRouteTests(ServerCase):
             self.assertEqual(trip["airports"], [{"code": "DEN", "latitude": den.latitude, "longitude": den.longitude}])
         self.assertEqual(sorted(trip["airports"][0]), ["code", "latitude", "longitude"])
 
-    def test_a_trip_without_an_airport_car_pickup_has_an_empty_airports_list(self):
+    def test_a_trip_without_an_airport_car_pickup_lists_only_its_flights_arrival_airports(self):
         ana = [{"person_id": self.person["ana"]}]
         self.trip_with("ana", days(1), days(3), flight(days(1), days(3), origin="DEN", destination="GJT"), ana)
         self.trip_with("ana", days(2), days(4), self.car(days(2), days(4), origin="123 Example Street, Denver", confirmation="CAR002"), ana)
         got = self.ok("ana")
-        self.assertEqual([t["airports"] for t in got["trips"]], [[], []])
+        self.assertEqual([[a["code"] for a in t["airports"]] for t in got["trips"]], [["GJT"], []])
 
-    def test_only_a_car_bookings_origin_adds_an_airport_and_each_code_is_listed_once(self):
+    def test_a_car_bookings_origin_and_a_flights_arrival_add_an_airport_and_each_code_is_listed_once(self):
         ana = [{"person_id": self.person["ana"]}]
         mine = self.trip_with("ana", days(1), days(3), flight(days(1), days(3), origin="SEA", destination="PDX"), ana)
         for confirmation in ("CAR003", "CAR004"):
             self.book("ana", {**self.car(days(1), days(3), confirmation=confirmation), "trip_id": mine["trip_id"]}, ana)
         self.book("ana", {**self.car(days(1), days(3), confirmation="CAR005", origin="Example Depot", destination="JFK"), "trip_id": mine["trip_id"]}, ana)
         [trip] = self.ok("ana")["trips"]
-        self.assertEqual([a["code"] for a in trip["airports"]], ["DEN"])
+        self.assertEqual([a["code"] for a in trip["airports"]], ["DEN", "PDX"])
+
+    def test_a_cancelled_flights_arrival_airport_is_not_listed(self):
+        ana = [{"person_id": self.person["ana"]}]
+        mine = self.trip_with("ana", days(1), days(3), flight(days(1), days(3), origin="SEA", destination="PDX"), ana)
+        with db.session() as conn:
+            conn.execute(update(Segment).where(Segment.id == mine["id"]).values(status="cancelled"))
+        [trip] = self.ok("ana")["trips"]
+        self.assertEqual(trip["airports"], [])
 
     def test_the_airports_list_holds_only_the_viewers_own_trips_and_the_rest_of_the_reply_is_unchanged(self):
         self.trip_with("cy", days(1), days(3), self.car(days(1), days(3)), [{"person_id": self.person["cy"]}])
@@ -471,7 +479,7 @@ class OfflineRouteTests(ServerCase):
         self.trip_with("ana", days(1), days(3), flight(days(1), days(3)), ana)
         [trip] = self.ok("ana")["trips"]
         self.assertEqual(sorted(trip), ["airports", "cities", "messages", "trip"])
-        self.assertEqual(trip["airports"], [])
+        self.assertEqual([a["code"] for a in trip["airports"]], ["LHR"])
 
     def test_the_route_is_a_get_and_the_only_one(self):
         self.assertEqual([m for m, p, *_ in ROUTES if p == "/api/offline"], ["GET"])

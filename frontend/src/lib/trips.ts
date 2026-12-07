@@ -518,6 +518,9 @@ export const shipTrail = (progress: number): string => `calc((100% - ${SHIP_TILE
 export const LIVE_STALE_HOURS = 3;
 const LIVE_STALE_MS = LIVE_STALE_HOURS * 3_600_000;
 
+export const SEEN_BY_A_PHONE = "Seen by a phone on this trip";
+export const LANDED_SEEN_BY_A_PHONE = `Landed · ${SEEN_BY_A_PHONE.toLowerCase()}`;
+
 export type FlightEvidence = "landed" | "cancelled" | "diverted" | "delayed" | "departed" | "scheduled";
 
 export function flightEvidence(live: Pick<FlightStatus, "state" | "fetched_at"> | null | undefined, now: number, online = true): FlightEvidence {
@@ -561,7 +564,7 @@ export function passHeadline(s: Segment, now: number, live?: FlightStatus | null
     return now < to ? when(END_WORD[s.kind], to - now) : PAST_WORD[s.kind];
   }
   const evidence = flightEvidence(live, now, online);
-  if (evidence === "landed") return "Landed";
+  if (evidence === "landed") return live?.seen_by_phone ? LANDED_SEEN_BY_A_PHONE : "Landed";
   if (evidence === "cancelled") return "Cancelled by the airline";
   if (evidence === "diverted") return "Diverted";
   if (live && evidence === "delayed") {

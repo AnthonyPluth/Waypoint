@@ -95,6 +95,8 @@ def _parking_airport(trip: trips.TripOut, seg: trips.SegmentOut) -> str | None:
 def _airports(conn: db.Connection, trip: trips.TripOut, extra: list[str]) -> list[AirportPoint]:
     wanted = [seg["origin"].strip().upper() for seg in trip["segments"] if seg["kind"] == "car" and seg["origin"] and seg["origin"].strip()]
     wanted += [code for seg in trip["segments"] if seg["kind"] == "parking" and seg["status"] != "cancelled" and (code := _parking_airport(trip, seg))]
+    wanted += [seg["destination"].strip().upper() for seg in trip["segments"]
+               if seg["kind"] == "flight" and seg["status"] != "cancelled" and seg["destination"] and seg["destination"].strip()]
     codes = dict.fromkeys([*wanted, *extra])
     found = ((code, conn.orm.get(Airport, code)) for code in codes)
     return [{"code": code, "latitude": a.latitude, "longitude": a.longitude} for code, a in found if a is not None]

@@ -1,6 +1,6 @@
 import type { Segment } from "./api-types";
 import { flightCardView, inWords, lateWords, minutesBetween, shortDay, wallClock, type FlightCardInput, type FlightCardView } from "./flightcard";
-import { instant } from "./trips";
+import { LANDED_SEEN_BY_A_PHONE, instant } from "./trips";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -73,7 +73,7 @@ export function flightLiveView(input: FlightCardInput): FlightLiveView {
       case "delayed": return toDepart >= MINUTE_MS ? `Departs in ${awayWords(toDepart)}` : "Departing now";
       case "boarding": return gate ? `Boarding now at gate ${gate}` : "Boarding now";
       case "in-the-air": return toLand >= MINUTE_MS ? `Landing in ${inWords(toLand)}` : "Landing now";
-      case "landed": return arrivedBy ? `Landed ${arrivedBy}` : "Landed";
+      case "landed": return card.seenByPhone ? LANDED_SEEN_BY_A_PHONE : arrivedBy ? `Landed ${arrivedBy}` : "Landed";
       case "cancelled": return "Cancelled";
       case "diverted": return "Diverted";
     }

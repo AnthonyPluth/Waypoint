@@ -265,6 +265,14 @@ flight_checks = Table(
     info={'doc': "when a flight number on a local departure date was last asked about, so the call budget and the check schedule survive a restart; holds no status (a cache shared by everyone on the flight, with no personal data; not part of a backup)"},
 )
 
+flight_arrivals = Table(
+    'flight_arrivals', metadata,
+    Column('flight_number', Text, primary_key=True),
+    Column('date', Text, primary_key=True),
+    Column('seen_at', Float, nullable=False),
+    info={'doc': "when a phone first told the server it was at a flight's arrival airport, for a flight number on a local departure date: a time and nothing else (not who sent it); replaced by a real status of landed, cancelled or diverted, and removed with the flight's other check records; not part of a backup"},
+)
+
 flight_alerts = Table(
     'flight_alerts', metadata,
     Column('flight_number', Text, primary_key=True),

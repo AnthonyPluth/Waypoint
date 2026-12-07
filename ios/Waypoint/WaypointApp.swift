@@ -83,6 +83,7 @@ struct WaypointApp: App {
         launch.end()
         if LaunchGate.activatesArrival(shellOpen: phase == .shell, active: UIApplication.shared.applicationState == .active) {
             await ArrivalWatch.shared.activated()
+            if let server = await ServerSession.shared.server { await ArrivalHere.shared.landed(server: server) }
         }
     }
 
@@ -130,6 +131,7 @@ struct WaypointApp: App {
             NotificationCenter.default.post(name: .openSavedPage, object: nil)
         }
         await ArrivalWatch.shared.activated()
+        if let server = await ServerSession.shared.server { await ArrivalHere.shared.landed(server: server) }
         await OfflineSync.shared.sync()
     }
 

@@ -1,6 +1,6 @@
 import type { Segment } from "./api-types";
 import { minutesBetween, shortDay, type FlightCardView, type Stamp } from "./flightcard";
-import { instant, membershipFor } from "./trips";
+import { SEEN_BY_A_PHONE, instant, membershipFor } from "./trips";
 
 export type HeroTone = "primary" | "success" | "signal";
 export type HeroTop = { text: string; tone: HeroTone; pill: boolean; plane: boolean; dot: boolean };
@@ -102,7 +102,7 @@ export function heroView(v: FlightCardView, segment: Segment, city: (code: strin
     switch (v.state) {
       case "in-the-air":
       case "diverted": return `Lands ${upper(v.arrive.time)}`;
-      case "landed": return `Landed ${upper(v.arrive.time)}`;
+      case "landed": return v.seenByPhone ? "Landed" : `Landed ${upper(v.arrive.time)}`;
       case "cancelled": return "Cancelled";
       default: return `Departs ${upper(v.depart.time)}`;
     }
@@ -122,7 +122,7 @@ export function heroView(v: FlightCardView, segment: Segment, city: (code: strin
       case "boarding": return { late: "", struck: null, text: shortDay(v.depart.local), onTime: true };
       case "cancelled": return { late: "", struck: null, text: v.sentence, onTime: false };
       case "diverted": return { late: "", struck: null, text: [v.divertedTo ? `Was headed to ${city(segment.destination ?? "") || segment.destination}` : "Where it lands isn’t known yet.", updated].filter(Boolean).join(" · "), onTime: false };
-      default: return { late: "", struck: null, text: updated ?? `${shortDay(v.arrive.local)} · Times from your booking.`, onTime: false };
+      default: return { late: "", struck: null, text: v.seenByPhone ? SEEN_BY_A_PHONE : updated ?? `${shortDay(v.arrive.local)} · Times from your booking.`, onTime: false };
     }
   })();
 

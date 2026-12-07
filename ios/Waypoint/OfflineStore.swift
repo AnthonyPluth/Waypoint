@@ -20,6 +20,7 @@ final class OfflineStore: @unchecked Sendable {
     private static let metaFile = "meta.json"
     private static let placesFile = "arrival-places.json"
     private static let arrivalFile = "arrival-watch.json"
+    private static let landedFile = "landed-sent.json"
     private static let stagingPrefix = ".staging-"
 
     private struct Meta: Codable {
@@ -167,6 +168,28 @@ final class OfflineStore: @unchecked Sendable {
         try? files.removeItem(at: folder(for: server).appendingPathComponent(Self.arrivalFile))
     }
 
+    /// The list of flights whose arrival the phone has told the server of (`LandedSignal`): flight ids and the end of each one's window, so a
+    /// flight is told of once. It lives in the server's folder, carries through each save and goes with every purge. Never written without a
+    /// saved copy.
+    func saveLanded(_ data: Data, for server: URL) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        let folder = folder(for: server)
+        guard files.fileExists(atPath: folder.path) else { return }
+        do {
+            try data.write(to: folder.appendingPathComponent(Self.landedFile),
+                           options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            throw OfflineStoreError.cannotWrite
+        }
+    }
+
+    func loadLanded(server: URL) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return try? Data(contentsOf: folder(for: server).appendingPathComponent(Self.landedFile))
+    }
+
     func purge(server: URL) throws {
         lock.lock()
         defer { lock.unlock() }
@@ -214,6 +237,10 @@ final class OfflineStore: @unchecked Sendable {
             if let earlier = try? Data(contentsOf: folder.appendingPathComponent(Self.arrivalFile)),
                let carried = Self.arrivalKept(earlier, trips: trips) {
                 try carried.write(to: staging.appendingPathComponent(Self.arrivalFile),
+                                  options: .completeFileProtectionUntilFirstUserAuthentication)
+            }
+            if let earlier = try? Data(contentsOf: folder.appendingPathComponent(Self.landedFile)) {
+                try earlier.write(to: staging.appendingPathComponent(Self.landedFile),
                                   options: .completeFileProtectionUntilFirstUserAuthentication)
             }
             if files.fileExists(atPath: folder.path) {

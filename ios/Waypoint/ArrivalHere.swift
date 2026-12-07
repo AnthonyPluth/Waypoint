@@ -21,9 +21,9 @@ protocol ArrivalFixing: Sendable {
 }
 
 enum ArrivalHereRules {
-    /// The bookings whose window is open at `now`. A flight's lounge alert is not a booking the card on Upcoming shows.
+    /// The bookings whose window is open at `now`. A flight's lounge alert and its arrival circle are not bookings the card on Upcoming shows.
     static func windowOpen(_ places: [ArrivalPlace], at now: Date) -> [ArrivalPlace] {
-        places.filter { !$0.kind.isLounge && $0.opens <= now && now < $0.closes }
+        places.filter { !$0.kind.isLounge && !$0.kind.isFlightArrival && $0.opens <= now && now < $0.closes }
     }
 
     /// Great-circle distance in metres.
@@ -180,10 +180,12 @@ final class LiveArrivalFix: NSObject, ArrivalFixing, CLLocationManagerDelegate, 
 actor ArrivalHere: ArrivalHereAnswering {
     static let shared = ArrivalHere(
         places: ArrivalPlaces(), fix: LiveArrivalFix(),
-        protectedDataAvailable: { await MainActor.run { UIApplication.shared.isProtectedDataAvailable } })
+        protectedDataAvailable: { await MainActor.run { UIApplication.shared.isProtectedDataAvailable } },
+        landing: LandedSignal.shared)
 
     private let places: ArrivalPlaces
     private let fix: ArrivalFixing
+    private let landing: ArrivalLanding?
     private let settings: OfflineSettings
     private let protectedDataAvailable: @Sendable () async -> Bool
     private let now: @Sendable () -> Date
@@ -193,9 +195,11 @@ actor ArrivalHere: ArrivalHereAnswering {
          fix: ArrivalFixing,
          settings: OfflineSettings = OfflineSettings(),
          protectedDataAvailable: @escaping @Sendable () async -> Bool = { true },
-         now: @escaping @Sendable () -> Date = { Date() }) {
+         now: @escaping @Sendable () -> Date = { Date() },
+         landing: ArrivalLanding? = nil) {
         self.places = places
         self.fix = fix
+        self.landing = landing
         self.settings = settings
         self.protectedDataAvailable = protectedDataAvailable
         self.now = now
@@ -229,6 +233,22 @@ actor ArrivalHere: ArrivalHereAnswering {
             return nil
         case .checked(let found):
             return found
+        }
+    }
+
+    /// The app came to the front, With While Using or Always: when a flight's window is open and the server has not been told of it, one
+    /// look at where the phone is; for each such flight whose arrival circle holds it, the server is told by the flight's id alone. The
+    /// look is compared in memory and dropped, as for the card. It asks for no permission.
+    func landed(server: URL) async {
+        guard let landing, settings.isOn, fix.isAllowed, await protectedDataAvailable() else { return }
+        let current = now()
+        let open = await places.places(server: server).filter { $0.kind.isFlightArrival && $0.opens <= current && current < $0.closes }
+        guard !open.isEmpty else { return }
+        let waiting = Set(await landing.unsent(open.map(\.segmentId), server: server))
+        let flights = open.filter { waiting.contains($0.segmentId) }
+        guard !flights.isEmpty, let point = await fix.current(), !Task.isCancelled else { return }
+        for place in flights where ArrivalHereRules.metres(from: point, to: PlacePoint(latitude: place.latitude, longitude: place.longitude)) <= place.radius {
+            await landing.arrived(segmentId: place.segmentId, closes: place.closes, server: server)
         }
     }
 
