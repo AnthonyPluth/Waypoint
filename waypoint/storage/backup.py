@@ -228,6 +228,8 @@ SECRET_LABELS = {
     sk.VAPID_PRIVATE_KEY: "notifications' signing key (devices sign up for notifications again)",
     sk.FLIGHT_ALERT_TOKEN: "flight alerts' secret address (flight alerts start again on their own)",
     sk.FLIGHTAWARE_KEY: "FlightAware key (enter it again in Settings)",
+    sk.AERODATABOX_KEY: "AeroDataBox key (enter it again in Settings)",
+    sk.AERODATABOX_ALERTS_KEY: "AeroDataBox alerts key (enter it again in Settings)",
 }
 
 

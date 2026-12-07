@@ -442,6 +442,7 @@ def seed(conn: db.Connection, today: date | None = None) -> int:
     _photo_library(conn, {JANE: jane.person_id, SAM: sam.person_id})
     _keep_a_road(conn, jane)
     _lounges(conn)
+    db.set_setting(conn, sk.AERODATABOX_KEY, DEMO_KEY)
     hold_status(today)
     return _rows(conn) - before
 

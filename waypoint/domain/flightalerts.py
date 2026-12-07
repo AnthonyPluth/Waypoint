@@ -133,10 +133,10 @@ def _known_balance(conn: db.Connection, now: datetime) -> int | None:
     return left if age < BALANCE_FRESH else None
 
 
-def ensure_credits(conn: db.Connection, now: datetime) -> bool:
+def ensure_credits(conn: db.Connection, now: datetime, key: str | None) -> bool:
     left = _known_balance(conn, now)
     if left is None:
-        left = service.credits_left()
+        left = service.credits_left(key)
         _balance(conn, now, left)
         conn.commit()
     if left >= LOW_CREDITS:
@@ -146,7 +146,7 @@ def ensure_credits(conn: db.Connection, now: datetime) -> bool:
     if spent.reduced or room < 1:
         return left > 0
     bought = min(REFILL_CREDITS, room)
-    left = service.refill(bought)
+    left = service.refill(key, bought)
     flightstatus.spend(conn, now, bought)
     _balance(conn, now, left)
     conn.commit()
@@ -157,11 +157,11 @@ def _active(conn: db.Connection) -> list[FlightAlert]:
     return [r for r in conn.orm.scalars(select(FlightAlert).where(FlightAlert.subscription_id.is_not(None))).all() if r.ended_at is None]
 
 
-def _end(conn: db.Connection, row: FlightAlert, now: datetime) -> bool:
+def _end(conn: db.Connection, row: FlightAlert, now: datetime, key: str | None) -> bool:
     shared = any(o.subscription_id == row.subscription_id and (o.flight_number, o.date) != (row.flight_number, row.date) for o in _active(conn))
     try:
         if row.subscription_id and not shared:
-            service.unsubscribe(row.subscription_id)
+            service.unsubscribe(key, row.subscription_id)
     except service.FlightStatusError as e:
         monitoring.log(f"Flight alerts: {e}", "warning")
         return False
@@ -175,7 +175,8 @@ def _shared_subscription(conn: db.Connection, number: str) -> str | None:
 
 
 def run(conn: db.Connection, now: datetime) -> int:
-    if not service.alerts_configured():
+    alerts_key = flightstatus.aerodatabox_alerts_key(conn)
+    if alerts_key is None:
         return 0
     base = reachable_base()
     if base is None:
@@ -185,7 +186,7 @@ def run(conn: db.Connection, now: datetime) -> int:
     for row in _active(conn):
         mine = watched.get((row.flight_number, row.date))
         seen = flightstatus.last_seen(conn, mine.flight, now) if mine else None
-        if (mine is None or now >= ends_at(mine.flight, seen)) and _end(conn, row, now):
+        if (mine is None or now >= ends_at(mine.flight, seen)) and _end(conn, row, now, alerts_key):
             changed += 1
     if base is None:
         return changed
@@ -194,16 +195,16 @@ def run(conn: db.Connection, now: datetime) -> int:
         for key, mine in watched.items():
             if key in started or not _departure_day_began(mine, now) or now >= ends_at(mine.flight, flightstatus.last_seen(conn, mine.flight, now)):
                 continue
-            if not ensure_credits(conn, now):
+            if not ensure_credits(conn, now, alerts_key):
                 _warn_once("Flight alerts are out of credits and this month's flight status budget leaves no room to buy more; the scheduled checks carry on.")
                 break
-            ident = _shared_subscription(conn, mine.flight.number) or service.subscribe(mine.flight.number, f"{base}{HOOK_PREFIX}{token(conn)}")
+            ident = _shared_subscription(conn, mine.flight.number) or service.subscribe(alerts_key, mine.flight.number, f"{base}{HOOK_PREFIX}{token(conn)}")
             db.upsert(conn, FlightAlert, {"flight_number": key[0], "date": key[1], "subscription_id": ident, "subscribed_at": now.timestamp(),
                                           "ended_at": None}, key=["flight_number", "date"])
             conn.commit()
             changed += 1
         if _active(conn):
-            ensure_credits(conn, now)
+            ensure_credits(conn, now, alerts_key)
     except service.FlightStatusError as e:
         monitoring.log(f"Flight alerts: {e}", "warning")
     return changed

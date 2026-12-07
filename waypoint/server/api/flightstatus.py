@@ -8,7 +8,7 @@ from ...domain import flightstatus
 from ...providers import flightstatus as service
 from .. import jobs
 from ..common import ApiError, row_id
-from ..contract import FlightAwareBody, FlightAwareSettings, FlightStatusList
+from ..contract import AeroDataBoxBody, AeroDataBoxSettings, FlightAwareBody, FlightAwareSettings, FlightStatusList
 from .trips import NO_SEGMENT, viewer
 
 
@@ -42,15 +42,36 @@ def api_flightaware(conn, _q, _b) -> FlightAwareSettings:
     return flightstatus.flightaware_settings(conn, _now())
 
 
+def _key(value, label: str, source: str) -> str:
+    if not isinstance(value, str):
+        raise ApiError(f"Send “{label}” as text")
+    value = value.strip()
+    if value and not KEY.fullmatch(value):
+        raise ApiError(f"That doesn’t look like {source}: it is letters, digits and a few symbols, with no spaces")
+    return value
+
+
 def api_flightaware_save(conn, _q, body: FlightAwareBody) -> FlightAwareSettings:
     key, cap = body.get("key"), body.get("limit")
     if key is not None:
-        if not isinstance(key, str):
-            raise ApiError("Send “key” as text")
-        key = key.strip()
-        if key and not KEY.fullmatch(key):
-            raise ApiError("That doesn’t look like a FlightAware AeroAPI key: it is letters, digits and a few symbols, with no spaces")
+        key = _key(key, "key", "a FlightAware AeroAPI key")
     if cap is not None:
         cap = _v.integer(cap, "monthly limit", 1, MAX_LIMIT)
     flightstatus.save_flightaware(conn, key, cap)
     return flightstatus.flightaware_settings(conn, _now())
+
+
+def api_aerodatabox(conn, _q, _b) -> AeroDataBoxSettings:
+    return flightstatus.aerodatabox_settings(conn, _now())
+
+
+def api_aerodatabox_save(conn, _q, body: AeroDataBoxBody) -> AeroDataBoxSettings:
+    key, alerts_key, cap = body.get("key"), body.get("alerts_key"), body.get("limit")
+    if key is not None:
+        key = _key(key, "key", "an AeroDataBox (RapidAPI) key")
+    if alerts_key is not None:
+        alerts_key = _key(alerts_key, "alerts_key", "an API.Market key")
+    if cap is not None:
+        cap = _v.integer(cap, "monthly limit", 1, MAX_LIMIT)
+    flightstatus.save_aerodatabox(conn, key, alerts_key, cap)
+    return flightstatus.aerodatabox_settings(conn, _now())

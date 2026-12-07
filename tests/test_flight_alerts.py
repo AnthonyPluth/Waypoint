@@ -85,8 +85,7 @@ def serve_market(case) -> FakeMarket:
     threading.Thread(target=fake.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     case.addCleanup(fake.server_close)
     case.addCleanup(fake.shutdown)
-    patches = [mock.patch.dict(os.environ, {service.MARKET_KEY_ENV: MARKET_KEY, "WAYPOINT_PUBLIC_URL": PUBLIC,
-                                            "RAPIDAPI_KEY": "unused-rapid-key-1", "WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT": ""}),
+    patches = [mock.patch.dict(os.environ, {"WAYPOINT_PUBLIC_URL": PUBLIC}),
                mock.patch.object(service, "HOSTS", service.Hosts(base="http://127.0.0.1:9", market=f"http://127.0.0.1:{fake.server_port}", allow_http=True))]
     for p in patches:
         p.start()
@@ -171,9 +170,11 @@ class MarketClient(Household):
     def setUp(self):
         super().setUp()
         self.market = serve_market(self)
+        flightstatus.save_aerodatabox(self.c, None, MARKET_KEY, None)
+        self.c.commit()
 
     def test_subscribing_posts_the_url_with_credits_and_the_api_market_key(self):
-        self.assertEqual(service.subscribe("EX101", f"{PUBLIC}/hooks/flight-status/abc"), SUB_ID)
+        self.assertEqual(service.subscribe(MARKET_KEY, "EX101", f"{PUBLIC}/hooks/flight-status/abc"), SUB_ID)
         method, path, body, headers = self.market.calls[0]
         self.assertEqual((method, path), ("POST", "/subscriptions/webhook/FlightByNumber/EX101?useCredits=true"))
         self.assertEqual(body, {"url": f"{PUBLIC}/hooks/flight-status/abc", "maxDeliveryRetries": 0})
@@ -181,30 +182,31 @@ class MarketClient(Household):
 
     def test_deleting_a_subscription_that_is_already_gone_is_fine_and_other_failures_are_not(self):
         self.market.answers[("DELETE", SUB_ID)] = (404, {})
-        service.unsubscribe(SUB_ID)
+        service.unsubscribe(MARKET_KEY, SUB_ID)
         self.market.answers[("DELETE", SUB_ID)] = (500, {})
         with self.assertRaises(service.Unavailable):
-            service.unsubscribe(SUB_ID)
-        service.unsubscribe("not an id/../x")
+            service.unsubscribe(MARKET_KEY, SUB_ID)
+        service.unsubscribe(MARKET_KEY, "not an id/../x")
         self.assertEqual(len(self.market.made("DELETE")), 2)
 
     def test_the_balance_and_a_refill(self):
         self.market.credits = 3
-        self.assertEqual(service.credits_left(), 3)
-        self.assertEqual(service.refill(10), 13)
+        self.assertEqual(service.credits_left(MARKET_KEY), 3)
+        self.assertEqual(service.refill(MARKET_KEY, 10), 13)
         self.assertEqual(self.market.made("POST")[0][2], {"credits": 10})
 
     def test_a_refused_key_and_a_missing_key(self):
         self.market.answers[("GET", "balance")] = (401, {})
         with self.assertRaises(service.Refused):
-            service.credits_left()
-        with mock.patch.dict(os.environ, {service.MARKET_KEY_ENV: ""}), self.assertRaises(service.NotConfigured):
-            service.subscribe("EX101", PUBLIC)
+            service.credits_left(MARKET_KEY)
+        for missing in (None, ""):
+            with self.assertRaises(service.NotConfigured):
+                service.subscribe(missing, "EX101", PUBLIC)
 
     def test_the_key_never_reaches_the_log_or_an_error(self):
         self.market.answers[("GET", "balance")] = (500, {})
         with no_leaks(self, MARKET_KEY, sent_ok=True), self.assertRaises(service.Unavailable) as caught:
-            service.credits_left()
+            service.credits_left(MARKET_KEY)
         self.assertNotIn(MARKET_KEY, str(caught.exception))
 
 
@@ -213,6 +215,8 @@ class Alerts(Household):
     def setUp(self):
         super().setUp()
         self.market = serve_market(self)
+        flightstatus.save_aerodatabox(self.c, None, MARKET_KEY, None)
+        self.c.commit()
         self.market.credits = 50
         self.book(self.jane)
         self.c.orm.add(PushDevice(owner_sub="u-jane", endpoint="https://push.example.com/jane", p256dh="k", auth="a", created=1.0))
@@ -264,8 +268,9 @@ class Lifecycle(Alerts):
         self.assertIsNone(self.alert())
 
     def test_without_the_api_market_key_it_does_nothing(self):
-        with mock.patch.dict(os.environ, {service.MARKET_KEY_ENV: ""}):
-            self.assertEqual(flightalerts.run(self.c, FIRST_DAY), 0)
+        flightstatus.save_aerodatabox(self.c, None, "", None)
+        self.c.commit()
+        self.assertEqual(flightalerts.run(self.c, FIRST_DAY), 0)
         self.assertEqual(self.market.calls, [])
 
     def test_a_cancelled_booking_and_a_trip_with_nobody_on_it_are_not_subscribed(self):

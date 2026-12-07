@@ -50,7 +50,6 @@ JOBS_ENV = "VERIFY_JOBS"
 KEPT_ENV = frozenset({"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "LANG", "LANGUAGE", "TZDIR", "VIRTUAL_ENV", "LD_LIBRARY_PATH",
                       "NODE_PATH", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CI"})
 KEPT_ENV_PREFIXES = ("LC_", "PYTHON", "PLAYWRIGHT_", "XDG_", "FONTCONFIG_")
-DEMO_KEY = "demo-key-not-real"
 NO_OUTSIDE = "http://127.0.0.1:9"
 BUSY = 1.5
 PR_SET_PDEATHSIG = 1
@@ -79,7 +78,7 @@ def new_database_name() -> str:
 
 def clean_env(data: str, base: dict[str, str] | None = None, database: str | None = None) -> dict[str, str]:
     env = {k: v for k, v in (os.environ if base is None else base).items() if k in KEPT_ENV or k.startswith(KEPT_ENV_PREFIXES)}
-    env.update(WAYPOINT_DATA=data, PYTHONUNBUFFERED="1", RAPIDAPI_KEY=DEMO_KEY, HTTPS_PROXY=NO_OUTSIDE, https_proxy=NO_OUTSIDE)
+    env.update(WAYPOINT_DATA=data, PYTHONUNBUFFERED="1", HTTPS_PROXY=NO_OUTSIDE, https_proxy=NO_OUTSIDE)
     if database:
         env["DATABASE_URL"] = database
     return env

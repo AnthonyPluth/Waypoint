@@ -19,6 +19,7 @@ from sqlalchemy import insert, select
 
 from waypoint import oidc
 from waypoint.providers import gmail
+from waypoint.domain import flightstatus as flightstatus_domain
 from waypoint.domain import map_snapshots
 from waypoint.domain import people as people_domain
 from waypoint.domain import trips
@@ -593,25 +594,27 @@ class Replies(DbCase):
 
     def test_flight_status(self):
         _current.user = {"name": None, "email": None, "local": True}
-        with mock.patch.dict("os.environ", {"RAPIDAPI_KEY": "test-key-12345678"}):
-            self.check("GET /api/flight-status", flightstatus_api.api_flight_statuses(self.c, {}, {}))
-            seg = trips_api.api_segment_add(self.c, {}, {"kind": "flight", "origin": "JFK", "destination": "LHR",
-                                                          "start_local": "2026-11-20T19:00", "end_local": "2026-11-21T07:10",
-                                                          "details": {"flight_number": "EX 101"}})
-            found = flight_service.Status(state="delayed", origin="JFK", destination="LHR", dep_scheduled="2026-11-20T19:00",
-                                          dep_estimated="2026-11-20T19:50", dep_gate="B24", arr_scheduled="2026-11-21T07:10")
-            with mock.patch.object(flight_service, "fetch", return_value=found):
-                refreshed = flightstatus_api.api_flight_status_refresh(self.c, {}, {}, str(seg["id"]))
-            self.assertEqual([s["state"] for s in refreshed["statuses"]], ["delayed"])
-            self.check("POST /api/flight-status/{id}", refreshed)
-            self.check("GET /api/flight-status", flightstatus_api.api_flight_statuses(self.c, {}, {}))
+        flightstatus_domain.save_aerodatabox(self.c, "test-key-12345678", None, None)
+        self.check("GET /api/flight-status", flightstatus_api.api_flight_statuses(self.c, {}, {}))
+        seg = trips_api.api_segment_add(self.c, {}, {"kind": "flight", "origin": "JFK", "destination": "LHR",
+                                                      "start_local": "2026-11-20T19:00", "end_local": "2026-11-21T07:10",
+                                                      "details": {"flight_number": "EX 101"}})
+        found = flight_service.Status(state="delayed", origin="JFK", destination="LHR", dep_scheduled="2026-11-20T19:00",
+                                      dep_estimated="2026-11-20T19:50", dep_gate="B24", arr_scheduled="2026-11-21T07:10")
+        with mock.patch.object(flight_service, "fetch", return_value=found):
+            refreshed = flightstatus_api.api_flight_status_refresh(self.c, {}, {}, str(seg["id"]))
+        self.assertEqual([s["state"] for s in refreshed["statuses"]], ["delayed"])
+        self.check("POST /api/flight-status/{id}", refreshed)
+        self.check("GET /api/flight-status", flightstatus_api.api_flight_statuses(self.c, {}, {}))
         db.set_setting(self.c, sk.FLIGHT_STATUS_PAUSED, '{"until": 4102444800, "reason": "rate"}')
-        with mock.patch.dict("os.environ", {"RAPIDAPI_KEY": "test-key-12345678"}):
-            paused = flightstatus_api.api_flight_statuses(self.c, {}, {})
+        paused = flightstatus_api.api_flight_statuses(self.c, {}, {})
         self.assertEqual(paused["paused"]["reason"], "rate")   # type: ignore[index]
         self.check("GET /api/flight-status", paused)
         self.check("GET /api/flightaware-settings", flightstatus_api.api_flightaware(self.c, {}, {}))
         self.check("POST /api/flightaware-settings", flightstatus_api.api_flightaware_save(self.c, {}, {"key": "made-up-aeroapi-key-1234", "limit": 50}))
+        self.check("GET /api/aerodatabox-settings", flightstatus_api.api_aerodatabox(self.c, {}, {}))
+        self.check("POST /api/aerodatabox-settings", flightstatus_api.api_aerodatabox_save(
+            self.c, {}, {"key": "made-up-rapidapi-key-1234", "alerts_key": "made-up-market-key-1234", "limit": 60}))
 
 
 class Mismatches(unittest.TestCase):
@@ -649,7 +652,7 @@ class Generated(unittest.TestCase):
                                      "GET /api/trips", "POST /api/trips", "GET /api/trips/{id}", "POST /api/trips/{id}",
                                      "DELETE /api/trips/{id}", "POST /api/trips/{id}/emails/clear", "POST /api/trips/{id}/merge", "POST /api/trips/{id}/split", "POST /api/trips/{id}/destination/suggest",
                                      "POST /api/segments", "GET /api/segments/{id}", "POST /api/segments/{id}", "POST /api/segments/{id}/code",
-                                     "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/segments/{id}/lounges", "GET /api/flightaware-settings", "POST /api/flightaware-settings", "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/refresh", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
+                                     "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/segments/{id}/lounges", "GET /api/flightaware-settings", "POST /api/flightaware-settings", "GET /api/aerodatabox-settings", "POST /api/aerodatabox-settings", "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/refresh", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
                                      "POST /api/import/preview", "POST /api/import",
                                      "GET /api/stats", "GET /api/distance-unit", "POST /api/distance-unit", "GET /api/home", "POST /api/home", "DELETE /api/home", "GET /api/flight-status", "POST /api/flight-status/{id}",
                                      "GET /api/loyalty", "POST /api/loyalty", "POST /api/loyalty/{id}", "DELETE /api/loyalty/{id}",

@@ -15,7 +15,7 @@ from collections.abc import Generator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from ..domain import demo, maps
+from ..domain import demo, flightstatus, maps
 from ..storage import db, secretbox
 from .. import monitoring, oidc
 from . import feed, flight_hook, jobs, mcp_access, mcp_http, mcp_oauth, mcp_server, oauth_http, routes, static
@@ -634,6 +634,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
     db.init()
     with db.session() as conn:
         demo.restore_status(conn)
+        flightstatus.adopt_environment(conn)
     httpd = Server((host, port), Handler)
     jobs.start(httpd._closed)
     where = f"http://localhost:{port}" if host in ("127.0.0.1", "localhost") else f"port {port} on all network addresses"

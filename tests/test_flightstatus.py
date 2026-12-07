@@ -105,11 +105,9 @@ def serve_fake(case) -> FakeService:
     threading.Thread(target=fake.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     case.addCleanup(fake.server_close)
     case.addCleanup(fake.shutdown)
-    patches = [mock.patch.dict(os.environ, {"RAPIDAPI_KEY": KEY, "WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT": ""}),
-               mock.patch.object(service, "HOSTS", service.Hosts(base=f"http://127.0.0.1:{fake.server_port}", allow_http=True))]
-    for p in patches:
-        p.start()
-        case.addCleanup(p.stop)
+    patch = mock.patch.object(service, "HOSTS", service.Hosts(base=f"http://127.0.0.1:{fake.server_port}", allow_http=True))
+    patch.start()
+    case.addCleanup(patch.stop)
     return fake
 
 
@@ -185,7 +183,7 @@ class RequestTests(unittest.TestCase):
         self.fake = serve_fake(self)
 
     def test_the_request_goes_to_rapidapi_for_one_flight_and_date_with_both_headers(self):
-        s = service.fetch("EX101", "2026-11-20", "JFK")
+        s = service.fetch(KEY, "EX101", "2026-11-20", "JFK")
         assert s
         self.assertEqual(s.state, "delayed")
         (call,) = self.fake.calls
@@ -201,38 +199,37 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(service.HOST, "aerodatabox.p.rapidapi.com")
 
     def test_nothing_is_asked_without_a_key_or_for_something_that_isnt_a_flight(self):
-        with mock.patch.dict(os.environ, {"RAPIDAPI_KEY": " "}):
-            self.assertFalse(service.configured())
+        for missing in (None, ""):
             with self.assertRaises(service.NotConfigured):
-                service.fetch("EX101", "2026-11-20")
+                service.fetch(missing, "EX101", "2026-11-20")
         for number, day in (("EX101/../x", "2026-11-20"), ("EX101", "2026-11-20/x"), ("ex101", "2026-11-20"), ("EX101", "tomorrow")):
             with self.assertRaises(service.Unavailable):
-                service.fetch(number, day)
+                service.fetch(KEY, number, day)
         self.assertEqual(self.fake.calls, [])
 
     def test_an_unknown_flight_is_none_and_the_other_answers_are_errors(self):
         for code, body in ((200, []), (200, {}), (204, {}), (404, {"message": "no flight"})):
             self.fake.answer = (code, body)
-            self.assertIsNone(service.fetch("EX101", "2026-11-20"), (code, body))
+            self.assertIsNone(service.fetch(KEY, "EX101", "2026-11-20"), (code, body))
         for code, error in ((429, service.RateLimited), (401, service.Refused), (403, service.Refused), (500, service.Unavailable),
                             (502, service.Unavailable)):
             self.fake.answer = (code, {"message": "no"})
             with self.assertRaises(error):
-                service.fetch("EX101", "2026-11-20")
+                service.fetch(KEY, "EX101", "2026-11-20")
 
     def test_an_answer_it_cant_read_or_a_service_it_cant_reach_is_unavailable(self):
         with mock.patch.object(service.tls, "urlopen") as op:
             op.return_value.__enter__.return_value.read.return_value = b"<html>"
             with self.assertRaises(service.Unavailable):
-                service.fetch("EX101", "2026-11-20")
+                service.fetch(KEY, "EX101", "2026-11-20")
             op.return_value.__enter__.return_value.read.return_value = b"  "
-            self.assertIsNone(service.fetch("EX101", "2026-11-20"))
+            self.assertIsNone(service.fetch(KEY, "EX101", "2026-11-20"))
             op.side_effect = urllib.error.URLError("no route")
             with self.assertRaises(service.Unavailable):
-                service.fetch("EX101", "2026-11-20")
+                service.fetch(KEY, "EX101", "2026-11-20")
             op.side_effect = TimeoutError()
             with self.assertRaises(service.Unavailable):
-                service.fetch("EX101", "2026-11-20")
+                service.fetch(KEY, "EX101", "2026-11-20")
 
     def test_the_key_is_never_in_the_log_or_an_error_message(self):
         failures = [(429, service.RateLimited), (401, service.Refused), (500, service.Unavailable)]
@@ -240,25 +237,22 @@ class RequestTests(unittest.TestCase):
             for code, error in failures:
                 self.fake.answer = (code, {"message": f"bad key {KEY}", "key": KEY})
                 with self.assertRaises(error) as caught:
-                    service.fetch("EX101", "2026-11-20")
+                    service.fetch(KEY, "EX101", "2026-11-20")
                 self.assertNotIn(KEY, str(caught.exception))
                 self.assertNotIn(KEY, repr(caught.exception.__cause__))
                 monitoring.report(caught.exception)
                 monitoring.report(caught.exception, values=False)
             with mock.patch.object(service.tls, "urlopen", side_effect=urllib.error.URLError(f"failed for X-RapidAPI-Key: {KEY}")):
                 with self.assertRaises(service.Unavailable) as caught:
-                    service.fetch("EX101", "2026-11-20")
+                    service.fetch(KEY, "EX101", "2026-11-20")
                 self.assertNotIn(KEY, str(caught.exception))
                 monitoring.report(caught.exception)
 
     def test_monitoring_hides_the_key_wherever_it_turns_up(self):
         for text in (f"request failed: X-RapidAPI-Key: {KEY}", f"{{'X-RapidAPI-Key': '{KEY}'}}", f"x-rapidapi-key={KEY}",
-                     f"the key was {KEY} today"):
-            with mock.patch.dict(os.environ, {"RAPIDAPI_KEY": KEY}):
-                self.assertNotIn(KEY, monitoring.scrub(text), text)
+                     f"request failed: x-api-market-key: {KEY}", f"the key was {KEY} today"):
             self.assertNotIn(KEY, monitoring.scrub(text.replace("the key was", "x-rapidapi-key:")), text)
-        with mock.patch.dict(os.environ, {"RAPIDAPI_KEY": "short"}):
-            self.assertEqual(monitoring.scrub("a short answer"), "a short answer")
+        self.assertEqual(monitoring.scrub("a short answer"), "a short answer")
 
 
 class ScheduleTests(unittest.TestCase):
@@ -371,14 +365,6 @@ class ScheduleTests(unittest.TestCase):
         for now in (DEPARTS + timedelta(hours=1), DEPARTS + timedelta(hours=2, minutes=30), ARRIVES + timedelta(hours=3)):
             self.assertFalse(flightstatus.due(FLIGHT, now, at["1h"], "delayed", reduced=True, seen=late), now)
 
-    def test_the_limit_comes_from_the_environment(self):
-        for given, want in (("50", 50), (" 12 ", 12), ("", 400), ("abc", 400), ("0", 400), ("-3", 400), ("2.5", 400)):
-            with mock.patch.dict(os.environ, {"WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT": given}):
-                self.assertEqual(flightstatus.limit(), want, given)
-        with mock.patch.dict(os.environ):
-            os.environ.pop("WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT", None)
-            self.assertEqual(flightstatus.limit(), 400)
-
 
 class Household(DbCase):
 
@@ -387,6 +373,8 @@ class Household(DbCase):
         flightstatus.drop_held()
         self.addCleanup(flightstatus.drop_held)
         self.fake = serve_fake(self)
+        flightstatus.save_aerodatabox(self.c, KEY, None, None)
+        self.c.commit()
         for sub, name in (("u-jane", "Jane Doe"), ("u-sam", "Sam Doe")):
             oidc.remember_user(self.c, sub, f"{sub}@example.com", name, None)
         self.jane = Viewer(people.person_for_sub(self.c, "u-jane"))
@@ -427,6 +415,10 @@ class Household(DbCase):
             return flightstatus.usage(other, now or self.when("24h")).used
         finally:
             other.close()
+
+    def remove_key(self) -> None:
+        flightstatus.save_aerodatabox(self.c, "", None, None)
+        self.c.commit()
 
     def set_used(self, n: int, month: str = "2026-11") -> None:
         db.set_setting(self.c, sk.FLIGHT_STATUS_MONTH, month)
@@ -482,8 +474,8 @@ class CheckTests(Household):
 
     def test_nothing_is_fetched_without_a_key(self):
         self.book(self.jane)
-        with mock.patch.dict(os.environ, {"RAPIDAPI_KEY": ""}):
-            self.assertEqual(flightstatus.run_due(self.c, self.when("3h")), 0)
+        self.remove_key()
+        self.assertEqual(flightstatus.run_due(self.c, self.when("3h")), 0)
         self.assertEqual(self.fake.calls, [])
 
     def test_an_unknown_flight_leaves_only_the_time_it_was_asked_so_it_isnt_asked_again_until_the_next_check(self):
@@ -541,7 +533,7 @@ class CheckTests(Household):
 
     def test_the_week_out_check_is_skipped_from_90_percent(self):
         self.book(self.jane)
-        self.set_used(int(flightstatus.limit() * 0.9))
+        self.set_used(int(flightstatus.limit(self.c) * 0.9))
         week = DEPARTS - flightstatus.WEEK_AHEAD
         self.assertTrue(flightstatus.usage(self.c, week).reduced)
         self.assertEqual(flightstatus.run_due(self.c, week), 0)
@@ -816,14 +808,20 @@ class BudgetTests(Household):
         self.assertIsNone(flightstatus.usage(self.c, self.when("1h")).paused)
 
     def test_the_limit_is_the_households_to_set(self):
-        with mock.patch.dict(os.environ, {"WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT": "10"}):
-            self.set_used(8)
-            self.assertFalse(flightstatus.usage(self.c, self.when("3h")).reduced)
-            self.set_used(9)
-            self.assertTrue(flightstatus.usage(self.c, self.when("3h")).reduced)
-            self.assertEqual(flightstatus.run_due(self.c, self.when("3h")), 0)
-            self.set_used(10)
-            self.assertEqual(flightstatus.run_due(self.c, self.when("1h")), 0)
+        flightstatus.save_aerodatabox(self.c, None, None, 10)
+        self.set_used(8)
+        self.assertFalse(flightstatus.usage(self.c, self.when("3h")).reduced)
+        self.set_used(9)
+        self.assertTrue(flightstatus.usage(self.c, self.when("3h")).reduced)
+        self.assertEqual(flightstatus.run_due(self.c, self.when("3h")), 0)
+        self.set_used(10)
+        self.assertEqual(flightstatus.run_due(self.c, self.when("1h")), 0)
+
+    def test_the_limit_is_400_until_one_is_saved_and_a_bad_stored_one_is_ignored(self):
+        self.assertEqual(flightstatus.limit(self.c), 400)
+        for stored, want in (("50", 50), (" 12 ", 12), ("", 400), ("abc", 400), ("0", 400), ("-3", 400), ("2.5", 400)):
+            db.set_setting(self.c, sk.AERODATABOX_LIMIT, stored)
+            self.assertEqual(flightstatus.limit(self.c), want, stored)
 
     def test_a_429_pauses_fetching_for_an_hour(self):
         self.fake.answer = (429, {"message": "Too many requests"})
@@ -941,7 +939,8 @@ class RefreshTests(Household):
         bare = self.book(self.jane, {**OUT, "details": {}, "start_local": "2026-11-22T09:00", "end_local": "2026-11-22T21:00"})
         with self.assertRaises(flightstatus.NotAFlight):
             self.refresh(self.when("3h"), seg=bare["id"])
-        with mock.patch.dict(os.environ, {"RAPIDAPI_KEY": ""}), self.assertRaises(service.NotConfigured):
+        self.remove_key()
+        with self.assertRaises(service.NotConfigured):
             self.refresh(self.when("3h"))
 
     def test_refresh_while_paused_makes_no_call_and_says_why(self):
@@ -999,8 +998,8 @@ class WhoSeesAStatus(Household):
     def test_without_a_key_there_is_nothing_to_show(self):
         self.book(self.jane)
         self.hold(service.Status("delayed"))
-        with mock.patch.dict(os.environ, {"RAPIDAPI_KEY": ""}):
-            over = flightstatus.overview(self.c, self.jane, EARLY)
+        self.remove_key()
+        over = flightstatus.overview(self.c, self.jane, EARLY)
         self.assertEqual((over["enabled"], over["statuses"]), (False, []))
 
 
@@ -1114,11 +1113,11 @@ class JobTests(Household):
 
 
 class StatusRoutes(RouteCase):
-    env = {**RouteCase.env, "RAPIDAPI_KEY": KEY}
 
     def setUp(self):
         super().setUp()
         with db.session() as conn:
+            flightstatus.save_aerodatabox(conn, KEY, None, None)
             conn.execute(FlightStatus.__table__.delete())
             flightstatus.drop_held()
             self.addCleanup(flightstatus.drop_held)
@@ -1141,19 +1140,20 @@ class StatusRoutes(RouteCase):
         self.assertEqual((ben["statuses"], ben["used"], ben["limit"]), ([], 0, 400))
 
     def test_without_a_key_it_says_so_and_shows_nothing(self):
-        with mock.patch.dict(os.environ, {"RAPIDAPI_KEY": ""}):
-            got = self.ok("ana", "GET", "/api/flight-status")
-            status_code, err = self.call("ana", "POST", f"/api/flight-status/{self.mine['id']}")
+        with db.session() as conn:
+            flightstatus.save_aerodatabox(conn, "", None, None)
+        got = self.ok("ana", "GET", "/api/flight-status")
+        status_code, err = self.call("ana", "POST", f"/api/flight-status/{self.mine['id']}")
         self.assertEqual((got["enabled"], got["statuses"]), (False, []))
         self.assertEqual(status_code, 400)
-        self.assertIn("RAPIDAPI_KEY", err["error"])
+        self.assertIn("Settings", err["error"])
 
     def test_refresh_fetches_and_counts(self):
         got = self.ok("ana", "POST", f"/api/flight-status/{self.mine['id']}")
         self.assertEqual([(s["segment_id"], s["state"], s["dep_estimated"]) for s in got["statuses"]],
                          [(self.mine["id"], "delayed", "2026-11-20T19:50")])
         self.assertEqual(got["used"], 1)
-        self.fetched.assert_called_once_with("EX101", "2026-11-20", "JFK")
+        self.fetched.assert_called_once_with(KEY, "EX101", "2026-11-20", "JFK")
         again = self.ok("ana", "POST", f"/api/flight-status/{self.mine['id']}")
         self.assertEqual((again["used"], len(again["statuses"])), (1, 1))
         self.fetched.assert_called_once()
@@ -1176,7 +1176,7 @@ class StatusRoutes(RouteCase):
 
     def test_a_service_failure_is_a_502_with_a_fixed_message_never_the_key(self):
         for error in (service.RateLimited("RapidAPI says Waypoint has made too many flight status requests."),
-                      service.Refused("RapidAPI didn’t accept RAPIDAPI_KEY."), service.Unavailable("Couldn’t reach the flight status service.")):
+                      service.Refused("RapidAPI didn’t accept the AeroDataBox key."), service.Unavailable("Couldn’t reach the flight status service.")):
             self.fetched.side_effect = error
             with no_leaks(self, KEY, sent_ok=True):
                 status_code, err = self.call("ana", "POST", f"/api/flight-status/{self.mine['id']}")
