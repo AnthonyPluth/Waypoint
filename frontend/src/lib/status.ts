@@ -3,10 +3,11 @@ import type { FlightStatus, Segment } from "./api-types";
 export type Tone = "ok" | "warn" | "bad" | "info" | "quiet";
 export type Chip = { label: string; tone: Tone };
 
-const BOOKING: Record<Segment["status"], Chip> = {
+type Shown = Exclude<Segment["status"], "cancelled">;
+
+const BOOKING: Record<Shown, Chip> = {
   confirmed: { label: "Confirmed", tone: "ok" },
   changed: { label: "Changed", tone: "warn" },
-  cancelled: { label: "Cancelled", tone: "bad" },
 };
 
 const LIVE: Record<FlightStatus["state"], Chip> = {
@@ -18,7 +19,7 @@ const LIVE: Record<FlightStatus["state"], Chip> = {
   diverted: { label: "Diverted", tone: "bad" },
 };
 
-export const bookingChip = (status: Segment["status"]): Chip => BOOKING[status];
+export const bookingChip = (status: Shown): Chip => BOOKING[status];
 
 export function liveChip(s: Pick<FlightStatus, "state" | "delay_minutes">): Chip {
   const chip = LIVE[s.state];
@@ -30,5 +31,5 @@ export function segmentChips(
   flight: Pick<FlightStatus, "state" | "delay_minutes"> | null | undefined,
   liveOn: boolean,
 ): { booking: Chip | null; live: Chip | null } {
-  return { booking: status === "confirmed" ? null : bookingChip(status), live: liveOn && flight ? liveChip(flight) : null };
+  return { booking: status === "changed" ? bookingChip(status) : null, live: liveOn && flight ? liveChip(flight) : null };
 }

@@ -213,7 +213,7 @@
     <ul class="divide-y divide-border overflow-hidden rounded-booking bg-card">
       {#each day.items as item (`${item.segment.id}-${item.role}`)}
         {@const seg = item.segment}
-        <li class="row-tap flex min-h-14 items-center gap-3 px-4 py-2.5" class:opacity-60={seg.status === "cancelled"}>
+        <li class="row-tap flex min-h-14 items-center gap-3 px-4 py-2.5">
           <p class="w-[76px] shrink-0 text-[15px] font-semibold tabular-nums">
             <DayTime segment={seg} end={item.role === "end"} />
           </p>
@@ -225,7 +225,7 @@
             {/if}
           </span>
           <div class="min-w-0 flex-1">
-            <p class="break-words text-body font-semibold" class:line-through={seg.status === "cancelled"}>
+            <p class="break-words text-body font-semibold">
               <a class="row-tap-link underline-offset-2 hover:underline focus-visible:underline" href={hrefOf(seg)}
               aria-label={item.role === "end" ? `${END_WORD[seg.kind]}: ${upcomingTitle(seg)}` : undefined} title={upcomingTitle(seg) === headline(seg) ? undefined : headline(seg)} onclick={(e) => openDetail(e, seg, item.bookings)}>{upcomingTitle(seg)}</a></p>
             {#if item.role === "end" || spans(seg) || subline(seg, true)}<p class="break-words text-caption text-muted-foreground" data-subline>{#if item.role === "end"}<span>{END_WORD[seg.kind]}</span>{:else if spans(seg)}<span>{START_WORD[seg.kind]}</span>{#if subline(seg, true)}{" · "}<span>{subline(seg, true)}</span>{/if}{:else}{subline(seg, true)}{/if}</p>{/if}
@@ -320,8 +320,8 @@
         {#snippet refresh()}{#if hasFlightPage(s)}<LiveRefresh segment={s} />{/if}{/snippet}
         {#snippet live()}{#if hasFlightPage(s)}<FlightStatus segment={s} /><LoungeNear segment={s} />{/if}{/snippet}
         {#snippet footer()}<span class="contents">
-          {#if s.status !== "cancelled" && s.links.directions}<DirectionsButton url={s.links.directions} variant="action" />{/if}
-          {#if s.status !== "cancelled" && s.links.call}<Button href={s.links.call} variant="secondary">Call</Button>{/if}
+          {#if s.links.directions}<DirectionsButton url={s.links.directions} variant="action" />{/if}
+          {#if s.links.call}<Button href={s.links.call} variant="secondary">Call</Button>{/if}
           {#if !(s.links.directions || s.links.call)}
             {@const manage = s.links.app ?? s.manage_url}
             {@const vendor = vendorLink(s, isMobile())}

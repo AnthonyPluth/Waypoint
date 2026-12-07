@@ -370,9 +370,10 @@ class SegmentTests(Household):
         assert trip
         self.assertEqual(trip["end_date"], "2026-06-02")
         trips.edit_segment(self.c, self.jane, a["id"], {"status": "cancelled"})
-        trip = trips.get(self.c, self.jane, a["trip_id"])
-        assert trip
-        self.assertEqual((trip["start_date"], trip["end_date"]), ("2026-06-01", "2026-06-08"))
+        self.assertIsNone(trips.get(self.c, self.jane, a["trip_id"]))
+        kept = self.c.orm.get(Trip, a["trip_id"])
+        assert kept
+        self.assertEqual((kept.start_date, kept.end_date), ("2026-06-01", "2026-06-08"))
 
     def test_segments_come_by_start_moment_not_by_clock(self):
         late = self.add(self.jane, BACK)

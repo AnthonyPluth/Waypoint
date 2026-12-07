@@ -255,9 +255,10 @@ class TripCostTests(CostCase):
         gone = self.add(self.jane, {**HOTEL, "status": "cancelled", "price": {"amount_minor": 90000, "currency": "USD"}}, one["trip_id"],
                         self.on(self.jane.person_id))
         self.assertEqual(self.costs(one["trip_id"]), {"totals": [{"currency": "USD", "amount_minor": 41280}], "priced": 1, "bookings": 1})
-        shown = trips.get_segment(self.c, self.jane, gone["id"])
-        assert shown is not None
-        self.assertEqual(shown["price"]["amount_minor"], 90000)
+        self.assertIsNone(trips.get_segment(self.c, self.jane, gone["id"]))
+        kept = trips.segment_made(self.c, self.jane, gone["id"])
+        assert kept is not None
+        self.assertEqual(kept["price"]["amount_minor"], 90000)
 
     def test_bookings_without_a_cost_are_counted_and_one_confirmation_is_one_booking(self):
         first = self.add(self.jane, {**OUT, "confirmation": "ZZ9", "provider": "Example Air", "price": {"amount_minor": 41280, "currency": "USD"}},

@@ -112,7 +112,7 @@ export function flightCardView(input: FlightCardInput): FlightCardView {
   const dayStart = s.start_local;
   const bookedDep = instant(s.start_local, s.start_zone);
   const bookedArr = instant(s.end_local, s.end_zone);
-  const evidence = s.status === "cancelled" ? "cancelled" : flightEvidence(st, now, online);
+  const evidence = flightEvidence(st, now, online);
   const FINAL = ["landed", "cancelled", "diverted"];
   const fetched = st ? Date.parse(st.fetched_at) : NaN;
   const stale = !!st && !FINAL.includes(st.state) && (!online || Number.isNaN(fetched) || now - fetched > LIVE_STALE_HOURS * 3_600_000);

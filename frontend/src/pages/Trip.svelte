@@ -20,7 +20,7 @@
   import { Sheet } from "$lib/components/ui/sheet";
   import { dropDrafts, leave } from "$lib/drafts.svelte";
   import { flightStatus, loadFlightStatus, followFlightStatus, statusFor } from "$lib/flightstatus.svelte";
-  import { expiryOf, isSavedCopy, type SavedCopy } from "$lib/offline";
+  import { expiryOf, isSavedCopy, withoutCancelled, type SavedCopy } from "$lib/offline";
   import { inShell, shellLoad } from "$lib/offline-shell";
   import OfflineTrip from "$lib/components/OfflineTrip.svelte";
   import { askAboutOffline, offline, refreshOffline, saveTripCopy } from "$lib/offline.svelte";
@@ -87,7 +87,7 @@
   $effect(() => onLock(() => { savedCopy = null; savedTrips = []; }));
 
   function openSaved(values: unknown) {
-    const found = (Array.isArray(values) ? values : []).map((v) => (isSavedCopy(v) ? v.trip : v)).filter(isTrip);
+    const found = (Array.isArray(values) ? values : []).map((v) => (isSavedCopy(v) ? withoutCancelled(v).trip : v)).filter(isTrip);
     if (found.length === 0) throw new Error("unreadable");
     savedTrips = found;
     savedCopy = found.find((t) => String(t.id) === id) ?? null;
@@ -133,7 +133,7 @@
   async function offerShellCopy(err: unknown, mine: number): Promise<boolean> {
     if (!inShell() || !unreachable(err)) return false;
     try {
-      const found = (await shellLoad()).filter(isSavedCopy).find((c) => String(c.trip.id) === id);
+      const found = (await shellLoad()).filter(isSavedCopy).map(withoutCancelled).find((c) => String(c.trip.id) === id);
       if (!found || mine !== latest || !copyLive(found)) return false;
       shellCopy = found;
       return true;
@@ -326,7 +326,7 @@
           <p class="eyebrow">{eyebrowOf(s)}</p>
           <p class="mt-1 break-words font-medium">{headline(s)}</p>
           {#if s.confirmation}<p class="mt-1 text-lg"><CopyCode code={s.confirmation} /></p>{/if}
-          {#if s.price && costsShown}<p class="mt-1 text-sm" class:line-through={s.status === "cancelled"}>{formatMoney(s.price.amount_minor, s.price.currency)}</p>{/if}
+          {#if s.price && costsShown}<p class="mt-1 text-sm">{formatMoney(s.price.amount_minor, s.price.currency)}</p>{/if}
         </li>
       {/each}
     </ul>

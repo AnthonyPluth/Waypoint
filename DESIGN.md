@@ -322,7 +322,7 @@ The next-booking module is a Grouped Grey block with 20px corners, at most 34rem
 - the progress line, only while the booking is under way;
 - the footer buttons.
 
-It never shows travellers or cost. A cancelled booking dims to 80% opacity and its name and time are struck through.
+It never shows travellers or cost. A cancelled booking is never shown (the server leaves it out).
 
 ### Flight Hero
 The flight hero is the flight form of the next-booking module, used for timed flights that aren't cancelled. A carrier line and a status top-line sit above a sentence and a large time. Below them, the copy field, then an origin and destination row in Airport type with mono times. Between the two airports is a 2px progress line while the flight is in the air, or a label-grey arrow before departure. At the bottom is a three-column facts strip with field labels.
@@ -335,7 +335,7 @@ Grouped lists are a Grouped Grey block with 16px corners, 1px hairlines between 
 
 ### Chips
 - **Style:** fully round pill: a 6px dot in the current colour, then the label in semibold 11 to 12px. Each chip takes a soft background and the ink colour of its state.
-- **State:** a booking chip appears only for an exception (Changed, Cancelled), and the live chip only when live flight status is on. When the label changes, the chip settles in (opacity and scale, 220ms).
+- **State:** a booking chip appears only for an exception (Changed), and the live chip only when live flight status is on. When the label changes, the chip settles in (opacity and scale, 220ms).
 
 ### Kind Tile
 A 28 to 44px rounded square (8 to 13px corners) with the kind colour at 15% behind a Lucide icon in the full kind colour. Inside grouped rows the outline form (the icon alone, in the kind colour, 26px, stroke 1.9) takes its place. When the vendor's brand logo is known, it replaces the tile.

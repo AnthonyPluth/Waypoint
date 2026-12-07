@@ -227,7 +227,7 @@ def _rank(entries: Sequence[EntryOut]) -> MatchOut | None:
 def _entries(conn: db.Connection, viewer: Viewer, loaded: Sequence[_Loaded]) -> dict[int, list[EntryOut]]:
     if not any(item["entries"] for item in loaded):
         return {}
-    seen = {s.id: s for s in visibility.visible_segments(conn, viewer)}
+    seen = {s.id: s for s in visibility.visible_segments(conn, viewer) if s.status != "cancelled"}
     trip_names = {t.id: t.name for t in visibility.visible_trips(conn, viewer)}
     names = _names(conn, [e["booking"] for item in loaded for e in item["entries"]])
     out: dict[int, list[EntryOut]] = {}
@@ -386,5 +386,5 @@ def create(conn: db.Connection, owner: str, viewer: Viewer, item_id: int, entry_
         linked = review.linked(conn, row, fresh, target)
     else:
         linked = review.dismiss(conn, owner, item_id, (viewer, [target])) or review.linked(conn, row, [])
-    made = trips.get_segment(conn, viewer, target)
+    made = trips.segment_made(conn, viewer, target)
     return None if made is None else (made, linked)

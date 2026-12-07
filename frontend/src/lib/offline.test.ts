@@ -9,7 +9,7 @@ import { clearRouteCache, drivingRoute } from "./driving-routes";
 import * as snapshotsModule from "./map-snapshots";
 import { fake, fakeMk } from "../test/fake-mapkit";
 import { ignoreFailure } from "./act";
-import { ago, clearSaved, expiryOf, isSavedCopy, savedList } from "./offline";
+import { ago, clearSaved, expiryOf, isSavedCopy, savedList, withoutCancelled } from "./offline";
 import { clearOnDenied, offline, refreshOffline, switchSaving, syncSavedTrip } from "./offline.svelte";
 import { hasSavedTrip, lock, savedInfos, setUp, unlock } from "./offline-vault";
 import { installDevice, type Device } from "../test/webauthn";
@@ -384,5 +384,17 @@ describe("saving several trips", () => {
     expect(savedList([{ name: "A" }, { name: "B" }])).toBe("“A”, “B”");
     expect(savedList([{ name: "A" }, { name: "" }])).toBe("2 trips");
     expect(savedList([{ name: "" }])).toBe("1 trip");
+  });
+});
+
+describe("withoutCancelled", () => {
+  it("drops cancelled segments from a copy saved before they were hidden", () => {
+    const kept = segment({ id: 1 });
+    const gone = segment({ id: 2, status: "cancelled" });
+    const copy = { savedAt: 1, messages: [], trip: trip([kept, gone]) };
+    const shown = withoutCancelled(copy);
+    expect(shown.trip.segments.map((s) => s.id)).toEqual([1]);
+    expect(shown.savedAt).toBe(1);
+    expect(copy.trip.segments).toHaveLength(2);
   });
 });

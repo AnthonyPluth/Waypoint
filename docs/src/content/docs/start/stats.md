@@ -16,7 +16,7 @@ Below the headline totals, the page has a section for **Where you’ve been** (t
 - **Person.** One person’s stats count the segments they travel on. Everyone counts each segment once, however many of you were on it.
 - **Only trips you can see.** Stats come from the trips you can see (see [Trips](/Waypoint/start/trips/)), so your partner’s view of your stats never includes your solo work trips.
 - **Year.** A flight belongs to the year it departs, by the departure airport’s clock; other bookings count the nights or dates that fall in the year.
-- **Finished and not cancelled.** A segment counts once its end, by its own place’s clock, has passed. Cancelled segments never count.
+- **Finished and not cancelled.** A segment counts once its end, by its own place’s clock, has passed. Cancelled segments never count (and aren’t shown anywhere else either).
 
 ## What is counted
 

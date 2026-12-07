@@ -115,7 +115,6 @@ export function fakeBookings(trip) {
     made(4, { kind: "parking", origin: "Airport long-term parking", confirmation: "PK3318", start_local: `${day}T06:00`, end_local: `${nextDay(day)}T22:00`, details: { address: "Denver Airport, Lot C", space_type: "Covered", vehicle: "Subaru Outback", notes: "Shuttle every 10 minutes from the lot" }, price: { amount_minor: 8400, currency: "USD", source: "manual" } }),
     made(1, { kind: "visit", destination: "US", confirmation: null, start_local: `${day}T00:00`, end_local: `${day}T00:00`, details: { notes: "Staying at Sam’s" } }),
     made(5, { kind: "hotel", status: "changed", origin: "Red Cliff Lodge", destination: "Moab", confirmation: "RC7741", start_local: `${day}T15:00`, end_local: `${nextDay(day)}T11:00`, details: { address: "1500 Red Cliffs Road, Moab, UT 84532", room: "King, 214" }, price: { amount_minor: 128400, currency: "USD", source: "manual" } }),
-    made(2, { kind: "hotel", status: "cancelled", origin: "Canyon Rim Motel", destination: "Page", confirmation: "CM48X", start_local: `${day}T15:00`, end_local: `${nextDay(day)}T11:00`, details: { address: "12 Lakeview Drive, Page, AZ 86040" }, price: { amount_minor: 98600, currency: "USD", source: "manual" } }),
   ];
   return { ...trip, segments: [...trip.segments, ...added] };
 }

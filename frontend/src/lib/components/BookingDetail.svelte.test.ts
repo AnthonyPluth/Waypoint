@@ -22,7 +22,6 @@ const cruise = segment({ ...base, id: 5, kind: "cruise", provider: "Example Crui
   days: [{ day: 1, date: "2025-08-08", sea: false, stops: [{ name: "Seattle", arrive_local: null, depart_local: "2025-08-08T16:00", recorded: true }] }, { day: 2, date: "2025-08-09", sea: true, stops: [] }, { day: 3, date: "2025-08-10", sea: false, stops: [{ name: "Juneau", arrive_local: null, depart_local: null, recorded: true }, { name: "Skagway", arrive_local: null, depart_local: null, recorded: true }] }] as Segment["days"] });
 const parking = segment({ ...base, id: 6, kind: "parking", provider: null, origin: "Airport long-term parking", destination: null, start_local: "2025-06-12T06:00", end_local: "2025-06-19T22:00", confirmation: "PK3318", details: { address: "Denver Airport, Lot C", space_type: "Covered", vehicle: "Subaru Outback", notes: "Shuttle every 10 minutes" } });
 const visit = segment({ ...base, id: 7, kind: "visit", provider: null, origin: null, destination: "US", start_local: "2025-06-12T00:00", end_local: "2025-06-14T00:00", confirmation: null, price: null, details: { notes: "Staying at Sam’s" } });
-const cancelled = segment({ ...base, id: 8, kind: "hotel", status: "cancelled", provider: null, origin: "Canyon Rim Motel", destination: "Page", start_local: "2025-06-15T15:00", end_local: "2025-06-18T11:00", confirmation: "CM48X", price: { amount_minor: 98600, currency: "USD", source: "manual" }, details: { address: "12 Lakeview Drive, Page, AZ 86040" } });
 
 const open = async (segments: Segment[], name: string | RegExp, props: Record<string, unknown> = {}) => {
   const view = render(Harness, { segments, ...props });
@@ -137,14 +136,6 @@ describe("BookingDetail header", () => {
   });
 });
 
-describe("BookingDetail with every grouped stay cancelled", () => {
-  const second = { ...cancelled, id: 18, confirmation: "ZZ99Q" };
-  it.each([[true, "open"], [false, "a Done trip"]])("keeps each cancelled stay's confirmation code to copy (%s)", async (canChange) => {
-    const { dialog } = await open([cancelled, second], /Canyon Rim Motel/, { canChange });
-    for (const code of ["CM48X", "ZZ99Q"]) expect(within(dialog).getByRole("button", { name: `Copy confirmation code ${code}` })).toBeInTheDocument();
-  });
-});
-
 describe("BookingDetail copy, costs and travellers", () => {
   it("copies the confirmation code and the address under their own names", async () => {
     const { u, dialog } = await open([stay], /Red Rock Lodge/);
@@ -187,7 +178,7 @@ describe("BookingDetail copy, costs and travellers", () => {
   });
 });
 
-describe("BookingDetail seats, overnight trains and combined cancellations", () => {
+describe("BookingDetail seats and overnight trains", () => {
   it("keeps each traveller's seat beside their name", async () => {
     const seated = { ...flight, travelers: [{ ...ada, seat: "12B" }, { ...june, seat: "12A" }] };
     const { dialog } = await open([seated], /DEN to GJT/);
@@ -200,27 +191,6 @@ describe("BookingDetail seats, overnight trains and combined cancellations", () 
     const overnight = { ...train, start_local: "2025-08-05T21:30", end_local: "2025-08-06T07:15" };
     const { dialog } = await open([overnight], /Portland to Seattle/);
     expect(value(dialog, "Arrives")).toHaveTextContent("7:15 AM · +1 day · Seattle");
-  });
-
-  it("does not call a combined booking cancelled when only one leg is, and marks that leg", async () => {
-    const live = { ...flight, details: { ...flight.details, flight_number: "AA0101" } };
-    const dead = { ...flight, id: 9, status: "cancelled" as const, confirmation: "BBBBBB", details: { ...flight.details, flight_number: "AA0101" } };
-    const { dialog } = await open([live, dead], /DEN to GJT/);
-    expect(within(dialog).queryByText("Cancelled")).toBeNull();
-    expect(dialog).not.toHaveTextContent(/^Cancelled, so not in the trip’s total/);
-    expect(within(dialog).getAllByText("Cancelled, so not in the trip’s total")).toHaveLength(1);
-    expect(labels(dialog).filter((l) => l === "Status")).toHaveLength(1);
-    expect(dialog.querySelectorAll(".line-through").length).toBeGreaterThan(0);
-  });
-
-  it("keeps the live leg's times unstruck when a cancelled leg with the same times comes first", async () => {
-    const dead = { ...flight, id: 9, status: "cancelled" as const, confirmation: "BBBBBB", details: { ...flight.details, flight_number: "AA0101" } };
-    const live = { ...flight, id: 10, details: { ...flight.details, flight_number: "AA0101" } };
-    const { dialog } = await open([dead, live], /DEN to GJT/);
-    for (const label of ["Departs", "Arrives"]) {
-      const shown = [...dialog.querySelectorAll("dt")].filter((d) => d.textContent?.trim() === label);
-      expect(shown).toHaveLength(0);
-    }
   });
 });
 
@@ -242,34 +212,6 @@ describe("BookingDetail seats shown once, and legs of a combined booking", () =>
   });
 
   const live = { ...flight, travelers: [{ ...ada, seat: "12B" }], details: { ...flight.details, flight_number: "AA0101", seat: "12B" } };
-  const dead = { ...flight, id: 9, status: "cancelled" as const, confirmation: "BBBBBB", travelers: [{ ...ada, seat: "9A" }, { ...june, seat: "9B" }], details: { ...flight.details, flight_number: "AA0101", seat: "9A, 9B" } };
-
-  it("ties the cancelled leg's Status row to that leg's confirmation code", async () => {
-    const { dialog } = await open([live, dead], /DEN to GJT/);
-    expect(value(dialog, "Status")).toHaveTextContent("Cancelled, so not in the trip’s total");
-    expect(value(dialog, "Status").querySelector(".mono")).toHaveTextContent("BBBBBB");
-  });
-
-  it("marks the travellers who belong to the cancelled leg, with its code", async () => {
-    const { dialog } = await open([live, dead], /DEN to GJT/);
-    const who = value(dialog, "Travellers");
-    expect(who).toHaveTextContent("Ada Brook · Seat 12B · On cancelled booking BBBBBB");
-    expect(who).toHaveTextContent("June Brook · Seat 9B · On cancelled booking BBBBBB");
-  });
-
-  it("takes a traveller's seat from the live leg, even when the cancelled leg comes first", async () => {
-    const { dialog } = await open([dead, live], /DEN to GJT/);
-    const who = value(dialog, "Travellers");
-    expect(who).toHaveTextContent("Ada Brook · Seat 12B");
-    expect(who).not.toHaveTextContent("Seat 9A");
-  });
-
-  it("keeps the cancelled leg's own seat in its Seat row, without repeating a seat shown beside a traveller", async () => {
-    const { dialog } = await open([dead, live], /DEN to GJT/);
-    const seats = [...dialog.querySelectorAll("dt")].filter((d) => d.textContent?.trim() === "Seat").map((d) => d.nextElementSibling?.textContent?.trim());
-    expect(seats).toEqual(["9A"]);
-  });
-
   it("shows a traveller's seats per leg when two live legs differ", async () => {
     const other = { ...live, id: 10, confirmation: "CCCCCC", travelers: [{ ...ada, seat: "14C" }] };
     const { dialog } = await open([live, other], /DEN to GJT/);
@@ -301,17 +243,6 @@ describe("BookingDetail changed", () => {
   it("shows no status chip for a confirmed booking", async () => {
     const { dialog } = await open([stay], /Red Rock Lodge/);
     expect(within(dialog).queryByText(/^(Changed|Confirmed|Cancelled)$/)).toBeNull();
-  });
-});
-
-describe("BookingDetail cancelled", () => {
-  it("shows the red chip, strikes the dates and price and says it is not in the total", async () => {
-    const { dialog } = await open([cancelled], /Canyon Rim Motel/);
-    expect(within(dialog).getByText("Cancelled")).toHaveAttribute("data-tone", "bad");
-    expect(dialog).toHaveTextContent("Cancelled, so not in the trip’s total");
-    expect(value(dialog, "Dates").querySelector(".line-through")).not.toBeNull();
-    expect(value(dialog, "Price").querySelector(".line-through")).toHaveTextContent("$986.00");
-    expect(labels(dialog)).toContain("Confirmation");
   });
 });
 

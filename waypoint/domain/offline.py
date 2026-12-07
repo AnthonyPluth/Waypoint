@@ -53,7 +53,7 @@ def _span(trip_start: str, trip_end: str | None) -> tuple[date, date]:
 
 
 def saved_trip_ids(conn: db.Connection, viewer: Viewer, today: date) -> list[int]:
-    dated = [(t.id, *_span(t.start_date, t.end_date)) for t in visibility.visible_trips(conn, viewer) if t.start_date]
+    dated = [(t.id, *_span(t.start_date, t.end_date)) for t in trips.shown_trips(conn, viewer, visibility.visible_trips(conn, viewer)) if t.start_date]
     under_way = [tid for _end, _start, tid in sorted((end, start, tid) for tid, start, end in dated if start <= today <= end)]
     upcoming = sorted((start, tid) for tid, start, _end in dated if today < start)
     soon = [tid for start, tid in upcoming if start <= today + timedelta(days=LOOKAHEAD_DAYS)]

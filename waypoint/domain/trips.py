@@ -673,13 +673,14 @@ def _segment_outs(conn: db.Connection, segs: Sequence[Segment], travs: Sequence[
 
 
 def _trip_outs(conn: db.Connection, viewer: Viewer, trips: Sequence[Trip], today: date | None = None) -> list[TripOut]:
-    segs = visibility.visible_segments(conn, viewer, [t.id for t in trips])
+    every = visibility.visible_segments(conn, viewer, [t.id for t in trips])
+    segs = [s for s in every if s.status != "cancelled"]
     travs = visibility.visible_travelers(conn, viewer, [s.id for s in segs])
     outs = _segment_outs(conn, segs, travs, viewer)
     aboard = trippeople.of(conn, [t.id for t in trips])
     day = today or date.today()
     by_trip: dict[int, list[int]] = {t.id: [] for t in trips}
-    for s in segs:
+    for s in every:
         by_trip[s.trip_id].append(s.id)
     removable = stored_mail.deletable_by_group(conn, by_trip)
     def emails_of_trip(trip: Trip) -> int:
@@ -694,16 +695,34 @@ def emails_clearable(trip: Trip, today: date) -> bool:
     return trip.end_date is not None and (today - dates.parse_day(trip.end_date)).days >= EMAILS_CLEARABLE_AFTER_DAYS
 
 
+def _only_cancelled(trip: Trip, booked: Sequence[Segment]) -> bool:
+    return (bool(booked) and all(s.status == "cancelled" for s in booked) and trip.auto and not trip.destination_manual
+            and not (trip.notes or "").strip() and trip.done_at is None)
+
+
+def shown_trips(conn: db.Connection, viewer: Viewer, found: Sequence[Trip]) -> list[Trip]:
+    by_trip: dict[int, list[Segment]] = {t.id: [] for t in found}
+    for s in visibility.visible_segments(conn, viewer, [t.id for t in found]):
+        by_trip[s.trip_id].append(s)
+    return [t for t in found if not _only_cancelled(t, by_trip[t.id])]
+
+
 def listing(conn: db.Connection, viewer: Viewer) -> list[TripOut]:
-    return _trip_outs(conn, viewer, visibility.visible_trips(conn, viewer))
+    return _trip_outs(conn, viewer, shown_trips(conn, viewer, visibility.visible_trips(conn, viewer)))
 
 
 def get(conn: db.Connection, viewer: Viewer, trip_id: int) -> TripOut | None:
     trip = visibility.visible_trip(conn, viewer, trip_id)
-    return _trip_outs(conn, viewer, [trip])[0] if trip else None
+    shown = shown_trips(conn, viewer, [trip]) if trip else []
+    return _trip_outs(conn, viewer, shown)[0] if shown else None
 
 
 def get_segment(conn: db.Connection, viewer: Viewer, segment_id: int) -> SegmentOut | None:
+    seg = visibility.visible_segment(conn, viewer, segment_id)
+    return _segment_outs(conn, [seg], visibility.visible_travelers(conn, viewer, [seg.id]), viewer)[0] if seg and seg.status != "cancelled" else None
+
+
+def segment_made(conn: db.Connection, viewer: Viewer, segment_id: int) -> SegmentOut | None:
     seg = visibility.visible_segment(conn, viewer, segment_id)
     return _segment_outs(conn, [seg], visibility.visible_travelers(conn, viewer, [seg.id]), viewer)[0] if seg else None
 
@@ -1540,7 +1559,7 @@ def _refuse_newcomers(conn: db.Connection, viewer: Viewer, trip: Trip, travelers
 def _flight_of(conn: db.Connection, trip_id: int, person_id: int) -> Segment | None:
     return conn.orm.scalars(
         select(Segment).join(SegmentTraveler, SegmentTraveler.segment_id == Segment.id)
-        .where(Segment.trip_id == trip_id, Segment.kind == "flight", SegmentTraveler.person_id == person_id)
+        .where(Segment.trip_id == trip_id, Segment.kind == "flight", Segment.status != "cancelled", SegmentTraveler.person_id == person_id)
         .order_by(Segment.id)).first()
 
 
@@ -1846,15 +1865,21 @@ def rematch_nearby(conn: db.Connection, viewer: Viewer, today: date) -> list[int
     return moved
 
 
-def unmatched(conn: db.Connection, viewer: Viewer) -> list[tuple[SegmentTraveler, SegmentOut]]:
+def _unmatched_shown(conn: db.Connection, viewer: Viewer) -> tuple[list[SegmentTraveler], dict[int, Segment]]:
     found = visibility.visible_unmatched(conn, viewer)
-    segs = {s.id: s for s in visibility.visible_segments(conn, viewer, None) if s.id in {t.segment_id for t in found}}
+    wanted = {t.segment_id for t in found}
+    segs = {s.id: s for s in visibility.visible_segments(conn, viewer, None) if s.id in wanted and s.status != "cancelled"}
+    return [t for t in found if t.segment_id in segs], segs
+
+
+def unmatched(conn: db.Connection, viewer: Viewer) -> list[tuple[SegmentTraveler, SegmentOut]]:
+    found, segs = _unmatched_shown(conn, viewer)
     outs = {s["id"]: s for s in _segment_outs(conn, list(segs.values()), [], viewer)}
     return [(t, outs[t.segment_id]) for t in found if t.segment_id in outs]
 
 
 def unmatched_count(conn: db.Connection, viewer: Viewer) -> int:
-    return len(visibility.visible_unmatched(conn, viewer))
+    return len(_unmatched_shown(conn, viewer)[0])
 
 
 def name_traveler(conn: db.Connection, viewer: Viewer, traveler_id: int, person_id: int) -> int | None:

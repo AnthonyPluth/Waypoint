@@ -16,13 +16,12 @@
   let { segment: s, bookings = [s], now = Date.now(), eyebrow = "", tripName = "", class: cls = "", href, refresh, live: liveArea, footer }: Props = $props();
 
   const flight = $derived(s.kind === "flight");
-  const cancelled = $derived(s.status === "cancelled");
   const unknown = $derived(untimed(s));
   const online = $derived(typeof navigator === "undefined" || navigator.onLine !== false);
-  const status = $derived(flight && !cancelled && flightStatus.list?.enabled ? statusFor(s.id) : undefined);
+  const status = $derived(flight && flightStatus.list?.enabled ? statusFor(s.id) : undefined);
   const chips = $derived(segmentChips(s.status, status, !!flightStatus.list?.enabled));
   const evidence = $derived(flight ? flightEvidence(status, now, online) : "scheduled");
-  const grounded = $derived(cancelled || evidence === "landed" || evidence === "cancelled");
+  const grounded = $derived(evidence === "landed" || evidence === "cancelled");
   const underway = $derived(!unknown && !grounded && startAt(s) <= now && now < endAt(s));
   const progress = $derived(flight ? flightProgress(s, now, status, online) : routeProgress(s, now));
   const phase = $derived(underway && !flight ? "end" : "start");
@@ -32,7 +31,7 @@
   const kindWord = $derived(phase === "end" ? END_WORD[s.kind] : START_WORD[s.kind]);
   const headlineText = $derived(passHeadline(s, now, status, online));
   const countdown = $derived(flight ? null : /^.*\sin\s(.+)$/.exec(headlineText));
-  const bad = $derived(cancelled || evidence === "cancelled" || evidence === "diverted");
+  const bad = $derived(evidence === "cancelled" || evidence === "diverted");
   const codes = $derived(bookings.filter((b, i) => b.confirmation && bookings.findIndex((o) => o.confirmation === b.confirmation) === i));
   const differ = $derived(bookings.length > 1 && timesDiffer(bookings));
   const seat = $derived(seatsInOrder(s.details.seat || s.travelers.map((t) => t.seat).filter(Boolean).join(", ")));
@@ -72,7 +71,7 @@
   const trackerLabel = $derived(flight ? `${s.origin ?? ""} to ${s.destination ?? ""}, under way` : `${START_WORD[s.kind]} to ${END_WORD[s.kind]}, under way`);
 </script>
 
-<section class={`relative max-w-[34rem] rounded-hero bg-card p-5 md:p-6 ${cls}`} class:opacity-80={cancelled} aria-label={headline(s)} data-next-booking data-kind={s.kind} data-progress={underway ? progress : undefined}>
+<section class={`relative max-w-[34rem] rounded-hero bg-card p-5 md:p-6 ${cls}`} aria-label={headline(s)} data-next-booking data-kind={s.kind} data-progress={underway ? progress : undefined}>
   {#if href}<a {href} class="absolute inset-0 z-[1] rounded-hero outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60" aria-label={`${headline(s)}, open flight`} data-live-link></a>{/if}
   {#if eyebrow || tripName}<p class="eyebrow sr-only"><span>{eyebrow}</span>{#if tripName}<span>{" · "}{tripName}</span>{/if}</p>{/if}
   <div class="flex items-center justify-between gap-3">
@@ -94,7 +93,7 @@
     </div>
   </div>
 
-  <h2 class="mt-3 break-words text-[22px] font-semibold leading-tight tracking-tight" class:line-through={cancelled}>{headline(s)}</h2>
+  <h2 class="mt-3 break-words text-[22px] font-semibold leading-tight tracking-tight">{headline(s)}</h2>
 
   {#if differ}
     <div class="mt-3 flex flex-col gap-1 text-sm">
@@ -106,7 +105,7 @@
   {:else if unknown}
     <p class="mt-2 text-muted-foreground">{dayLabel(local)}, time not recorded</p>
   {:else}
-    <p class="mt-2 text-[52px] font-semibold leading-none tracking-tight" class:line-through={cancelled} data-big><PlaceTime {local} /></p>
+    <p class="mt-2 text-[52px] font-semibold leading-none tracking-tight" data-big><PlaceTime {local} /></p>
     <p class="mt-2 text-[15px] text-muted-foreground" data-when>{[dayLabel(local), place].filter(Boolean).join(" · ")}</p>
   {/if}
 

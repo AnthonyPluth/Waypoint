@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 import { bookingChip, liveChip, segmentChips } from "./status";
 
 describe("bookingChip", () => {
-  it("says confirmed, changed and cancelled, each in its own tone", () => {
+  it("says confirmed and changed, each in its own tone", () => {
     expect(bookingChip("confirmed")).toEqual({ label: "Confirmed", tone: "ok" });
     expect(bookingChip("changed")).toEqual({ label: "Changed", tone: "warn" });
-    expect(bookingChip("cancelled")).toEqual({ label: "Cancelled", tone: "bad" });
   });
 });
 
@@ -41,7 +40,6 @@ describe("segmentChips", () => {
   });
   it("has no live chip when live status is off, whatever the flight says", () => {
     expect(segmentChips("confirmed", flight, false).live).toBeNull();
-    expect(segmentChips("cancelled", flight, false).booking).toEqual({ label: "Cancelled", tone: "bad" });
   });
   it("has no live chip when there is no flight status", () => {
     expect(segmentChips("changed", null, true).live).toBeNull();

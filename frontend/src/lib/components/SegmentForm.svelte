@@ -337,7 +337,7 @@
             {#if flight}{@render providerFields()}{/if}
             <label class={label}><span class="font-medium">Status</span>
               <select bind:value={d.status} class={selectClass}>
-                <option value="confirmed">Confirmed</option><option value="changed">Changed</option><option value="cancelled">Cancelled</option>
+                <option value="confirmed">Confirmed</option><option value="changed">Changed</option>
               </select></label>
             {#each DETAILS[d.kind].filter(([key]) => !(key === "address" && stay)) as [key, name] (key)}
               <div data-field={key} class="flex flex-col gap-1.5">

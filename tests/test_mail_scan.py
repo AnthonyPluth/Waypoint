@@ -19,7 +19,7 @@ from tests.privacy import no_leaks
 from tests.shared import TODAY, DbCase, fetch
 from tests.test_gmail import CLIENT_ID, CLIENT_SECRET, FakeGoogle, Google, GoogleCase
 from waypoint import oidc, tls
-from waypoint.domain import loyalty, people, trips
+from waypoint.domain import loyalty, people, trips, visibility
 from waypoint.domain.mail import ai, extract, ingest, query, review, scan, triage
 from waypoint.domain.visibility import Viewer
 from waypoint.providers import gmail
@@ -235,7 +235,10 @@ class ScanCase(DbCase):
 
     def segments(self, viewer=None) -> list[trips.SegmentOut]:
         who = viewer or self.jane
-        return self.read(lambda conn: [s for t in trips.listing(conn, who) for s in t["segments"]])
+        def stored(conn):
+            made = [trips.segment_made(conn, who, seg.id) for seg in visibility.visible_segments(conn, who)]
+            return sorted((m for m in made if m), key=lambda m: (m["start_local"], m["id"]))
+        return self.read(stored)
 
     def row(self) -> dict:
         return self.read(lambda conn: db.rows(conn.execute(select(Mailbox).where(Mailbox.id == self.mailbox)))[0])

@@ -63,15 +63,10 @@ describe("BookingCard facts", () => {
     expect(header).not.toHaveAttribute("aria-haspopup");
   });
 
-  it("says Changed in place of Confirmed, and keeps a cancelled booking greyed with struck facts", () => {
+  it("says Changed in place of Confirmed", () => {
     const changed = render(BookingCard, { card: cardOf({ ...stay, status: "changed" }), now: NOW, ontoggle: vi.fn() });
     expect(changed.container.textContent).toContain("Changed");
     expect(changed.container.textContent).not.toContain("Confirmed");
-    changed.unmount();
-    const { container } = render(BookingCard, { card: cardOf({ ...lot, status: "cancelled" }), now: NOW, ontoggle: vi.fn() });
-    expect(container.textContent).toContain("Cancelled");
-    expect(container.querySelector("dd")?.className).toContain("line-through");
-    expect(screen.queryByRole("button", { name: /Show code/ })).toBeNull();
   });
 });
 

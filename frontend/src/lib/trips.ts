@@ -125,7 +125,7 @@ export function flightKey(number: string | undefined | null): string | null {
   return found ? `${found[1]}${found[2]}` : null;
 }
 
-export type Card = { id: string; segments: Segment[]; lead: Segment; cancelled: boolean; changed: boolean; timesDiffer: boolean };
+export type Card = { id: string; segments: Segment[]; lead: Segment; changed: boolean; timesDiffer: boolean };
 
 const groupKey = (s: Segment): string | null => {
   if (s.kind === "hotel" && s.origin?.trim()) return ["hotel", s.origin.trim().toUpperCase(), s.start_local.slice(0, 10), s.end_local.slice(0, 10)].join("|");
@@ -145,13 +145,10 @@ export function bookingCards(segments: Segment[]): Card[] {
     if (into) { into.push(segment); continue; }
     const group = [segment];
     if (key) byKey.set(key, group);
-    cards.push({ id: String(segment.id), segments: group, lead: segment, cancelled: false, changed: false, timesDiffer: false });
+    cards.push({ id: String(segment.id), segments: group, lead: segment, changed: false, timesDiffer: false });
   }
   for (const card of cards) {
-    const live = card.segments.filter((s) => s.status !== "cancelled");
-    card.lead = live[0] ?? card.segments[0];
-    card.cancelled = live.length === 0;
-    card.changed = live.some((s) => s.status === "changed");
+    card.changed = card.segments.some((s) => s.status === "changed");
     card.timesDiffer = timesDiffer(card.segments);
   }
   return cards;
@@ -207,7 +204,7 @@ export function bookingDetail(card: Card, dated: boolean): string {
   else if (timed) detail = dated ? `${dayLabel(s.start_local)} · ${untimed(s) ? "time not recorded" : clock(s.start_local)}` : timesOf(s);
   else if (wholeTrip(s)) detail = dated ? `Whole trip · ${spanOf(s)}` : spanOf(s);
   else detail = s.kind === "visit" ? dayOf(s, s.start_local) : spanOf(s);
-  return card.cancelled ? `${detail} · Cancelled` : detail;
+  return detail;
 }
 
 export type Booked = { trip: Trip; segment: Segment; bookings: Segment[] };
@@ -508,7 +505,7 @@ export function routeProgress(s: Segment, now: number): number {
   return Math.min(1, Math.max(0, (now - from) / (to - from)));
 }
 
-export const shipProgress = (s: Segment, now: number): number => (s.status === "cancelled" ? 0 : routeProgress(s, now));
+export const shipProgress = (s: Segment, now: number): number => routeProgress(s, now);
 
 const SHIP_TILE_REM = 2.25;
 
@@ -557,7 +554,6 @@ export function flightProgress(s: Segment, now: number, live?: FlightStatus | nu
 }
 
 export function passHeadline(s: Segment, now: number, live?: FlightStatus | null, online = true): string {
-  if (s.status === "cancelled") return "Cancelled";
   const from = startAt(s), to = endAt(s);
   if (untimed(s) || Number.isNaN(from) || Number.isNaN(to)) return "Time not recorded";
   if (s.kind !== "flight") {

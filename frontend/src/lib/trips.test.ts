@@ -418,12 +418,6 @@ describe("bookingCards", () => {
     expect(bookingCards([mine, arrives])[0].timesDiffer).toBe(true);
     expect(bookingCards([mine, { ...moved, status: "cancelled" }])[0].timesDiffer).toBe(false);
   });
-  it("leads with a booking that isn't cancelled, and is cancelled only when every booking is", () => {
-    const [one] = bookingCards([{ ...mine, status: "cancelled" }, theirs]);
-    expect(one.lead.id).toBe(2);
-    expect(one.cancelled).toBe(false);
-    expect(bookingCards([{ ...mine, status: "cancelled" }, { ...theirs, status: "cancelled" }])[0].cancelled).toBe(true);
-  });
 });
 
 describe("a flight on two bookings, across the screens", () => {
@@ -530,10 +524,8 @@ describe("the pass headline", () => {
     expect(passHeadline(flight, arr)).toBe("Landed");
     expect(passHeadline(flight, arr + 5 * HOUR)).toBe("Landed");
   });
-  it("says so for a flight with no times, and never reads a cancelled one as current", () => {
+  it("says so for a flight with no times", () => {
     expect(passHeadline(segment({ details: { time_unknown: "yes" } }), dep)).toBe("Time not recorded");
-    expect(passHeadline(segment({ status: "cancelled" }), dep - 3 * HOUR)).toBe("Cancelled");
-    expect(passHeadline(segment({ status: "cancelled" }), dep + HOUR)).toBe("Cancelled");
   });
   it("keeps the words stays, cars, trains and cruises already have", () => {
     expect(passHeadline(stay, at("2026-11-21T10:00", LON))).toBe("Check-in in 5 h");
@@ -648,8 +640,7 @@ describe("shipProgress and shipLeft", () => {
     expect(shipProgress(ship, from + (to - from) / 2)).toBe(0.5);
     expect(shipProgress(ship, to + 3_600_000)).toBe(1);
   });
-  it("keeps a cancelled or untimed cruise at the start", () => {
-    expect(shipProgress({ ...ship, status: "cancelled" }, from + (to - from) / 2)).toBe(0);
+  it("keeps an untimed cruise at the start", () => {
     expect(shipProgress({ ...ship, details: { time_unknown: "yes" } }, from + (to - from) / 2)).toBe(0);
   });
   it("puts the tile's left edge at the line's start and its right edge at the line's end", () => {
@@ -848,10 +839,6 @@ describe("a flight headline by evidence", () => {
       expect(passHeadline(flight, dep + 5 * HOUR, live({ state, fetched_at: new Date(dep - 20 * HOUR).toISOString() }))).toMatch(/^Under way, arrives in/);
     }
   });
-  it("shows a cancelled booking as cancelled even with no airline status at all", () => {
-    expect(passHeadline({ ...flight, status: "cancelled" }, arr + 40 * 24 * HOUR)).toBe("Cancelled");
-    expect(passHeadline({ ...flight, status: "cancelled" }, arr + HOUR, undefined)).toBe("Cancelled");
-  });
   it("pins the wording before and during the check-in reminder window", () => {
     expect(passHeadline(flight, dep - 30 * HOUR)).toBe("Check-in opens in 6 h");
     expect(passHeadline(flight, dep - 3 * HOUR)).toBe("Check-in is open, departs in 3 h");
@@ -1012,10 +999,6 @@ describe("bookingGroups", () => {
   it("has no empty groups", () => {
     expect(bookingGroups([])).toEqual([]);
     expect(bookingGroups([out]).map((g) => g.heading)).toEqual([dayLabel("2026-06-12T00:00")]);
-  });
-  it("keeps a cancelled booking in its group", () => {
-    const [group] = bookingGroups([{ ...stay, status: "cancelled" }]);
-    expect(group.cards[0].cancelled).toBe(true);
   });
   it("keeps one booking's legs on one row", () => {
     const leg = { ...back, id: 7, details: { flight_number: "AA 9" } };
