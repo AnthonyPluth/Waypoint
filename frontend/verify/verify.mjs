@@ -23,7 +23,7 @@ export const SIGNED_PAGES = ["trip"];
 export const OPENED_PAGES = { flightaware: { from: "settings", open: "a[href='#settings/account'] >> visible=true", ready: ["#flightstatus-title", "[data-testid='flightaware-usage']", "[data-testid='aerodatabox-usage']"] },
   lounges: { from: "settings", open: "a[href='#settings/travel'] >> visible=true", ready: ["#lounges-title", "label:has-text('SearXNG address') input"] },
   trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='trip-hero'] img", "[data-testid='trip-summary']", "[data-testid='photo-days'] [data-photo] img"] },
-  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", ready: ["[data-testid='flight-live']", "[data-testid='flight-booking']", "[aria-label='Flight timeline'] li", "[aria-label='Flight progress']", "[data-testid='lounges'][data-airport='LHR'] li"] } };
+  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", airborne: { at: "2026-06-19T14:35:00Z", tap: "article[data-state='in-the-air'] a[data-live-link]" }, ready: ["[data-testid='flight-live']", "[data-testid='flight-booking']", "[aria-label='Flight timeline'] li", "[data-tracker][aria-label^='Flight progress']", "[data-testid='lounges'][data-airport='LHR'] li"] } };
 
 export function findChromium(env = process.env, exists = existsSync, list = readdirSync) {
   const root = env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers";
@@ -529,12 +529,12 @@ export function pageBase(env, name) {
   return env.signedBase;
 }
 
-async function openPage(page, base, name) {
+async function openPage(page, base, name, tap = undefined) {
   const opened = OPENED_PAGES[name];
   await page.goto(`${base}/#${opened ? opened.from : name}`, { waitUntil: "networkidle" });
   if (!opened) return;
   await page.locator(opened.open).first().click();
-  if (opened.tap) await page.locator(opened.tap).first().click();
+  if (opened.tap) await page.locator(tap ?? opened.tap).first().click();
   for (const ready of opened.ready) await page.locator(ready).first().waitFor({ timeout: 30000 });
   if (opened.still) await page.locator(opened.still).first().press("End");
   await page.evaluate("document.activeElement?.blur?.()");
@@ -581,7 +581,9 @@ export function runVisit(env, v) {
     } else {
       await setUpOffline(page, base);
       await page.goto("about:blank");
-      await openPage(page, localBase(base), v.name);
+      const airborne = OPENED_PAGES[v.name]?.airborne;
+      if (airborne) for (const step of [{ clock: airborne.at }, { fake_flight_status: "in-the-air" }]) await runStep(page, step);
+      await openPage(page, localBase(base), v.name, airborne?.tap);
     }
     await shot(v.name, env.images, true);
   });

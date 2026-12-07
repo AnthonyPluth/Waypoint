@@ -166,7 +166,7 @@ describe("a flight in the air", () => {
   it("shows the progress as a bar named Flight progress with its value", async () => {
     open(NOW.air, listOf([inTheAir(NOW.air)]));
     await headline();
-    const tracker = screen.getByRole("img", { name: "Flight progress" });
+    const tracker = screen.getByRole("img", { name: "Flight progress, 42%" });
     expect(tracker.hasAttribute("data-tracker")).toBe(true);
     expect(Number(tracker.getAttribute("data-progress"))).toBeCloseTo(0.42, 2);
     expect(tracker.querySelector("[data-arc] [data-plane]")).not.toBeNull();

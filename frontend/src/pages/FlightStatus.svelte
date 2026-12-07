@@ -163,7 +163,7 @@
             </div>
             <div class="flex flex-col items-center">
               {#if air}
-                <div class="w-full" role="img" aria-label="Flight progress" data-tracker data-progress={card.progress}><FlightArc progress={card.progress} class="mt-1.5" box={phone ? 56 : 70} pixels={phone ? 44 : 56} plane={phone ? 20 : 22} /></div>
+                <div class="w-full" role="img" aria-label={view.percent === null ? "Flight progress" : `Flight progress, ${view.percent}%`} data-tracker data-progress={card.progress}><FlightArc progress={card.progress} class="mt-1.5" box={phone ? 56 : 70} pixels={phone ? 44 : 56} plane={phone ? 20 : 22} /></div>
               {:else}
                 <FlightArc progress={card.progress} class="mt-1.5" box={phone ? 56 : 70} pixels={phone ? 44 : 56} plane={phone ? 20 : 22} />
               {/if}
