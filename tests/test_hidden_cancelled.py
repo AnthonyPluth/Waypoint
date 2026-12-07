@@ -2,15 +2,15 @@ import json
 import unittest
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 
 from tests.privacy import no_leaks
 from tests.test_trips import BACK, HOTEL, OUT, Household, RouteCase
 from waypoint.domain import offline, reminders, trips
 from waypoint.domain.mail import review
 from waypoint.server import mcp_access, mcp_http, mcp_server
-from waypoint.storage import db
-from waypoint.storage.models import FlightStatus, Segment, Trip
+from waypoint.storage import db, secretbox, stored_mail
+from waypoint.storage.models import FlightStatus, Mailbox, Segment, SegmentTraveler, Trip
 
 NOW = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
 CANARY = "CANCELLED-CANARY-Q7M2"
@@ -130,6 +130,32 @@ class HiddenInTheDomain(Household):
         trips.edit_segment(self.c, self.jane, gone["id"], {"status": "confirmed"})
         self.assertEqual([(t.name, s["id"]) for t, s in trips.unmatched(self.c, self.jane)], [("Pat Example", gone["id"])])
         self.assertEqual(trips.unmatched_count(self.c, self.jane), 1)
+
+    def test_a_person_whose_only_flight_is_cancelled_can_be_taken_off_the_trip(self):
+        trips.edit_segment(self.c, self.jane, self.stay["id"], {"status": "confirmed"})
+        self.cancel(self.out, self.back)
+        trips.edit_trip(self.c, self.jane, self.trip_id, {"people": [self.jane.person_id, self.sam.person_id]}, True)
+        trips.edit_trip(self.c, self.jane, self.trip_id, {"people": [self.sam.person_id]})
+        self.assertNotIn(self.jane.person_id, trips.trippeople.of(self.c, [self.trip_id])[self.trip_id])
+        rows = self.c.execute(select(func.count()).select_from(SegmentTraveler).where(SegmentTraveler.segment_id.in_([self.out["id"], self.back["id"]]))).scalar()
+        self.assertEqual(rows, 0)
+
+    def keep_email(self, message_id, *segment_ids):
+        box = self.c.orm.scalar(select(Mailbox.id)) or self.c.execute(
+            insert(Mailbox).values(owner_sub="u-jane", address="jane@gmail.example", token=secretbox.encrypt("t"), status="connected", created=1.0)).lastrowid
+        stored_mail.put(self.c, int(box), message_id, {"subject": "s", "sender_domain": "air.example", "received": "2026-05-01",
+                                                      "text": "t", "html": None, "truncated": False}, 1.0)
+        for segment_id in segment_ids:
+            stored_mail.link(self.c, segment_id, int(box), message_id)
+
+    def test_emails_kept_only_for_cancelled_bookings_still_count_and_can_be_cleared(self):
+        self.keep_email("only-cancelled", self.stay["id"])
+        self.keep_email("shared", self.out["id"], self.stay["id"])
+        trip = trips.get(self.c, self.jane, self.trip_id)
+        assert trip
+        self.assertEqual((trip["emails"], trip["can_clear_emails"]), (2, True))
+        self.assertEqual(segment_ids(trip), sorted([self.out["id"], self.back["id"]]))
+        self.assertEqual(trips.clear_emails(self.c, self.jane, self.trip_id, date(2026, 12, 1), 1.0), 2)
 
     def test_a_cancelled_booking_is_not_offered_as_a_match_for_an_email(self):
         from tests.test_review_glance import GlanceTests

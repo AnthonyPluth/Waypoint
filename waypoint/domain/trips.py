@@ -673,13 +673,14 @@ def _segment_outs(conn: db.Connection, segs: Sequence[Segment], travs: Sequence[
 
 
 def _trip_outs(conn: db.Connection, viewer: Viewer, trips: Sequence[Trip], today: date | None = None) -> list[TripOut]:
-    segs = [s for s in visibility.visible_segments(conn, viewer, [t.id for t in trips]) if s.status != "cancelled"]
+    every = visibility.visible_segments(conn, viewer, [t.id for t in trips])
+    segs = [s for s in every if s.status != "cancelled"]
     travs = visibility.visible_travelers(conn, viewer, [s.id for s in segs])
     outs = _segment_outs(conn, segs, travs, viewer)
     aboard = trippeople.of(conn, [t.id for t in trips])
     day = today or date.today()
     by_trip: dict[int, list[int]] = {t.id: [] for t in trips}
-    for s in segs:
+    for s in every:
         by_trip[s.trip_id].append(s.id)
     removable = stored_mail.deletable_by_group(conn, by_trip)
     def emails_of_trip(trip: Trip) -> int:
@@ -1558,7 +1559,7 @@ def _refuse_newcomers(conn: db.Connection, viewer: Viewer, trip: Trip, travelers
 def _flight_of(conn: db.Connection, trip_id: int, person_id: int) -> Segment | None:
     return conn.orm.scalars(
         select(Segment).join(SegmentTraveler, SegmentTraveler.segment_id == Segment.id)
-        .where(Segment.trip_id == trip_id, Segment.kind == "flight", SegmentTraveler.person_id == person_id)
+        .where(Segment.trip_id == trip_id, Segment.kind == "flight", Segment.status != "cancelled", SegmentTraveler.person_id == person_id)
         .order_by(Segment.id)).first()
 
 
