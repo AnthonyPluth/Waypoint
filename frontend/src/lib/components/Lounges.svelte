@@ -23,6 +23,7 @@
   let wasEnabled = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cutoff: ReturnType<typeof setTimeout> | undefined;
+  let latest = 0;
 
   const over = $derived(Date.now() > endAt(segment) + AFTER);
   const online = $derived(typeof navigator === "undefined" || navigator.onLine !== false);
@@ -30,15 +31,16 @@
 
   async function load(polls = 0): Promise<void> {
     const id = segment.id;
+    const mine = ++latest;
     try {
       const got = await apiCall<"GET /api/segments/{id}/lounges">(`/api/segments/${id}/lounges`);
-      if (id !== segment.id) return;
+      if (id !== segment.id || mine !== latest) return;
       found = got;
       wasEnabled = got.enabled;
       problem = "";
       if (got.airports.some((a) => a.refreshing) && polls < POLLS) timer = setTimeout(() => void load(polls + 1), POLL);
     } catch (err) {
-      if (id === segment.id) { found = null; problem = errMsg(err); }
+      if (id === segment.id && mine === latest) { found = null; problem = errMsg(err); }
     }
   }
 

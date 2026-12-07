@@ -227,6 +227,16 @@ describe("a flight’s lounges", () => {
     expect(api).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the newest answer when an older request finishes after it", async () => {
+    let release: (v: unknown) => void = () => {};
+    vi.mocked(api).mockReturnValueOnce(new Promise((resolve) => { release = resolve; }) as never).mockResolvedValue(reply({ airports: [], nearest: null }) as never);
+    render(Lounges, { segment: seg });
+    await vi.advanceTimersByTimeAsync(10 * 3_600_000 + 2_000);
+    release(reply());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.queryByText("Terrace Lounge")).toBeNull();
+  });
+
   it("shows nothing when the feature was off and the next load fails", async () => {
     vi.mocked(api).mockResolvedValueOnce(reply({ enabled: false, airports: [] }) as never).mockRejectedValue(new Error("down"));
     const { container } = render(Lounges, { segment: seg });
