@@ -9094,6 +9094,7 @@
     "used": 0,
     "limit": 400,
     "paused": null,
+    "sources": [],
     "statuses": []
   },
   "emails": {

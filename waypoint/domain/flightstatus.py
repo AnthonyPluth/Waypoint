@@ -517,8 +517,8 @@ def _ask(conn: db.Connection, source: SourceName, flight: Flight, now: datetime)
 
 
 def _check(conn: db.Connection, flight: Flight, now: datetime,
-           sender_for: Callable[[], reminders.Send] | None = None) -> None:
-    sources = _plan(conn, flight, now)
+           sender_for: Callable[[], reminders.Send] | None = None, sources: list[SourceName] | None = None) -> None:
+    sources = _plan(conn, flight, now) if sources is None else sources
     if not sources:
         return
     early = now < flight.departs - FIRST_ANNOUNCED
@@ -585,17 +585,16 @@ def run_due(conn: db.Connection, now: datetime, sender_for: Callable[[], reminde
     for flight in flights:
         if all(usage(conn, now, name).paused for name in configured_sources(conn)):
             break
-        sources = _plan(conn, flight, now)
-        if not sources:
-            continue
-        spent = usage(conn, now, sources[0])
         row = _final(conn, flight.number, flight.day)
         seen = None if row else _fresh(flight.number, flight.day, now)
         state = row.state if row else seen[0].state if seen else None
-        if not due(flight, now, _last_call(conn, flight), state, spent.reduced, seen[0] if seen else None, _last_failed(flight)):
+        last, failed = _last_call(conn, flight), _last_failed(flight)
+        sources = [name for name in _plan(conn, flight, now)
+                   if due(flight, now, last, state, usage(conn, now, name).reduced, seen[0] if seen else None, failed)]
+        if not sources:
             continue
         try:
-            _check(conn, flight, now, sender_for)
+            _check(conn, flight, now, sender_for, sources)
             made += 1
         except service.FlightStatusError as e:
             made += 1

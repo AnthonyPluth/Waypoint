@@ -68,6 +68,12 @@ describe("Settings → FlightAware", () => {
     await waitFor(() => expect(api).toHaveBeenCalledWith(path, { method: "POST", body: { limit: 250 } }));
   });
 
+  it("says why FlightAware is paused", async () => {
+    serve(path, { ...on, paused: { until: "2026-12-07T15:30:00+00:00", reason: "key" } });
+    render(FlightSourceForm, { source: "flightaware" });
+    expect(await screen.findByTestId("flightaware-paused")).toHaveTextContent(/FlightAware didn’t accept this key/);
+  });
+
   it("removes the key", async () => {
     serve(path, on, () => off);
     render(FlightSourceForm, { source: "flightaware" });
@@ -151,9 +157,14 @@ describe("Settings → AeroDataBox", () => {
     await waitFor(() => expect(api).toHaveBeenCalledWith(path, { method: "POST", body: { limit: 100 } }));
   });
 
-  it("says when the source is paused", async () => {
-    serve(path, { ...both, paused: { until: "2027-01-01T00:00:00", reason: "limit" } });
-    render(FlightSourceForm, { source: "aerodatabox" });
-    expect(await screen.findByTestId("aerodatabox-usage")).toHaveTextContent(/\(paused until /);
+  it("says why AeroDataBox is paused: a refused key, a rate limit, the monthly limit", async () => {
+    const until = "2026-12-07T15:30:00+00:00";
+    for (const [reason, text] of [["key", /AeroDataBox didn’t accept this key/], ["rate", /too many requests/], ["limit", /Monthly limit reached/]] as const) {
+      serve(path, { ...both, paused: { until, reason } });
+      const { unmount } = render(FlightSourceForm, { source: "aerodatabox" });
+      expect(await screen.findByTestId("aerodatabox-paused")).toHaveTextContent(text);
+      expect(screen.getByTestId("aerodatabox-usage")).not.toHaveTextContent("paused");
+      unmount();
+    }
   });
 });
