@@ -103,20 +103,18 @@
         <ul class="divide-y divide-border rounded-xl border border-border bg-surface-1">
           {#each list as lounge, i (i)}
             {@const nearest = found?.nearest != null && airport.role === "departure" && lounge.name === found.nearest.name && lounge.terminal === found.nearest.terminal}
-            <li class={`flex flex-col gap-0.5 px-3 py-2.5 ${lounge.accessible ? "" : "text-muted-foreground"}`}>
+            <li class={`relative flex flex-col gap-0.5 px-3 py-2.5 ${lounge.accessible ? "" : "text-muted-foreground"}`}>
               <p class="flex flex-wrap items-baseline justify-between gap-x-3"><span class="flex items-center gap-1.5"><span class={lounge.accessible ? "font-medium" : ""}>{lounge.name}</span>
                   {#if lounge.other_terminal}<span role="img" title={otherTerminalLabel(lounge)} aria-label={otherTerminalLabel(lounge)} class="text-muted-foreground" data-icon="other-terminal"><Building2 class="size-4" aria-hidden="true" /></span>{/if}
                   {#if lounge.security_again}<span role="img" title={SECURITY_AGAIN_LABEL} aria-label={SECURITY_AGAIN_LABEL} class="text-muted-foreground" data-icon="security-again"><ShieldAlert class="size-4" aria-hidden="true" /></span>{/if}</span>
                 {#if nearest}<span class="text-caption text-muted-foreground" data-nearest>Nearest to gate {found?.gate} (approximate)</span>{/if}</p>
               <p class="text-caption text-muted-foreground">{detailsText(lounge)}</p>
               {#if lounge.location}<p class="text-caption text-muted-foreground">{lounge.location}</p>{/if}
-              <div class="flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <p class={`text-caption ${lounge.accessible ? "text-foreground" : "text-muted-foreground"}`}>{accessText(lounge)}</p>
-                  {#if lounge.corrected}<p class="text-caption text-muted-foreground" data-corrected>{CORRECTED_LABEL}</p>{/if}
-                </div>
-                <Button variant="ghost" size="sm" class="-mr-2 shrink-0 text-muted-foreground" aria-label={`Correct access to ${lounge.name}`} onclick={() => correct(airport.iata, lounge)}><Pencil aria-hidden="true" />Correct access</Button>
+              <div class="pr-9">
+                <p class={`text-caption ${lounge.accessible ? "text-foreground" : "text-muted-foreground"}`}>{accessText(lounge)}</p>
+                {#if lounge.corrected}<p class="text-caption text-muted-foreground" data-corrected>{CORRECTED_LABEL}</p>{/if}
               </div>
+              <Button variant="ghost" size="icon" class="absolute bottom-0 right-0 size-11 rounded-br-xl rounded-tl-xl text-muted-foreground" aria-label={`Correct access for ${lounge.name}`} title="Correct access" onclick={() => correct(airport.iata, lounge)}><Pencil class="size-4" aria-hidden="true" /></Button>
             </li>
           {/each}
         </ul>
