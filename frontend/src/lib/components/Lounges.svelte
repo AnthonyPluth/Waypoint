@@ -94,11 +94,12 @@
 {/snippet}
 
 {#if shown && found?.enabled}
+  {@const leading = found.airports.find((a) => a.role === "departure") ?? found.airports[0]}
   {#each found.airports as airport (airport.iata)}
     {@const waiting = airport.refreshing}
     <section class="flex flex-col gap-2" aria-labelledby={`lounges-${segment.id}-${airport.iata}`} data-testid="lounges" data-airport={airport.iata}>
       <h3 id={`lounges-${segment.id}-${airport.iata}`} class="eyebrow text-muted-foreground">{title(airport.role, airport.iata)}</h3>
-      {#if airport.role === "departure"}{@render actions(boardingHref, mobile && found.priority_pass)}{/if}
+      {#if airport === leading}{@render actions(boardingHref, mobile && found.priority_pass)}{/if}
       {#snippet rows(list: Lounge[])}
         <ul class="divide-y divide-border rounded-xl border border-border bg-surface-1">
           {#each list as lounge, i (i)}
@@ -143,7 +144,7 @@
       {/if}
     </section>
   {/each}
-  {#if !found.airports.some((a) => a.role === "departure")}{@render actions(boardingHref, false)}{/if}
+  {#if !leading}{@render actions(boardingHref, false)}{/if}
   {#if correcting}<LoungeCorrection bind:open={correctOpen} iata={correcting.iata} lounge={correcting.lounge} onchanged={() => load()} />{/if}
 {:else if shown && problem && wasEnabled}
   <p class="text-caption text-muted-foreground" role="status" data-testid="lounges-problem">Lounges couldn’t be loaded. <button type="button" class="underline underline-offset-2" onclick={() => load()}>Try again</button></p>
