@@ -325,10 +325,10 @@ The next-booking module is a Grouped Grey block with 20px corners, at most 34rem
 It never shows travellers or cost. A cancelled booking is never shown (the server leaves it out).
 
 ### Flight Hero
-The flight hero is the flight form of the next-booking module, used for timed flights that aren't cancelled. A carrier line and a status top-line sit above a sentence and a large time. Below them, the copy field, then an origin and destination row in Airport type with mono times. Between the two airports is a 2px progress line while the flight is in the air, or a label-grey arrow before departure. At the bottom is a three-column facts strip with field labels.
+The flight hero is the flight form of the next-booking module, used for timed flights that aren't cancelled. A carrier line and a status top-line sit above a sentence and a large time. Below them, the copy field, then an origin and destination row in Airport type with mono times. Between the two airports is a dotted arc with a plane on it while the flight is in the air, the travelled part solid blue and the plane turned along the curve, or a label-grey arrow before departure and after landing. At the bottom is a three-column facts strip with field labels.
 
 ### Progress Line
-A 2px hairline track with a System Blue fill and a 10px blue dot at the current position. It is drawn only while a booking is under way, labelled for screen readers ("LHR to JFK, under way"), with the endpoints in 13px secondary grey underneath. It is never animated decoratively.
+A 2px hairline track with a System Blue fill and a 10px blue dot at the current position, used for stays, cars, trains and cruises; a flight in the air draws the arc with a plane instead (see Flight Hero). It is drawn only while a booking is under way, labelled for screen readers ("LHR to JFK, under way"), with the endpoints in 13px secondary grey underneath. It is never animated decoratively.
 
 ### Grouped Lists / Rows
 Grouped lists are a Grouped Grey block with 16px corners, 1px hairlines between rows and `overflow: hidden`. Each row is at least 56px, with a 15px semibold time in a 76px column, a kind or brand tile, a semibold title with a 13px secondary subline, and a label-grey chevron. The whole row is the link target. Hover fills it with Fill Grey, and press mixes Fill Grey with the hairline over 120ms. A Group header sits above each list, with a 24px gap before it.

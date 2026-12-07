@@ -6,7 +6,7 @@
   import Plane from "@lucide/svelte/icons/plane";
   import type { FlightStatusPause, Segment } from "$lib/api-types";
   import CopyCode from "$lib/components/CopyCode.svelte";
-  import ProgressLine from "$lib/components/ProgressLine.svelte";
+  import FlightArc from "$lib/components/FlightArc.svelte";
   import { pausedWords, type FlightCardView, type Stamp } from "$lib/flightcard";
   import { heroView } from "$lib/flighthero";
   import { flightDuration } from "$lib/flight-duration";
@@ -58,8 +58,8 @@
       <b class={`font-mono text-airport @[32rem]:text-airport-lg tabular-nums ${hero.cancelled ? "text-label" : ""}`} data-code="origin">{hero.route.origin}</b>
       {@render when(hero.route.depart, "origin")}
     </div>
-    <div class="min-w-0 pt-4">
-      {#if hero.underway && hero.arc.progress !== null}<ProgressLine progress={hero.arc.progress} label="Flight progress" />{:else}<ArrowRight class="mx-auto size-5 text-label" aria-hidden="true" />{/if}
+    <div class={`min-w-0 ${hero.underway && hero.arc.progress !== null ? "pt-1" : "pt-4"}`}>
+      {#if hero.underway && hero.arc.progress !== null}<div role="img" aria-label="Flight progress" data-tracker data-progress={hero.arc.progress}><FlightArc progress={hero.arc.progress} hero landed={hero.landed} /></div>{:else}<ArrowRight class="mx-auto size-5 text-label" aria-hidden="true" />{/if}
       {#if length}<p class="mt-1.5 text-center text-xs font-medium tabular-nums text-muted-foreground" data-duration><span class="sr-only">Flight time</span>{" "}{length}</p>{/if}
     </div>
     <div class="flex min-w-[74px] flex-col items-end gap-[3px] text-right">

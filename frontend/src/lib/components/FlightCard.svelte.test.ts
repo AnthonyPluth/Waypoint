@@ -120,10 +120,10 @@ describe("the hero card in eight states", () => {
     expect(await classesOf(CASES[0])).toEqual(["text-primary", "text-success"]);
     expect(await classesOf(CASES[1])).toEqual(["bg-primary", "text-primary", "text-success"]);
     expect(await classesOf(CASES[2])).toEqual(["bg-signal", "text-signal-ink"]);
-    expect(await classesOf(CASES[3])).toEqual(["bg-primary", "text-primary"]);
+    expect(await classesOf(CASES[3])).toEqual(["text-primary"]);
     expect(await classesOf(CASES[4])).toEqual(["text-success"]);
     expect(await classesOf(CASES[5])).toEqual(["bg-signal"]);
-    expect(await classesOf(CASES[6])).toEqual(["bg-primary", "bg-signal", "text-signal-ink"]);
+    expect(await classesOf(CASES[6])).toEqual(["bg-signal", "text-primary", "text-signal-ink"]);
     expect(await classesOf(CASES[7])).toEqual(["text-primary"]);
   });
 
@@ -488,18 +488,21 @@ describe("the arc", () => {
     }
   });
 
-  it("draws the tracker to the plane on the card while the flight is in the air", async () => {
+  it("draws the arc to the plane on the card while the flight is in the air", async () => {
     draw(CASES[3]);
     const card = await screen.findByRole("article");
     const tracker = card.querySelector<HTMLElement>("[data-tracker]")!;
     expect(tracker.dataset.progress).toBe(card.getAttribute("data-progress"));
-    expect(card.querySelector<HTMLElement>("[data-tracker] [data-plane]")!.style.left).toBe(`${Math.round(Number(card.getAttribute("data-progress")) * 1000) / 10}%`);
+    const progress = Number(card.getAttribute("data-progress"));
+    expect(Number.parseFloat(card.querySelector<HTMLElement>("[data-tracker] [data-plane]")!.style.left)).toBeCloseTo(arcPoint(progress).left, 1);
+    expect(tracker.querySelector("path[data-travelled]")).not.toBeNull();
   });
 
-  it("draws the travelled part of the tracker solid blue, and no tracker at the origin or once landed", async () => {
+  it("draws the travelled part of the arc solid blue, and no arc at the origin or once landed", async () => {
     const first = draw(CASES[3]);
     let card = await screen.findByRole("article");
-    expect(card.querySelector("[data-tracker] .bg-primary")).not.toBeNull();
+    expect(card.querySelector("[data-tracker] [data-travelled]")).toHaveClass("stroke-primary");
+    expect(card.querySelector("[data-tracker] [data-plane]")).toHaveClass("text-primary");
     first.unmount();
     const second = draw(CASES[0]);
     card = await screen.findByRole("article");
@@ -511,7 +514,7 @@ describe("the arc", () => {
     expect(card.querySelector("[data-tracker]")).toBeNull();
   });
 
-  it("measures how far along the flight is, and draws a tracker only in the air, never on a cancelled flight", async () => {
+  it("measures how far along the flight is, and draws the arc only in the air, never on a cancelled flight", async () => {
     const progress = async (c: Case) => { const { unmount } = draw(c); const card = await screen.findByRole("article"); const got = [card.getAttribute("data-progress"), card.querySelector("[data-tracker]") !== null]; unmount(); return got; };
     expect(await progress(CASES[0])).toEqual(["0", false]);
     const air = await progress(CASES[3]);
