@@ -10,23 +10,36 @@ from datetime import datetime
 from typing import Any
 
 from .. import tls
+from .flightdata import (
+    CANCELLED as CANCELLED,
+    DELAYED as DELAYED,
+    DELAYED_AFTER_MINUTES as DELAYED_AFTER_MINUTES,
+    DEPARTED as DEPARTED,
+    DIVERTED as DIVERTED,
+    FLIGHT_NUMBER as FLIGHT_NUMBER,
+    LANDED as LANDED,
+    SCHEDULED as SCHEDULED,
+    STATES as STATES,
+    UNKNOWN as UNKNOWN,
+    FlightStatusError as FlightStatusError,
+    NotConfigured as NotConfigured,
+    RateLimited as RateLimited,
+    Refused as Refused,
+    Status as Status,
+    Unavailable as Unavailable,
+    normalize as normalize,
+)
 
 HOST = "aerodatabox.p.rapidapi.com"
 MARKET_BASE = "https://prod.api.market/api/v1/aedbx/aerodatabox"
 MARKET_KEY_ENV = "AERODATABOX_API_MARKET_KEY"
 TIMEOUT = 15
 ALERT_RETRIES = 0
-DELAYED_AFTER_MINUTES = 15
-
-SCHEDULED, DELAYED, DEPARTED, LANDED, CANCELLED, DIVERTED, UNKNOWN = (
-    "scheduled", "delayed", "departed", "landed", "cancelled", "diverted", "unknown")
-STATES = (SCHEDULED, DELAYED, DEPARTED, LANDED, CANCELLED, DIVERTED, UNKNOWN)
 
 STATE_OF = {"expected": SCHEDULED, "checkin": SCHEDULED, "boarding": SCHEDULED, "gateclosed": SCHEDULED,
             "delayed": DELAYED, "departed": DEPARTED, "enroute": DEPARTED, "approaching": DEPARTED, "arrived": LANDED,
             "canceled": CANCELLED, "cancelled": CANCELLED, "canceleduncertain": CANCELLED, "diverted": DIVERTED}
 
-FLIGHT_NUMBER = re.compile(r"[A-Z0-9]{2}\d{1,4}[A-Z]?")
 SUBSCRIPTION_ID = re.compile(r"[0-9a-fA-F-]{32,40}")
 LOCAL = re.compile(r"(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)")
 
@@ -39,48 +52,6 @@ class Hosts:
 
 
 HOSTS = Hosts()
-
-
-class FlightStatusError(Exception):
-    pass
-
-
-class NotConfigured(FlightStatusError):
-    pass
-
-
-class RateLimited(FlightStatusError):
-    pass
-
-
-class Refused(FlightStatusError):
-    pass
-
-
-class Unavailable(FlightStatusError):
-    pass
-
-
-@dataclass(frozen=True)
-class Status:
-    state: str
-    origin: str | None = None
-    destination: str | None = None
-    dep_scheduled: str | None = None
-    dep_estimated: str | None = None
-    dep_actual: str | None = None
-    dep_zone: str | None = None
-    dep_terminal: str | None = None
-    dep_gate: str | None = None
-    arr_scheduled: str | None = None
-    arr_estimated: str | None = None
-    arr_actual: str | None = None
-    arr_zone: str | None = None
-    arr_terminal: str | None = None
-    arr_gate: str | None = None
-    aircraft: str | None = None
-    arr_baggage: str | None = None
-    dep_check_in: str | None = None
 
 
 def key() -> str | None:
@@ -97,11 +68,6 @@ def market_key() -> str | None:
 
 def alerts_configured() -> bool:
     return market_key() is not None
-
-
-def normalize(number: str | None) -> str | None:
-    n = re.sub(r"[\s-]", "", number or "").upper()
-    return n if FLIGHT_NUMBER.fullmatch(n) else None
 
 
 def _text(value: Any, limit: int = 20) -> str | None:

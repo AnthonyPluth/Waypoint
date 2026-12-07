@@ -610,6 +610,8 @@ class Replies(DbCase):
             paused = flightstatus_api.api_flight_statuses(self.c, {}, {})
         self.assertEqual(paused["paused"]["reason"], "rate")   # type: ignore[index]
         self.check("GET /api/flight-status", paused)
+        self.check("GET /api/flightaware-settings", flightstatus_api.api_flightaware(self.c, {}, {}))
+        self.check("POST /api/flightaware-settings", flightstatus_api.api_flightaware_save(self.c, {}, {"key": "made-up-aeroapi-key-1234", "limit": 50}))
 
 
 class Mismatches(unittest.TestCase):
@@ -647,7 +649,7 @@ class Generated(unittest.TestCase):
                                      "GET /api/trips", "POST /api/trips", "GET /api/trips/{id}", "POST /api/trips/{id}",
                                      "DELETE /api/trips/{id}", "POST /api/trips/{id}/emails/clear", "POST /api/trips/{id}/merge", "POST /api/trips/{id}/split", "POST /api/trips/{id}/destination/suggest",
                                      "POST /api/segments", "GET /api/segments/{id}", "POST /api/segments/{id}", "POST /api/segments/{id}/code",
-                                     "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/segments/{id}/lounges", "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/refresh", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
+                                     "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/segments/{id}/lounges", "GET /api/flightaware-settings", "POST /api/flightaware-settings", "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/refresh", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
                                      "POST /api/import/preview", "POST /api/import",
                                      "GET /api/stats", "GET /api/distance-unit", "POST /api/distance-unit", "GET /api/home", "POST /api/home", "DELETE /api/home", "GET /api/flight-status", "POST /api/flight-status/{id}",
                                      "GET /api/loyalty", "POST /api/loyalty", "POST /api/loyalty/{id}", "DELETE /api/loyalty/{id}",

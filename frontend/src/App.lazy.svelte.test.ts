@@ -38,7 +38,7 @@ describe("pages that load on demand", () => {
 
   it("opens a flight's live status view from the address of a trip's flight", async () => {
     const loop = trip([segment({ id: 3, trip_id: 7 })], { id: 7, name: "Four Corners loop" });
-    vi.mocked(api).mockImplementation(async (path) => (path === "/api/trips/7" ? loop : path === "/api/flight-status" ? { enabled: false, month: "", used: 0, limit: 0, paused: null, statuses: [] } : {}) as never);
+    vi.mocked(api).mockImplementation(async (path) => (path === "/api/trips/7" ? loop : path === "/api/flight-status" ? { enabled: false, month: "", used: 0, limit: 0, paused: null, sources: [], statuses: [] } : {}) as never);
     render(App);
     await go("#trip/7/flight/3");
     expect(await screen.findByRole("link", { name: "Back to Four Corners loop" })).toBeInTheDocument();

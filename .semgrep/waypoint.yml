@@ -167,6 +167,19 @@ rules:
       include: ["/waypoint/", "/run.py"]
       exclude: ["/waypoint/providers/flightstatus.py"]
 
+  - id: waypoint-flightaware-hosts
+    message: >-
+      Only waypoint/providers/aeroapi.py talks to FlightAware's AeroAPI, so what a request carries (a flight number and
+      a time window around its departure, nothing else) and the key (sent as x-apikey, never in a URL, a log or an error)
+      stay in one place (AGENTS.md, "Email stays on the server"): call it rather than naming its host or key header
+      elsewhere.
+    severity: ERROR
+    languages: [python]
+    pattern-regex: (?i)(flightaware\.com|x-apikey)
+    paths:
+      include: ["/waypoint/", "/run.py"]
+      exclude: ["/waypoint/providers/aeroapi.py"]
+
   - id: waypoint-immich-hosts
     message: >-
       Only waypoint/providers/immich.py talks to Immich, so its endpoints and the per-person API key (sent as

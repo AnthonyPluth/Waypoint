@@ -1,6 +1,6 @@
 ---
 title: Live flight status
-description: Delays, gates, baggage claims and cancellations on a flight’s card, and a push when they change, from AeroDataBox, within a monthly call budget.
+description: Delays, gates, baggage claims and cancellations on a flight’s card, and a push when they change, from FlightAware’s AeroAPI and AeroDataBox, each within its own monthly call budget.
 sidebar:
   order: 5
 ---
@@ -11,9 +11,18 @@ On Upcoming, the next flight becomes a small card from a day before departure un
 
 Once a flight has landed, the card shows which **baggage claim** to go to (“Bag claim 7”) as soon as the airport assigns one, and Waypoint can tell you by push notification when something changes (see [Flight alerts](#flight-alerts)).
 
-The status comes from [AeroDataBox](https://rapidapi.com/aedbx-aedbx/api/aerodatabox) through [RapidAPI](https://rapidapi.com). It is off until you give Waypoint a key, and then only a flight number and a date ever leave your server.
+The status comes from [FlightAware’s AeroAPI](https://www.flightaware.com/commercial/aeroapi/), from [AeroDataBox](https://rapidapi.com/aedbx-aedbx/api/aerodatabox) through [RapidAPI](https://rapidapi.com), or from both. It is off until you give Waypoint a key, and then only a flight number and a date (or a window of time around its departure) ever leave your server.
 
-## Set it up
+**Which one is asked.** AeroAPI gives gates, terminals and baggage claim hours ahead, including for US domestic flights where AeroDataBox often has none, but it only answers for flights leaving within about two days. So when both are set up, Waypoint asks AeroAPI for a flight that leaves within that window, and asks AeroDataBox when AeroAPI has no such flight or fails, and for every flight further out. With only one set up, only that one is asked, and a flight AeroAPI can’t answer yet is simply not checked. Each has its own monthly budget (see [The call budget](#the-call-budget)).
+
+## Set it up with FlightAware
+
+1. Make an account at [flightaware.com/aeroapi](https://www.flightaware.com/commercial/aeroapi/) and create an AeroAPI key. AeroAPI is paid per request, with a monthly free allowance; check FlightAware’s current prices and its personal-use terms before you rely on it.
+2. Open **Settings → Account → FlightAware flight status**, paste the key and **Save**. Set the **monthly limit** to the number of requests you are willing to spend (the default is 100, about what the free allowance covers at its per-request price).
+
+The key is kept on the server, encrypted with your `WAYPOINT_SECRET_KEY`. Settings only ever says whether one is set. **Remove key** turns this source off, and saving a new key ends a pause that came from FlightAware refusing the old one. A [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine) keeps it encrypted too, and says in the restore if it can’t be read with your key, so enter it again.
+
+## Set it up with AeroDataBox
 
 1. Make an account at [rapidapi.com](https://rapidapi.com) and open the **AeroDataBox** API.
 2. Subscribe to a plan. Waypoint’s budget is built around the free plan’s allowance (400 calls a month by default); a bigger plan works too.
@@ -26,7 +35,7 @@ The status comes from [AeroDataBox](https://rapidapi.com/aedbx-aedbx/api/aerodat
    # WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT=400
    ```
 
-The key stays in the environment: Waypoint never saves it in the database or a backup, and never writes it to its log. See [Configuration](/Waypoint/reference/configuration/).
+The AeroDataBox key stays in the environment: Waypoint never saves it in the database or a backup, and never writes it to its log. See [Configuration](/Waypoint/reference/configuration/).
 
 ## Flight alerts
 
@@ -55,11 +64,11 @@ A change is told once, whether a scheduled check or an alert brought it, and onl
 
 ## What a request carries
 
-One request asks for one flight by its number and local departure date, with your key in a header. It carries nothing else: no traveller’s name, confirmation code, loyalty number or other segment. RapidAPI and AeroDataBox see that your key asked about that flight.
+One request asks for one flight with your key in a header: AeroDataBox by its number and local departure date, AeroAPI (`aeroapi.flightaware.com`) by its number and a window of 12 hours either side of its booked departure. It carries nothing else: no traveller’s name, confirmation code, loyalty number or other segment. RapidAPI and AeroDataBox, or FlightAware, see that your key asked about that flight.
 
 ## The call budget
 
-A plan allows few calls a month, so Waypoint spends them carefully:
+A plan allows few calls a month, so Waypoint spends them carefully. The two services are counted separately, each for its own month and with its own limit and its own pauses; the rest of this section applies to each. When AeroAPI fails or has no such flight and AeroDataBox is asked next, both calls are counted:
 
 - **One call answers for everyone on a flight.** Answers are held by flight number and date, so a family of four, or two bookings of the same flight, cost one call.
 - **Scheduled checks**, about 7 days, 24 hours, 3 hours, 1 hour and 20 minutes before the booked departure, then at the booked departure time and at the arrival time. The 7-day check shows the scheduled terminal (and the gate, if the airline has one) a week ahead; it is made once, never sends a push, and a flight booked less than 7 days out gets it at the next check instead. An on-time flight costs seven calls, so about 57 flights a month on 400 calls. Nothing else is fetched for a flight more than 24 hours away, or once it has landed, been cancelled or been diverted.
@@ -67,15 +76,15 @@ A plan allows few calls a month, so Waypoint spends them carefully:
 - **What the web app shows updates itself.** While a flight is within a day of departure, in the air or up to 6 hours after landing, an open trip page or Upcoming re-reads the status Waypoint holds every minute, and again when you come back to the app or the window. This reads only what Waypoint already has: the browser never asks the status service, and it costs no calls.
 - **Outages cost nothing extra.** The 15-minute and hourly checks follow a good answer. Once a call fails, or when none is held (the service doesn’t know the flight, or Waypoint restarted), only the scheduled checks are made (with a known delay, the ones before the new time too) until one of them gets an answer, and the card keeps showing the last answer meanwhile. After downtime Waypoint makes up only the latest check it missed, and a failed call still uses up its check, so an outage never causes repeated retries.
 - **Refresh** (a small refresh icon at the top right of the card) on the flight’s card on Upcoming (before the day it leaves, and after it lands, when Upcoming shows the full booking card), and on the flight’s [live status view](/Waypoint/start/trips/) (opened from its card on the trip page), fetches now (the flight card on a trip page shows what Waypoint holds and has no Refresh, and shows a quiet “Live updates paused” line while fetching is paused), unless the answer it holds is under 15 minutes old or the flight’s final status is already kept. A Refresh that fetches counts against the budget.
-- **A monthly counter** (reset on the 1st, in Waypoint’s time zone `TZ`) shows in **Settings** as “Flight status: N of 400 calls used this month”. At 90% of the limit, every check stops except the one-hour check (no late-flight checks either), and Refresh still works. At 100%, nothing is fetched and the card says “Live status paused until <date> (monthly limit)” on Upcoming’s flight line and “Live updates paused until <date> (monthly limit)” on a trip page and on Upcoming’s flight card.
-- **A 429 from RapidAPI** (too many requests), or a key it refuses, pauses fetching for an hour, and the card says so (“… paused until <time> (rate limit)” or “… (the status service didn’t accept the key)” on a trip page). Fixing the key and restarting Waypoint ends a refused-key pause at once.
+- **A monthly counter** (reset on the 1st, in Waypoint’s time zone `TZ`) shows in **Settings** as “Flight status: N of 400 calls used this month” (with both services set up, each one’s count: “AeroDataBox 12 of 400, FlightAware 5 of 100 calls used this month”, and FlightAware’s also under its key). At 90% of the limit, every check stops except the one-hour check (no late-flight checks either), and Refresh still works. At 100%, nothing is fetched and the card says “Live status paused until <date> (monthly limit)” on Upcoming’s flight line and “Live updates paused until <date> (monthly limit)” on a trip page and on Upcoming’s flight card.
+- **A 429 from RapidAPI or FlightAware** (too many requests), or a key it refuses, pauses fetching from that service for an hour, and the card says so (“… paused until <time> (rate limit)” or “… (the status service didn’t accept the key)” on a trip page) once no service is left to ask. Fixing the AeroDataBox key and restarting Waypoint, or saving a new FlightAware key in Settings, ends a refused-key pause at once.
 
 ## What is stored
 
 - **Final statuses only.** A flight’s final status (landed, cancelled or diverted) is written to the database and kept for good, and the flight is never asked about again. It is stored by flight number and date, with the times, gates and terminals the airline gave, and holds no personal data. It isn’t tied to a booking, so it stays after the booking is removed.
 - **Anything that can still change** (scheduled, delayed, departed, or unknown to the service) is never kept as a final status. It is held in memory, with the time it was fetched (“as of 6:40 PM”), until the next answer replaces it or 6 hours after the flight’s arrival, so the card can show “Delayed 50 min”. The latest answer’s public flight facts (times, terminals, gates, state, aircraft) are also saved with the flight’s other check records, so after a restart the card keeps showing it, including the terminal a week ahead, until the next check; they are cleared 7 days after the flight.
 - **A baggage claim and the last status told.** A landed flight’s final status is updated when a claim is assigned afterwards. For each flight it has watched, Waypoint also stores which subscription it made and the last status it announced (by flight number and date, no personal data), so a change isn’t told twice; both go seven days after the flight.
-- **Schedule bookkeeping.** For each flight it has asked about, Waypoint stores the time it last asked, by flight number and date and nothing about the answer, until seven days after the flight. The monthly call count and any pause are stored too.
+- **Schedule bookkeeping.** For each flight it has asked about, Waypoint stores the time it last asked, by flight number and date and nothing about the answer, until seven days after the flight. Each service’s monthly call count and any pause are stored too, and the FlightAware key and limit (the key encrypted).
 - **Aircraft model.** If an answer includes one and the booking has none, it is kept on the flight, to tell window, aisle and middle seats apart and to show beside the flight number. It never replaces an aircraft already there or a booking you have edited, and costs no extra request.
 
-None of this, apart from the alerts’ secret address (which is encrypted), is part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine): it is fetched again.
+None of this, apart from the alerts’ secret address and the FlightAware key (both encrypted), is part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine): it is fetched again.

@@ -25,7 +25,7 @@ afterEach(() => { app.state = null; flightStatus.list = null; route.sub = ""; ro
 describe("Settings flight status", () => {
   beforeEach(() => { route.sub = "account"; });
 
-  const usage = (extra = {}) => ({ enabled: true, month: "2026-11", used: 12, limit: 400, paused: null, statuses: [], ...extra });
+  const usage = (extra = {}) => ({ enabled: true, month: "2026-11", used: 12, limit: 400, paused: null, sources: [], statuses: [], ...extra });
 
   it("shows the calls used this month out of the limit", async () => {
     vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/flight-status" ? usage() : {}) as never);
@@ -37,7 +37,14 @@ describe("Settings flight status", () => {
   it("says it’s off without the key", async () => {
     vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/flight-status" ? usage({ enabled: false, used: 0 }) : {}) as never);
     render(Settings);
-    expect(await screen.findByText(/Live flight status has not been enabled by your administrator/)).toBeInTheDocument();
+    expect(await screen.findByText("Live flight status is off. Save a FlightAware key below to turn it on.")).toBeInTheDocument();
+  });
+
+  it("shows each source’s calls when both are set up", async () => {
+    const sources = [{ name: "aerodatabox", used: 12, limit: 400, paused: null }, { name: "flightaware", used: 5, limit: 100, paused: null }];
+    vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/flight-status" ? usage({ sources }) : {}) as never);
+    render(Settings);
+    expect(await screen.findByText("AeroDataBox 12 of 400, FlightAware 5 of 100 calls used this month")).toBeInTheDocument();
   });
 
   it("shows nothing until it knows", () => {

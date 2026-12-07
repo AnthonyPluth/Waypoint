@@ -13,7 +13,7 @@ from .api.backups import api_backup, api_backup_inspect, api_restore
 from .api.trips import (api_airport, api_airport_search, api_segment, api_segment_add, api_segment_edit, api_segment_code, api_segment_code_choose, api_segment_email_image, api_segment_emails, api_segment_move, api_segment_remove, api_trip,
                         api_trip_add, api_trip_destination_suggest, api_trip_edit, api_trip_emails_clear, api_trip_merge, api_trip_places, api_trip_remove, api_trip_summaries, api_trip_summary, api_trip_split, api_trips)
 from .api.flight_import import api_import, api_import_preview
-from .api.flightstatus import api_flight_status_refresh, api_flight_statuses
+from .api.flightstatus import api_flight_status_refresh, api_flight_statuses, api_flightaware, api_flightaware_save
 from .api.loyalty import api_loyalty, api_loyalty_add, api_loyalty_edit, api_loyalty_remove, api_loyalty_reveal
 from .api.assistant import (api_assistant_review, api_assistant_review_create, api_assistant_review_dismiss, api_assistant_review_email,
                             api_assistant_review_item, api_assistant_review_match, api_assistant_segment_emails)
@@ -117,6 +117,8 @@ ROUTES: list[tuple[str, str, Callable[..., Any]]] = [
     ("GET", "/api/home", api_home),
     ("POST", "/api/home", api_home_save),
     ("DELETE", "/api/home", api_home_clear),
+    ("GET", "/api/flightaware-settings", api_flightaware),
+    ("POST", "/api/flightaware-settings", api_flightaware_save),
     ("GET", "/api/flight-status", api_flight_statuses),
     ("POST", "/api/flight-status/{id}", api_flight_status_refresh),
     ("GET", "/api/loyalty/{id}/logo", api_loyalty_logo),

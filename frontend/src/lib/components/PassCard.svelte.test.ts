@@ -29,7 +29,7 @@ const status = (extra: Partial<FlightStatus> = {}): FlightStatus => ({
   arr_scheduled: "2026-11-21T07:10", arr_estimated: "2026-11-21T08:05", arr_actual: null, arr_zone: LON, arr_terminal: "5", arr_gate: "A10",
   arr_baggage: null, dep_check_in: null, delay_minutes: 50, fetched_at: "2026-11-20T14:05:00+00:00", ...extra,
 });
-const list = (extra: Partial<FlightStatusList> = {}): FlightStatusList => ({ enabled: true, month: "2026-11", used: 1, limit: 400, paused: null, statuses: [status()], ...extra });
+const list = (extra: Partial<FlightStatusList> = {}): FlightStatusList => ({ enabled: true, month: "2026-11", used: 1, limit: 400, paused: null, sources: [], statuses: [status()], ...extra });
 
 const times = createRawSnippet(() => ({ render: () => "<p>custom rows</p>" }));
 const AIRPORTS: Record<string, object> = {

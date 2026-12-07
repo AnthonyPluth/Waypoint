@@ -318,6 +318,19 @@ export interface FeedMade {
   url: string;
 }
 
+export interface FlightAwareBody {
+  key?: string;
+  limit?: number;
+}
+
+export interface FlightAwareSettings {
+  has_key: boolean;
+  limit: number;
+  used: number;
+  month: string;
+  paused: FlightStatusPause | null;
+}
+
 export interface FlightStatus {
   segment_id: number;
   state: "scheduled" | "delayed" | "departed" | "landed" | "cancelled" | "diverted";
@@ -347,12 +360,20 @@ export interface FlightStatusList {
   used: number;
   limit: number;
   paused: FlightStatusPause | null;
+  sources: FlightStatusSource[];
   statuses: FlightStatus[];
 }
 
 export interface FlightStatusPause {
   until: string;
   reason: "limit" | "rate" | "key";
+}
+
+export interface FlightStatusSource {
+  name: "aerodatabox" | "flightaware";
+  used: number;
+  limit: number;
+  paused: FlightStatusPause | null;
 }
 
 export interface GateCode {
@@ -1641,6 +1662,8 @@ export interface Endpoints {
   "GET /api/home": { body: never; reply: Home };
   "POST /api/home": { body: HomeBody; reply: Home };
   "DELETE /api/home": { body: never; reply: Home };
+  "GET /api/flightaware-settings": { body: never; reply: FlightAwareSettings };
+  "POST /api/flightaware-settings": { body: FlightAwareBody; reply: FlightAwareSettings };
   "GET /api/flight-status": { body: never; reply: FlightStatusList };
   "POST /api/flight-status/{id}": { body: never; reply: FlightStatusList };
   "GET /api/loyalty": { body: never; reply: LoyaltyList };

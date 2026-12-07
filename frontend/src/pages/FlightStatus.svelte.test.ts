@@ -44,7 +44,7 @@ const status = (now: number, minutesAgo: number, extra: Partial<FlightStatus> = 
   dep_terminal: null, dep_gate: null, arr_scheduled: "2025-06-12T10:52", arr_estimated: null, arr_actual: null, arr_zone: DEN, arr_terminal: null, arr_gate: null,
   arr_baggage: null, dep_check_in: null, delay_minutes: null, fetched_at: new Date(now - minutesAgo * 60_000).toISOString(), ...extra,
 });
-const listOf = (statuses: FlightStatus[], extra: Partial<FlightStatusList> = {}): FlightStatusList => ({ enabled: true, month: "2025-06", used: 3, limit: 400, paused: null, statuses, ...extra });
+const listOf = (statuses: FlightStatus[], extra: Partial<FlightStatusList> = {}): FlightStatusList => ({ enabled: true, month: "2025-06", used: 3, limit: 400, paused: null, sources: [], statuses, ...extra });
 
 const NOW = {
   scheduled: at("2025-06-09T08:00"), boarding: at("2025-06-12T09:15"), delayed: at("2025-06-12T08:50"), air: at("2025-06-12T10:14"),

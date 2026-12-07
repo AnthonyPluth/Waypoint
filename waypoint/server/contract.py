@@ -1103,13 +1103,34 @@ class FlightStatusPause(TypedDict):
     reason: Literal["limit", "rate", "key"]
 
 
+class FlightStatusSource(TypedDict):
+    name: Literal["aerodatabox", "flightaware"]
+    used: int
+    limit: int
+    paused: FlightStatusPause | None
+
+
 class FlightStatusList(TypedDict):
     enabled: bool
     month: str
     used: int
     limit: int
     paused: FlightStatusPause | None
+    sources: list[FlightStatusSource]
     statuses: list[FlightStatus]
+
+
+class FlightAwareSettings(TypedDict):
+    has_key: bool
+    limit: int
+    used: int
+    month: str
+    paused: FlightStatusPause | None
+
+
+class FlightAwareBody(TypedDict):
+    key: NotRequired[str]
+    limit: NotRequired[int]
 
 
 class LoyaltyEntry(TypedDict):
