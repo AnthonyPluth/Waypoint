@@ -78,7 +78,7 @@ A route counts as tested when a file in `tests/` names its handler, or calls its
 | `GET /api/lounge-settings` | `lounges.py:api_lounge_settings` | `lib/components/LoungeCorrection.svelte`, `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
 | `POST /api/lounge-settings` | `lounges.py:api_lounge_settings_save` | `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
 | `POST /api/lounges/refresh` | `lounges.py:api_lounges_refresh` | `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
-| `POST /api/lounges/corrections` | `lounges.py:api_lounge_correct` | `lib/components/LoungeCorrection.svelte` | `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
+| `POST /api/lounges/corrections` | `lounges.py:api_lounge_correct` | `lib/components/LoungeCorrection.svelte` | `test_api_contract.py`, `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
 | `GET /api/airports` | `trips.py:api_airport_search` | `lib/airport-zones.ts` | `test_api_contract.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/airports/{id}` | `trips.py:api_airport` | `lib/airport-zones.ts` | `test_api_contract.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `POST /api/import/preview` | `flight_import.py:api_import_preview` | `lib/components/settings/ImportSection.svelte` | `test_api_contract.py`, `test_flight_import.py` | [start/import](/Waypoint/start/import/) |

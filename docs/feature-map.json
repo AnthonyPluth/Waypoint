@@ -1182,6 +1182,7 @@
         "frontend/src/lib/components/LoungeCorrection.svelte"
       ],
       "tests": [
+        "tests/test_api_contract.py",
         "tests/test_lounges.py"
       ],
       "docs": [
