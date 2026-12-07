@@ -15,7 +15,7 @@ from waypoint.providers import flightstatus as service
 from waypoint.server import jobs
 from waypoint.storage import db
 from waypoint.storage import settings_keys as sk
-from waypoint.storage.models import FlightArrival, FlightStatus, Segment
+from waypoint.storage.models import FlightAlert, FlightArrival, FlightStatus, Segment
 
 HALF = DEPARTS + (ARRIVES - DEPARTS) / 2
 OPENS = HALF
@@ -47,7 +47,7 @@ class WindowTests(ArrivedCase):
         self.assertTrue(self.arrive())
         (row,) = self.rows()
         self.assertEqual((row.flight_number, row.date, row.seen_at), ("EX101", "2026-11-20", SEEN.timestamp()))
-        self.assertEqual(sorted(c.name for c in FlightArrival.__table__.columns), ["date", "flight_number", "seen_at"])
+        self.assertEqual(sorted(c.name for c in FlightArrival.__table__.columns), ["date", "flight_number", "seen_at", "segment_id"])
 
     def test_the_window_runs_from_half_the_scheduled_flight_time_to_six_hours_after_booked_arrival(self):
         self.assertEqual((OPENS, CLOSES), (datetime(2026, 11, 21, 3, 35, tzinfo=UTC), datetime(2026, 11, 21, 13, 10, tzinfo=UTC)))
@@ -94,6 +94,18 @@ class WindowTests(ArrivedCase):
         self.assertEqual(self.rows(), [])
 
 
+class LegTests(ArrivedCase):
+    def test_a_landing_marks_only_the_leg_it_was_sent_for_when_the_flight_number_and_day_are_shared(self):
+        onward = self.book(self.jane, {**OUT, "origin": "LHR", "destination": "DUB", "start_local": "2026-11-20T23:00", "end_local": "2026-11-20T23:50",
+                                       "start_zone": "America/Los_Angeles", "end_zone": "America/Los_Angeles"})
+        self.assertTrue(self.arrive())
+        (row,) = self.rows()
+        self.assertEqual((row.segment_id, row.flight_number, row.date), (self.seg["id"], "EX101", "2026-11-20"))
+        self.assertEqual([(s["segment_id"], s["state"], s.get("seen_by_phone")) for s in self.shown()], [(self.seg["id"], "landed", True)])
+        self.assertNotIn(onward["id"], [s["segment_id"] for s in self.shown()])
+        self.assertFalse(flightstatus.boarding_or_departed(self.c, self.c.orm.get(Segment, onward["id"]), SEEN))
+
+
 class WhoCanSendTests(ArrivedCase):
     def test_a_stranger_gets_what_a_missing_segment_gets_and_nothing_is_stored_or_asked(self):
         stranger = Viewer(people.add_guest(self.c, {"display_name": "Joan Roe", "first_name": None, "legal_name": None, "aliases": []})["id"])
@@ -101,7 +113,17 @@ class WhoCanSendTests(ArrivedCase):
             self.assertFalse(self.arrive(who=who, seg=seg))
         self.assertEqual((self.rows(), self.checks_made()), ([], 0))
 
-    def test_anyone_who_can_see_the_trip_can_send_it_and_sees_the_flight_landed(self):
+    def test_a_member_of_the_trip_who_is_not_on_the_flight_is_refused_and_nothing_is_stored_or_asked(self):
+        booked = self.book(self.jane, {**OUT, "details": {"flight_number": "EX 202"}}, travelers=[self.jane.person_id])
+        trips.add_segment(self.c, self.jane, {"kind": "hotel", "origin": "Harbour Hotel", "start_local": "2026-11-21T15:00", "end_local": "2026-11-22T10:00",
+                                              "start_zone": "Europe/London", "end_zone": "Europe/London", "trip_id": booked["trip_id"],
+                                              "travelers": [{"person_id": self.sam.person_id, "name": None}]})
+        with self.assertRaises(flightstatus.ArrivalRefused):
+            self.arrive(who=self.sam, seg=booked["id"])
+        self.assertEqual((self.rows(), self.checks_made()), ([], 0))
+        self.assertTrue(self.arrive(who=self.jane, seg=booked["id"]))
+
+    def test_anyone_travelling_on_the_flight_can_send_it_and_sees_the_flight_landed(self):
         self.assertTrue(self.arrive(who=self.sam))
         for who in (self.jane, self.sam):
             self.assertEqual([(s["state"], s.get("seen_by_phone")) for s in self.shown(who=who)], [("landed", True)])
@@ -247,7 +269,7 @@ class IdempotentAndPurgedTests(ArrivedCase):
     def test_a_stored_fact_leaks_nothing_beyond_a_time(self):
         with no_leaks(self, KEY, sent_ok=True):
             self.arrive()
-        self.assertEqual(sorted(vars(self.rows()[0]).keys() - {"_sa_instance_state"}), ["date", "flight_number", "seen_at"])
+        self.assertEqual(sorted(vars(self.rows()[0]).keys() - {"_sa_instance_state"}), ["date", "flight_number", "seen_at", "segment_id"])
 
 
 class ArrivedRoutes(RouteCase):
@@ -257,6 +279,7 @@ class ArrivedRoutes(RouteCase):
             flightstatus.save_aerodatabox(conn, KEY, None, None)
             conn.execute(FlightArrival.__table__.delete())
             conn.execute(FlightStatus.__table__.delete())
+            conn.execute(FlightAlert.__table__.delete())
             flightstatus.drop_held()
             self.addCleanup(flightstatus.drop_held)
             for k in (sk.FLIGHT_STATUS_CALLS, sk.FLIGHT_STATUS_MONTH, sk.FLIGHT_STATUS_PAUSED):
@@ -274,6 +297,15 @@ class ArrivedRoutes(RouteCase):
 
     def path(self, seg: int | None = None) -> str:
         return f"/api/flight-status/{seg or self.mine['id']}/arrived"
+
+    def test_no_logged_line_names_the_route(self):
+        from waypoint import monitoring
+        with mock.patch.object(monitoring, "log") as logged:
+            self.ok("ana", "POST", self.path(), {})
+            self.ok("ana", "GET", "/api/flight-status")
+        lines = [str(c.args[0]) for c in logged.call_args_list]
+        self.assertTrue(any("GET /api/flight-status" in line for line in lines), lines)
+        self.assertEqual([line for line in lines if "arrived" in line or f"/{self.mine['id']}/" in line], [])
 
     def test_the_signal_is_accepted_the_flight_reads_landed_and_it_is_asked_once(self):
         self.assertEqual(self.ok("ana", "POST", self.path(), {}), {"ok": True})

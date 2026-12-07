@@ -1,6 +1,13 @@
 import XCTest
 @testable import Waypoint
 
+private final class PurgeCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func add() { lock.withLock { value += 1 } }
+}
+
 final class LandedSignalTests: XCTestCase {
     private var root: URL!
     private var store: OfflineStore!
@@ -23,9 +30,9 @@ final class LandedSignalTests: XCTestCase {
 
     private func make(_ sender: LandedSending, sleep: @escaping @Sendable (TimeInterval) async -> Void = { _ in
         try? await Task.sleep(nanoseconds: 3_600_000_000_000)
-    }) -> LandedSignal {
+    }, unauthorized: @escaping @Sendable () async -> Void = {}) -> LandedSignal {
         let time = clock
-        return LandedSignal(sender: sender, store: store, now: { time.date }, sleep: sleep)
+        return LandedSignal(sender: sender, store: store, now: { time.date }, sleep: sleep, unauthorized: unauthorized)
     }
 
     private func eventually(_ condition: () async -> Bool) async -> Bool {
@@ -220,6 +227,27 @@ final class LandedSignalTests: XCTestCase {
         XCTAssertEqual(queued, [])
         let unsent = await signal.unsent([10], server: home)
         XCTAssertEqual(unsent, [10])
+    }
+
+    func testASignedOutReplyRunsThePurgeOfTheSavedCopy() async {
+        let sender = FakeLandedSender()
+        sender.replies = [.signedOut]
+        let purged = PurgeCount()
+        let signal = make(sender, unauthorized: { purged.add() })
+        await signal.arrived(segmentId: 10, closes: closes, server: home)
+        XCTAssertEqual(purged.count, 1)
+    }
+
+    func testATokenRenewalThatCannotReachTheServerKeepsTheSignalQueued() async {
+        let sender = LiveLandedSender(bearer: { throw ServerError.offline("no connection") })
+        let reply = await sender.send(segmentId: 10, server: home)
+        XCTAssertEqual(reply, .unreachable)
+    }
+
+    func testARevokedSignInIsSignedOut() async {
+        let sender = LiveLandedSender(bearer: { throw ServerError.signedOut })
+        let reply = await sender.send(segmentId: 10, server: home)
+        XCTAssertEqual(reply, .signedOut)
     }
 
     func testClearingDropsWhatWaits() async {

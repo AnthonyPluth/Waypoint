@@ -354,6 +354,7 @@ class OfflineTrip(TypedDict):
     airports: NotRequired[list[OfflineAirport]]
     lounges: NotRequired[list[OfflineLoungeAirport]]
     codes: NotRequired[list[OfflinePicture]]
+    travelling: NotRequired[list[int]]
 
 
 class Offline(TypedDict):

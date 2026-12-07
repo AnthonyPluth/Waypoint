@@ -63,6 +63,15 @@ final class ArrivalLandedTests: XCTestCase {
         XCTAssertNil(place.lounges)
     }
 
+    func testAFlightTheSignedInPersonIsNotTravellingOnIsNotWatched() async {
+        let phone = makeRig(.always)
+        phone.save([ArrivalFixtures.flight(10)], airports: [ArrivalFixtures.denver, ArrivalFixtures.chicago], travelling: [])
+        await phone.watch.saved(server: phone.home)
+        let found = await phone.places.places(server: phone.home)
+        XCTAssertEqual(found, [])
+        XCTAssertEqual(phone.locations.monitoredIds, [])
+    }
+
     func testACancelledFlightIsNotWatched() async {
         let phone = await flying(segments: [landing(10, start: "2026-12-01T18:00", status: "cancelled")])
         let found = await phone.places.places(server: phone.home)

@@ -722,6 +722,7 @@ export interface OfflineTrip {
   airports?: OfflineAirport[];
   lounges?: OfflineLoungeAirport[];
   codes?: OfflinePicture[];
+  travelling?: number[];
 }
 
 export interface Ok {

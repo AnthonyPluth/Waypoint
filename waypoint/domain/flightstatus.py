@@ -16,7 +16,7 @@ from ..providers import aeroapi
 from ..providers import flightstatus as service
 from ..storage import db
 from ..storage import settings_keys as sk
-from ..storage.models import FlightAlert, FlightArrival, FlightCheck, FlightStatus, Segment
+from ..storage.models import FlightAlert, FlightArrival, FlightCheck, FlightStatus, Segment, SegmentTraveler
 from . import flightnotify, reminders, seatmaps, trips, visibility
 from .visibility import Viewer
 
@@ -645,7 +645,7 @@ def _statuses(conn: db.Connection, segs: Sequence[Segment], now: datetime) -> li
         return []
     days = {f.day for f in flights.values()}
     finals = {(r.flight_number, r.date): r for r in conn.orm.scalars(select(FlightStatus).where(FlightStatus.date.in_(days))).all()}
-    phones = {(r.flight_number, r.date): r for r in conn.orm.scalars(select(FlightArrival).where(FlightArrival.date.in_(days))).all()}
+    phones = {r.segment_id: r for r in conn.orm.scalars(select(FlightArrival).where(FlightArrival.date.in_(days))).all()}
     found: list[StatusOut] = []
     for seg in segs:
         f = flights.get(seg.id)
@@ -655,7 +655,7 @@ def _statuses(conn: db.Connection, segs: Sequence[Segment], now: datetime) -> li
         answer = (_known(row), _fetched(row)) if row else _fresh(f.number, f.day, now) or _persisted(conn, f, now)
         if answer and not (answer[0].state != service.UNKNOWN and (not (answer[0].origin and f.origin) or (answer[0].origin or "").upper() == f.origin.upper())):
             answer = None
-        phone = phones.get((f.number, f.day))
+        phone = phones.get(seg.id)
         if phone is not None and not (answer and answer[0].state in OVER):
             found.append(_out(seg, _landed_by_phone(seg, answer[0] if answer else None), datetime.fromtimestamp(phone.seen_at, UTC), True))
         elif answer:
@@ -793,6 +793,9 @@ def arrived(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime,
     seg = visibility.visible_segment(conn, viewer, segment_id)
     if seg is None:
         return False
+    if viewer.person_id is None or conn.orm.scalars(select(SegmentTraveler.id).where(
+            SegmentTraveler.segment_id == seg.id, SegmentTraveler.person_id == viewer.person_id)).first() is None:
+        raise ArrivalRefused("Only someone travelling on the flight can mark it as arrived.")
     flight = _flight(seg)
     if flight is None:
         raise ArrivalRefused("Only a flight that has a number and a time, and isn’t cancelled, can be marked as arrived.")
@@ -804,10 +807,10 @@ def arrived(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime,
     opens, closes = phone_window(flight, last_seen(conn, flight, now))
     if not opens <= now <= closes:
         raise ArrivalRefused("That flight can’t have arrived yet." if now < opens else "That flight’s arrival window has closed.")
-    if final is not None or conn.orm.get(FlightArrival, (flight.number, flight.day)) is not None:
+    if final is not None or conn.orm.get(FlightArrival, seg.id) is not None:
         return True
-    db.insert_ignore(conn, FlightArrival, {"flight_number": flight.number, "date": flight.day, "seen_at": now.timestamp()},
-                     key=["flight_number", "date"])
+    db.insert_ignore(conn, FlightArrival, {"segment_id": seg.id, "flight_number": flight.number, "date": flight.day, "seen_at": now.timestamp()},
+                     key=["segment_id"])
     conn.commit()
     sources = [name for name in _plan(conn, flight, now) if not usage(conn, now, name).reduced]
     if sources:

@@ -332,7 +332,7 @@ actor ArrivalPlaces {
                                               address: nil, airport: point, opens: span.opens, closes: span.closes,
                                               iata: listed.iata, lounges: listed.lounges))
             }
-            for flight in trip.bookings where flight.kind == "flight" && !flight.isCancelled {
+            for flight in trip.bookings where flight.kind == "flight" && !flight.isCancelled && trip.travelling.contains(flight.id) {
                 guard let landing = flight.destinationCode, let point = trip.airports[landing], landing != flight.airportCode,
                       !Self.circlesOverlap(flight.airportCode.flatMap { trip.airports[$0] }, point),
                       let span = Self.landingWindow(of: flight, fallback: calendar.timeZone),
@@ -490,9 +490,11 @@ private struct ArrivalTrip: Decodable {
     let airports: [String: PlacePoint]
     /// The lounge results of the trip's flights (an app-only list of the saved copy); empty for a copy saved before it, or with the alert off.
     let lounges: [ArrivalListedLounges]
+    /// The ids of the trip's flights the signed-in person travels on (an app-only list of the saved copy; empty for a copy saved before it).
+    let travelling: Set<Int>
 
     private enum EntryKeys: String, CodingKey {
-        case trip, airports, lounges
+        case trip, airports, lounges, travelling
     }
 
     private enum TripKeys: String, CodingKey {
@@ -513,6 +515,7 @@ private struct ArrivalTrip: Decodable {
         airports = byCode
         let named: [ArrivalTolerant<ArrivalListedLounges>]? = try? entry.decodeIfPresent([ArrivalTolerant<ArrivalListedLounges>].self, forKey: .lounges)
         lounges = (named ?? []).compactMap(\.value)
+        travelling = Set((try? entry.decodeIfPresent([Int].self, forKey: .travelling)) ?? [])
     }
 }
 

@@ -16,6 +16,8 @@ def _saved(c: offline.SavedTrip, with_codes: bool) -> OfflineTrip:
     if "lounges" in c:
         saved["lounges"] = [OfflineLoungeAirport(segment_id=a["segment_id"], iata=a["iata"], connection=a["connection"],
                                                  lounges=[OfflineLounge(**each) for each in a["lounges"]]) for a in c["lounges"]]
+    if "travelling" in c:
+        saved["travelling"] = c["travelling"]
     if with_codes:
         saved["codes"] = [OfflinePicture(**p) for p in c["codes"]]
     return saved

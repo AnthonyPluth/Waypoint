@@ -284,10 +284,11 @@ enum ArrivalFixtures {
         segment(id, "hotel", start: "2026-12-01T15:00", end: "2026-12-05T11:00", address: address)
     }
 
-    static func tripsJSON(_ segments: [[String: Any]], airports: [[String: Any]] = [], lounges: [[String: Any]] = []) -> Data {
+    static func tripsJSON(_ segments: [[String: Any]], airports: [[String: Any]] = [], lounges: [[String: Any]] = [], travelling: [Int]? = nil) -> Data {
         var entry: [String: Any] = ["trip": ["id": 7, "name": "Denver", "start_date": "2026-12-01", "end_date": "2026-12-08",
                                              "segments": segments] as [String: Any],
-                                    "messages": [] as [Any], "codes": [] as [Any]]
+                                    "messages": [] as [Any], "codes": [] as [Any],
+                                    "travelling": travelling ?? segments.filter { $0["kind"] as? String == "flight" }.compactMap { $0["id"] as? Int }]
         if !airports.isEmpty { entry["airports"] = airports }
         if !lounges.isEmpty { entry["lounges"] = lounges }
         return try! JSONSerialization.data(withJSONObject: ["version": 1, "trips": [entry]])
@@ -353,8 +354,8 @@ final class ArrivalRig {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    func save(_ segments: [[String: Any]], airports: [[String: Any]] = [], lounges: [[String: Any]] = []) {
-        try! store.save(ArrivalFixtures.tripsJSON(segments, airports: airports, lounges: lounges), version: 1, for: home)
+    func save(_ segments: [[String: Any]], airports: [[String: Any]] = [], lounges: [[String: Any]] = [], travelling: [Int]? = nil) {
+        try! store.save(ArrivalFixtures.tripsJSON(segments, airports: airports, lounges: lounges, travelling: travelling), version: 1, for: home)
     }
 
     func makeSync(data: Data = Data(), status: Int = 200, hasServer: Bool = true, using saves: ArrivalFakeSaves? = nil) -> OfflineSync {

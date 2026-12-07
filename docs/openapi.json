@@ -7616,6 +7616,12 @@
             "items": {
               "$ref": "#/components/schemas/OfflinePicture"
             }
+          },
+          "travelling": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
           }
         },
         "required": [

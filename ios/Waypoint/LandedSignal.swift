@@ -45,8 +45,10 @@ struct LiveLandedSender: LandedSending {
         let token: String?
         do {
             token = try await bearer()
-        } catch {
+        } catch ServerError.signedOut {
             return .signedOut
+        } catch {
+            return .unreachable
         }
         guard let (_, response) = try? await ServerClient.send(Self.request(segmentId: segmentId, server: server, bearer: token)) else {
             return .unreachable
@@ -63,7 +65,7 @@ actor LandedSignal: ArrivalLanding {
     static let fileVersion = 1
     static let retryAfter: TimeInterval = 60
 
-    static let shared = LandedSignal(sender: LiveLandedSender())
+    static let shared = LandedSignal(sender: LiveLandedSender(), unauthorized: { await OfflineSync.shared.purge() })
 
     struct Told: Codable, Equatable {
         let segmentId: Int
@@ -84,6 +86,7 @@ actor LandedSignal: ArrivalLanding {
     private let store: OfflineStore
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (TimeInterval) async -> Void
+    private let unauthorized: @Sendable () async -> Void
     private var waiting: [Int: Waiting] = [:]
     private var sending: Set<Int> = []
     private var remembered: [URL: [Told]] = [:]
@@ -93,8 +96,10 @@ actor LandedSignal: ArrivalLanding {
     init(sender: LandedSending,
          store: OfflineStore = .shared,
          now: @escaping @Sendable () -> Date = { Date() },
-         sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
+         sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
+         unauthorized: @escaping @Sendable () async -> Void = {}) {
         self.sender = sender
+        self.unauthorized = unauthorized
         self.store = store
         self.now = now
         self.sleep = sleep
@@ -132,8 +137,11 @@ actor LandedSignal: ArrivalLanding {
             case .told, .gone:
                 waiting[id] = nil
                 keep(Told(segmentId: id, closes: entry.closes), server: entry.server)
-            case .refused, .signedOut:
+            case .refused:
                 waiting[id] = nil
+            case .signedOut:
+                waiting[id] = nil
+                await unauthorized()
             case .unreachable:
                 break
             }

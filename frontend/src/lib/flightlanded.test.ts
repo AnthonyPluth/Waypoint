@@ -30,6 +30,17 @@ describe("a landing that a phone saw", () => {
     expect(view.card.name).not.toContain("10:52");
   });
 
+  it("leaves the unknown landing time out of the timeline and keeps the scheduled one", () => {
+    const view = flightLiveView(input(phoneStatus()));
+    const landed = view.steps[1];
+    expect(landed.when).toBe("");
+    expect(landed.at).toBe("");
+    expect(landed.later).toBeUndefined();
+    expect(landed.note).toBe(`Scheduled ${view.scheduledArrive}`);
+    const real = flightLiveView(input(phoneStatus({ seen_by_phone: undefined, arr_actual: "2025-06-12T10:20" })));
+    expect(real.steps[1].when).not.toBe("");
+  });
+
   it("keeps the usual words for a real landing, early or not", () => {
     const real = flightLiveView(input(phoneStatus({ seen_by_phone: undefined, arr_actual: "2025-06-12T10:20" })));
     expect(real.card.seenByPhone).toBe(false);
