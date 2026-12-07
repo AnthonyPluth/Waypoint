@@ -157,7 +157,7 @@ def _active(conn: db.Connection) -> list[FlightAlert]:
     return [r for r in conn.orm.scalars(select(FlightAlert).where(FlightAlert.subscription_id.is_not(None))).all() if r.ended_at is None]
 
 
-def _end(conn: db.Connection, row: FlightAlert, now: datetime, key: str | None) -> bool:
+def _end(conn: db.Connection, row: FlightAlert, now: datetime, key: str | None, commit: bool = True) -> bool:
     shared = any(o.subscription_id == row.subscription_id and (o.flight_number, o.date) != (row.flight_number, row.date) for o in _active(conn))
     try:
         if row.subscription_id and not shared:
@@ -166,13 +166,15 @@ def _end(conn: db.Connection, row: FlightAlert, now: datetime, key: str | None) 
         monitoring.log(f"Flight alerts: {e}", "warning")
         return False
     row.ended_at = now.timestamp()
-    conn.commit()
+    if commit:
+        conn.commit()
     return True
 
 
 def retire(conn: db.Connection, now: datetime, old_key: str | None) -> None:
     for row in _active(conn):
-        _end(conn, row, now, old_key)
+        _end(conn, row, now, old_key, commit=False)
+    conn.orm.flush()
     stranded = _active(conn)
     for row in stranded:
         row.ended_at = now.timestamp()
@@ -180,7 +182,6 @@ def retire(conn: db.Connection, now: datetime, old_key: str | None) -> None:
         monitoring.log(f"Flight alerts: {len(stranded)} subscription(s) couldn’t be cancelled with the old key; their secret address was replaced so Waypoint ignores them.", "warning")
         db.set_setting(conn, sk.FLIGHT_ALERT_TOKEN, None)
     db.set_setting(conn, sk.FLIGHT_ALERT_CREDITS, None)
-    conn.commit()
 
 
 def _shared_subscription(conn: db.Connection, number: str) -> str | None:

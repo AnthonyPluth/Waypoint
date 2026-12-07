@@ -437,6 +437,13 @@ class KeyChanges(Alerts):
         self.assertIsNotNone(self.alert().ended_at)
         self.assertIsNone(flightstatus.aerodatabox_alerts_key(self.c))
 
+    def test_retiring_the_old_key_commits_nothing_so_the_settings_lock_is_held_until_the_save_ends(self):
+        self.subscribed()
+        with mock.patch.object(self.c, "commit") as commit:
+            flightalerts.retire(self.c, FIRST_DAY, MARKET_KEY)
+        commit.assert_not_called()
+        self.assertIsNotNone(self.alert().ended_at)
+
     def test_replacing_the_alerts_key_cancels_with_the_old_one_and_a_new_run_subscribes_with_the_new_one(self):
         self.subscribed()
         self.save("made-up-new-market-key-1")
