@@ -17,13 +17,14 @@ export const contextOptions = (viewport, { reducedMotion = "no-preference", phon
 export const prepareContext = (ctx, now) => ctx.clock.setFixedTime(now);
 export const SETTLE_MS = 300;
 export const FROZEN_NOW = "2026-06-15T12:00:00Z";
-export const PAGES = ["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "design", "oauth-approve"];
+export const PAGES = ["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "layover", "design", "oauth-approve"];
 export const OWN_PAGES = ["oauth-approve"];
 export const SIGNED_PAGES = ["trip"];
 export const OPENED_PAGES = { flightaware: { from: "settings", open: "a[href='#settings/account'] >> visible=true", ready: ["#flightstatus-title", "[data-testid='flightaware-usage']", "[data-testid='aerodatabox-usage']"] },
   lounges: { from: "settings", open: "a[href='#settings/travel'] >> visible=true", ready: ["#lounges-title", "label:has-text('SearXNG address') input"] },
   trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='trip-hero'] img", "[data-testid='trip-summary']", "[data-testid='photo-days'] [data-photo] img"] },
-  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", airborne: { at: "2026-06-19T14:35:00Z", tap: "article[data-state='in-the-air'] a[data-live-link]" }, ready: ["[data-testid='flight-live']", "[data-testid='flight-booking']", "[aria-label='Flight timeline'] li", "[data-tracker][aria-label^='Flight progress']", "[data-testid='lounges'][data-airport='LHR'] li"] } };
+  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", airborne: { at: "2026-06-19T14:35:00Z", tap: "article[data-state='in-the-air'] a[data-live-link]" }, ready: ["[data-testid='flight-live']", "[data-testid='flight-booking']", "[aria-label='Flight timeline'] li", "[data-tracker][aria-label^='Flight progress']", "[data-testid='lounges'][data-airport='LHR'] li"] },
+  layover: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", airborne: { at: "2026-06-19T14:35:00Z", tap: "article[data-state='in-the-air'] a[data-live-link]" }, fake: "connection", phone: true, ready: ["[data-testid='lounges'][data-airport='JFK'] li", "[data-testid='lounge-actions']"] } };
 
 export function findChromium(env = process.env, exists = existsSync, list = readdirSync) {
   const root = env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers";
@@ -46,7 +47,7 @@ export const MAPKIT_MODES = ["none", "error", "blocked"];
 export const APPLE_MAPS_URLS = "https://*.apple-mapkit.com/**";
 export const OFFLINE_SAVED = "[data-testid='offline-saved']:text-matches('^\\s*Saved [0-9]|^\\s*Saved just now')";
 
-const ACTIONS = { goto: "string", click: "string", click_if_present: "string", hover: "string", select: "object", fill: "object", press: "object", upload: "object", download: "object", scroll_to: "string", scroll_under_bar: "string", audit: "boolean", authenticator: "string", offline: "boolean", reload: "boolean", clock: "string", long_names: "string", fake_labels: "string", fake_ignored: "string", fake_ignore: "string", fake_dismiss: "boolean", fake_destination: "string", fake_first_run: "string", fake_merge_warning: "string", fake_archive: "number", fake_bookings: "string", fake_flight_status: "string", fake_photo_limit: "number", fake_immich: "string", fake_resume: "number", fake_shell: "string", wait_for: "string", expect_absent: "string", expect_text: "object", screenshot: "string" };
+const ACTIONS = { goto: "string", click: "string", click_if_present: "string", hover: "string", select: "object", fill: "object", press: "object", upload: "object", download: "object", scroll_to: "string", scroll_under_bar: "string", audit: "boolean", authenticator: "string", offline: "boolean", reload: "boolean", clock: "string", long_names: "string", fake_labels: "string", fake_ignored: "string", fake_ignore: "string", fake_dismiss: "boolean", fake_destination: "string", fake_first_run: "string", fake_merge_warning: "string", fake_archive: "number", fake_bookings: "string", fake_flight_status: "string", fake_lounges: "string", fake_photo_limit: "number", fake_immich: "string", fake_resume: "number", fake_shell: "string", wait_for: "string", expect_absent: "string", expect_text: "object", screenshot: "string" };
 const LONG_NAME_KEYS = new Set(["name", "city", "hotel"]);
 
 export function lengthenNames(value, suffix) {
@@ -85,6 +86,16 @@ export function fakeAirborne(status, now) {
     ...status, state: "departed", dep_actual: left.toISOString().slice(0, 16), dep_estimated: null, arr_estimated: status.arr_scheduled, arr_actual: null,
     arr_gate: "A3", delay_minutes: null, fetched_at: new Date(now - 60_000).toISOString(),
   };
+}
+
+const loungeAt = (name, terminal, location, gates, networks, via) => ({ name, terminal, side: "airside", location, gates, networks, hours: "5:00 am to 10:00 pm", accessible: via.length > 0, via, other_terminal: false, security_again: false, corrected: false });
+
+export function fakeConnection(reply) {
+  const there = reply.airports[0];
+  const lounges = [loungeAt("Admirals Club", "8", "Beside gate 6, past the central atrium", ["6", "8"], ["Admirals Club"], ["Admirals Club"]),
+    loungeAt("Terrace Lounge", "8", "Upper level, by the food court", ["2", "4"], ["Priority Pass"], ["Priority Pass"]),
+    loungeAt("Summit Lounge", "4", "Concourse B, beside gate B20", ["B20", "B22"], ["Amex Centurion"], [])];
+  return { ...reply, priority_pass: true, gate: null, nearest: null, airports: [{ ...there, iata: "JFK", role: "connection", lounges }] };
 }
 
 export function fakeArchive(trips, count) {
@@ -304,6 +315,13 @@ export async function runStep(page, step, shot, saveDownload, audit = undefined)
       const data = await response.json();
       const now = await page.evaluate(() => Date.now());
       await route.fulfill({ response, json: { ...data, statuses: data.statuses.map((st) => (st.state === "delayed" ? fakeAirborne(st, now) : st)) } });
+    });
+  } else if ("fake_lounges" in step) {
+    if (step.fake_lounges !== "connection") throw new Error("fake_lounges takes connection");
+    await page.route(/\/api\/segments\/\d+\/lounges$/, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      await route.fulfill({ response, json: fakeConnection(await response.json()) });
     });
   } else if ("fake_shell" in step) {
     if (!SHELL_STATES.includes(step.fake_shell)) throw new Error(`fake_shell takes one of ${SHELL_STATES.join(", ")}`);
@@ -533,6 +551,7 @@ async function openPage(page, base, name) {
   const opened = OPENED_PAGES[name];
   const airborne = opened?.airborne;
   if (airborne) for (const step of [{ clock: airborne.at }, { fake_flight_status: "in-the-air" }]) await runStep(page, step);
+  if (opened?.fake) await runStep(page, { fake_lounges: opened.fake });
   await page.goto(`${base}/#${opened ? opened.from : name}`, { waitUntil: "networkidle" });
   if (!opened) return;
   await page.locator(opened.open).first().click();
@@ -586,7 +605,7 @@ export function runVisit(env, v) {
       await openPage(page, localBase(base), v.name);
     }
     await shot(v.name, env.images, true);
-  });
+  }, { phoneAgent: OPENED_PAGES[v.name]?.phone === true });
 }
 
 export function readFlows(flowsDir) {
