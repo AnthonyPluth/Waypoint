@@ -49,6 +49,7 @@ function serve() {
     if (path === "/api/people") return { people: [jane, sam] };
     if (path === "/api/loyalty") return { loyalty, programs: {} };
     if (path === "/api/distance-unit") return { distance_unit: "mi" };
+    if (path === "/api/flight-status") return { enabled: false, month: "2026-11", used: 0, limit: 400, paused: null, sources: [], statuses: [] };
     if (path.startsWith("/api/airports/")) { const code = path.split("/").pop() ?? ""; return { code, name: `${code} Airport`, city: { JFK: "New York", LHR: "London" }[code] ?? code, country: "", zone: "UTC" }; }
     if (path.endsWith("/summary")) return summary;
     if (path.startsWith("/api/segments/") && opts?.method === "DELETE") { held = { ...held, segments: held.segments.filter((s) => s.id !== 2) }; return { ok: true }; }

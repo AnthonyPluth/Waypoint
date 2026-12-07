@@ -31,7 +31,7 @@ afterEach(() => { vi.useRealTimers(); flightStatus.list = null; dropEarly(); });
 
 const box = (over: Record<string, unknown> = {}) => ({ id: 1, address: "me@example.test", status: "connected", scanning: false, ...over });
 const serve = (trips: unknown[], guests: unknown[] = [], mail: unknown = { configured: true, mailboxes: [] }) =>
-  vi.mocked(api).mockImplementation(async (path) => (path === "/api/people/claim-suggestions" ? { guests } : path === "/api/mailboxes" ? mail : path === "/api/state" ? { review_count: 0 } : path === "/api/mailboxes/connect" ? { url: "#upcoming" } : { trips }));
+  vi.mocked(api).mockImplementation(async (path) => (path === "/api/people/claim-suggestions" ? { guests } : path === "/api/mailboxes" ? mail : path === "/api/state" ? { review_count: 0 } : path === "/api/flight-status" ? { enabled: false, month: "2026-11", used: 0, limit: 400, paused: null, sources: [], statuses: [] } : path === "/api/mailboxes/connect" ? { url: "#upcoming" } : { trips }));
 const at = (iso: string) => vi.setSystemTime(new Date(iso));
 const openBooking = async (card: HTMLElement) => {
   await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(card).getByRole("button", { name: "Details" }));
