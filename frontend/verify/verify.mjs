@@ -529,12 +529,14 @@ export function pageBase(env, name) {
   return env.signedBase;
 }
 
-async function openPage(page, base, name, tap = undefined) {
+async function openPage(page, base, name) {
   const opened = OPENED_PAGES[name];
+  const airborne = opened?.airborne;
+  if (airborne) for (const step of [{ clock: airborne.at }, { fake_flight_status: "in-the-air" }]) await runStep(page, step);
   await page.goto(`${base}/#${opened ? opened.from : name}`, { waitUntil: "networkidle" });
   if (!opened) return;
   await page.locator(opened.open).first().click();
-  if (opened.tap) await page.locator(tap ?? opened.tap).first().click();
+  if (opened.tap) await page.locator(airborne?.tap ?? opened.tap).first().click();
   for (const ready of opened.ready) await page.locator(ready).first().waitFor({ timeout: 30000 });
   if (opened.still) await page.locator(opened.still).first().press("End");
   await page.evaluate("document.activeElement?.blur?.()");
@@ -581,9 +583,7 @@ export function runVisit(env, v) {
     } else {
       await setUpOffline(page, base);
       await page.goto("about:blank");
-      const airborne = OPENED_PAGES[v.name]?.airborne;
-      if (airborne) for (const step of [{ clock: airborne.at }, { fake_flight_status: "in-the-air" }]) await runStep(page, step);
-      await openPage(page, localBase(base), v.name, airborne?.tap);
+      await openPage(page, localBase(base), v.name);
     }
     await shot(v.name, env.images, true);
   });
