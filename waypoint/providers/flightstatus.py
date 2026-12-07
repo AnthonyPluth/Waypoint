@@ -39,6 +39,7 @@ STATE_OF = {"expected": SCHEDULED, "checkin": SCHEDULED, "boarding": SCHEDULED, 
             "canceled": CANCELLED, "cancelled": CANCELLED, "canceleduncertain": CANCELLED, "diverted": DIVERTED}
 
 SUBSCRIPTION_ID = re.compile(r"[0-9a-fA-F-]{32,40}")
+DEMO_KEY = "demo-not-a-token"
 LOCAL = re.compile(r"(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)")
 
 
@@ -112,6 +113,8 @@ def parse(body: Any, origin: str | None = None) -> Status | None:
 def fetch(key: str | None, number: str, day: str, origin: str | None = None) -> Status | None:
     if not key:
         raise NotConfigured("AeroDataBox isn’t set up: save its key in Settings.")
+    if key == DEMO_KEY:
+        raise Unavailable("This is the demo’s made-up AeroDataBox key; nothing is sent.")
     if not FLIGHT_NUMBER.fullmatch(number) or not re.fullmatch(r"\d{4}-\d\d-\d\d", day):
         raise Unavailable("That isn’t a flight number and date Waypoint can ask about.")
     req = urllib.request.Request(f"{HOSTS.base}/flights/number/{number}/{day}", headers={
@@ -166,6 +169,8 @@ def parse_delivery(body: Any) -> list[Delivery]:
 def _market(key: str | None, method: str, path: str, body: dict[str, Any] | None = None, gone_ok: bool = False) -> Any:
     if not key:
         raise NotConfigured("Flight alerts aren’t set up: save the API.Market key in Settings.")
+    if key == DEMO_KEY:
+        raise Unavailable("This is the demo’s made-up key; nothing is sent.")
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(f"{HOSTS.market}{path}", data=data, method=method, headers={
         "x-api-market-key": key, "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "Waypoint/0.1"})

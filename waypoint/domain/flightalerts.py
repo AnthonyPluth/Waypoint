@@ -211,7 +211,12 @@ def run(conn: db.Connection, now: datetime) -> int:
             if not ensure_credits(conn, now, alerts_key):
                 _warn_once("Flight alerts are out of credits and this month's flight status budget leaves no room to buy more; the scheduled checks carry on.")
                 break
-            ident = _shared_subscription(conn, mine.flight.number) or service.subscribe(alerts_key, mine.flight.number, f"{base}{HOOK_PREFIX}{token(conn)}")
+            hook = f"{base}{HOOK_PREFIX}{token(conn)}"
+            db.lock_setting(conn, sk.AERODATABOX_ALERTS_KEY)
+            if flightstatus.aerodatabox_alerts_key(conn) != alerts_key:
+                conn.rollback()
+                break
+            ident = _shared_subscription(conn, mine.flight.number) or service.subscribe(alerts_key, mine.flight.number, hook)
             db.upsert(conn, FlightAlert, {"flight_number": key[0], "date": key[1], "subscription_id": ident, "subscribed_at": now.timestamp(),
                                           "ended_at": None}, key=["flight_number", "date"])
             conn.commit()

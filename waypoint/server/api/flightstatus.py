@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from ... import validate
 from ...domain import flightalerts, flightstatus
 from ...providers import flightstatus as service
+from ...storage import db
+from ...storage import settings_keys as sk
 from .. import jobs
 from ..common import ApiError, row_id
 from ..contract import AeroDataBoxBody, AeroDataBoxSettings, FlightAwareBody, FlightAwareSettings, FlightStatusList
@@ -73,7 +75,11 @@ def api_aerodatabox_save(conn, _q, body: AeroDataBoxBody) -> AeroDataBoxSettings
         alerts_key = _key(alerts_key, "alerts_key", "an API.Market key")
     if cap is not None:
         cap = _v.integer(cap, "monthly limit", 1, MAX_LIMIT)
-    if alerts_key is not None and alerts_key != (flightstatus.aerodatabox_alerts_key(conn) or ""):
-        flightalerts.retire(conn, _now(), flightstatus.aerodatabox_alerts_key(conn))
+    old = None
+    if alerts_key is not None:
+        db.lock_setting(conn, sk.AERODATABOX_ALERTS_KEY)
+        old = flightstatus.aerodatabox_alerts_key(conn)
     flightstatus.save_aerodatabox(conn, key, alerts_key, cap)
+    if alerts_key is not None and alerts_key != (old or ""):
+        flightalerts.retire(conn, _now(), old)
     return flightstatus.aerodatabox_settings(conn, _now())

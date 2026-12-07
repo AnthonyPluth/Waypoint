@@ -460,6 +460,39 @@ class KeyChanges(Alerts):
         self.assertFalse(flightalerts.token_ok(self.c, old))
         self.assertNotEqual(db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN), old)
 
+    def test_a_save_during_a_subscribe_waits_and_then_cancels_that_subscription_with_the_old_key(self):
+        from waypoint.server.api import flightstatus as api
+        outcome = []
+        real = service.subscribe
+
+        def saving():
+            with db.session(self.path) as conn, mock.patch.object(api, "_now", return_value=FIRST_DAY):
+                api.api_aerodatabox_save(conn, {}, {"alerts_key": ""})
+                conn.commit()
+
+        def slow(key, number, hook_url):
+            saver = threading.Thread(target=saving)
+            saver.start()
+            saver.join(1.0)
+            outcome.append(saver)
+            return real(key, number, hook_url)
+        with mock.patch.object(service, "subscribe", side_effect=slow):
+            flightalerts.run(self.c, FIRST_DAY)
+        outcome[0].join(10)
+        self.assertFalse(outcome[0].is_alive())
+        self.assertIsNotNone(self.alert().ended_at)
+        deletes = self.market.made("DELETE")
+        self.assertEqual(len(deletes), 1)
+        self.assertEqual(deletes[0][3]["x-api-market-key"], MARKET_KEY)
+        self.assertIsNone(flightstatus.aerodatabox_alerts_key(self.c))
+
+    def test_a_run_that_starts_after_the_key_was_removed_subscribes_to_nothing(self):
+        self.subscribed()
+        self.save("")
+        self.market.calls.clear()
+        self.assertEqual(flightalerts.run(self.c, FIRST_DAY + timedelta(minutes=5)), 0)
+        self.assertEqual(self.market.calls, [])
+
     def test_deliveries_are_ignored_while_alerts_are_off(self):
         self.subscribed()
         self.save("")

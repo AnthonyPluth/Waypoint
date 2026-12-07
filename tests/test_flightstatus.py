@@ -279,8 +279,14 @@ class RequestTests(unittest.TestCase):
     def test_monitoring_hides_the_key_wherever_it_turns_up(self):
         for text in (f"request failed: X-RapidAPI-Key: {KEY}", f"{{'X-RapidAPI-Key': '{KEY}'}}", f"x-rapidapi-key={KEY}",
                      f"request failed: x-api-market-key: {KEY}", f"the key was {KEY} today"):
+            for name in monitoring.SECRET_ENV:
+                with mock.patch.dict(os.environ, {name: KEY}):
+                    self.assertNotIn(KEY, monitoring.scrub(text), text)
             self.assertNotIn(KEY, monitoring.scrub(text.replace("the key was", "x-rapidapi-key:")), text)
-        self.assertEqual(monitoring.scrub("a short answer"), "a short answer")
+        for name in monitoring.SECRET_ENV:
+            with mock.patch.dict(os.environ, {name: "short"}):
+                self.assertEqual(monitoring.scrub("a short answer"), "a short answer")
+        self.assertEqual(monitoring.SECRET_ENV, ("RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY"))
 
 
 class ScheduleTests(unittest.TestCase):

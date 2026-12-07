@@ -261,7 +261,7 @@ class _Shot(NamedTuple):
 JANE, SAM = "demo-jane", "demo-sam"
 MILE_HIGH, SALT_FLAT, FOOTHILLS = "Mile High Inn", "Salt Flat Inn", "Foothills Lodge"
 LAKESIDE, HARBOUR = "Lakeside Resort", "Harbour Hotel"
-DEMO_KEY = "demo-not-a-token"
+DEMO_KEY = service.DEMO_KEY
 DEMO_DECLINED = "Miami"
 HOURS = 60
 
@@ -442,7 +442,8 @@ def seed(conn: db.Connection, today: date | None = None) -> int:
     _photo_library(conn, {JANE: jane.person_id, SAM: sam.person_id})
     _keep_a_road(conn, jane)
     _lounges(conn)
-    db.set_setting(conn, sk.AERODATABOX_KEY, DEMO_KEY)
+    if flightstatus.aerodatabox_key(conn) is None:
+        db.set_setting(conn, sk.AERODATABOX_KEY, DEMO_KEY)
     hold_status(today)
     return _rows(conn) - before
 
