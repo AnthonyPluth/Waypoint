@@ -366,19 +366,21 @@ def _key(lounge: Lounge) -> tuple[str, str]:
     return name_key(lounge["name"]), terminal_key(lounge["terminal"]) or ""
 
 
-def _corrections(conn: db.Connection, iata: str) -> dict[tuple[str, str], list[str]]:
-    found: dict[tuple[str, str], list[str]] = {}
+def _corrections(conn: db.Connection, iata: str) -> dict[tuple[str, str], list[str] | None]:
+    found: dict[tuple[str, str], list[str] | None] = {}
     for row in conn.orm.scalars(select(LoungeCorrection).where(LoungeCorrection.iata == iata)).all():
         try:
             chosen = json.loads(row.networks)
         except ValueError:
             continue
-        if isinstance(chosen, list):
+        if chosen is None:
+            found[(row.name_key, row.terminal_key)] = None
+        elif isinstance(chosen, list):
             found[(row.name_key, row.terminal_key)] = [n for n in NETWORKS if n in chosen]
     return found
 
 
-def _applying(found: dict[tuple[str, str], list[str]], names: Counter[str], key: tuple[str, str]) -> tuple[str, str] | None:
+def _applying(found: dict[tuple[str, str], list[str] | None], names: Counter[str], key: tuple[str, str]) -> tuple[str, str] | None:
     if key in found:
         return key
     same = [each for each in found if each[0] == key[0]]
@@ -391,10 +393,11 @@ def _corrected(conn: db.Connection, iata: str, kept: list[Lounge]) -> list[Liste
     out: list[Listed] = []
     for each in kept:
         applied = _applying(found, names, _key(each)) if found and _key(each)[0] else None
-        if applied is None:
+        chosen = found[applied] if applied is not None else None
+        if chosen is None:
             out.append({**each, "corrected": False})
         else:
-            out.append({**each, "networks": [*found[applied], *(n for n in each["networks"] if n.startswith(OTHER))], "corrected": True})
+            out.append({**each, "networks": [*chosen, *(n for n in each["networks"] if n.startswith(OTHER))], "corrected": True})
     return out
 
 
@@ -407,17 +410,18 @@ def correct(conn: db.Connection, iata: str, name: str, terminal: str | None, net
     found = _corrections(conn, iata)
     names = Counter(name_key(each["name"]) for each in have.lounges)
     applied = _applying(found, names, key)
-    if applied is not None and (networks is None or applied != key):
+    if networks is None:
+        borrowable = any(each[0] == key[0] and each != key and found[each] is not None for each in found)
+        if borrowable:
+            db.upsert(conn, LoungeCorrection, {"iata": iata, "name_key": key[0], "terminal_key": key[1], "networks": "null"},
+                      key=["iata", "name_key", "terminal_key"])
+        elif applied == key:
+            conn.execute(delete(LoungeCorrection).where(LoungeCorrection.iata == iata, LoungeCorrection.name_key == key[0],
+                                                        LoungeCorrection.terminal_key == key[1]))
+        return None
+    if applied is not None and applied != key:
         conn.execute(delete(LoungeCorrection).where(LoungeCorrection.iata == iata, LoungeCorrection.name_key == applied[0],
                                                     LoungeCorrection.terminal_key == applied[1]))
-    if networks is None:
-        present = {_key(each) for each in have.lounges}
-        alone = sum(1 for each in have.lounges if _key(each)[0] == key[0]) == 1
-        gone = [each for each in found if alone and each[0] == key[0] and each != key and each not in present]
-        for stale in gone:
-            conn.execute(delete(LoungeCorrection).where(LoungeCorrection.iata == iata, LoungeCorrection.name_key == stale[0],
-                                                        LoungeCorrection.terminal_key == stale[1]))
-        return None
     kept = [n for n in NETWORKS if n in networks]
     db.upsert(conn, LoungeCorrection, {"iata": iata, "name_key": key[0], "terminal_key": key[1], "networks": json.dumps(kept)},
               key=["iata", "name_key", "terminal_key"])
