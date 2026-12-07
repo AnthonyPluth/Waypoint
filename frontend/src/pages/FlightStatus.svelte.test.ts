@@ -166,10 +166,13 @@ describe("a flight in the air", () => {
   it("shows the progress as a bar named Flight progress with its value", async () => {
     open(NOW.air, listOf([inTheAir(NOW.air)]));
     await headline();
-    const bar = screen.getByRole("progressbar", { name: "Flight progress" });
-    expect(bar.getAttribute("aria-valuemin")).toBe("0");
-    expect(bar.getAttribute("aria-valuemax")).toBe("100");
-    expect(bar.getAttribute("aria-valuenow")).toBe("42");
+    const tracker = screen.getByRole("img", { name: "Flight progress" });
+    expect(tracker.hasAttribute("data-tracker")).toBe(true);
+    expect(Number(tracker.getAttribute("data-progress"))).toBeCloseTo(0.42, 2);
+    expect(tracker.querySelector("[data-arc] [data-plane]")).not.toBeNull();
+    expect(tracker).toHaveClass("w-full");
+    expect(screen.queryByRole("progressbar", { name: "Flight progress" })).toBeNull();
+    expect(document.querySelectorAll("[data-tracker]")).toHaveLength(1);
   });
 
   it("has no progress bar for a cancelled flight, and an empty one before departure", async () => {

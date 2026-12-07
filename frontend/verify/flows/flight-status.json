@@ -11,7 +11,7 @@
     { "press": { "selector": "article[data-state='in-the-air'] a[data-live-link]", "key": "Enter" } },
     { "wait_for": "[data-testid='flight-live'][data-state='in-the-air']" },
     { "expect_text": { "selector": "h1", "text": "Landing in" } },
-    { "wait_for": "[role='progressbar'][aria-label='Flight progress']" },
+    { "wait_for": "[data-tracker][aria-label='Flight progress']" },
     { "wait_for": "[aria-label='Flight timeline'] li" },
     { "wait_for": "[data-facts] [role='img'][aria-label='From live status']" },
     { "expect_text": { "selector": "[data-facts]", "text": "Not known yet" } },

@@ -23,7 +23,7 @@ export const SIGNED_PAGES = ["trip"];
 export const OPENED_PAGES = { flightaware: { from: "settings", open: "a[href='#settings/account'] >> visible=true", ready: ["#flightstatus-title", "[data-testid='flightaware-usage']", "[data-testid='aerodatabox-usage']"] },
   lounges: { from: "settings", open: "a[href='#settings/travel'] >> visible=true", ready: ["#lounges-title", "label:has-text('SearXNG address') input"] },
   trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='trip-hero'] img", "[data-testid='trip-summary']", "[data-testid='photo-days'] [data-photo] img"] },
-  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", ready: ["[data-testid='flight-live']", "[data-testid='flight-booking']", "[aria-label='Flight timeline'] li", "[role='progressbar'][aria-label='Flight progress']", "[data-testid='lounges'][data-airport='LHR'] li"] } };
+  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", ready: ["[data-testid='flight-live']", "[data-testid='flight-booking']", "[aria-label='Flight timeline'] li", "[aria-label='Flight progress']", "[data-testid='lounges'][data-airport='LHR'] li"] } };
 
 export function findChromium(env = process.env, exists = existsSync, list = readdirSync) {
   const root = env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers";

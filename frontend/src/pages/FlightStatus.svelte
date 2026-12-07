@@ -133,6 +133,7 @@
   </AlertDescription></Alert>
 {:else}
   {@const card = view.card}
+  {@const air = card.state === "in-the-air" && card.progress !== null}
   <div class="flex flex-col gap-3.5 desktop:gap-[18px]" data-testid="flight-live" data-state={card.state}>
     <div class="flex items-center justify-between gap-3">
       <a href={`#trip/${trip.id}`} aria-label={`Back to ${trip.name}`} class="inline-flex min-h-11 min-w-0 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none rounded-lg"><ChevronLeft class="size-4 flex-none" aria-hidden="true" /><span class="truncate">{trip.name}</span></a>
@@ -161,7 +162,11 @@
               {#if !phone}{@render when(card.depart, view.scheduledDepart)}{/if}
             </div>
             <div class="flex flex-col items-center">
-              <FlightArc progress={card.progress} class="mt-1.5" box={phone ? 56 : 70} pixels={phone ? 44 : 56} plane={phone ? 20 : 22} />
+              {#if air}
+                <div class="w-full" role="img" aria-label="Flight progress" data-tracker data-progress={card.progress}><FlightArc progress={card.progress} class="mt-1.5" box={phone ? 56 : 70} pixels={phone ? 44 : 56} plane={phone ? 20 : 22} /></div>
+              {:else}
+                <FlightArc progress={card.progress} class="mt-1.5" box={phone ? 56 : 70} pixels={phone ? 44 : 56} plane={phone ? 20 : 22} />
+              {/if}
               {#if length}<p class="mt-1 text-xs font-medium tabular-nums text-muted-foreground" data-duration><span class="sr-only">Flight time</span>{" "}{length}</p>{/if}
             </div>
             <div class="flex min-w-[78px] flex-col items-end gap-0.5 text-right">
@@ -176,7 +181,7 @@
             {#if phone ? view.detailPhone : view.detailDesktop}<span class="text-[13px] text-muted-foreground" data-detail>{phone ? view.detailPhone : view.detailDesktop}</span>{/if}
           </div>
 
-          {#if view.percent !== null}
+          {#if view.percent !== null && !air}
             <div role="progressbar" aria-label="Flight progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={view.percent} class="h-1.5 overflow-hidden rounded-md bg-surface-3"><div class="h-full bg-status-info-ink" style={`width: ${view.percent}%`}></div></div>
           {/if}
 
