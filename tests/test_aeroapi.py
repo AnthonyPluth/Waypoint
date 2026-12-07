@@ -1,5 +1,4 @@
 import json
-import os
 import threading
 import unittest
 import urllib.error
@@ -236,9 +235,8 @@ class Sources(Household):
         self.outside = DEPARTS - timedelta(days=4)
 
     def only_flightaware(self):
-        patch = mock.patch.dict(os.environ, {"RAPIDAPI_KEY": ""})
-        patch.start()
-        self.addCleanup(patch.stop)
+        flightstatus.save_aerodatabox(self.c, "", None, None)
+        self.c.commit()
 
     def spent(self, source, now=None):
         return flightstatus.usage(self.c, now or self.inside, source).used
@@ -373,7 +371,7 @@ class Sources(Household):
     def test_when_every_source_is_paused_the_overview_says_so_and_nothing_is_asked(self):
         flightstatus.save_flightaware(self.c, None, 1)
         flightstatus.spend(self.c, self.inside, 1, "flightaware")
-        flightstatus.spend(self.c, self.inside, flightstatus.limit(), "aerodatabox")
+        flightstatus.spend(self.c, self.inside, flightstatus.limit(self.c), "aerodatabox")
         self.assertEqual(flightstatus.run_due(self.c, self.inside), 0)
         self.assertEqual((self.aero.calls, self.fake.calls), ([], []))
         self.assertEqual(flightstatus._overview(self.c, self.inside, [])["paused"]["reason"], "limit")   # type: ignore[index]
@@ -448,7 +446,6 @@ class Sources(Household):
 
 
 class SettingsRoutes(RouteCase):
-    env = {**RouteCase.env, "RAPIDAPI_KEY": ""}
 
     def setUp(self):
         super().setUp()

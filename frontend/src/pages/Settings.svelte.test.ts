@@ -31,13 +31,13 @@ describe("Settings flight status", () => {
     vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/flight-status" ? usage() : {}) as never);
     render(Settings);
     expect(await screen.findByText("12 of 400 calls used this month")).toBeInTheDocument();
-    expect(screen.getByText("Flight status")).toBeInTheDocument();
+    expect(within(screen.getByTestId("flight-status-usage")).getByText("Flight status")).toBeInTheDocument();
   });
 
   it("says it’s off without the key", async () => {
     vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/flight-status" ? usage({ enabled: false, used: 0 }) : {}) as never);
     render(Settings);
-    expect(await screen.findByText("Live flight status is off. Save a FlightAware key below to turn it on.")).toBeInTheDocument();
+    expect(await screen.findByText("Live flight status is off. Save a key below to turn it on.")).toBeInTheDocument();
   });
 
   it("shows each source’s calls when both are set up", async () => {

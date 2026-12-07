@@ -7,7 +7,7 @@
   import AiSection from "$lib/components/settings/AiSection.svelte";
   import CostsSection from "$lib/components/settings/CostsSection.svelte";
   import DistanceSection from "$lib/components/settings/DistanceSection.svelte";
-  import FlightAwareSection from "$lib/components/settings/FlightAwareSection.svelte";
+  import FlightStatusSection from "$lib/components/settings/FlightStatusSection.svelte";
   import DataSection from "$lib/components/settings/DataSection.svelte";
   import HomeSection from "$lib/components/settings/HomeSection.svelte";
   import GmailSection from "$lib/components/settings/GmailSection.svelte";
@@ -144,13 +144,13 @@
       {#if flights}
         <div class="row" data-testid="flight-status-usage">
           <dt class="text-muted-foreground">Flight status</dt>
-          <dd class="font-medium">{flights.enabled ? usage(flights) : "Live flight status is off. Save a FlightAware key below to turn it on."}</dd>
+          <dd class="font-medium">{flights.enabled ? usage(flights) : "Live flight status is off. Save a key below to turn it on."}</dd>
         </div>
       {/if}
     </dl>
   </section>
 
-  <FlightAwareSection />
+  <FlightStatusSection />
   {:else if group.id === "mail"}
     <GmailSection />
 

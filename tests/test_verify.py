@@ -41,7 +41,7 @@ class CleanEnvTests(unittest.TestCase):
                 "WAYPOINT_SECRET_KEY": "real", "WAYPOINT_PUBLIC_URL": "https://r"}
         env = verify.clean_env("/tmp/demo", base)
         self.assertEqual(env, {"PATH": "/bin", "WAYPOINT_DATA": "/tmp/demo", "PYTHONUNBUFFERED": "1",
-                               "RAPIDAPI_KEY": verify.DEMO_KEY, "HTTPS_PROXY": verify.NO_OUTSIDE, "https_proxy": verify.NO_OUTSIDE})
+                               "HTTPS_PROXY": verify.NO_OUTSIDE, "https_proxy": verify.NO_OUTSIDE})
 
     def test_the_demo_server_gets_the_demo_database_and_only_that(self):
         env = verify.clean_env("/tmp/demo", {"PATH": "/bin", "DATABASE_URL": "postgresql://real/waypoint"}, "postgresql://u:p@h/waypoint_verify_x")
@@ -58,11 +58,12 @@ class CleanEnvTests(unittest.TestCase):
         with mock.patch.dict("os.environ", secrets, clear=False):
             self.assertFalse(set(secrets) & set(verify.frozen_env(verify.clean_env("/tmp/demo"), "/lib/f.so")))
 
-    def test_the_demo_server_has_a_made_up_flight_status_key_and_reaches_nobody(self):
-        base = {"RAPIDAPI_KEY": "real-key-12345678", "HTTPS_PROXY": "http://proxy:3128", "HTTP_PROXY": "http://proxy:3128",
-                "all_proxy": "socks5://proxy"}
+    def test_the_demo_server_gets_no_flight_status_key_and_reaches_nobody(self):
+        base = {"RAPIDAPI_KEY": "real-key-12345678", "AERODATABOX_API_MARKET_KEY": "real-market-12345678", "HTTPS_PROXY": "http://proxy:3128",
+                "HTTP_PROXY": "http://proxy:3128", "all_proxy": "socks5://proxy"}
         env = verify.clean_env("/tmp/demo", base)
-        self.assertEqual((env["RAPIDAPI_KEY"], env["HTTPS_PROXY"]), (verify.DEMO_KEY, verify.NO_OUTSIDE))
+        self.assertFalse({"RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY"} & set(env))
+        self.assertEqual(env["HTTPS_PROXY"], verify.NO_OUTSIDE)
         self.assertFalse({"HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} & set(env))
 
 

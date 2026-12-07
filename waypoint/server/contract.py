@@ -1133,6 +1133,21 @@ class FlightAwareBody(TypedDict):
     limit: NotRequired[int]
 
 
+class AeroDataBoxSettings(TypedDict):
+    has_key: bool
+    has_alerts_key: bool
+    limit: int
+    used: int
+    month: str
+    paused: FlightStatusPause | None
+
+
+class AeroDataBoxBody(TypedDict):
+    key: NotRequired[str]
+    alerts_key: NotRequired[str]
+    limit: NotRequired[int]
+
+
 class LoyaltyEntry(TypedDict):
     id: int
     person_id: int

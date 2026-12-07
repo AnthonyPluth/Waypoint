@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from collections import Counter
 from unittest import mock
@@ -7,8 +7,9 @@ from unittest import mock
 from sqlalchemy import MetaData, func, select
 
 from waypoint import tls
-from waypoint.domain import demo, driving_routes, people, photos, stats, trips
+from waypoint.domain import demo, driving_routes, flightstatus, people, photos, stats, trips
 from waypoint.domain.visibility import Viewer
+from waypoint.providers import flightstatus as flightservice
 from waypoint.storage import gate_codes, secretbox, stored_mail
 from waypoint.storage.models import DrivingRoute, ReviewItem, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, Segment
 from tests.shared import DbCase
@@ -99,6 +100,14 @@ class DemoTests(DbCase):
         self.assertEqual(len(stored_mail.for_segment(self.c, lots[1]["id"])), 1)
 
 
+class DemoKeepsASavedKey(DbCase):
+
+    def test_seeding_never_replaces_a_saved_flight_status_key(self):
+        flightstatus.save_aerodatabox(self.c, "made-up-real-key-123456", None, None)
+        demo.seed(self.c, date(2026, 10, 5))
+        self.assertEqual(flightstatus.aerodatabox_key(self.c), "made-up-real-key-123456")
+
+
 class DemoPhotoTests(DbCase):
     TODAY = date(2026, 10, 5)
 
@@ -117,6 +126,15 @@ class DemoPhotoTests(DbCase):
 
     def count(self, model, *where) -> int:
         return self.c.orm.scalar(select(func.count()).select_from(model).where(*where)) or 0
+
+    def test_the_demo_flight_status_key_is_never_sent_anywhere(self):
+        self.assertEqual(flightstatus.aerodatabox_key(self.c), flightservice.DEMO_KEY)
+        for now in (datetime(2026, 10, 5, h, 0, tzinfo=UTC) + timedelta(days=d) for d in range(0, 30, 2) for h in (6, 18)):
+            flightstatus.run_due(self.c, now)
+        with self.assertRaises(flightservice.Unavailable):
+            flightservice.fetch(flightservice.DEMO_KEY, "EX101", "2026-10-05")
+        with self.assertRaises(flightservice.Unavailable):
+            flightservice.subscribe(flightservice.DEMO_KEY, "EX101", "https://waypoint.example.com/hook")
 
     def test_each_member_has_a_demo_library_that_is_never_synced(self):
         sources = self.c.orm.scalars(select(PhotoSource).order_by(PhotoSource.person_id)).all()

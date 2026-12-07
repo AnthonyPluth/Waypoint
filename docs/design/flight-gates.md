@@ -8,7 +8,7 @@ What was and wasn't checked against real flights is in section 9. Short version:
 
 ## 1. What the current source returns
 
-The source is AeroDataBox through RapidAPI (`waypoint/providers/flightstatus.py`, host `aerodatabox.p.rapidapi.com`, one request, `GET /flights/number/{number}/{date}`). Off until `RAPIDAPI_KEY` is set.
+The source is AeroDataBox through RapidAPI (`waypoint/providers/flightstatus.py`, host `aerodatabox.p.rapidapi.com`, one request, `GET /flights/number/{number}/{date}`). Off until its key is saved in Settings (earlier versions read `RAPIDAPI_KEY`).
 
 What the code does with a gate:
 
@@ -19,7 +19,7 @@ When a call is made (`domain/flightstatus.py`):
 
 - `run_due` runs from a background job (`check_flights` in `server/jobs.py`) over flights starting between two days ago and three days ahead (`watching`). A flight is checked at its booked departure minus 24 hours, 3 hours, 1 hour and 20 minutes, and once at the booked arrival (`CHECKS`, `checkpoints`). After downtime only the latest missed checkpoint is made up. A failed call still uses its checkpoint.
 - Refresh on a flight's card fetches now unless an answer under 15 minutes old is held (`REFRESH_AFTER`).
-- A monthly counter caps requests, not units: `_spend` adds one per request and `usage` compares that count with the limit (default 400, `WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT`). It knows nothing of what the service charges per request. At 90% of the limit only the one-hour check is kept; at 100% nothing is fetched until the 1st; a 429 or a refused key pauses fetching for an hour.
+- A monthly counter caps requests, not units: `_spend` adds one per request and `usage` compares that count with the limit (default 400, saved in Settings; earlier versions read `WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT`). It knows nothing of what the service charges per request. At 90% of the limit only the one-hour check is kept; at 100% nothing is fetched until the 1st; a 429 or a refused key pauses fetching for an hour.
 
 What is kept (`_store`):
 
@@ -187,7 +187,7 @@ The existing design already does what the issue asks, and a gate should inherit 
 **Two layers: read the airline's own gate emails with the local AI as the first source, and keep AeroDataBox as the fallback and the refresh. Do not build a parser for any airline, and do not add a second status service now.** In four lines:
 
 1. Gate emails first (section 3a): the existing local AI path reads gate and gate-change emails from the sender of a visible flight, validated like other AI output, tied to the flight by its confirmation code or by flight number, date and an airport all matching exactly one visible flight (the owner widened the matching promise for this), applied only to the booking's gate and terminal fields, never stored as text, with an unclear read dropped. It is the only source that costs nothing, needs no new account and sends nothing outside the household's network, and it needs a near-departure mail check to be of any use (mail is scanned every four hours today).
-2. AeroDataBox stays for every flight with no gate email, and fixes Waypoint's own gap: a gate it is told is thrown away after 15 minutes and fetched at only four moments before departure, so store the last gate, add checks at T-6h, T-2h and T-30m only while the gate is empty (after setting `WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT` to the plan's units divided by the confirmed units per request, or making the counter unit-aware, because the existing guard counts requests, not units), and show the later of the two sources' gates with where it came from.
+2. AeroDataBox stays for every flight with no gate email, and fixes Waypoint's own gap: a gate it is told is thrown away after 15 minutes and fetched at only four moments before departure, so store the last gate, add checks at T-6h, T-2h and T-30m only while the gate is empty (after setting the AeroDataBox monthly limit in Settings to the plan's units divided by the confirmed units per request, or making the counter unit-aware, because the existing guard counts requests, not units), and show the later of the two sources' gates with where it came from.
 3. One push when a gate first appears or changes, from either source, through the existing providers.
 4. Before building, run one real week and one real read: log what AeroDataBox returns for each upcoming household flight at each checkpoint, and have the owner try the local model on a few real gate emails (outside the repository) to see which airlines send them, how early, and whether the model reads them right. The share of flights covered by either layer decides whether a second status service is ever needed; if it is, FlightAware AeroAPI's personal tier in its own provider module is the candidate.
 
@@ -204,7 +204,7 @@ Open:
 
 1. **Is a stored gate acceptable?** It reverses the docs' rule that nothing that can still change is stored. It is a flight number, a date and a gate (no person, no booking) and is deleted with the other flight bookkeeping after seven days. If no, the gate can only ever be on screen for 15 minutes after a fetch.
 2. **Spend more calls on gates?** The proposed extra checkpoints and their cost in section 3; or move to the Pro plan (about $8 a month) for headroom.
-3. **Is a call 1 or 2 units for your US flights?** Read it off the RapidAPI dashboard; it halves or doesn't halve the household's monthly flight capacity, and it decides what `WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT` must be set to (the plan's units divided by units per request) before any extra checkpoint ships, because the guard counts requests. This is a pre-build check, not only a preference.
+3. **Is a call 1 or 2 units for your US flights?** Read it off the RapidAPI dashboard; it halves or doesn't halve the household's monthly flight capacity, and it decides what the AeroDataBox monthly limit in Settings must be set to (the plan's units divided by units per request) before any extra checkpoint ships, because the guard counts requests. This is a pre-build check, not only a preference.
 4. **Copy and layout of "Gate not posted yet"**, and whether Upcoming's next flight shows it. A visible change, so it needs the signed-off design and `make verify` images at phone and desktop width.
 5. **A gate notice:** wanted at all, and as a third preference (off by default) next to check-in and day-of?
 6. **A second source:** none now (recommended), or FlightAware AeroAPI's personal tier as a fallback once a real week shows AeroDataBox is missing gates? It means a new account, key and card, and a new provider.

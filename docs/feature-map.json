@@ -1339,7 +1339,7 @@
       "path": "/api/flightaware-settings",
       "handler": "waypoint/server/api/flightstatus.py:api_flightaware",
       "web": [
-        "frontend/src/lib/components/settings/FlightAwareSection.svelte"
+        "frontend/src/lib/components/settings/FlightSourceForm.svelte"
       ],
       "tests": [
         "tests/test_aeroapi.py",
@@ -1354,11 +1354,42 @@
       "path": "/api/flightaware-settings",
       "handler": "waypoint/server/api/flightstatus.py:api_flightaware_save",
       "web": [
-        "frontend/src/lib/components/settings/FlightAwareSection.svelte"
+        "frontend/src/lib/components/settings/FlightSourceForm.svelte"
       ],
       "tests": [
         "tests/test_aeroapi.py",
         "tests/test_api_contract.py"
+      ],
+      "docs": [
+        "start/flight-status"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/aerodatabox-settings",
+      "handler": "waypoint/server/api/flightstatus.py:api_aerodatabox",
+      "web": [
+        "frontend/src/lib/components/settings/FlightSourceForm.svelte"
+      ],
+      "tests": [
+        "tests/test_aerodatabox_settings.py",
+        "tests/test_api_contract.py"
+      ],
+      "docs": [
+        "start/flight-status"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/aerodatabox-settings",
+      "handler": "waypoint/server/api/flightstatus.py:api_aerodatabox_save",
+      "web": [
+        "frontend/src/lib/components/settings/FlightSourceForm.svelte"
+      ],
+      "tests": [
+        "tests/test_aerodatabox_settings.py",
+        "tests/test_api_contract.py",
+        "tests/test_flight_alerts.py"
       ],
       "docs": [
         "start/flight-status"
@@ -1373,6 +1404,7 @@
       ],
       "tests": [
         "tests/test_aeroapi.py",
+        "tests/test_aerodatabox_settings.py",
         "tests/test_api_contract.py",
         "tests/test_flightstatus.py",
         "tests/test_mcp_routes.py"

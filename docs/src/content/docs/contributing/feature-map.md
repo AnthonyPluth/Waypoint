@@ -7,7 +7,7 @@ description: Every API route, with its handler, the web app files that call it, 
 
 Where each feature lives. Every route in `waypoint/server/routes.py` is listed with its handler, the web app files that call it, the tests that exercise it and the docs page that describes it. The same data, for tools and agents, is in [`docs/feature-map.json`](https://github.com/AnthonyPluth/waypoint/blob/main/docs/feature-map.json). `make feature-map` regenerates both; `make check` and CI fail when they are out of date, or when a route has no test and isn't on `tools/feature_map_allowlist.txt` (a list that only shrinks).
 
-132 routes; 0 have no test yet.
+134 routes; 0 have no test yet.
 
 A route counts as tested when a file in `tests/` names its handler, or calls its address (with its method, when the test writes one). A web app caller is an `api(` or `apiCall(` call with a literal address; one built in a variable isn't seen.
 
@@ -88,9 +88,11 @@ A route counts as tested when a file in `tests/` names its handler, or calls its
 | `GET /api/home` | `home.py:api_home` | `lib/components/settings/HomeSection.svelte` | `test_api_contract.py`, `test_home.py`, `test_mcp_routes.py` | [start/trips](/Waypoint/start/trips/) |
 | `POST /api/home` | `home.py:api_home_save` | `lib/components/settings/HomeSection.svelte` | `test_api_contract.py`, `test_home.py`, `test_mcp_routes.py`, `test_photo_sources.py`, `test_trip_destination.py` | [start/trips](/Waypoint/start/trips/) |
 | `DELETE /api/home` | `home.py:api_home_clear` | `lib/components/settings/HomeSection.svelte` | `test_api_contract.py`, `test_home.py`, `test_mcp_routes.py`, `test_photo_sources.py` | [start/trips](/Waypoint/start/trips/) |
-| `GET /api/flightaware-settings` | `flightstatus.py:api_flightaware` | `lib/components/settings/FlightAwareSection.svelte` | `test_aeroapi.py`, `test_api_contract.py` | [start/flight-status](/Waypoint/start/flight-status/) |
-| `POST /api/flightaware-settings` | `flightstatus.py:api_flightaware_save` | `lib/components/settings/FlightAwareSection.svelte` | `test_aeroapi.py`, `test_api_contract.py` | [start/flight-status](/Waypoint/start/flight-status/) |
-| `GET /api/flight-status` | `flightstatus.py:api_flight_statuses` | `lib/flightstatus.svelte.ts` | `test_aeroapi.py`, `test_api_contract.py`, `test_flightstatus.py`, `test_mcp_routes.py` | [start/flight-status](/Waypoint/start/flight-status/) |
+| `GET /api/flightaware-settings` | `flightstatus.py:api_flightaware` | `lib/components/settings/FlightSourceForm.svelte` | `test_aeroapi.py`, `test_api_contract.py` | [start/flight-status](/Waypoint/start/flight-status/) |
+| `POST /api/flightaware-settings` | `flightstatus.py:api_flightaware_save` | `lib/components/settings/FlightSourceForm.svelte` | `test_aeroapi.py`, `test_api_contract.py` | [start/flight-status](/Waypoint/start/flight-status/) |
+| `GET /api/aerodatabox-settings` | `flightstatus.py:api_aerodatabox` | `lib/components/settings/FlightSourceForm.svelte` | `test_aerodatabox_settings.py`, `test_api_contract.py` | [start/flight-status](/Waypoint/start/flight-status/) |
+| `POST /api/aerodatabox-settings` | `flightstatus.py:api_aerodatabox_save` | `lib/components/settings/FlightSourceForm.svelte` | `test_aerodatabox_settings.py`, `test_api_contract.py`, `test_flight_alerts.py` | [start/flight-status](/Waypoint/start/flight-status/) |
+| `GET /api/flight-status` | `flightstatus.py:api_flight_statuses` | `lib/flightstatus.svelte.ts` | `test_aeroapi.py`, `test_aerodatabox_settings.py`, `test_api_contract.py`, `test_flightstatus.py`, `test_mcp_routes.py` | [start/flight-status](/Waypoint/start/flight-status/) |
 | `POST /api/flight-status/{id}` | `flightstatus.py:api_flight_status_refresh` | `lib/flightstatus.svelte.ts` | `test_api_contract.py`, `test_flightstatus.py`, `test_mcp.py` | [start/flight-status](/Waypoint/start/flight-status/) |
 | `GET /api/loyalty/{id}/logo` | `logos.py:api_loyalty_logo` | - | `test_loyalty.py` | [start/loyalty](/Waypoint/start/loyalty/) |
 | `GET /api/loyalty` | `loyalty.py:api_loyalty` | `lib/components/FlightBookingSection.svelte`, `pages/People.svelte`, `pages/Trip.svelte` | `test_api_contract.py`, `test_loyalty.py`, `test_mcp.py`, `test_mcp_routes.py` | [start/loyalty](/Waypoint/start/loyalty/) |

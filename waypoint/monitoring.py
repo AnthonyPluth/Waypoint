@@ -9,8 +9,8 @@ from typing import overload
 _USERINFO = re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/\s@]+@", re.I)
 _QUERY = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^\s?#]*)\?[^\s#]*", re.I)
 _TOKEN = re.compile(r"\b(access|public|link|processor)-(sandbox|development|production)-[0-9a-f-]{8,}", re.I)
-_RAPIDAPI_HEADER = re.compile(r"(x-(?:rapidapi-key|apikey)['\"]?\s*[:=,]\s*['\"]?)[^\s'\",}]+", re.I)
-SECRET_ENV = ("RAPIDAPI_KEY",)
+_RAPIDAPI_HEADER = re.compile(r"(x-(?:rapidapi-key|apikey|api-market-key)['\"]?\s*[:=,]\s*['\"]?)[^\s'\",}]+", re.I)
+SECRET_ENV = ("RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY")
 
 
 def scrub(text):

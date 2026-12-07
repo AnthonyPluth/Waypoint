@@ -43,6 +43,7 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
       "/api/airports":{airports:Object.values(data.airports)},
       "/api/flight-status":data.flight_status,
       "/api/flightaware-settings":{has_key:false,limit:100,used:0,month:data.asOf.slice(0,7),paused:null},
+      "/api/aerodatabox-settings":{has_key:false,has_alerts_key:false,limit:400,used:0,month:data.asOf.slice(0,7),paused:null},
       "/api/lounge-settings":loungeSettings,
       "/api/mailboxes":{configured:false,mailboxes:[]},
       "/api/ai":{ollama_url:"",ollama_model:""},

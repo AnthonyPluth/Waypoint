@@ -1,3 +1,18 @@
+export interface AeroDataBoxBody {
+  key?: string;
+  alerts_key?: string;
+  limit?: number;
+}
+
+export interface AeroDataBoxSettings {
+  has_key: boolean;
+  has_alerts_key: boolean;
+  limit: number;
+  used: number;
+  month: string;
+  paused: FlightStatusPause | null;
+}
+
 export interface AiBody {
   ollama_url?: string;
   ollama_model?: string;
@@ -1664,6 +1679,8 @@ export interface Endpoints {
   "DELETE /api/home": { body: never; reply: Home };
   "GET /api/flightaware-settings": { body: never; reply: FlightAwareSettings };
   "POST /api/flightaware-settings": { body: FlightAwareBody; reply: FlightAwareSettings };
+  "GET /api/aerodatabox-settings": { body: never; reply: AeroDataBoxSettings };
+  "POST /api/aerodatabox-settings": { body: AeroDataBoxBody; reply: AeroDataBoxSettings };
   "GET /api/flight-status": { body: never; reply: FlightStatusList };
   "POST /api/flight-status/{id}": { body: never; reply: FlightStatusList };
   "GET /api/loyalty": { body: never; reply: LoyaltyList };

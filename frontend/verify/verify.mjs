@@ -20,7 +20,7 @@ export const FROZEN_NOW = "2026-06-15T12:00:00Z";
 export const PAGES = ["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "design", "oauth-approve"];
 export const OWN_PAGES = ["oauth-approve"];
 export const SIGNED_PAGES = ["trip"];
-export const OPENED_PAGES = { flightaware: { from: "settings", open: "a[href='#settings/account'] >> visible=true", ready: ["#flightaware-title", "[data-testid='flightaware-usage']"] },
+export const OPENED_PAGES = { flightaware: { from: "settings", open: "a[href='#settings/account'] >> visible=true", ready: ["#flightstatus-title", "[data-testid='flightaware-usage']", "[data-testid='aerodatabox-usage']"] },
   lounges: { from: "settings", open: "a[href='#settings/travel'] >> visible=true", ready: ["#lounges-title", "label:has-text('SearXNG address') input"] },
   trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='trip-hero'] img", "[data-testid='trip-summary']", "[data-testid='photo-days'] [data-photo] img"] },
   flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", ready: ["[data-testid='flight-live']", "[data-testid='flight-booking']", "[aria-label='Flight timeline'] li", "[role='progressbar'][aria-label='Flight progress']", "[data-testid='lounges'][data-airport='LHR'] li"] } };
