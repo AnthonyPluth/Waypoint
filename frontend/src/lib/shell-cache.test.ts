@@ -29,7 +29,13 @@ function startWorker(cached: Record<string, Response> = {}, fetcher: (url: strin
     handlers.message({ data, waitUntil: (p: Promise<unknown>) => waits.push(p) });
     await Promise.all(waits);
   };
-  return { send, store, fetched };
+  const load = (path: string, mode = path === "/" ? "navigate" : "cors") => {
+    const waits: Promise<unknown>[] = [];
+    let answer: Promise<Response> | undefined;
+    handlers.fetch({ request: { url: `${ORIGIN}${path}`, method: "GET", mode }, respondWith: (p: Promise<Response>) => { answer = p; }, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    return { answer: answer as Promise<Response> | undefined, settled: () => Promise.all(waits) };
+  };
+  return { send, store, fetched, load };
 }
 
 describe("loadedAssetPaths", () => {
@@ -127,5 +133,50 @@ describe("sw.js keep-loaded", () => {
     expect(worker.fetched).toEqual([]);
     await worker.send({ type: "keep-loaded", paths: ["/assets/down.js", "/assets/gone.js", "/assets/moved.js", "/assets/fine.js"] });
     expect([...worker.store.keys()]).toEqual(["/assets/fine.js"]);
+  });
+});
+
+describe("sw.js shell files on a slow connection", () => {
+  const html = () => new Response("fresh", { headers: { "Content-Type": "text/html" } });
+
+  it("answers from the saved copy when the network has not answered in time, and still saves the late answer", async () => {
+    vi.useFakeTimers();
+    try {
+      let reply: (r: Response) => void = () => {};
+      const worker = startWorker({ "/": new Response("saved") }, () => new Promise((resolve) => { reply = resolve; }));
+      const page = worker.load("/");
+      const got = page.answer!.then((r) => r.text());
+      let done = false;
+      void got.then(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await got).toBe("saved");
+      reply(html());
+      await page.settled();
+      expect(await (worker.store.get("/") as Response).text()).toBe("fresh");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("uses the network answer when it comes in time", async () => {
+    const worker = startWorker({ "/assets/app.js": new Response("old") }, async () => new Response("new"));
+    const page = worker.load("/assets/app.js");
+    expect(await (await page.answer!).text()).toBe("new");
+    await page.settled();
+    expect(await (worker.store.get("/assets/app.js") as Response).text()).toBe("new");
+  });
+
+  it("answers from the saved copy at once when the network is down", async () => {
+    const worker = startWorker({ "/assets/app.js": new Response("old") }, async () => { throw new TypeError("offline"); });
+    const page = worker.load("/assets/app.js");
+    expect(await (await page.answer!).text()).toBe("old");
+    await page.settled();
+  });
+
+  it("waits for the network when nothing is saved, and fails when it fails", async () => {
+    const worker = startWorker({}, async () => { throw new TypeError("offline"); });
+    const page = worker.load("/assets/app.js");
+    await expect(page.answer).rejects.toThrow("offline");
+    await page.settled();
   });
 });
