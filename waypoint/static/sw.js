@@ -2,6 +2,7 @@ const CACHE = "waypoint-shell-v6";
 const SHELL = ["/", "/logo.svg", "/fonts/Inter-latin-Variable.woff2", "/fonts/Inter-latin-ext-Variable.woff2",
   "/fonts/Inter-Variable.woff2", "/fonts/GeistMono-Variable.woff2", "/manifest.webmanifest"];
 const isShell = (path) => SHELL.includes(path) || path.startsWith("/assets/");
+const WAIT_MS = 4000;
 const APP_PAGES = ["/", "/plaid/oauth"];
 
 self.addEventListener("install", (event) => {
@@ -46,16 +47,17 @@ self.addEventListener("fetch", (event) => {
   if (navigate ? !APP_PAGES.includes(url.pathname) : !isShell(url.pathname)) return;
   const key = navigate ? "/" : url.pathname;
   event.respondWith((async () => {
-    try {
-      const res = await fetch(event.request);
+    const cached = await caches.match(key);
+    const live = fetch(event.request).then(async (res) => {
       const page = event.request.mode !== "navigate" || (res.headers.get("Content-Type") || "").startsWith("text/html");
       if (res.ok && !res.redirected && page) (await caches.open(CACHE)).put(key, res.clone());
       return res;
-    } catch (err) {
-      const cached = await caches.match(key);
-      if (cached) return cached;
-      throw err;
-    }
+    });
+    event.waitUntil(live.catch(() => {}));
+    if (!cached) return live;
+    let timer;
+    const slow = new Promise((resolve) => { timer = setTimeout(() => resolve(cached), WAIT_MS); });
+    try { return await Promise.race([live.catch(() => cached), slow]); } finally { clearTimeout(timer); }
   })());
 });
 
