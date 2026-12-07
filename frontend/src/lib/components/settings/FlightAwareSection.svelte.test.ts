@@ -65,6 +65,17 @@ describe("Settings → FlightAware", () => {
     await waitFor(() => expect(api).toHaveBeenCalledWith("/api/flightaware-settings", { method: "POST", body: { limit: 250 } }));
   });
 
+  it("says why FlightAware is paused: a refused key, a rate limit, the monthly limit", async () => {
+    const until = "2026-12-07T15:30:00+00:00";
+    for (const [reason, text] of [["key", /didn’t accept this key/], ["rate", /too many requests/], ["limit", /Monthly limit reached/]] as const) {
+      serve({ ...on, paused: { until, reason } });
+      const { unmount } = render(FlightAwareSection);
+      expect(await screen.findByTestId("flightaware-paused")).toHaveTextContent(text);
+      expect(screen.getByTestId("flightaware-usage")).not.toHaveTextContent("paused");
+      unmount();
+    }
+  });
+
   it("removes the key", async () => {
     serve(on, () => off);
     render(FlightAwareSection);

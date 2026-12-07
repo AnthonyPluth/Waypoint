@@ -345,6 +345,31 @@ class Sources(Household):
         self.assertEqual((self.aero.calls, len(self.fake.calls)), ([], 1))
         self.assertEqual(flightstatus._overview(self.c, self.inside, [])["paused"], None)
 
+    def test_a_source_near_its_limit_keeps_only_the_one_hour_check_and_the_other_source_answers_the_rest(self):
+        flightstatus.save_flightaware(self.c, None, 100)
+        flightstatus.spend(self.c, self.inside, 90, "flightaware")
+        self.assertTrue(flightstatus.usage(self.c, self.inside, "flightaware").reduced)
+        self.assertFalse(flightstatus.usage(self.c, self.inside, "aerodatabox").reduced)
+        self.assertEqual(flightstatus.run_due(self.c, self.inside), 1)
+        self.assertEqual((self.aero.calls, len(self.fake.calls)), ([], 1))
+        self.assertEqual((self.spent("flightaware"), self.spent("aerodatabox")), (90, 1))
+        flightstatus.drop_held()
+        self.assertEqual(flightstatus.run_due(self.c, self.when("1h")), 1)
+        self.assertEqual(len(self.aero.calls), 1)
+
+    def test_a_source_near_its_limit_isnt_the_fallback_except_for_the_one_hour_check(self):
+        flightstatus.spend(self.c, self.inside, 360, "aerodatabox")
+        self.assertTrue(flightstatus.usage(self.c, self.inside, "aerodatabox").reduced)
+        self.aero.answer = (500, {})
+        self.assertEqual(flightstatus.run_due(self.c, self.inside), 1)
+        self.assertEqual((len(self.aero.calls), self.fake.calls), (1, []))
+        self.assertEqual(self.spent("aerodatabox"), 360)
+        self.assertTrue(flightstatus._last_failed(FLIGHT))
+        self.assertEqual(flightstatus.run_due(self.c, self.when("1h")), 1)
+        self.assertEqual((len(self.aero.calls), len(self.fake.calls)), (2, 1))
+        self.assertEqual(self.held(), "delayed")
+        self.assertEqual(self.spent("aerodatabox", self.when("1h")), 361)
+
     def test_when_every_source_is_paused_the_overview_says_so_and_nothing_is_asked(self):
         flightstatus.save_flightaware(self.c, None, 1)
         flightstatus.spend(self.c, self.inside, 1, "flightaware")

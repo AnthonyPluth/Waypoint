@@ -42,6 +42,7 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
       "/api/stats":data.stats[`${url.searchParams.get("person") || "all"}/${url.searchParams.get("year") || "all"}`] ?? data.stats["all/all"],
       "/api/airports":{airports:Object.values(data.airports)},
       "/api/flight-status":data.flight_status,
+      "/api/flightaware-settings":{has_key:false,limit:100,used:0,month:data.asOf.slice(0,7),paused:null},
       "/api/lounge-settings":loungeSettings,
       "/api/mailboxes":{configured:false,mailboxes:[]},
       "/api/ai":{ollama_url:"",ollama_model:""},

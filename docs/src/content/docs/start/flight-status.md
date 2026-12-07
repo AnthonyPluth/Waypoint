@@ -68,7 +68,7 @@ One request asks for one flight with your key in a header: AeroDataBox by its nu
 
 ## The call budget
 
-A plan allows few calls a month, so Waypoint spends them carefully. The two services are counted separately, each for its own month and with its own limit and its own pauses; the rest of this section applies to each. When AeroAPI fails or has no such flight and AeroDataBox is asked next, both calls are counted:
+A plan allows few calls a month, so Waypoint spends them carefully. The two services are counted separately, each for its own month and with its own limit and its own pauses; the rest of this section applies to each. When AeroAPI fails or has no such flight and AeroDataBox is asked next, both calls are counted. Each service’s 90% rule is its own: a service near its limit is asked only for the one-hour check, and is not asked as the fallback for any other check, while the other service answers the rest:
 
 - **One call answers for everyone on a flight.** Answers are held by flight number and date, so a family of four, or two bookings of the same flight, cost one call.
 - **Scheduled checks**, about 7 days, 24 hours, 3 hours, 1 hour and 20 minutes before the booked departure, then at the booked departure time and at the arrival time. The 7-day check shows the scheduled terminal (and the gate, if the airline has one) a week ahead; it is made once, never sends a push, and a flight booked less than 7 days out gets it at the next check instead. An on-time flight costs seven calls, so about 57 flights a month on 400 calls. Nothing else is fetched for a flight more than 24 hours away, or once it has landed, been cancelled or been diverted.

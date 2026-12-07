@@ -171,8 +171,8 @@ rules:
     message: >-
       Only waypoint/providers/aeroapi.py talks to FlightAware's AeroAPI, so what a request carries (a flight number and
       a time window around its departure, nothing else) and the key (sent as x-apikey, never in a URL, a log or an error)
-      stay in one place (AGENTS.md, "Email stays on the server"): call it rather than naming its host or key header
-      elsewhere.
+      stay in one place (AGENTS.md, "Live flight status sends a flight's number and its date or time window and nothing
+      else"): call it rather than naming its host or key header elsewhere.
     severity: ERROR
     languages: [python]
     pattern-regex: (?i)(flightaware\.com|x-apikey)
