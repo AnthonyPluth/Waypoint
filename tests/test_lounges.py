@@ -1329,6 +1329,15 @@ class CorrectionTests(Household):
         both = {e["terminal"]: (e["corrected"], e["networks"]) for e in self.view()["airports"][0]["lounges"]}
         self.assertEqual(both, {"3": (True, ["United Club"]), "5": (False, ["Priority Pass"])})
 
+    def test_saving_over_a_correction_lent_by_another_terminal_keeps_that_terminals_own_answer(self):
+        self.read([lounge("Sky Club", terminal="3", networks=("Priority Pass",)), lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        self.fix("Sky Club", ["United Club"], "3")
+        self.read([lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        self.fix("Sky Club", ["Delta Sky Club"], "5")
+        self.read([lounge("Sky Club", terminal="3", networks=("Priority Pass",)), lounge("Sky Club", terminal="5", networks=("Priority Pass",))])
+        both = {e["terminal"]: (e["corrected"], e["networks"]) for e in self.view()["airports"][0]["lounges"]}
+        self.assertEqual(both, {"3": (True, ["United Club"]), "5": (True, ["Delta Sky Club"])})
+
     def test_a_correction_for_one_airport_does_not_touch_another(self):
         self.read([lounge("Near Club", networks=("United Club",))], "DEN")
         self.fix("Near Club", ["Priority Pass"])

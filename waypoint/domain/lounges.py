@@ -419,9 +419,6 @@ def correct(conn: db.Connection, iata: str, name: str, terminal: str | None, net
             conn.execute(delete(LoungeCorrection).where(LoungeCorrection.iata == iata, LoungeCorrection.name_key == key[0],
                                                         LoungeCorrection.terminal_key == key[1]))
         return None
-    if applied is not None and applied != key:
-        conn.execute(delete(LoungeCorrection).where(LoungeCorrection.iata == iata, LoungeCorrection.name_key == applied[0],
-                                                    LoungeCorrection.terminal_key == applied[1]))
     kept = [n for n in NETWORKS if n in networks]
     db.upsert(conn, LoungeCorrection, {"iata": iata, "name_key": key[0], "terminal_key": key[1], "networks": json.dumps(kept)},
               key=["iata", "name_key", "terminal_key"])
