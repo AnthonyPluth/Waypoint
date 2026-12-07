@@ -293,11 +293,11 @@ class Lifecycle(Alerts):
         self.assertEqual(len(flightalerts._active(self.c)), 2)
         first = self.c.orm.get(FlightAlert, ("EX101", "2026-11-20"))
         assert first
-        self.assertTrue(flightalerts._end(self.c, first, late))
+        self.assertTrue(flightalerts._end(self.c, first, late, MARKET_KEY))
         self.assertEqual(self.market.made("DELETE"), [])
         second = self.c.orm.get(FlightAlert, ("EX101", "2026-11-21"))
         assert second
-        self.assertTrue(flightalerts._end(self.c, second, late))
+        self.assertTrue(flightalerts._end(self.c, second, late, MARKET_KEY))
         self.assertEqual([c[1] for c in self.market.made("DELETE")], [f"/subscriptions/webhook/{SUB_ID}"])
 
     def test_it_ends_30_minutes_after_the_gate_arrival_and_not_before(self):

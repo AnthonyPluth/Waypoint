@@ -189,7 +189,7 @@ describe("flowProblems", () => {
   it("opens the trip page on the signed-in server, from the trips list", () => {
     expect(SIGNED_PAGES).toEqual(["trip"]);
     expect(OPENED_PAGES.flightaware.from).toBe("settings");
-    expect(OPENED_PAGES.flightaware.ready).toContain("#flightaware-title");
+    expect(OPENED_PAGES.flightaware.ready).toContain("#flightstatus-title");
     expect(OPENED_PAGES.lounges.from).toBe("settings");
     expect(OPENED_PAGES.lounges.ready).toContain("#lounges-title");
     expect(OPENED_PAGES.trip.from).toBe("trips");

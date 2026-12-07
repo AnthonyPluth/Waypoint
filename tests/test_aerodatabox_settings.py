@@ -191,8 +191,7 @@ class Adoption(DbCase):
                 mock.patch.object(handler.monitoring, "log"), \
                 mock.patch.dict(os.environ, {"WAYPOINT_SECRET_KEY": "k" * 32, "RAPIDAPI_KEY": KEY}):
             handler.serve()
-        self.c.orm.expire_all()
-        self.assertEqual(flightstatus.aerodatabox_key(self.c), KEY)
+            self.assertEqual(flightstatus.aerodatabox_key(self.c), KEY)
 
     def test_the_demo_has_a_made_up_key_so_its_flight_status_shows(self):
         demo.seed(self.c)

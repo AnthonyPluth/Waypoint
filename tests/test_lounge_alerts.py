@@ -150,7 +150,7 @@ class LandedTests(Alerts):
             self.land()
         self.assertEqual(self.c.execute(select(ReminderSent.id).where(ReminderSent.kind == "lounge")).fetchall(), [])
         flightstatus._pause(self.c, LANDED_AT, "rate")
-        self.assertFalse(service.configured())
+        self.assertFalse(flightstatus.configured(self.c))
         with mock.patch("waypoint.monitoring.report"):
             flightstatus.retry_landed(self.c, LANDED_AT + timedelta(minutes=20))
         self.assertEqual(self.push.call_count, 2)

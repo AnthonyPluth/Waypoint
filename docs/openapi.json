@@ -2469,6 +2469,67 @@
         }
       }
     },
+    "/api/aerodatabox-settings": {
+      "get": {
+        "operationId": "api_aerodatabox",
+        "x-handler": "waypoint/server/api/flightstatus.py:api_aerodatabox",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroDataBoxSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "api_aerodatabox_save",
+        "x-handler": "waypoint/server/api/flightstatus.py:api_aerodatabox_save",
+        "parameters": [
+          {
+            "name": "X-Waypoint",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AeroDataBoxBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AeroDataBoxSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/flight-status": {
       "get": {
         "operationId": "api_flight_statuses",
@@ -4359,6 +4420,61 @@
   },
   "components": {
     "schemas": {
+      "AeroDataBoxBody": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "alerts_key": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "AeroDataBoxSettings": {
+        "type": "object",
+        "properties": {
+          "has_key": {
+            "type": "boolean"
+          },
+          "has_alerts_key": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "used": {
+            "type": "integer"
+          },
+          "month": {
+            "type": "string"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlightStatusPause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "has_key",
+          "has_alerts_key",
+          "limit",
+          "used",
+          "month",
+          "paused"
+        ],
+        "additionalProperties": false
+      },
       "AiBody": {
         "type": "object",
         "properties": {
