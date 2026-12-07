@@ -1390,7 +1390,8 @@
       ],
       "tests": [
         "tests/test_aerodatabox_settings.py",
-        "tests/test_api_contract.py"
+        "tests/test_api_contract.py",
+        "tests/test_flight_alerts.py"
       ],
       "docs": [
         "start/flight-status"

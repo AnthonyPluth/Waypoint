@@ -414,6 +414,60 @@ class Lifecycle(Alerts):
             jobs.check_flights()
 
 
+class KeyChanges(Alerts):
+
+    def subscribed(self):
+        flightalerts.run(self.c, FIRST_DAY)
+        row = self.alert()
+        assert row and row.ended_at is None
+        return db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN)
+
+    def save(self, alerts_key):
+        from waypoint.server.api import flightstatus as api
+        with mock.patch.object(api, "_now", return_value=FIRST_DAY):
+            api.api_aerodatabox_save(self.c, {}, {"alerts_key": alerts_key})
+        self.c.commit()
+
+    def test_removing_the_alerts_key_cancels_the_subscriptions_with_the_old_key_first(self):
+        self.subscribed()
+        self.save("")
+        (_, path, _, headers), = self.market.made("DELETE")
+        self.assertTrue(path.endswith(SUB_ID))
+        self.assertEqual(headers["x-api-market-key"], MARKET_KEY)
+        self.assertIsNotNone(self.alert().ended_at)
+        self.assertIsNone(flightstatus.aerodatabox_alerts_key(self.c))
+
+    def test_replacing_the_alerts_key_cancels_with_the_old_one_and_a_new_run_subscribes_with_the_new_one(self):
+        self.subscribed()
+        self.save("made-up-new-market-key-1")
+        self.assertEqual(self.market.made("DELETE")[0][3]["x-api-market-key"], MARKET_KEY)
+        self.market.calls.clear()
+        flightalerts.run(self.c, FIRST_DAY + timedelta(minutes=5))
+        self.assertTrue(all(c[3]["x-api-market-key"] == "made-up-new-market-key-1" for c in self.market.calls))
+        self.assertTrue(self.market.made("POST"))
+
+    def test_saving_the_same_alerts_key_again_cancels_nothing(self):
+        self.subscribed()
+        self.save(MARKET_KEY)
+        self.assertEqual(self.market.made("DELETE"), [])
+        self.assertIsNone(self.alert().ended_at)
+
+    def test_a_subscription_that_cant_be_cancelled_is_recorded_and_its_secret_address_replaced(self):
+        old = self.subscribed()
+        self.market.answers[("DELETE", SUB_ID)] = (500, {})
+        self.save("")
+        self.assertIsNotNone(self.alert().ended_at)
+        self.assertFalse(flightalerts.token_ok(self.c, old))
+        self.assertNotEqual(db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN), old)
+
+    def test_deliveries_are_ignored_while_alerts_are_off(self):
+        self.subscribed()
+        self.save("")
+        self.assertEqual(self.deliver(body_of("delayed_gate_change")), 0)
+        self.assertIsNone(flightstatus.last_seen(self.c, FLIGHT, FIRST_DAY))
+        self.assertEqual(self.told, [])
+
+
 class Credits(Alerts):
 
 

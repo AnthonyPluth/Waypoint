@@ -4,7 +4,7 @@ import re
 from datetime import UTC, datetime
 
 from ... import validate
-from ...domain import flightstatus
+from ...domain import flightalerts, flightstatus
 from ...providers import flightstatus as service
 from .. import jobs
 from ..common import ApiError, row_id
@@ -73,5 +73,7 @@ def api_aerodatabox_save(conn, _q, body: AeroDataBoxBody) -> AeroDataBoxSettings
         alerts_key = _key(alerts_key, "alerts_key", "an API.Market key")
     if cap is not None:
         cap = _v.integer(cap, "monthly limit", 1, MAX_LIMIT)
+    if alerts_key is not None and alerts_key != (flightstatus.aerodatabox_alerts_key(conn) or ""):
+        flightalerts.retire(conn, _now(), flightstatus.aerodatabox_alerts_key(conn))
     flightstatus.save_aerodatabox(conn, key, alerts_key, cap)
     return flightstatus.aerodatabox_settings(conn, _now())

@@ -681,7 +681,6 @@ def save_aerodatabox(conn: db.Connection, key: str | None, alerts_key: str | Non
         forget_key_pause(conn, AERODATABOX)
     if alerts_key is not None:
         db.set_setting(conn, sk.AERODATABOX_ALERTS_KEY, alerts_key or None)
-        db.set_setting(conn, sk.FLIGHT_ALERT_CREDITS, None)
     if cap is not None:
         db.set_setting(conn, sk.AERODATABOX_LIMIT, str(cap))
 

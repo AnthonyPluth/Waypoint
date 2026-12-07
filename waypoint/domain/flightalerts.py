@@ -170,6 +170,19 @@ def _end(conn: db.Connection, row: FlightAlert, now: datetime, key: str | None) 
     return True
 
 
+def retire(conn: db.Connection, now: datetime, old_key: str | None) -> None:
+    for row in _active(conn):
+        _end(conn, row, now, old_key)
+    stranded = _active(conn)
+    for row in stranded:
+        row.ended_at = now.timestamp()
+    if stranded:
+        monitoring.log(f"Flight alerts: {len(stranded)} subscription(s) couldn’t be cancelled with the old key; their secret address was replaced so Waypoint ignores them.", "warning")
+        db.set_setting(conn, sk.FLIGHT_ALERT_TOKEN, None)
+    db.set_setting(conn, sk.FLIGHT_ALERT_CREDITS, None)
+    conn.commit()
+
+
 def _shared_subscription(conn: db.Connection, number: str) -> str | None:
     return next((r.subscription_id for r in _active(conn) if r.flight_number == number and r.subscription_id), None)
 
@@ -211,6 +224,8 @@ def run(conn: db.Connection, now: datetime) -> int:
 
 
 def ingest(conn: db.Connection, body: Any, now: datetime, sender_for: Callable[[], reminders.Send]) -> int:
+    if flightstatus.aerodatabox_alerts_key(conn) is None:
+        return 0
     found = service.parse_delivery(body)
     if not found:
         return 0
