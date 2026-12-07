@@ -194,6 +194,14 @@ skills = ".claude/skills"
 feature-maps = ["tools/user_feature_map.py"]
 extra-checks = "tools.app_checks:CHECKS"
 
+[tool.fleet.prepush]
+commands = [
+  "poetry run ruff check .",
+  "poetry run mypy",
+  "poetry run lint-imports",
+  "cd frontend && npm run lint",
+]
+
 [tool.fleet.screenshots]
 dir = "docs/src/assets/screenshots/"
 names = "pages"
