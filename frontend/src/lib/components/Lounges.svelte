@@ -37,7 +37,7 @@
       problem = "";
       if (got.airports.some((a) => a.refreshing) && polls < POLLS) timer = setTimeout(() => void load(polls + 1), POLL);
     } catch (err) {
-      if (id === segment.id) problem = errMsg(err);
+      if (id === segment.id) { found = null; problem = errMsg(err); }
     }
   }
 

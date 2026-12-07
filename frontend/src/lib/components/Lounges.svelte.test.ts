@@ -9,6 +9,7 @@ vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn
 import { api } from "$lib/api";
 import type { AirportLounges, Lounge, SegmentLounges } from "$lib/api-types";
 import { segment } from "../../test/fixtures";
+import { flightStatus } from "$lib/flightstatus.svelte";
 import { PRIORITY_PASS_CARD_URL } from "$lib/lounges";
 import Lounges from "./Lounges.svelte";
 
@@ -37,7 +38,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-11-20T09:00:00-05:00"));
   vi.mocked(api).mockReset();
 });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { flightStatus.list = null; vi.useRealTimers(); });
 
 describe("a flight’s lounges", () => {
   it("lists them with how the household gets in, marks the one nearest the gate as approximate and dates the reading", async () => {
@@ -206,6 +207,15 @@ describe("a flight’s lounges", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(screen.queryByTestId("lounges-problem")).toBeNull();
     expect(container.textContent?.trim()).toBe("");
+  });
+
+  it("drops the lounges it showed and says so when the reload after a live status update fails", async () => {
+    vi.mocked(api).mockResolvedValueOnce(reply() as never).mockRejectedValue(new Error("down"));
+    render(Lounges, { segment: seg });
+    expect(await screen.findByText("Terrace Lounge")).toBeInTheDocument();
+    flightStatus.list = { enabled: true, month: "2026-11", used: 1, limit: 400, paused: null, sources: [], statuses: [{ segment_id: seg.id, state: "departed", origin: "JFK", destination: "LHR", dep_scheduled: "2026-11-20T19:00", dep_estimated: null, dep_actual: null, dep_zone: "America/New_York", dep_terminal: null, dep_gate: null, arr_scheduled: "2026-11-21T07:10", arr_estimated: null, arr_actual: null, arr_zone: "Europe/London", arr_terminal: null, arr_gate: null, arr_baggage: null, dep_check_in: null, delay_minutes: null, fetched_at: "2026-11-20T23:30:00+00:00" }] };
+    expect(await screen.findByTestId("lounges-problem")).toHaveTextContent("Lounges couldn’t be loaded.");
+    expect(screen.queryByText("Terrace Lounge")).toBeNull();
   });
 
   it("shows nothing when the feature was off and the next load fails", async () => {

@@ -41,6 +41,15 @@ describe("the nearest lounge on Upcoming", () => {
     expect(api).toHaveBeenCalledWith("/api/segments/7/lounges");
   });
 
+  it("asks again when a new live status arrives for the same gate, so a boarding flight drops the lounge", async () => {
+    vi.mocked(api).mockResolvedValueOnce(reply() as never).mockResolvedValue(reply({ nearest: null }) as never);
+    render(LoungeNear, { segment: seg });
+    await screen.findByTestId("lounge-near");
+    flightStatus.list = { ...list("7"), statuses: [{ ...status("7"), fetched_at: "2026-11-20T14:35:00+00:00" }] };
+    await waitFor(() => expect(screen.queryByTestId("lounge-near")).toBeNull());
+    expect(api).toHaveBeenCalledTimes(2);
+  });
+
   it("asks nothing and shows nothing before the gate is known, with live status off, offline or after the flight", async () => {
     for (const [name, setup] of [
       ["no gate", () => { flightStatus.list = list(null); }],
