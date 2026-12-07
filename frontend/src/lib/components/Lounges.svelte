@@ -10,7 +10,7 @@
   import { statusFor } from "$lib/flightstatus.svelte";
   import { accessText, detailsText, failureText, otherTerminalLabel, PRIORITY_PASS_CARD_URL, SECURITY_AGAIN_LABEL } from "$lib/lounges";
   import { isMobile } from "$lib/platform";
-  import { endAt } from "$lib/trips";
+  import { endAt, startAt } from "$lib/trips";
 
   let { segment }: { segment: Segment } = $props();
 
@@ -22,6 +22,7 @@
   let problem = $state("");
   let wasEnabled = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let cutoff: ReturnType<typeof setTimeout> | undefined;
 
   const over = $derived(Date.now() > endAt(segment) + AFTER);
   const online = $derived(typeof navigator === "undefined" || navigator.onLine !== false);
@@ -51,9 +52,12 @@
     void segment.id;
     void statusFor(segment.id)?.fetched_at;
     void load();
-    return () => clearTimeout(timer);
+    // The booked departure ends the departure lounges even with no live status, so ask again once it passes.
+    const wait = startAt(segment) - Date.now() + 1_000;
+    if (wait > 0 && wait < 2 ** 31) cutoff = setTimeout(() => void load(), wait);
+    return () => { clearTimeout(timer); clearTimeout(cutoff); };
   });
-  onDestroy(() => clearTimeout(timer));
+  onDestroy(() => { clearTimeout(timer); clearTimeout(cutoff); });
 
   const mobile = $derived(isMobile());
   const boardingHref = $derived(segment.links.boarding);

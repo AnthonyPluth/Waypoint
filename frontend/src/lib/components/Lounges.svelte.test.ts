@@ -218,6 +218,15 @@ describe("a flight’s lounges", () => {
     expect(screen.queryByText("Terrace Lounge")).toBeNull();
   });
 
+  it("asks again when the booked departure passes, so the departure lounges go with no live status", async () => {
+    vi.mocked(api).mockResolvedValueOnce(reply() as never).mockResolvedValue(reply({ airports: [], nearest: null }) as never);
+    render(Lounges, { segment: seg });
+    expect(await screen.findByText("Terrace Lounge")).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(10 * 3_600_000 + 2_000);
+    await waitFor(() => expect(screen.queryByText("Terrace Lounge")).toBeNull());
+    expect(api).toHaveBeenCalledTimes(2);
+  });
+
   it("shows nothing when the feature was off and the next load fails", async () => {
     vi.mocked(api).mockResolvedValueOnce(reply({ enabled: false, airports: [] }) as never).mockRejectedValue(new Error("down"));
     const { container } = render(Lounges, { segment: seg });
