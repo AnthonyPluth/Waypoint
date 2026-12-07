@@ -245,6 +245,17 @@ final class ArrivalLandedTests: XCTestCase {
         XCTAssertEqual(phone.landing.ids, [10])
     }
 
+    func testAPurgeWhileTheLookIsWaitingForTheLocationSendsNothing() async {
+        let phone = await flying(.whenInUse)
+        phone.clock.date = at(20)
+        phone.fix.point = near(ArrivalFixtures.ohare, north: 1_500)
+        let store = phone.store
+        phone.fix.whileLooking = { try? store.purgeAll() }
+        await phone.here.landed(server: phone.home)
+        XCTAssertEqual(phone.fix.requests, 1)
+        XCTAssertEqual(phone.landing.ids, [])
+    }
+
     func testALookOutsideTheCircleTellsNothing() async {
         let phone = await flying(.whenInUse)
         phone.clock.date = at(20)

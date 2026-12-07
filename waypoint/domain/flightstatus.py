@@ -656,6 +656,8 @@ def _statuses(conn: db.Connection, segs: Sequence[Segment], now: datetime) -> li
         if answer and not (answer[0].state != service.UNKNOWN and (not (answer[0].origin and f.origin) or (answer[0].origin or "").upper() == f.origin.upper())):
             answer = None
         phone = phones.get(seg.id)
+        if phone is not None and (phone.flight_number, phone.date) != (f.number, f.day):
+            phone = None
         if phone is not None and not (answer and answer[0].state in OVER):
             found.append(_out(seg, _landed_by_phone(seg, answer[0] if answer else None), datetime.fromtimestamp(phone.seen_at, UTC), True))
         elif answer:
@@ -807,7 +809,11 @@ def arrived(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime,
     opens, closes = phone_window(flight, last_seen(conn, flight, now))
     if not opens <= now <= closes:
         raise ArrivalRefused("That flight can’t have arrived yet." if now < opens else "That flight’s arrival window has closed.")
-    if final is not None or conn.orm.get(FlightArrival, seg.id) is not None:
+    earlier = conn.orm.get(FlightArrival, seg.id)
+    if earlier is not None and (earlier.flight_number, earlier.date) != (flight.number, flight.day):
+        conn.execute(delete(FlightArrival).where(FlightArrival.segment_id == seg.id))
+        earlier = None
+    if final is not None or earlier is not None:
         return True
     db.insert_ignore(conn, FlightArrival, {"segment_id": seg.id, "flight_number": flight.number, "date": flight.day, "seen_at": now.timestamp()},
                      key=["segment_id"])

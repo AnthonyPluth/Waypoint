@@ -106,6 +106,17 @@ class LegTests(ArrivedCase):
         self.assertFalse(flightstatus.boarding_or_departed(self.c, self.c.orm.get(Segment, onward["id"]), SEEN))
 
 
+class EditedFlightTests(ArrivedCase):
+    def test_a_fact_for_a_flight_number_the_booking_no_longer_has_is_not_shown_and_a_new_one_is_taken(self):
+        self.assertTrue(self.arrive())
+        trips.edit_segment(self.c, self.jane, self.seg["id"], {"details": {"flight_number": "EX 202"}})
+        self.assertEqual(self.shown(), [])
+        self.assertTrue(self.arrive())
+        (row,) = self.rows()
+        self.assertEqual((row.segment_id, row.flight_number), (self.seg["id"], "EX202"))
+        self.assertEqual([(s["state"], s.get("seen_by_phone")) for s in self.shown()], [("landed", True)])
+
+
 class WhoCanSendTests(ArrivedCase):
     def test_a_stranger_gets_what_a_missing_segment_gets_and_nothing_is_stored_or_asked(self):
         stranger = Viewer(people.add_guest(self.c, {"display_name": "Joan Roe", "first_name": None, "legal_name": None, "aliases": []})["id"])

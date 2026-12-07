@@ -248,6 +248,7 @@ actor ArrivalHere: ArrivalHereAnswering {
         let flights = open.filter { waiting.contains($0.segmentId) }
         guard !flights.isEmpty, let point = await fix.current(), !Task.isCancelled else { return }
         for place in flights where ArrivalHereRules.metres(from: point, to: PlacePoint(latitude: place.latitude, longitude: place.longitude)) <= place.radius {
+            guard await stillHolds(segmentId: place.segmentId, server: server) else { return }
             await landing.arrived(segmentId: place.segmentId, closes: place.closes, server: server)
         }
     }
@@ -264,6 +265,12 @@ actor ArrivalHere: ArrivalHereAnswering {
         guard settings.isOn, fix.isAllowed, await protectedDataAvailable() else { return false }
         let found = await places.places(server: server)
         return found.contains { $0.segmentId == answer.segmentId && $0.tripId == answer.tripId }
+    }
+
+    private func stillHolds(segmentId: Int, server: URL) async -> Bool {
+        guard !Task.isCancelled, settings.isOn, fix.isAllowed, await protectedDataAvailable() else { return false }
+        let found = await places.places(server: server)
+        return found.contains { $0.segmentId == segmentId && $0.kind.isFlightArrival }
     }
 
     private func look(server: URL) async -> Outcome {

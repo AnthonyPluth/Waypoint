@@ -101,9 +101,11 @@ final class FakeArrivalFix: ArrivalFixing, @unchecked Sendable {
     var isAllowed = true
     var point: PlacePoint?
     private(set) var requests = 0
+    var whileLooking: (() -> Void)?
 
     func current() async -> PlacePoint? {
         requests += 1
+        whileLooking?()
         return point
     }
 }
