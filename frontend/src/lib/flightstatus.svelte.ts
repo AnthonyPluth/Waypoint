@@ -37,7 +37,7 @@ export const statusFor = (segmentId: number): FlightStatus | undefined =>
 export function liveFlight(s: Segment, now: number): boolean {
   if (s.kind !== "flight" || s.status === "cancelled" || untimed(s)) return false;
   const status = statusFor(s.id);
-  if (status && FINAL.has(status.state)) return false;
+  if (status && FINAL.has(status.state) && !status.seen_by_phone) return false;
   const lands = status?.arr_estimated ? instant(status.arr_estimated, status.arr_zone) : NaN;
   return now >= startAt(s) - AHEAD && now <= Math.max(endAt(s), Number.isNaN(lands) ? 0 : lands) + AFTER;
 }

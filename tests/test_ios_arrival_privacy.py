@@ -126,7 +126,7 @@ class ArrivalPrivacyTests(unittest.TestCase):
                 self.assertIsNone(re.search(r"\bsegments?/\d+/lounges\b|api/segments", path.read_text()), f"{path.name} asks the server about a lounge")
 
     def test_the_signed_off_phrase_about_the_location_is_allowed_and_the_denial_of_arrivals_is_not(self):
-        allowed = "Your location is never sent anywhere and is not recorded."
+        allowed = "Your location never leaves your phone and is not recorded."
         self.assertIsNone(ARRIVAL_RECORD_DENIALS.search(allowed))
         plist = plistlib.loads((IOS / "Waypoint" / "Info.plist").read_bytes())
         self.assertIn(allowed, plist["NSLocationAlwaysAndWhenInUseUsageDescription"])
@@ -169,6 +169,33 @@ class ArrivalPrivacyTests(unittest.TestCase):
             self.assertIsNotNone(signed_off, key)
             self.assertEqual(plist[key], signed_off.group(1), key)
         self.assertNotIn("UIBackgroundModes", plist)
+
+    def test_the_only_request_the_arrival_feature_makes_is_the_flights_arrival_signal_and_it_holds_the_flights_id_only(self):
+        signal = (IOS / "Waypoint" / "LandedSignal.swift").read_text()
+        code = "\n".join(line for line in signal.splitlines() if not line.strip().startswith("///"))
+        self.assertEqual(len(re.findall(r"URLRequest\(", code)), 1)
+        self.assertEqual(re.findall(r'appendingPathComponent\("([^"]*)"\)', code), ["api/flight-status/\\(segmentId)/arrived"])
+        self.assertEqual(re.findall(r"httpBody = (.*)", code), ['Data("{}".utf8)'])
+        self.assertIsNone(re.search(r"\b(latitude|longitude|coordinate|accuracy|CLLocation|PlacePoint|location|opens)\b", code))
+        self.assertIsNone(LOGGING.search(code))
+        senders = [p.name for p in swift_files(IOS / "Waypoint") if re.search(r"\b(LiveLandedSender|LandedSending)\b", p.read_text())]
+        self.assertEqual(senders, ["LandedSignal.swift"])
+        starters = [p.name for p in swift_files(IOS / "Waypoint") if "LandedSignal.shared" in p.read_text()]
+        self.assertEqual(starters, ["ArrivalHere.swift", "ArrivalWatch.swift"])
+        for path in swift_files(IOS / "Waypoint"):
+            if path.name.startswith("Arrival"):
+                self.assertIsNone(re.search(r"api/flight-status", path.read_text()), f"{path.name} names the signal's address")
+        calls = re.findall(r"landing\??\.(\w+)\(([^)]*)\)", WATCH_FILE.read_text() + HERE_FILE.read_text())
+        self.assertEqual(sorted({name for name, _ in calls}), ["arrived", "cleared", "unsent"])
+        for name, arguments in calls:
+            if name == "arrived":
+                self.assertRegex(arguments, r"^segmentId: [\w.]+, closes: [\w.]+, server: server$")
+
+    def test_the_flights_circle_has_its_own_region_id_and_no_new_field_in_the_arrival_file(self):
+        watch = WATCH_FILE.read_text()
+        self.assertIn('"\\(regionPrefix)landed-\\(segmentId)"', watch)
+        self.assertIn("case flightArrival", GEOCODING_FILE.read_text())
+        self.assertNotIn("notifiedAt", re.search(r"private func landedEntered.*?\n    }\n", watch, re.S).group(0))
 
     def test_the_checks_do_catch_what_they_look_for(self):
         self.assertIsNotNone(NETWORK.search("let s = URLSession.shared"))

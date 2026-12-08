@@ -2633,6 +2633,46 @@
         }
       }
     },
+    "/api/flight-status/{id}/arrived": {
+      "post": {
+        "operationId": "api_flight_arrived",
+        "x-handler": "waypoint/server/api/flightstatus.py:api_flight_arrived",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Waypoint",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/loyalty": {
       "get": {
         "operationId": "api_loyalty",
@@ -6070,6 +6110,9 @@
           },
           "fetched_at": {
             "type": "string"
+          },
+          "seen_by_phone": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -7572,6 +7615,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OfflinePicture"
+            }
+          },
+          "travelling": {
+            "type": "array",
+            "items": {
+              "type": "integer"
             }
           }
         },

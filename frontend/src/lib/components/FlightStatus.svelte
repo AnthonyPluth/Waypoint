@@ -3,7 +3,7 @@
   import StatusChip from "$lib/components/StatusChip.svelte";
   import { flightStatus, statusFor } from "$lib/flightstatus.svelte";
   import { liveChip } from "$lib/status";
-  import { clock, dayShift } from "$lib/trips";
+  import { LANDED_SEEN_BY_A_PHONE, clock, dayShift } from "$lib/trips";
 
   let { segment }: { segment: Segment } = $props();
 
@@ -32,7 +32,9 @@
     {#if s}
       <StatusChip chip={liveChip(s)} small />
       <span class="min-w-0 text-muted-foreground">
-        {#if s.state === "landed"}
+        {#if s.state === "landed" && s.seen_by_phone}
+          {LANDED_SEEN_BY_A_PHONE}
+        {:else if s.state === "landed"}
           Landed {clockOf(s.arr_actual ?? s.arr_estimated)}{shift(s.arr_actual ?? s.arr_estimated, s.arr_scheduled)}
         {:else if s.state === "cancelled"}
           Booked {clockOf(s.dep_scheduled)}

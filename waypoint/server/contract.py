@@ -354,6 +354,7 @@ class OfflineTrip(TypedDict):
     airports: NotRequired[list[OfflineAirport]]
     lounges: NotRequired[list[OfflineLoungeAirport]]
     codes: NotRequired[list[OfflinePicture]]
+    travelling: NotRequired[list[int]]
 
 
 class Offline(TypedDict):
@@ -1111,6 +1112,7 @@ class FlightStatus(TypedDict):
     dep_check_in: str | None
     delay_minutes: int | None
     fetched_at: str
+    seen_by_phone: NotRequired[bool]
 
 
 class FlightStatusPause(TypedDict):

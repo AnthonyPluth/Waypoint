@@ -58,6 +58,18 @@ describe("a flight’s live status", () => {
     expect(screen.getByTestId("flight-status")).not.toHaveTextContent("Baggage claim");
   });
 
+  it("says a landing was seen by a phone, with no landing time, until a real status replaces it", () => {
+    flightStatus.list = list({ statuses: [status({ state: "landed", arr_estimated: null, arr_actual: null, seen_by_phone: true })] });
+    const phone = render(FlightStatus, { segment: seg });
+    expect(screen.getByTestId("flight-status")).toHaveTextContent("Landed · seen by a phone on this trip");
+    expect(screen.getByTestId("flight-status")).not.toHaveTextContent("Arrives");
+    phone.unmount();
+    flightStatus.list = list({ statuses: [status({ state: "landed", arr_actual: "2026-11-21T07:03" })] });
+    render(FlightStatus, { segment: seg });
+    expect(screen.getByTestId("flight-status")).toHaveTextContent("Landed 7:03 AM");
+    expect(screen.getByTestId("flight-status")).not.toHaveTextContent("seen by a phone");
+  });
+
   it("says on time, departed, landed, cancelled and diverted in words", () => {
     const cases: [Partial<Status>, string, string][] = [
       [{ state: "scheduled", dep_estimated: null, delay_minutes: null, arr_estimated: null }, "On time", "Booked 7:00 PM"],

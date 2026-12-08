@@ -38,6 +38,7 @@ class SavedTrip(TypedDict):
     cities: dict[str, str]
     airports: list[AirportPoint]
     lounges: NotRequired[list[loungealerts.PhoneAirport]]
+    travelling: NotRequired[list[int]]
 
 
 class Saved(TypedDict):
@@ -95,6 +96,8 @@ def _parking_airport(trip: trips.TripOut, seg: trips.SegmentOut) -> str | None:
 def _airports(conn: db.Connection, trip: trips.TripOut, extra: list[str]) -> list[AirportPoint]:
     wanted = [seg["origin"].strip().upper() for seg in trip["segments"] if seg["kind"] == "car" and seg["origin"] and seg["origin"].strip()]
     wanted += [code for seg in trip["segments"] if seg["kind"] == "parking" and seg["status"] != "cancelled" and (code := _parking_airport(trip, seg))]
+    wanted += [code.strip().upper() for seg in trip["segments"] if seg["kind"] == "flight" and seg["status"] != "cancelled"
+               for code in (seg["origin"], seg["destination"]) if code and code.strip()]
     codes = dict.fromkeys([*wanted, *extra])
     found = ((code, conn.orm.get(Airport, code)) for code in codes)
     return [{"code": code, "latitude": a.latitude, "longitude": a.longitude} for code, a in found if a is not None]
@@ -117,6 +120,9 @@ def _saved(conn: db.Connection, viewer: Viewer, trip_id: int, with_codes: bool, 
                         "airports": _airports(conn, trip, [each["iata"] for each in found])}
     if with_lounges:
         saved["lounges"] = found
+    if with_codes:
+        saved["travelling"] = [seg["id"] for seg in trip["segments"]
+                               if seg["kind"] == "flight" and any(t["person_id"] == viewer.person_id for t in seg["travelers"])]
     return saved
 
 

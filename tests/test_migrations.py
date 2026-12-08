@@ -800,6 +800,29 @@ class MigrationTests(unittest.TestCase):
             command.upgrade(db.alembic_config(c), "head")
         self.assertEqual(drift(self.path), [])
 
+    def test_0059_adds_the_flight_arrivals_and_downgrading_drops_them_keeping_the_checks(self):
+        from alembic import command
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "0058")
+            c.execute(insert(schema.flight_checks).values(flight_number="EX101", date="2026-11-20", checked_at=1.0))
+        self.assertNotIn("flight_arrivals", shape(self.path))
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+        self.assertEqual([col[0] for col in shape(self.path)["flight_arrivals"]["columns"]], ["segment_id", "flight_number", "date", "seen_at"])
+        self.assertEqual(shape(self.path)["flight_arrivals"]["pk"], ["segment_id"])
+        with db.engine(self.path).begin() as c:
+            c.execute(insert(schema.flight_arrivals).values(segment_id=7, flight_number="EX101", date="2026-11-20", seen_at=2.0))
+        with self.assertRaises(sa.exc.IntegrityError), db.engine(self.path).begin() as c:
+            c.execute(insert(schema.flight_arrivals).values(segment_id=7, flight_number="EX101", date="2026-11-20", seen_at=3.0))
+        with db.engine(self.path).begin() as c:
+            command.downgrade(db.alembic_config(c), "0058")
+        self.assertNotIn("flight_arrivals", shape(self.path))
+        self.assertEqual(rows_of(self.path, "flight_checks"), [("EX101", "2026-11-20", 1.0)])
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+
     def test_0058_adds_the_lounge_corrections_and_downgrading_drops_them_keeping_the_readings(self):
         from alembic import command
         with db.engine(self.path).begin() as c:

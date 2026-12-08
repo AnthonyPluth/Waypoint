@@ -195,6 +195,14 @@ class FlightCheck(Base):
     checked_at: Mapped[float]
 
 
+class FlightArrival(Base):
+    __table__ = schema.flight_arrivals
+    segment_id: Mapped[int]
+    flight_number: Mapped[str]
+    date: Mapped[str]
+    seen_at: Mapped[float]
+
+
 class FlightStatus(Base):
     __table__ = schema.flight_status
     flight_number: Mapped[str]

@@ -20,6 +20,7 @@ final class OfflineStore: @unchecked Sendable {
     private static let metaFile = "meta.json"
     private static let placesFile = "arrival-places.json"
     private static let arrivalFile = "arrival-watch.json"
+    private static let landedFile = "landed-sent.json"
     private static let stagingPrefix = ".staging-"
 
     private struct Meta: Codable {
@@ -167,6 +168,28 @@ final class OfflineStore: @unchecked Sendable {
         try? files.removeItem(at: folder(for: server).appendingPathComponent(Self.arrivalFile))
     }
 
+    /// The list of flights whose arrival the phone has told the server of (`LandedSignal`): flight ids and the end of each one's window, so a
+    /// flight is told of once. It lives in the server's folder, carries through each save and goes with every purge. Never written without a
+    /// saved copy.
+    func saveLanded(_ data: Data, for server: URL) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        let folder = folder(for: server)
+        guard files.fileExists(atPath: folder.path) else { return }
+        do {
+            try data.write(to: folder.appendingPathComponent(Self.landedFile),
+                           options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            throw OfflineStoreError.cannotWrite
+        }
+    }
+
+    func loadLanded(server: URL) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return try? Data(contentsOf: folder(for: server).appendingPathComponent(Self.landedFile))
+    }
+
     func purge(server: URL) throws {
         lock.lock()
         defer { lock.unlock() }
@@ -216,6 +239,11 @@ final class OfflineStore: @unchecked Sendable {
                 try carried.write(to: staging.appendingPathComponent(Self.arrivalFile),
                                   options: .completeFileProtectionUntilFirstUserAuthentication)
             }
+            if let earlier = try? Data(contentsOf: folder.appendingPathComponent(Self.landedFile)),
+               let carried = Self.landedKept(earlier, trips: trips) {
+                try carried.write(to: staging.appendingPathComponent(Self.landedFile),
+                                  options: .completeFileProtectionUntilFirstUserAuthentication)
+            }
             if files.fileExists(atPath: folder.path) {
                 _ = try files.replaceItemAt(folder, withItemAt: staging)
             } else {
@@ -258,6 +286,19 @@ final class OfflineStore: @unchecked Sendable {
         let kept = listed.filter { ids.contains(($0["place"] as? [String: Any])?["tripId"] as? Int ?? -1) }
         guard !kept.isEmpty else { return nil }
         object["watched"] = kept
+        return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    /// The told-flights file as it stays when the saved trips become `trips`: only the flights of a trip still saved, none meaning no file, so
+    /// a trip that expires takes the record of its arrival with it.
+    private static func landedKept(_ landed: Data, trips: Data) -> Data? {
+        guard let saved = parse(trips),
+              var object = try? JSONSerialization.jsonObject(with: landed) as? [String: Any],
+              let listed = object["told"] as? [[String: Any]] else { return nil }
+        let ids = Set(saved.trips.flatMap { ($0["trip"] as? [String: Any])?["segments"] as? [[String: Any]] ?? [] }.compactMap { $0["id"] as? Int })
+        let kept = listed.filter { ids.contains($0["segmentId"] as? Int ?? -1) }
+        guard !kept.isEmpty else { return nil }
+        object["told"] = kept
         return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 
