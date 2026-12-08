@@ -14,7 +14,9 @@ DOCS = "docs/src/content/docs/start"
 DOCS_LINK = "../../../../docs/src/content/docs/start"
 SETTINGS_DOCS = ("ai", "gmail", "import", "mcp", "offline", "reminders")
 VIEWPORT_ORDER = ["phone", "desktop", "laptop", "wide", "zoomed"]
-FOLLOWED = {"flight": ("its return flight card (LHR → JFK), which opens the flight page in one tap", "#trip/<id>/flight/<segment id>")}
+FOLLOWED = {"flight": ("its return flight card (LHR → JFK), which opens the flight page in one tap", "#trip/<id>/flight/<segment id>"),
+            "layover": ("its return flight card (LHR → JFK), which opens the flight page in one tap", "#trip/<id>/flight/<segment id>")}
+FAKED = {"layover": "the flight page with its lounges reply trimmed in the browser to the connection airport (`fake` in `OPENED_PAGES`)"}
 
 
 def exported_list(verify: str, name: str) -> list[str]:
@@ -58,6 +60,9 @@ def reach(page: str, labels: dict[str, str], tabs: list[str], more: list[str], i
     if step.get("tap") and page in FOLLOWED:
         card, url = FOLLOWED[page]
         source = step["from"]
+        if page in FAKED:
+            return (f"a state of the flight page, not a route of its own: {FAKED[page]}; open a trip from `#{source}` and click {card}; "
+                    f"control `tools/control goto {source}`, then `click` a trip and `click` {card}")
         return (f"not in the navigation; open a trip from `#{source}` and click {card}; URL `{url}`; "
                 f"control `tools/control goto {source}`, then `click` a trip and `click` {card}")
     section = section_page(page, opened, signed)
