@@ -5,7 +5,6 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Plane from "@lucide/svelte/icons/plane";
   import type { FlightStatusPause, Segment } from "$lib/api-types";
-  import CopyCode from "$lib/components/CopyCode.svelte";
   import FlightArc from "$lib/components/FlightArc.svelte";
   import { pausedWords, type FlightCardView, type Stamp } from "$lib/flightcard";
   import { heroView } from "$lib/flighthero";
@@ -14,9 +13,9 @@
 
   type Props = {
     segment: Segment; view: FlightCardView; cities: Record<string, string>; now: number; paused?: FlightStatusPause | null; href?: string; linkLabel: string;
-    highlight?: boolean; level?: 2 | 3; travellers?: boolean; codes?: string[]; ondetail?: (from: HTMLElement) => void; detailOpen?: boolean; detailId?: string; detail?: Snippet; footer?: Snippet;
+    highlight?: boolean; level?: 2 | 3; travellers?: boolean; ondetail?: (from: HTMLElement) => void; detailOpen?: boolean; detailId?: string; detail?: Snippet; footer?: Snippet;
   };
-  let { segment, view, cities, now, paused = null, href, linkLabel, highlight = false, level = 2, travellers = false, codes = [], ondetail, detailOpen, detailId, detail, footer }: Props = $props();
+  let { segment, view, cities, now, paused = null, href, linkLabel, highlight = false, level = 2, travellers = false, ondetail, detailOpen, detailId, detail, footer }: Props = $props();
 
   const hero = $derived(heroView(view, segment, (code) => cities[code] || code, now, travellers));
   const length = $derived(untimed(segment) || segment.status === "cancelled" ? null : flightDuration(segment.start_local, segment.start_zone, segment.end_local, segment.end_zone));
@@ -83,16 +82,6 @@
       </div>
     {/each}
   </dl>
-
-  {#if codes.length}
-    {@const unique = [...new Set(codes)]}
-    <div class="relative z-10 mt-2" data-confirmation>
-      <div class="flex min-h-11 items-center justify-between gap-4 border-t border-border py-2">
-        <span class="shrink-0 text-[15px] text-muted-foreground">{unique.length > 1 ? "Confirmations" : "Confirmation"}</span>
-        <span class="flex min-w-0 flex-col items-end">{#each unique as code (code)}<CopyCode {code} class="mono text-[15px] font-medium tracking-[0.04em]" />{/each}</span>
-      </div>
-    </div>
-  {/if}
 
   {#if hero.nobody}<p class="mt-3.5 text-sm text-muted-foreground" data-nobody>Nobody is listed on this booking.</p>{/if}
   {#if hero.seats.length > 1 || hero.seats.some((s) => s.unmatched)}

@@ -170,7 +170,9 @@ describe("Upcoming", () => {
     expect(card.querySelector("[data-quiet]")).toHaveTextContent("Fri Nov 20");
     expect(card.querySelector("[data-when='origin'] time")).toHaveTextContent("7:00 PM");
     expect(card.querySelector("[data-facts] > div")).toHaveTextContent("Terminal 8");
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(card).getByRole("button", { name: "Copy confirmation code KQ7M2X" }));
+    expect(within(card).queryByRole("button", { name: "Copy confirmation code KQ7M2X" })).toBeNull();
+    const booking = await openBooking(card);
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(booking).getByRole("button", { name: "Copy confirmation code KQ7M2X" }));
     expect(await navigator.clipboard.readText()).toBe("KQ7M2X");
   });
 
@@ -264,7 +266,8 @@ describe("Upcoming", () => {
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: "JFK → LHR" })).closest("section")!;
     expect(within(card).getByRole("button", { name: "Details" })).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toHaveTextContent("KQ7M2X");
+    expect(within(card).queryByRole("button", { name: "Copy confirmation code KQ7M2X" })).toBeNull();
+    expect(within(await openBooking(card)).getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toHaveTextContent("KQ7M2X");
     expect(within(card).getByText("JFK")).toBeInTheDocument();
     expect(within(card).getByText("LHR")).toBeInTheDocument();
   });
@@ -535,7 +538,7 @@ describe("Upcoming", () => {
     serve([trip([outbound, second, stay, home])]);
     render(Upcoming);
     const card = (await screen.findByRole("heading", { name: "JFK → LHR", level: 2 })).closest("section")!;
-    expect(within(card).getAllByRole("button", { name: /Copy confirmation code/ })).toHaveLength(2);
+    expect(within(card).queryAllByRole("button", { name: /Copy confirmation code/ })).toHaveLength(0);
     const booking = await openBooking(card);
     expect(within(booking).getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toBeInTheDocument();
     expect(within(booking).getByRole("button", { name: "Copy confirmation code BBBBBB" })).toBeInTheDocument();
@@ -1235,7 +1238,7 @@ describe("Upcoming flights: the Home card, Flights today and the booking sheet",
     expect(within(mini).getByRole("link", { name: "Directions" })).toBeInTheDocument();
     expect(within(mini).getByRole("link", { name: "Call" })).toBeInTheDocument();
     expect(within(mini).queryByRole("button", { name: /QR code/ })).toBeNull();
-    expect(within(mini).getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toBeInTheDocument();
+    expect(within(mini).queryByRole("button", { name: "Copy confirmation code KQ7M2X" })).toBeNull();
     expect(within(mini).queryByRole("link", { name: /^Open trip/ })).toBeNull();
     expect(within(mini).queryByText("Jane")).toBeNull();
     expect(within(mini).getByRole("link", { name: /open live status|AA 101/ })).toHaveAttribute("href", `#trip/${london.id}/flight/1`);
@@ -1414,6 +1417,44 @@ describe("the zone on the Next up card", () => {
     expect(card.querySelector("[data-facts]")).toHaveTextContent(/Confirmation\s*WGOXTW/);
     expect(within(card).getByRole("button", { name: "Copy confirmation code WGOXTW" })).toBeInTheDocument();
     expect(card.querySelector("[data-copy-field]")).toBeNull();
+  });
+
+  it("keeps a flight’s confirmation code off the card face and inside its Details, in a labelled row", async () => {
+    at("2026-11-20T09:00:00-05:00");
+    const bare = segment({ id: 1, travelers: [], price: null, links: { app: null, open: null, open_kind: null, boarding: null, boarding_by: null, directions: null, call: null } });
+    serve([trip([bare, stay, home])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "JFK → LHR", level: 2 })).closest("section")!;
+    expect(card.querySelector("[data-confirmation]")).toBeNull();
+    expect(card).not.toHaveTextContent("Confirmation");
+    expect(within(card).queryByRole("button", { name: /Copy confirmation code/ })).toBeNull();
+    const booking = await openBooking(card);
+    const row = within(booking).getByText("Confirmation").closest("dt")!.nextElementSibling!;
+    expect(row).toHaveTextContent("KQ7M2X");
+    expect(row.querySelector(".mono")).not.toBeNull();
+    expect(within(row as HTMLElement).getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toBeInTheDocument();
+  });
+
+  it("shows Details on a flight whose only detail is its confirmation code", async () => {
+    at("2026-11-20T09:00:00-05:00");
+    const bare = segment({ id: 1, travelers: [], price: null, links: { app: null, open: null, open_kind: null, boarding: null, boarding_by: null, directions: null, call: null } });
+    serve([trip([bare, stay, home])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "JFK → LHR", level: 2 })).closest("section")!;
+    expect(within(card).getByRole("button", { name: "Details" })).toBeInTheDocument();
+    expect(card.querySelector("[data-facts]")).not.toHaveTextContent("KQ7M2X");
+    expect(within(await openBooking(card)).getByRole("button", { name: "Copy confirmation code KQ7M2X" })).toBeInTheDocument();
+  });
+
+  it("leaves other bookings’ codes on the card face, next to no flight Details row", async () => {
+    at("2026-11-21T08:00:00Z");
+    const here = segment({ ...stay });
+    serve([trip([outbound, here])]);
+    render(Upcoming);
+    const card = (await screen.findByRole("heading", { name: "Harbour Hotel", level: 2 })).closest("section")!;
+    expect(within(card).getByRole("button", { name: "Copy confirmation code H88231" })).toBeInTheDocument();
+    expect(card.querySelector("[data-facts]")).toHaveTextContent(/Confirmation\s*H88231/);
+    expect(within(card).queryByRole("button", { name: "Details" })).toBeNull();
   });
 });
 
