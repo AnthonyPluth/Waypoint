@@ -314,7 +314,7 @@
     {@const grounded = proof === "landed" || proof === "cancelled" || proof === "diverted"}
     {@const eyebrow = next.state !== "now" ? "Next up" : s.kind !== "flight" ? "Under way" : grounded ? "Latest flight" : proof === "departed" ? "In the air" : proof === "delayed" ? "Delayed" : "Under way"}
     {#if homeFlight}
-      <FlightHome segment={s} status={liveOn ? statusFor(s.id) : undefined} {liveOn} {now} {online} {eyebrow} tripName={next.trip.name} codes={[...new Set(next.bookings.flatMap((b) => (b.confirmation ? [b.confirmation] : [])))]} paused={liveOn ? flightStatus.list?.paused : null} ondetail={openHeroDetail} footer={heroFooter ? heroFooterContent : undefined} class="mb-6" />
+      <FlightHome segment={s} status={liveOn ? statusFor(s.id) : undefined} {liveOn} {now} {online} {eyebrow} tripName={next.trip.name} paused={liveOn ? flightStatus.list?.paused : null} ondetail={openHeroDetail} footer={heroFooter ? heroFooterContent : undefined} class="mb-6" />
     {:else}
       <NextBooking segment={s} bookings={next.bookings} {now} class="mb-6" tripName={next.trip.name} {eyebrow} href={hasFlightPage(s) ? flightPage(s) : undefined}>
         {#snippet refresh()}{#if hasFlightPage(s)}<LiveRefresh segment={s} />{/if}{/snippet}
