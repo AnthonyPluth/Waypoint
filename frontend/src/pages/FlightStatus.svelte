@@ -101,8 +101,8 @@
   const cityOf = (code: string) => cities[code] ?? "";
 </script>
 
-{#snippet when(t: Stamp, scheduled: string)}
-  <span class="mt-1.5 whitespace-nowrap font-mono text-xl font-semibold" class:text-signal-ink={t.tone === "late"}><time datetime={t.local}>{t.time}</time></span>
+{#snippet when(t: Stamp, scheduled: string, timeKnown = true)}
+  {#if timeKnown}<span class="mt-1.5 whitespace-nowrap font-mono text-xl font-semibold" class:text-signal-ink={t.tone === "late"}><time datetime={t.local}>{t.time}</time></span>{/if}
   <span class="font-mono text-[11px] text-muted-foreground">{t.zoneName} · scheduled {scheduled}{#if t.later}<span>{" · "}{t.later}<span class="sr-only">, {t.laterWords}</span></span>{/if}</span>
 {/snippet}
 
@@ -172,7 +172,7 @@
             <div class="flex min-w-[78px] flex-col items-end gap-0.5 text-right">
               <b class="text-[44px] font-[650] leading-none tracking-[-0.03em] desktop:text-[56px]" data-code="destination">{card.destination}</b>
               <span class="text-xs text-muted-foreground">{cityOf(card.destination)}</span>
-              {#if !phone}{@render when(card.arrive, view.scheduledArrive)}{/if}
+              {#if !phone}{@render when(card.arrive, view.scheduledArrive, !card.seenByPhone)}{/if}
             </div>
           </div>
 

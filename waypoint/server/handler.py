@@ -100,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_request(self, code="-", size="-"):
         path = urllib.parse.urlsplit(getattr(self, "path", "") or "").path
-        if path == "/healthz":
+        if path == "/healthz" or (path.startswith("/api/flight-status/") and path.endswith("/arrived")):
             return
         if path.startswith(feed.PREFIX):
             path = feed.PREFIX + "…"

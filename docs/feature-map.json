@@ -1055,6 +1055,7 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
+        "tests/test_flight_arrived.py",
         "tests/test_gate_codes.py",
         "tests/test_hidden_cancelled.py",
         "tests/test_logos.py",
@@ -1422,11 +1423,12 @@
         "tests/test_aeroapi.py",
         "tests/test_aerodatabox_settings.py",
         "tests/test_api_contract.py",
+        "tests/test_flight_arrived.py",
         "tests/test_flightstatus.py",
         "tests/test_mcp_routes.py"
       ],
       "docs": [
-        "start/flight-status"
+        "start/ios"
       ]
     },
     {
@@ -1438,11 +1440,25 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
+        "tests/test_flight_arrived.py",
         "tests/test_flightstatus.py",
         "tests/test_mcp.py"
       ],
       "docs": [
-        "start/flight-status"
+        "start/ios"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/flight-status/{id}/arrived",
+      "handler": "waypoint/server/api/flightstatus.py:api_flight_arrived",
+      "web": [],
+      "tests": [
+        "tests/test_api_contract.py",
+        "tests/test_flight_arrived.py"
+      ],
+      "docs": [
+        "start/ios"
       ]
     },
     {

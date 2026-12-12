@@ -8,7 +8,7 @@ import { apiCall } from "./contract";
 import { onDenied } from "./api";
 import { clearSaved } from "./offline";
 import { clearOnDenied, offline, offlineWorking, refreshOffline, removeOffline, switchSaving, syncSavedTrip, turnOnOffline, askAboutOffline } from "./offline.svelte";
-import { inOldShell, inShell, shellBridge, shellLoad, shellStatus } from "./offline-shell";
+import { inOldShell, inShell, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
 import { installShell, type FakeShell } from "../test/fake-shell";
 import { segment, trip } from "../test/fixtures";
 
@@ -79,6 +79,14 @@ describe("in the iPhone app", () => {
     shell.replies.set("status", Promise.reject(new Error("gone")));
     await refreshOffline();
     expect(offline.damaged).toBe(true);
+  });
+
+  it("asks the app for full brightness and back, and refuses a reply that doesn't match", async () => {
+    await expect(shellBrightness(true)).resolves.toBe(true);
+    await expect(shellBrightness(false)).resolves.toBe(true);
+    expect(shell.posts).toEqual([{ type: "brightness", full: true }, { type: "brightness", full: false }]);
+    shell.replies.set("brightness", { version: 1, full: false });
+    await expect(shellBrightness(true)).rejects.toThrow("unreadable brightness");
   });
 
   it("loads the saved trips over the bridge", async () => {

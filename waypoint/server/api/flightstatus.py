@@ -10,7 +10,7 @@ from ...storage import db
 from ...storage import settings_keys as sk
 from .. import jobs
 from ..common import ApiError, row_id
-from ..contract import AeroDataBoxBody, AeroDataBoxSettings, FlightAwareBody, FlightAwareSettings, FlightStatusList
+from ..contract import AeroDataBoxBody, AeroDataBoxSettings, FlightAwareBody, FlightAwareSettings, FlightStatusList, Ok
 from .trips import NO_SEGMENT, viewer
 
 
@@ -38,6 +38,19 @@ def api_flight_status_refresh(conn, _q, _b, segment_id) -> FlightStatusList:
     if found is None:
         raise ApiError(NO_SEGMENT, 404)
     return found
+
+
+def api_flight_arrived(conn, _q, body, segment_id) -> Ok:
+    if body:
+        raise ApiError("This takes no fields.")
+    who, number = viewer(conn), row_id(segment_id, NO_SEGMENT)
+    try:
+        found = flightstatus.arrived(conn, who, number, _now(), lambda: jobs.push_sender(conn))
+    except flightstatus.ArrivalRefused as e:
+        raise ApiError(str(e), 409) from None
+    if not found:
+        raise ApiError(NO_SEGMENT, 404)
+    return {"ok": True}
 
 
 def api_flightaware(conn, _q, _b) -> FlightAwareSettings:

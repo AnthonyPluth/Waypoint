@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
+import { geoDistance } from "d3-geo";
 import { describe, expect, it } from "vitest";
 import type { Trip, TripPlaces } from "./api-types";
-import { MIN_ZOOM_SHARE, SINGLE_STOP_MS, activeStop, cameraAt, canReplay, legProgress, labelLit, legsOf, localRuns, maxStops, planeAt, positions, reached, replayMs, routeProjection, stopDates, stopLine, stopsOf, worthLocating, worthMapping, type Stop } from "./route-replay";
+import { MIN_ZOOM_SHARE, SINGLE_STOP_MS, activeStop, cameraAt, canReplay, legProgress, labelLit, legsOf, localRuns, markerNudges, maxStops, NUDGE_PX, planeAt, positions, reached, replayMs, routeProjection, stopDates, stopLine, stopsOf, worthLocating, worthMapping, type Stop } from "./route-replay";
 import { segment, trip } from "../test/fixtures";
 import { isDrive } from "./driving-routes";
 
@@ -288,7 +289,9 @@ describe("the camera and the timeline", () => {
     const axis = (c: { x: number; y: number }) => Math.sign((there.to.x - there.from.x) * (c.y - there.from.y) - (there.to.y - there.from.y) * (c.x - there.from.x));
     expect(axis(there.control)).toBe(-axis(home.control));
     const spots = positions(set, projection);
-    expect(Math.hypot(spots[2].x - spots[1].x, spots[2].y - spots[1].y)).toBeGreaterThan(5);
+    expect(spots[2]).toEqual(spots[1]);
+    const [, beside] = markerNudges(set, spots, 1).slice(1, 3);
+    expect(Math.hypot(beside.x, beside.y)).toBeGreaterThan(5);
   });
 
   it("moves a plane along a flight arc, pointing the way it flies", () => {
@@ -482,4 +485,53 @@ describe("the stops and drives the server warms (tests/fixtures/route_stops.json
       expect(worthLocating(c.trip, c.today)).toBe(c.worth_locating);
     });
   }
+});
+
+describe("a stay near its arrival airport on a long route", () => {
+  const stopAt = (name: string, kind: Stop["kind"], latitude: number, longitude: number, via: Stop["via"]): Stop =>
+    ({ name, city: name, code: kind === "airport" ? name.slice(0, 3).toUpperCase() : null, kind, latitude, longitude, from: "2025-12-05T08:00", to: "2025-12-05T10:00", via });
+  const set = [stopAt("Seattle", "airport", 47.45, -122.31, null), stopAt("Denver", "airport", 39.86, -104.67, "flight"), stopAt("Boulder Inn", "stay", 40.02, -105.27, null)];
+  const projection = routeProjection(set, 960, 520);
+  const kmBetween = (a: { x: number; y: number }, b: { latitude: number; longitude: number }) => {
+    const [lon, lat] = projection.invert!([a.x, a.y])!;
+    return geoDistance([lon, lat], [b.longitude, b.latitude]) * 6371;
+  };
+
+  it("keeps the stay about 20 km from the airport, so it is crowded in the whole-route view", () => {
+    expect(geoDistance([-104.67, 39.86], [-105.27, 40.02]) * 6371).toBeGreaterThan(40);
+    const near = [set[0], set[1], { ...set[2], latitude: 39.99, longitude: -104.85 }];
+    expect(geoDistance([-104.67, 39.86], [-104.85, 39.99]) * 6371).toBeLessThan(25);
+    const spots = positions(near, routeProjection(near, 960, 520));
+    expect(Math.hypot(spots[2].x - spots[1].x, spots[2].y - spots[1].y)).toBeLessThan(14);
+  });
+
+  const near = [set[0], set[1], { ...set[2], latitude: 39.99, longitude: -104.85 }];
+  const nearProjection = routeProjection(near, 960, 520);
+  const nearKm = (a: { x: number; y: number }) => {
+    const [lon, lat] = nearProjection.invert!([a.x, a.y])!;
+    return geoDistance([lon, lat], [near[2].longitude, near[2].latitude]) * 6371;
+  };
+
+  it("hands the stay's own place to the legs and the camera", () => {
+    const spots = positions(near, nearProjection);
+    expect(nearKm(spots[2])).toBeLessThan(1);
+    const legs = legsOf(near, nearProjection);
+    expect(legs[1].to).toEqual(spots[2]);
+    expect(nearKm(legs[1].to)).toBeLessThan(1);
+    const held = cameraAt(near, spots, 960, 520, 0.75, legs);
+    expect(spots[2].x).toBeGreaterThanOrEqual(held.x);
+    expect(spots[2].x).toBeLessThanOrEqual(held.x + held.w);
+    expect(spots[2].y).toBeGreaterThanOrEqual(held.y);
+    expect(spots[2].y).toBeLessThanOrEqual(held.y + held.h);
+  });
+
+  it("never draws the marker more than NUDGE_PX screen pixels from its place at any zoom, and not at all once zoomed in", () => {
+    const spots = positions(near, nearProjection);
+    for (const zoom of [1, 1.5, 2, 3, 4, 8, 16, 64]) {
+      for (const n of markerNudges(near, spots, zoom)) expect(Math.hypot(n.x, n.y)).toBeLessThanOrEqual(NUDGE_PX + 1e-9);
+    }
+    expect(Math.hypot(markerNudges(near, spots, 1)[2].x, markerNudges(near, spots, 1)[2].y)).toBeCloseTo(NUDGE_PX);
+    expect(markerNudges(near, spots, 4)[2]).toEqual({ x: 0, y: 0 });
+    expect(kmBetween(spots[2], near[2])).toBeLessThan(1);
+  });
 });

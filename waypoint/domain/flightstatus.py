@@ -4,9 +4,9 @@ import json
 import os
 import threading
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime, time, timedelta
-from typing import Literal, TypedDict, cast
+from typing import Literal, NotRequired, TypedDict, cast
 
 from sqlalchemy import delete, select
 from sqlalchemy import or_ as sa_or
@@ -16,7 +16,7 @@ from ..providers import aeroapi
 from ..providers import flightstatus as service
 from ..storage import db
 from ..storage import settings_keys as sk
-from ..storage.models import FlightAlert, FlightCheck, FlightStatus, Segment
+from ..storage.models import FlightAlert, FlightArrival, FlightCheck, FlightStatus, Segment, SegmentTraveler
 from . import flightnotify, reminders, seatmaps, trips, visibility
 from .visibility import Viewer
 
@@ -51,6 +51,7 @@ LANDED_RETRY_FOR = timedelta(hours=3)
 OVER = (service.LANDED, service.CANCELLED, service.DIVERTED)
 BOARDING_BEFORE = timedelta(minutes=40)
 STATUS_STALE_AFTER = timedelta(hours=3)
+PHONE_ARRIVAL_AFTER = 0.5
 
 Reason = Literal["limit", "rate", "key"]
 Shown = Literal["scheduled", "delayed", "departed", "landed", "cancelled", "diverted"]
@@ -63,6 +64,10 @@ _failed: set[tuple[str, str]] = set()
 
 
 class NotAFlight(ValueError):
+    pass
+
+
+class ArrivalRefused(ValueError):
     pass
 
 
@@ -115,6 +120,7 @@ class StatusOut(TypedDict):
     dep_check_in: str | None
     delay_minutes: int | None
     fetched_at: str
+    seen_by_phone: NotRequired[bool]
 
 
 class PauseOut(TypedDict):
@@ -420,7 +426,8 @@ def purge(conn: db.Connection, now: datetime) -> None:
     conn.execute(delete(FlightAlert).where(FlightAlert.date <= gone, sa_or(FlightAlert.subscription_id.is_(None), FlightAlert.ended_at.is_not(None))))
     with _held_lock:
         _failed.difference_update({key for key in _failed if key[1] <= gone})
-    conn.execute(delete(FlightCheck).where(FlightCheck.date <= (now.astimezone().date() - timedelta(days=CHECK_KEEP_DAYS)).isoformat()))
+    conn.execute(delete(FlightCheck).where(FlightCheck.date <= gone))
+    conn.execute(delete(FlightArrival).where(FlightArrival.date <= gone))
 
 
 def last_seen(conn: db.Connection, flight: Flight, now: datetime) -> service.Status | None:
@@ -612,14 +619,24 @@ def _delay(found: service.Status) -> int | None:
     return late if late > 0 else None
 
 
-def _out(seg: Segment, found: service.Status, fetched: datetime) -> StatusOut:
-    return {"segment_id": seg.id, "state": cast(Shown, found.state), "origin": found.origin, "destination": found.destination,
+def _out(seg: Segment, found: service.Status, fetched: datetime, seen_by_phone: bool = False) -> StatusOut:
+    out: StatusOut = {"segment_id": seg.id, "state": cast(Shown, found.state), "origin": found.origin, "destination": found.destination,
             "dep_scheduled": found.dep_scheduled, "dep_estimated": found.dep_estimated, "dep_actual": found.dep_actual,
             "dep_zone": found.dep_zone or seg.start_zone, "dep_terminal": found.dep_terminal, "dep_gate": found.dep_gate,
             "arr_scheduled": found.arr_scheduled, "arr_estimated": found.arr_estimated, "arr_actual": found.arr_actual,
             "arr_zone": found.arr_zone or seg.end_zone, "arr_terminal": found.arr_terminal, "arr_gate": found.arr_gate,
             "arr_baggage": found.arr_baggage, "dep_check_in": found.dep_check_in,
             "delay_minutes": _delay(found), "fetched_at": fetched.isoformat(timespec="seconds")}
+    if seen_by_phone:
+        out["seen_by_phone"] = True
+    return out
+
+
+def _landed_by_phone(seg: Segment, earlier: service.Status | None) -> service.Status:
+    if earlier is not None:
+        return replace(earlier, state=service.LANDED, arr_estimated=None, arr_actual=None)
+    return service.Status(state=service.LANDED, origin=seg.origin, destination=seg.destination, dep_scheduled=seg.start_local,
+                          dep_zone=seg.start_zone, arr_scheduled=seg.end_local, arr_zone=seg.end_zone)
 
 
 def _statuses(conn: db.Connection, segs: Sequence[Segment], now: datetime) -> list[StatusOut]:
@@ -628,6 +645,7 @@ def _statuses(conn: db.Connection, segs: Sequence[Segment], now: datetime) -> li
         return []
     days = {f.day for f in flights.values()}
     finals = {(r.flight_number, r.date): r for r in conn.orm.scalars(select(FlightStatus).where(FlightStatus.date.in_(days))).all()}
+    phones = {r.segment_id: r for r in conn.orm.scalars(select(FlightArrival).where(FlightArrival.date.in_(days))).all()}
     found: list[StatusOut] = []
     for seg in segs:
         f = flights.get(seg.id)
@@ -635,7 +653,14 @@ def _statuses(conn: db.Connection, segs: Sequence[Segment], now: datetime) -> li
             continue
         row = finals.get((f.number, f.day))
         answer = (_known(row), _fetched(row)) if row else _fresh(f.number, f.day, now) or _persisted(conn, f, now)
-        if answer and answer[0].state != service.UNKNOWN and (not (answer[0].origin and f.origin) or (answer[0].origin or "").upper() == f.origin.upper()):
+        if answer and not (answer[0].state != service.UNKNOWN and (not (answer[0].origin and f.origin) or (answer[0].origin or "").upper() == f.origin.upper())):
+            answer = None
+        phone = phones.get(seg.id)
+        if phone is not None and (phone.flight_number, phone.date) != (f.number, f.day):
+            phone = None
+        if phone is not None and not (answer and answer[0].state in OVER):
+            found.append(_out(seg, _landed_by_phone(seg, answer[0] if answer else None), datetime.fromtimestamp(phone.seen_at, UTC), True))
+        elif answer:
             found.append(_out(seg, *answer))
     return found
 
@@ -758,3 +783,47 @@ def refresh(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime,
     if not _answered(conn, flight.number, flight.day, now):
         _check(conn, flight, now, sender_for)
     return _overview(conn, now, _statuses(conn, [seg], now))
+
+
+def phone_window(flight: Flight, seen: service.Status | None) -> tuple[datetime, datetime]:
+    leaves = expected(flight, seen)[0]
+    return leaves + (flight.arrives - flight.departs) * PHONE_ARRIVAL_AFTER, flight.arrives + LATE
+
+
+def arrived(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime,
+            sender_for: Callable[[], reminders.Send] | None = None) -> bool:
+    seg = visibility.visible_segment(conn, viewer, segment_id)
+    if seg is None:
+        return False
+    if viewer.person_id is None or conn.orm.scalars(select(SegmentTraveler.id).where(
+            SegmentTraveler.segment_id == seg.id, SegmentTraveler.person_id == viewer.person_id)).first() is None:
+        raise ArrivalRefused("Only someone travelling on the flight can mark it as arrived.")
+    flight = _flight(seg)
+    if flight is None:
+        raise ArrivalRefused("Only a flight that has a number and a time, and isn’t cancelled, can be marked as arrived.")
+    if not configured(conn):
+        raise ArrivalRefused("Live flight status isn’t set up, so there is no flight state to change.")
+    final = _final(conn, flight.number, flight.day)
+    if final is not None and final.origin and flight.origin and final.origin.upper() != flight.origin.upper():
+        final = None
+    if final is not None and final.state in HELD_BACK:
+        raise ArrivalRefused("The flight was cancelled or diverted.")
+    opens, closes = phone_window(flight, last_seen(conn, flight, now))
+    if not opens <= now <= closes:
+        raise ArrivalRefused("That flight can’t have arrived yet." if now < opens else "That flight’s arrival window has closed.")
+    earlier = conn.orm.get(FlightArrival, seg.id)
+    if earlier is not None and (earlier.flight_number, earlier.date) != (flight.number, flight.day):
+        conn.execute(delete(FlightArrival).where(FlightArrival.segment_id == seg.id))
+        earlier = None
+    if final is not None or earlier is not None:
+        return True
+    db.insert_ignore(conn, FlightArrival, {"segment_id": seg.id, "flight_number": flight.number, "date": flight.day, "seen_at": now.timestamp()},
+                     key=["segment_id"])
+    conn.commit()
+    sources = [name for name in _plan(conn, flight, now) if not usage(conn, now, name).reduced]
+    if sources:
+        try:
+            _check(conn, flight, now, sender_for, sources)
+        except service.FlightStatusError as e:
+            monitoring.log(f"Flight status: {e}", "warning")
+    return True

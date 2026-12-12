@@ -607,6 +607,8 @@ class Replies(DbCase):
             refreshed = flightstatus_api.api_flight_status_refresh(self.c, {}, {}, str(seg["id"]))
         self.assertEqual([s["state"] for s in refreshed["statuses"]], ["delayed"])
         self.check("POST /api/flight-status/{id}", refreshed)
+        with mock.patch.object(flightstatus_domain, "arrived", return_value=True):
+            self.check("POST /api/flight-status/{id}/arrived", flightstatus_api.api_flight_arrived(self.c, {}, {}, str(seg["id"])))
         self.check("GET /api/flight-status", flightstatus_api.api_flight_statuses(self.c, {}, {}))
         db.set_setting(self.c, sk.FLIGHT_STATUS_PAUSED, '{"until": 4102444800, "reason": "rate"}')
         paused = flightstatus_api.api_flight_statuses(self.c, {}, {})
@@ -656,7 +658,7 @@ class Generated(unittest.TestCase):
                                      "POST /api/segments", "GET /api/segments/{id}", "POST /api/segments/{id}", "POST /api/segments/{id}/code",
                                      "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/segments/{id}/lounges", "GET /api/flightaware-settings", "POST /api/flightaware-settings", "GET /api/aerodatabox-settings", "POST /api/aerodatabox-settings", "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/corrections", "POST /api/lounges/refresh", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
                                      "POST /api/import/preview", "POST /api/import",
-                                     "GET /api/stats", "GET /api/distance-unit", "POST /api/distance-unit", "GET /api/home", "POST /api/home", "DELETE /api/home", "GET /api/flight-status", "POST /api/flight-status/{id}",
+                                     "GET /api/stats", "GET /api/distance-unit", "POST /api/distance-unit", "GET /api/home", "POST /api/home", "DELETE /api/home", "GET /api/flight-status", "POST /api/flight-status/{id}", "POST /api/flight-status/{id}/arrived",
                                      "GET /api/loyalty", "POST /api/loyalty", "POST /api/loyalty/{id}", "DELETE /api/loyalty/{id}",
                                      "POST /api/loyalty/{id}/reveal",
                                      "GET /api/reminders", "POST /api/reminders", "POST /api/reminders/devices",

@@ -136,7 +136,7 @@ struct ArrivalNotice: Equatable {
     let delay: TimeInterval?
 
     init(_ place: ArrivalPlace) {
-        id = place.kind.isLounge ? ArrivalWatch.loungeId(place.segmentId) : ArrivalWatch.regionId(place.segmentId)
+        id = ArrivalWatch.noticeId(place)
         segmentId = place.segmentId
         tripId = place.tripId
         delay = place.kind == .loungeDeparture ? ArrivalRules.departureDelay : nil
@@ -150,6 +150,9 @@ struct ArrivalNotice: Equatable {
         case .hotel:
             title = place.name.map { "You’re near \($0)" } ?? "You’re near your hotel"
             body = "Tap to show your check-in details."
+        case .flightArrival:
+            title = ""
+            body = ""
         case .loungeDeparture, .loungeConnection:
             title = place.iata.map { "Lounges at \($0)" } ?? "Lounges at your airport"
             body = Self.loungeLine(place.lounges ?? [])
@@ -281,7 +284,7 @@ enum ArrivalRules {
         guard let at = watched.notifiedAt else { return false }
         switch watched.place.kind {
         case .parking: return false
-        case .rentalPickup, .hotel, .loungeConnection: return true
+        case .rentalPickup, .hotel, .loungeConnection, .flightArrival: return true
         case .loungeDeparture: return now >= at
         }
     }
@@ -297,9 +300,20 @@ enum ArrivalRules {
         guard let last = watched.notifiedAt else { return true }
         switch place.kind {
         case .parking: return now.timeIntervalSince(last) >= parkingRepeat
-        case .rentalPickup, .hotel, .loungeDeparture, .loungeConnection: return false
+        case .rentalPickup, .hotel, .loungeDeparture, .loungeConnection, .flightArrival: return false
         }
     }
+}
+
+/// What the phone does when it finds itself inside a flight's arrival circle: tells the server, once for each flight, by the flight's id alone.
+/// The sending is done by `LandedSignal`; nothing here names a request, a coordinate or a time.
+protocol ArrivalLanding: Sendable {
+    /// The flights among `segmentIds` that the server has not been told of yet.
+    func unsent(_ segmentIds: [Int], server: URL) async -> [Int]
+    /// The phone is inside this flight's arrival circle: tell the server, or keep it to tell when it can, until `closes`.
+    func arrived(segmentId: Int, closes: Date, server: URL) async
+    /// A purge, saving switched off or location taken away: whatever waits to be told is dropped.
+    func cleared() async
 }
 
 struct ArrivalStanding: Equatable {
@@ -326,6 +340,8 @@ actor ArrivalWatch: ArrivalWatching {
     static let fileVersion = 1
 
     static func regionId(_ segmentId: Int) -> String { "\(regionPrefix)\(segmentId)" }
+    /// A flight's arrival circle: its own id, because the flight's lounge alert may share the flight's segment id.
+    static func landedId(_ segmentId: Int) -> String { "\(regionPrefix)landed-\(segmentId)" }
     /// The wider circle of a parking booking with a ready code, watched alongside its lot's.
     static func approachId(_ segmentId: Int) -> String { "\(regionPrefix)approach-\(segmentId)" }
     static let loungePrefix = "lounge-"
@@ -336,13 +352,16 @@ actor ArrivalWatch: ArrivalWatching {
     static func isNoticeId(_ id: String) -> Bool { id.hasPrefix(regionPrefix) || id.hasPrefix(loungePrefix) }
 
     /// The booking a region belongs to, and whether it is the approach circle.
-    static func parse(regionId id: String) -> (segmentId: Int, approach: Bool)? {
+    static func parse(regionId id: String) -> (segmentId: Int, approach: Bool, landed: Bool)? {
         guard id.hasPrefix(regionPrefix) else { return nil }
         let rest = String(id.dropFirst(regionPrefix.count))
         if rest.hasPrefix("approach-") {
-            return Int(rest.dropFirst("approach-".count)).map { ($0, true) }
+            return Int(rest.dropFirst("approach-".count)).map { ($0, true, false) }
         }
-        return Int(rest).map { ($0, false) }
+        if rest.hasPrefix("landed-") {
+            return Int(rest.dropFirst("landed-".count)).map { ($0, false, true) }
+        }
+        return Int(rest).map { ($0, false, false) }
     }
 
     /// The circles to watch for a booking: its own, and for a parking booking with a ready code that has not notified, the approach circle.
@@ -356,7 +375,7 @@ actor ArrivalWatch: ArrivalWatching {
 
     static func circles(for watched: ArrivalWatched) -> [Circle] {
         let place = watched.place
-        var found = [Circle(id: regionId(place.segmentId), latitude: place.latitude, longitude: place.longitude, radius: place.radius,
+        var found = [Circle(id: place.kind.isFlightArrival ? landedId(place.segmentId) : regionId(place.segmentId), latitude: place.latitude, longitude: place.longitude, radius: place.radius,
                             notifyOnExit: place.kind == .loungeDeparture)]
         if place.kind == .parking, watched.notifiedAt == nil, let approach = place.approach {
             found.append(Circle(id: approachId(place.segmentId), latitude: approach.latitude, longitude: approach.longitude,
@@ -366,7 +385,10 @@ actor ArrivalWatch: ArrivalWatching {
     }
 
     /// The notification a booking's alert goes by.
-    static func noticeId(_ place: ArrivalPlace) -> String { place.kind.isLounge ? loungeId(place.segmentId) : regionId(place.segmentId) }
+    static func noticeId(_ place: ArrivalPlace) -> String {
+        if place.kind.isFlightArrival { return landedId(place.segmentId) }
+        return place.kind.isLounge ? loungeId(place.segmentId) : regionId(place.segmentId)
+    }
 
     static let shared: ArrivalWatch = {
         let live = LiveArrivalLocations()
@@ -376,7 +398,8 @@ actor ArrivalWatch: ArrivalWatching {
             notifications: LiveArrivalNotifications(),
             server: { await ServerSession.shared.server },
             signedOut: { await ServerSession.shared.standing() == .notConnected },
-            protectedDataAvailable: { await MainActor.run { UIApplication.shared.isProtectedDataAvailable } })
+            protectedDataAvailable: { await MainActor.run { UIApplication.shared.isProtectedDataAvailable } },
+            landing: LandedSignal.shared)
         live.onEvent = { event in
             Task { await watch.handle(event) }
         }
@@ -398,6 +421,7 @@ actor ArrivalWatch: ArrivalWatching {
     private let places: ArrivalPlaces
     private let locations: ArrivalLocationManaging
     private let notifications: ArrivalNotifying
+    private let landing: ArrivalLanding?
     private let asks: ArrivalAsks
     private let settings: OfflineSettings
     private let currentServer: @Sendable () async -> URL?
@@ -421,11 +445,13 @@ actor ArrivalWatch: ArrivalWatching {
          server: @escaping @Sendable () async -> URL?,
          signedOut: @escaping @Sendable () async -> Bool = { true },
          protectedDataAvailable: @escaping @Sendable () async -> Bool = { true },
-         now: @escaping @Sendable () -> Date = { Date() }) {
+         now: @escaping @Sendable () -> Date = { Date() },
+         landing: ArrivalLanding? = nil) {
         self.store = store
         self.places = places
         self.locations = locations
         self.notifications = notifications
+        self.landing = landing
         self.asks = asks
         self.settings = settings
         self.currentServer = server
@@ -470,6 +496,7 @@ actor ArrivalWatch: ArrivalWatching {
         epoch += 1
         for task in refreshTasks.values { task.cancel() }
         stopRegions()
+        await landing?.cleared()
         await removeNotifications(includingPushes: true) { _ in true }
     }
 
@@ -579,6 +606,7 @@ actor ArrivalWatch: ArrivalWatching {
     private func withdraw(server: URL) async {
         epoch += 1
         stopRegions()
+        await landing?.cleared()
         await removeNotifications { _ in true }
         store.deleteArrival(server: server)
         store.deletePlaces(server: server)
@@ -613,10 +641,18 @@ actor ArrivalWatch: ArrivalWatching {
         guard started == epoch else { return }
         let current = now()
         let earlier = readFile(server: server)?.watched ?? []
-        let upcoming = found.filter { $0.closes > current }
+        var told: Set<Int> = []
+        if let landing {
+            let flights = found.filter { $0.kind.isFlightArrival }.map(\.segmentId)
+            told = Set(flights).subtracting(await landing.unsent(flights, server: server))
+        }
+        let upcoming = found.filter { $0.closes > current && !($0.kind.isFlightArrival && told.contains($0.segmentId)) }
             .sorted { ($0.opens, $0.tripId, $0.segmentId) < ($1.opens, $1.tripId, $1.segmentId) }
         let history = upcoming.map { place -> ArrivalWatched in
-            let same = earlier.first { $0.place.segmentId == place.segmentId && $0.place.opens == place.opens && $0.place.closes == place.closes }
+            let same = earlier.first {
+                $0.place.segmentId == place.segmentId && $0.place.kind.isFlightArrival == place.kind.isFlightArrival
+                    && $0.place.opens == place.opens && $0.place.closes == place.closes
+            }
             let waiting = earlier.first { old in
                 ArrivalRules.pending(old, at: current) && old.place.segmentId == place.segmentId && old.place.kind == place.kind
                     && (old.notifiedAt.map { $0 >= place.opens && $0 < place.closes } ?? false)
@@ -647,7 +683,9 @@ actor ArrivalWatch: ArrivalWatching {
             locations.stopMonitoring(id: id)
         }
         for watched in chosen {
-            let before = earlier.first { $0.place.segmentId == watched.place.segmentId }.map(Self.circles(for:)) ?? []
+            let before = earlier.first {
+                $0.place.segmentId == watched.place.segmentId && $0.place.kind.isFlightArrival == watched.place.kind.isFlightArrival
+            }.map(Self.circles(for:)) ?? []
             for circle in Self.circles(for: watched) where !monitored.contains(circle.id) || !before.contains(circle) {
                 locations.monitor(id: circle.id, latitude: circle.latitude, longitude: circle.longitude, radius: circle.radius,
                                   notifyOnExit: circle.notifyOnExit)
@@ -698,12 +736,16 @@ actor ArrivalWatch: ArrivalWatching {
         guard settings.isOn, locations.authorization == .always, locations.hasPreciseLocation,
               let server = await currentServer() else { return }
         let started = epoch
+        if parsed.landed {
+            await landedEntered(segmentId, server: server, started: started)
+            return
+        }
         // The approach circle of a parking booking brings the alert once, whichever circle is entered first: it counts only before any alert.
         func due(_ watched: ArrivalWatched) -> Bool {
             ArrivalRules.shouldNotify(watched, at: now()) && (!parsed.approach || watched.notifiedAt == nil)
         }
         if let file = readFile(server: server),
-           let index = file.watched.firstIndex(where: { $0.place.segmentId == segmentId }),
+           let index = file.watched.firstIndex(where: { $0.place.segmentId == segmentId && !$0.place.kind.isFlightArrival }),
            due(file.watched[index]),
            await notifications.allowsAlerts() {
             let entry = file.watched[index]
@@ -725,6 +767,8 @@ actor ArrivalWatch: ArrivalWatching {
                 current.watched[position].notifiedAt = now()
                 write(current, server: server)
                 if !already { await notifications.post(notice) }
+            case .flightArrival:
+                return
             case .parking, .rentalPickup, .hotel:
                 current.watched[position].notifiedAt = now()
                 write(current, server: server)
@@ -739,12 +783,28 @@ actor ArrivalWatch: ArrivalWatching {
         }
     }
 
+    /// The phone is inside a flight's arrival circle: the server is told once, by the flight's id, and only while the flight's window is open.
+    /// No notification and no note of it here: what has been told is `LandedSignal`'s.
+    private func landedEntered(_ segmentId: Int, server: URL, started: Int) async {
+        if let landing, let file = readFile(server: server),
+           let entry = file.watched.first(where: { $0.place.segmentId == segmentId && $0.place.kind.isFlightArrival }),
+           now() >= entry.place.opens, now() < entry.place.closes, started == epoch {
+            await landing.arrived(segmentId: segmentId, closes: entry.place.closes, server: server)
+        }
+        if await protectedDataAvailable() {
+            await rebuild(server: server)
+        } else {
+            await trim(server: server)
+        }
+    }
+
     /// The phone left a departure airport's circle: a lounge alert still waiting for its 15 minutes is taken back, and the booking may bring it
     /// up again on the next entry (it has not fired).
     private func exited(_ regionId: String) async {
         guard let parsed = Self.parse(regionId: regionId), !parsed.approach, let server = await currentServer(),
               var file = readFile(server: server),
-              let index = file.watched.firstIndex(where: { $0.place.segmentId == parsed.segmentId }),
+              !parsed.landed,
+              let index = file.watched.firstIndex(where: { $0.place.segmentId == parsed.segmentId && !$0.place.kind.isFlightArrival }),
               ArrivalRules.pending(file.watched[index], at: now()) else { return }
         let id = Self.noticeId(file.watched[index].place)
         file.watched[index].notifiedAt = nil

@@ -62,6 +62,11 @@ describe("which flights are live", () => {
     }
   });
 
+  it("stays live after a landing only a phone saw, so the real status can still replace it", () => {
+    flightStatus.list = { ...reply, statuses: [{ segment_id: 4, state: "landed", arr_estimated: null, arr_zone: "Europe/London", seen_by_phone: true }] } as unknown as FlightStatusList;
+    expect(liveFlight(flight, DEPARTS + HOUR)).toBe(true);
+  });
+
   it("isn’t a stay, a cancelled flight or one without times", () => {
     expect(liveFlight(segment({ id: 4, kind: "hotel" }), DEPARTS)).toBe(false);
     expect(liveFlight(segment({ id: 4, status: "cancelled" }), DEPARTS)).toBe(false);

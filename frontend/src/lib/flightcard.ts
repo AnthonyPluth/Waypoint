@@ -1,6 +1,6 @@
 import type { FlightStatus, FlightStatusPause, Segment, Trip } from "./api-types";
 import { liveChip, type Chip } from "./status";
-import { bookingCards, clock, dayIn, endAt, startAt, untimed, dayLabel, daysBetween, dayShiftWords, flightEvidence, flightProgress, instant, LIVE_STALE_HOURS, seatsInOrder } from "./trips";
+import { LANDED_SEEN_BY_A_PHONE, bookingCards, clock, dayIn, endAt, startAt, untimed, dayLabel, daysBetween, dayShiftWords, flightEvidence, flightProgress, instant, LIVE_STALE_HOURS, seatsInOrder } from "./trips";
 
 export const LIVE_STATUS_STARTS_DAYS = 1;
 export const BOARDING_MINUTES = 40;
@@ -34,6 +34,7 @@ export type FlightCardView = {
   progress: number | null;
   name: string;
   live: FlightStatus | null;
+  seenByPhone: boolean;
   depAt: number;
   arrAt: number;
   divertedTo: string | null;
@@ -161,6 +162,7 @@ export function flightCardView(input: FlightCardInput): FlightCardView {
     arrive = stamp(arrLocal, arrZone, "late", null, dayStart);
   }
 
+  const seenByPhone = state === "landed" && !!fresh?.seen_by_phone;
   const gone = state === "cancelled";
   const flown = st?.dep_actual && st.arr_actual && state === "landed" ? instant(st.arr_actual, st.arr_zone) - instant(st.dep_actual, st.dep_zone) : NaN;
   const duration = gone ? "" : lengthOf(Number.isNaN(flown) ? bookedArr - bookedDep : flown);
@@ -236,7 +238,7 @@ export function flightCardView(input: FlightCardInput): FlightCardView {
       case "boarding": return `boarding at gate ${gate}, departs ${depart.time}`;
       case "delayed": return `${lateBy ? `delayed ${plural(lateBy, "minute")}, now` : "delayed, now"} departs ${depart.time}`;
       case "in-the-air": return `in the air, lands ${arrive.time}${lands >= MINUTE_MS ? ` in ${inWords(lands)}` : ""}`;
-      case "landed": return `landed ${landedOn}${arrive.time}${early ? `, ${early}` : ""}`;
+      case "landed": return seenByPhone ? "landed, seen by a phone on this trip" : `landed ${landedOn}${arrive.time}${early ? `, ${early}` : ""}`;
       case "cancelled": return "cancelled";
       case "diverted": return `diverted, expected to land ${arrive.time}`;
     }
@@ -245,7 +247,7 @@ export function flightCardView(input: FlightCardInput): FlightCardView {
   return {
     state, noLive, pill, number, carrier: number.slice(0, 2), provider, duration, origin, destination, depart, arrive, updated, sentence,
     side: arrivalSide ? "Arrival" : "Departure", sideCode: arrivalSide ? destination : origin, sideDay, facts, progress, name: [...lead, tail].join(", "),
-    live: fresh ?? null, depAt, arrAt, divertedTo,
+    live: fresh ?? null, seenByPhone, depAt, arrAt, divertedTo,
   };
 }
 
@@ -294,7 +296,7 @@ export function rowMeta(v: FlightCardView, today: string, viewer: string): strin
   switch (v.state) {
     case "in-the-air":
     case "diverted": return dated(v.arrive, "Lands");
-    case "landed": return dated(v.arrive, "Landed");
+    case "landed": return v.seenByPhone ? LANDED_SEEN_BY_A_PHONE : dated(v.arrive, "Landed");
     case "cancelled": return dated(v.depart, "Was due");
     default: return dated(v.depart, "Departs");
   }
@@ -304,7 +306,7 @@ export function bookingTimes(v: FlightCardView, viewer: string): { left: string;
   const show = zonesShown(v, viewer);
   const left = v.state === "in-the-air" || v.state === "landed" || v.state === "diverted" ? "Departed" : "Departs";
   const right = v.state === "landed" ? "Landed" : "Lands";
-  return { left: `${left} ${withZone(v.depart, show)}`, right: `${right} ${withZone(v.arrive, show)}${v.arrive.later ? ` ${v.arrive.later}` : ""}` };
+  return { left: `${left} ${withZone(v.depart, show)}`, right: v.seenByPhone ? right : `${right} ${withZone(v.arrive, show)}${v.arrive.later ? ` ${v.arrive.later}` : ""}` };
 }
 
 export function footerPlace(v: FlightCardView): string {

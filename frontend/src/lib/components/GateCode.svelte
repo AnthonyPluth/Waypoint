@@ -7,6 +7,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Sheet } from "$lib/components/ui/sheet";
   import { SHARE, squareSide } from "$lib/gate-code";
+  import { inShell, shellBrightness } from "$lib/offline-shell";
   import { savedCodeFor } from "$lib/saved-code";
   import { endAt, headline } from "$lib/trips";
   import { Dialog } from "bits-ui";
@@ -29,6 +30,7 @@
   let showButton = $state<HTMLElement | null>(null);
   let chooseButton = $state<HTMLElement | null>(null);
   let returnTo: HTMLElement | null = null;
+  let bright = $state(false);
 
   const code = $derived(segment.gate_code);
   const live = $derived(segment.kind === "parking" && segment.status !== "cancelled" && code !== null && endAt(segment) > now);
@@ -70,6 +72,17 @@
       closed = true;
       document.removeEventListener("visibilitychange", hold);
       void held?.release().catch(ignoreFailure);
+    };
+  });
+
+  $effect(() => {
+    if (!showing || !inShell()) return;
+    let closed = false;
+    shellBrightness(true).then((done) => { if (!closed) bright = done; }, ignoreFailure);
+    return () => {
+      closed = true;
+      bright = false;
+      shellBrightness(false).catch(ignoreFailure);
     };
   });
 
@@ -135,7 +148,7 @@
           {/snippet}
         </Dialog.Close>
       </div>
-      <Dialog.Description class="sr-only">The code that opens the gate, shown as it was received. Turn your screen brightness up.</Dialog.Description>
+      <Dialog.Description class="sr-only">{bright ? "The code that opens the gate, shown as it was received, with the screen at full brightness." : "The code that opens the gate, shown as it was received. Turn your screen brightness up."}</Dialog.Description>
       <div class="flex min-h-0 flex-1 items-center justify-center" style="container-type: size" bind:clientWidth={stage.width} bind:clientHeight={stage.height} data-testid="code-stage">
         <div class="flex aspect-square items-center justify-center bg-white" data-testid="code-square"
           style={`width:${side ? `${side}px` : "min(100cqw, 100cqh)"}`}>
@@ -157,7 +170,7 @@
         {#if failed && savedOnly && segment.confirmation}
           <p class="text-sm text-muted-foreground" data-testid="code-confirmation">Confirmation <span class="font-mono text-foreground">{segment.confirmation}</span></p>
         {/if}
-        <p class="text-sm font-medium">Turn your screen brightness up</p>
+        {#if !bright}<p class="text-sm font-medium">Turn your screen brightness up</p>{/if}
       </div>
     </Dialog.Content>
   </Dialog.Portal>

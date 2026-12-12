@@ -30,6 +30,11 @@ NOW = datetime(2026, 12, 5, 8, 0, tzinfo=UTC).timestamp()
 DAY = 86400
 
 
+def upcoming_leg(origin, destination, **extra):
+    day = (date.today() + timedelta(days=30)).isoformat()
+    return {"kind": "flight", "origin": origin, "destination": destination, "start_local": f"{day}T09:00", "end_local": f"{day}T10:00", **extra}
+
+
 def leg(origin, destination, day, hour="09:00", **extra):
     return {"kind": "flight", "origin": origin, "destination": destination, "start_local": f"2026-12-{day:02d}T{hour}",
             "end_local": f"2026-12-{day:02d}T{int(hour[:2]) + 1:02d}:00", **extra}
@@ -1457,7 +1462,7 @@ class LoungeRouteTests(RouteCase):
             turn_on(conn)
 
     def book(self, who="ana"):
-        got = self.ok(who, "POST", "/api/segments", {**leg("ORD", "LAX", 8, details={"flight_number": "XX 123"}), "travelers": []})
+        got = self.ok(who, "POST", "/api/segments", {**upcoming_leg("ORD", "LAX", details={"flight_number": "XX 123"}), "travelers": []})
         with db.session() as conn:
             conn.orm.add(AirportLounges(iata="ORD", fetched_at=NOW, attempted_at=NOW, failed=False, sources="[]",
                                         lounges=json.dumps([lounge()])))
@@ -1509,7 +1514,7 @@ class CorrectionRouteTests(RouteCase):
             conn.orm.query(AirportLounges).delete()
             turn_on(conn)
             conn.orm.add(AirportLounges(iata="ORD", fetched_at=NOW, attempted_at=NOW, failed=False, sources="[]", lounges=json.dumps([lounge()])))
-        self.seg = self.ok("ana", "POST", "/api/segments", {**leg("ORD", "LAX", 8, details={"flight_number": "XX 123"}), "travelers": []})
+        self.seg = self.ok("ana", "POST", "/api/segments", {**upcoming_leg("ORD", "LAX", details={"flight_number": "XX 123"}), "travelers": []})
 
     def correct(self, who="ana", **body):
         return self.call(who, "POST", "/api/lounges/corrections", {"iata": "ORD", "name": "Admirals Club", "terminal": "3", "networks": ["Priority Pass"], **body})

@@ -356,6 +356,45 @@ describe("a flight’s lounges", () => {
       expect(departure.querySelector("[data-testid=lounge-actions]")).not.toBeNull();
       expect(connection.querySelector("[data-testid=lounge-actions]")).toBeNull();
     });
+
+    describe("with only a connection airport’s lounges shown", () => {
+      const connection = () => airport({ iata: "ORD", role: "connection", lounges: [ppLounge] });
+
+      it("shows Priority Pass once, above the list and under its heading", async () => {
+        serve(reply({ priority_pass: true, airports: [connection()] }));
+        render(Lounges, { segment: withApp });
+        const heading = await screen.findByRole("heading", { name: "Lounges at ORD, where you change" });
+        expect(screen.getAllByRole("link", { name: /Priority Pass card/ })).toHaveLength(1);
+        expect(screen.getAllByTestId("lounge-actions")).toHaveLength(1);
+        const section = screen.getByTestId("lounges");
+        const actions = within(section).getByTestId("lounge-actions");
+        expect(within(actions).getByRole("link", { name: /Boarding pass/ })).toBeInTheDocument();
+        expect(heading.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(actions.compareDocumentPosition(section.querySelector("ul") as Element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      });
+
+      it("shows no Priority Pass on a computer", async () => {
+        Object.defineProperty(navigator, "userAgent", { value: realUA, configurable: true });
+        serve(reply({ priority_pass: true, airports: [connection()] }));
+        render(Lounges, { segment: withApp });
+        await screen.findByRole("link", { name: /Boarding pass/ });
+        expect(screen.queryByRole("link", { name: /Priority Pass card/ })).toBeNull();
+      });
+
+      it("shows no Priority Pass when the household didn't choose it", async () => {
+        serve(reply({ priority_pass: false, airports: [connection()] }));
+        render(Lounges, { segment: withApp });
+        await screen.findByRole("link", { name: /Boarding pass/ });
+        expect(screen.queryByRole("link", { name: /Priority Pass card/ })).toBeNull();
+      });
+
+      it("shows no row with neither button to show", async () => {
+        serve(reply({ airports: [connection()] }));
+        render(Lounges, { segment: seg });
+        await screen.findByRole("heading", { name: "Lounges at ORD, where you change" });
+        expect(screen.queryByTestId("lounge-actions")).toBeNull();
+      });
+    });
   });
 
   describe("correcting a lounge’s access", () => {

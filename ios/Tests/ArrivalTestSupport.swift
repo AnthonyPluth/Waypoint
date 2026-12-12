@@ -101,10 +101,45 @@ final class FakeArrivalFix: ArrivalFixing, @unchecked Sendable {
     var isAllowed = true
     var point: PlacePoint?
     private(set) var requests = 0
+    var whileLooking: (() -> Void)?
 
     func current() async -> PlacePoint? {
         requests += 1
+        whileLooking?()
         return point
+    }
+}
+
+final class FakeArrivalLanding: ArrivalLanding, @unchecked Sendable {
+    private(set) var told: [(segmentId: Int, closes: Date, server: URL)] = []
+    private(set) var clears = 0
+    var alreadyTold: Set<Int> = []
+
+    func unsent(_ segmentIds: [Int], server: URL) async -> [Int] {
+        segmentIds.filter { !alreadyTold.contains($0) }
+    }
+
+    func arrived(segmentId: Int, closes: Date, server: URL) async {
+        told.append((segmentId, closes, server))
+        alreadyTold.insert(segmentId)
+    }
+
+    func cleared() async {
+        clears += 1
+    }
+
+    var ids: [Int] { told.map(\.segmentId) }
+}
+
+final class FakeLandedSender: LandedSending, @unchecked Sendable {
+    var replies: [LandedReply] = []
+    private(set) var sent: [(segmentId: Int, server: URL)] = []
+    var beforeReply: (() async -> Void)?
+
+    func send(segmentId: Int, server: URL) async -> LandedReply {
+        sent.append((segmentId, server))
+        await beforeReply?()
+        return replies.isEmpty ? .told : replies.removeFirst()
     }
 }
 
@@ -230,6 +265,8 @@ enum ArrivalFixtures {
     }
 
     static let denver: [String: Any] = ["code": "DEN", "latitude": 39.8561, "longitude": -104.6737]
+    static let chicago: [String: Any] = ["code": "ORD", "latitude": 41.9742, "longitude": -87.9073]
+    static let ohare = PlacePoint(latitude: 41.9742, longitude: -87.9073)
 
     static func lounges(_ segmentId: Int, iata: String = "DEN", connection: Bool = false) -> [String: Any] {
         ["segment_id": segmentId, "iata": iata, "connection": connection,
@@ -249,10 +286,11 @@ enum ArrivalFixtures {
         segment(id, "hotel", start: "2026-12-01T15:00", end: "2026-12-05T11:00", address: address)
     }
 
-    static func tripsJSON(_ segments: [[String: Any]], airports: [[String: Any]] = [], lounges: [[String: Any]] = []) -> Data {
+    static func tripsJSON(_ segments: [[String: Any]], airports: [[String: Any]] = [], lounges: [[String: Any]] = [], travelling: [Int]? = nil) -> Data {
         var entry: [String: Any] = ["trip": ["id": 7, "name": "Denver", "start_date": "2026-12-01", "end_date": "2026-12-08",
                                              "segments": segments] as [String: Any],
-                                    "messages": [] as [Any], "codes": [] as [Any]]
+                                    "messages": [] as [Any], "codes": [] as [Any],
+                                    "travelling": travelling ?? segments.filter { $0["kind"] as? String == "flight" }.compactMap { $0["id"] as? Int }]
         if !airports.isEmpty { entry["airports"] = airports }
         if !lounges.isEmpty { entry["lounges"] = lounges }
         return try! JSONSerialization.data(withJSONObject: ["version": 1, "trips": [entry]])
@@ -275,6 +313,7 @@ final class ArrivalRig {
     let watch: ArrivalWatch
     let fix: FakeArrivalFix
     let here: ArrivalHere
+    let landing: FakeArrivalLanding
 
     init(authorization: ArrivalAuthorization = .always, at start: Date = ArrivalFixtures.moment(2026, 11, 30, 12)) {
         let rootFolder = FileManager.default.temporaryDirectory.appendingPathComponent("arrival-watch-\(UUID().uuidString)", isDirectory: true)
@@ -291,9 +330,11 @@ final class ArrivalRig {
         let found = ArrivalPlaces(store: offlineStore, geocoder: lookups, permission: manager, calendar: ArrivalFixtures.utc,
                                   now: { time.date })
         let looking = FakeArrivalFix()
+        let telling = FakeArrivalLanding()
         fix = looking
+        landing = telling
         here = ArrivalHere(places: found, fix: looking, settings: OfflineSettings(defaults: suiteDefaults),
-                           protectedDataAvailable: { flag.value }, now: { time.date })
+                           protectedDataAvailable: { flag.value }, now: { time.date }, landing: telling)
         root = rootFolder
         suite = suiteName
         defaults = suiteDefaults
@@ -307,7 +348,7 @@ final class ArrivalRig {
         places = found
         watch = ArrivalWatch(store: offlineStore, places: found, locations: manager, notifications: center,
                              asks: ArrivalAsks(defaults: suiteDefaults), settings: OfflineSettings(defaults: suiteDefaults),
-                             server: { server }, protectedDataAvailable: { flag.value }, now: { time.date })
+                             server: { server }, protectedDataAvailable: { flag.value }, now: { time.date }, landing: telling)
     }
 
     func cleanUp() {
@@ -315,8 +356,8 @@ final class ArrivalRig {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    func save(_ segments: [[String: Any]], airports: [[String: Any]] = [], lounges: [[String: Any]] = []) {
-        try! store.save(ArrivalFixtures.tripsJSON(segments, airports: airports, lounges: lounges), version: 1, for: home)
+    func save(_ segments: [[String: Any]], airports: [[String: Any]] = [], lounges: [[String: Any]] = [], travelling: [Int]? = nil) {
+        try! store.save(ArrivalFixtures.tripsJSON(segments, airports: airports, lounges: lounges, travelling: travelling), version: 1, for: home)
     }
 
     func makeSync(data: Data = Data(), status: Int = 200, hasServer: Bool = true, using saves: ArrivalFakeSaves? = nil) -> OfflineSync {

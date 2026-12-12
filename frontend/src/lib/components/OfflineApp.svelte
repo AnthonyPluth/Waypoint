@@ -3,6 +3,9 @@
   import * as Card from "$lib/components/ui/card";
   import { Button } from "$lib/components/ui/button";
   import ArrivalCard from "$lib/components/ArrivalCard.svelte";
+  import CodeNow from "$lib/components/CodeNow.svelte";
+  import { arrival } from "$lib/arrival.svelte";
+  import { codesNow } from "$lib/trips";
   import OfflineLounges from "$lib/components/OfflineLounges.svelte";
   import OfflineTrip from "$lib/components/OfflineTrip.svelte";
   import SavedTripLock from "$lib/components/SavedTripLock.svelte";
@@ -31,6 +34,8 @@
   const picked = $derived(wanted ?? chosen ?? (copies.length === 1 ? copies[0].trip.id : null));
   const lounged = $derived(route.page === "trip" ? flightRoute(route.rest) : null);
   const shown = $derived(copies.find((c) => c.trip.id === picked) ?? null);
+  const arrivedAt = $derived(arrival.here && arrival.dismissed !== arrival.here.segmentId ? arrival.here.segmentId : null);
+  const codeCards = $derived(codesNow(copies.map((c) => c.trip), now).filter((c) => c.segment.id !== arrivedAt));
 
   async function opened(values: unknown) {
     if (!Array.isArray(values) || !values.every(isSavedCopy)) throw new Error("unreadable");
@@ -90,6 +95,7 @@
 
 {#if shell && route.page === "upcoming" && !loading && copies.length}
   <ArrivalCard segments={copies.flatMap((c) => (c.trip ? c.trip.segments : []))} {now} />
+  {#each codeCards as c (c.segment.id)}<CodeNow segment={c.segment} moment={c.moment} {now} />{/each}
 {/if}
 
 {#if !offline.checked || loading}

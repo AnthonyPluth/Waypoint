@@ -65,7 +65,7 @@
     <div class="flex min-w-[74px] flex-col items-end gap-[3px] text-right">
       {#if hero.was}<span class="font-mono text-xs font-semibold text-label line-through" data-was><span class="sr-only">Booked for </span>{hero.was}</span>{/if}
       <b class={`font-mono text-airport @[32rem]:text-airport-lg tabular-nums ${hero.cancelled ? "text-label" : ""}`} data-code="destination">{hero.route.destination}</b>
-      {@render when(hero.route.arrive, "destination")}
+      {#if hero.route.arrivalKnown}{@render when(hero.route.arrive, "destination")}{/if}
     </div>
   </div>
 

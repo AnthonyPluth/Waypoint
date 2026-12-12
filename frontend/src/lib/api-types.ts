@@ -367,6 +367,7 @@ export interface FlightStatus {
   dep_check_in: string | null;
   delay_minutes: number | null;
   fetched_at: string;
+  seen_by_phone?: boolean;
 }
 
 export interface FlightStatusList {
@@ -721,6 +722,7 @@ export interface OfflineTrip {
   airports?: OfflineAirport[];
   lounges?: OfflineLoungeAirport[];
   codes?: OfflinePicture[];
+  travelling?: number[];
 }
 
 export interface Ok {
@@ -1699,6 +1701,7 @@ export interface Endpoints {
   "POST /api/aerodatabox-settings": { body: AeroDataBoxBody; reply: AeroDataBoxSettings };
   "GET /api/flight-status": { body: never; reply: FlightStatusList };
   "POST /api/flight-status/{id}": { body: never; reply: FlightStatusList };
+  "POST /api/flight-status/{id}/arrived": { body: never; reply: Ok };
   "GET /api/loyalty": { body: never; reply: LoyaltyList };
   "POST /api/loyalty": { body: LoyaltyBody; reply: LoyaltyEntry };
   "POST /api/loyalty/{id}": { body: LoyaltyBody; reply: LoyaltyEntry };
