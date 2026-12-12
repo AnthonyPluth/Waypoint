@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AIRBORNE_MAX, flightEvidence, flightProgress, bookingCards, appWord, checkInOpen, CHECK_IN_WINDOW_HOURS, passHeadline, routeProgress, shipProgress, shipLeft, shipTrail, clock, dayIn, dayShift, dayShiftWords, currentTrip, featuredTrip, isCurrent, flightKey, headline, instant, isPast, membershipFor, nextUp, placeOf, programFor, vendorLink, splitTrips, matchesText, inYear, tripYears, START_WORD, tripKinds, END_WORD, subline, seatsInOrder, cityState, extraAddress, samePlace, upcomingTitle, tripDays, untimed, until, when, tripTravellers, stubWords, tripRangeLabel, stripLabel, countdown, nightsWords, pastByYear, tripPeople, showTripTravellers, showBookingTravellers, loyaltyNumbers, bookingCounts, UNNAMED_TRAVELLER, type Traveler, cardRange, cardLabel, nameList, bookingTravellers, bookingGroups, dayLabel, zoneLabel } from "./trips";
+import { AIRBORNE_MAX, flightEvidence, flightProgress, bookingCards, appWord, checkInOpen, CHECK_IN_WINDOW_HOURS, passHeadline, routeProgress, shipProgress, shipLeft, shipTrail, clock, dayIn, dayShift, dayShiftWords, codesNow, currentTrip, featuredTrip, isCurrent, flightKey, headline, instant, isPast, membershipFor, nextUp, placeOf, programFor, vendorLink, splitTrips, matchesText, inYear, tripYears, START_WORD, tripKinds, END_WORD, subline, seatsInOrder, cityState, extraAddress, samePlace, upcomingTitle, tripDays, untimed, until, when, tripTravellers, stubWords, tripRangeLabel, stripLabel, countdown, nightsWords, pastByYear, tripPeople, showTripTravellers, showBookingTravellers, loyaltyNumbers, bookingCounts, UNNAMED_TRAVELLER, type Traveler, cardRange, cardLabel, nameList, bookingTravellers, bookingGroups, bookingDetail, dayLabel, zoneLabel } from "./trips";
 import type { FlightStatus } from "./api-types";
 import { membership, segment, trip } from "../test/fixtures";
 
@@ -67,6 +67,26 @@ describe("nextUp", () => {
   it("lets a hotel stay under way give way to the next flight (next, not now)", () => {
     const now = at("2026-11-23T12:00", LON);
     expect(nextUp([london], now)).toMatchObject({ state: "next", segment: { id: 3 } });
+  });
+  describe("after the last flight home lands, with the next trip booked", () => {
+    const flightHome = segment({ id: 20, origin: "LHR", destination: "JFK", start_local: "2026-11-27T11:30", start_zone: LON, end_local: "2026-11-27T14:35", end_zone: NY });
+    const lot = segment({ id: 21, kind: "parking", provider: "Lot A", origin: "Lot A", destination: null, start_local: "2026-11-20T15:00", start_zone: NY, end_local: "2026-11-27T17:00", end_zone: NY, details: {} });
+    const nextTrip = trip([segment({ id: 30, start_local: "2026-12-05T08:00", start_zone: NY, end_local: "2026-12-05T11:00", end_zone: NY })], { id: 2, name: "Trip to Denver" });
+    const thisTrip = trip([lot, flightHome]);
+
+    it("keeps this trip's parking under way until its exit time, ahead of the next trip", () => {
+      expect(nextUp([thisTrip, nextTrip], at("2026-11-27T15:10", NY))).toMatchObject({ state: "now", segment: { id: 21 }, trip: { id: 1 } });
+      expect(featuredTrip([thisTrip, nextTrip], nextUp([thisTrip, nextTrip], at("2026-11-27T15:10", NY)), "2026-11-27", at("2026-11-27T15:10", NY))).toMatchObject({ id: 1 });
+    });
+
+    it("moves on to the next trip once the parking exit time has passed", () => {
+      expect(nextUp([thisTrip, nextTrip], at("2026-11-27T17:01", NY))).toMatchObject({ state: "next", segment: { id: 30 }, trip: { id: 2 } });
+    });
+
+    it("lets the next trip lead when this trip's booking ends after the next trip starts", () => {
+      const longStay = segment({ id: 22, kind: "hotel", provider: "Inn", origin: "Inn", destination: null, start_local: "2026-11-01T15:00", start_zone: NY, end_local: "2026-12-31T10:00", end_zone: NY, details: {} });
+      expect(nextUp([trip([longStay]), nextTrip], at("2026-11-27T15:10", NY))).toMatchObject({ state: "next", segment: { id: 30 } });
+    });
   });
   it("shows the stay as under way when nothing else is left", () => {
     expect(nextUp([trip([stay])], at("2026-11-23T12:00", LON))).toMatchObject({ state: "now", segment: { id: 2 } });
@@ -985,16 +1005,27 @@ describe("bookingGroups", () => {
   const sameDayCar = segment({ id: 6, kind: "car", start_local: "2026-06-14T09:00", end_local: "2026-06-14T17:00" });
 
   it("puts Whole trip first, one group per day in date order, and Other last", () => {
-    const groups = bookingGroups([parking, back, stay, car, out]);
+    const undated = segment({ id: 8, kind: "visit", start_local: "", end_local: "" });
+    const groups = bookingGroups([undated, parking, back, stay, car, out]);
     expect(groups.map((g) => g.key)).toEqual(["whole", "2026-06-12", "2026-06-19", "other"]);
-    expect(groups.map((g) => g.cards.map((c) => c.lead.id))).toEqual([[4], [1, 2], [3], [5]]);
+    expect(groups.map((g) => g.cards.map((c) => c.lead.id))).toEqual([[4], [5, 1, 2], [3], [8]]);
   });
   it("lists a stay on its check-in day only", () => {
     expect(bookingGroups([stay, out]).flatMap((g) => g.cards).length).toBe(2);
     expect(bookingGroups([stay]).map((g) => g.key)).toEqual(["2026-06-12"]);
   });
-  it("puts parking in Other even when it has dates, and a one-day car on its day", () => {
-    expect(bookingGroups([parking, sameDayCar]).map((g) => [g.key, g.heading])).toEqual([["2026-06-14", dayLabel("2026-06-14T00:00")], ["other", "Other"]]);
+  it("puts parking on its start day, and a one-day car on its day", () => {
+    expect(bookingGroups([parking, sameDayCar]).map((g) => [g.key, g.heading])).toEqual([["2026-06-12", dayLabel("2026-06-12T00:00")], ["2026-06-14", dayLabel("2026-06-14T00:00")]]);
+  });
+  it("orders parking among the day's bookings by its start time", () => {
+    const early = { ...parking, start_local: "2026-06-12T06:00" };
+    const late = { ...parking, id: 9, start_local: "2026-06-12T10:00" };
+    expect(bookingGroups([stay, late, out, early]).map((g) => g.cards.map((c) => c.lead.id))).toEqual([[5, 1, 9, 2]]);
+  });
+  it("keeps Other for a booking with no usable date, and drops it when none", () => {
+    const undated = { ...parking, id: 10, start_local: "", end_local: "" };
+    expect(bookingGroups([parking, undated]).map((g) => g.key)).toEqual(["2026-06-12", "other"]);
+    expect(bookingGroups([parking]).map((g) => g.key)).toEqual(["2026-06-12"]);
   });
   it("has no empty groups", () => {
     expect(bookingGroups([])).toEqual([]);
@@ -1003,6 +1034,26 @@ describe("bookingGroups", () => {
   it("keeps one booking's legs on one row", () => {
     const leg = { ...back, id: 7, details: { flight_number: "AA 9" } };
     expect(bookingGroups([back, leg]).flatMap((g) => g.cards)).toHaveLength(1);
+  });
+});
+
+describe("bookingDetail for parking", () => {
+  const park = (start: string, end: string) => segment({ id: 5, kind: "parking", start_local: start, end_local: end });
+  const card = (s: ReturnType<typeof segment>) => bookingCards([s])[0];
+
+  it("reads Park and the days, as a stay reads Check in and the nights", () => {
+    expect(bookingDetail(card(park("2026-12-07T05:00", "2026-12-11T22:00")), false)).toBe("Park · 4 days");
+    expect(bookingDetail(card(park("2026-12-07T05:00", "2026-12-08T22:00")), false)).toBe("Park · 1 day");
+  });
+  it("reads the times for a same-day booking", () => {
+    expect(bookingDetail(card(park("2026-12-07T05:00", "2026-12-07T22:00")), false)).toBe("Park · 5:00 AM – 10:00 PM");
+  });
+  it("reads the dates and days when shown flat", () => {
+    expect(bookingDetail(card(park("2026-12-07T05:00", "2026-12-11T22:00")), true)).toBe("Dec 7–11 · 4 days");
+  });
+  it("leaves a stay as it was", () => {
+    const stay = segment({ id: 2, kind: "hotel", origin: "Lodge", start_local: "2026-12-07T15:00", end_local: "2026-12-11T11:00" });
+    expect(bookingDetail(card(stay), false)).toBe("Check in · 4 nights");
   });
 });
 
@@ -1022,5 +1073,31 @@ describe("zoneLabel", () => {
   it("falls back to the city when the zone has no letter abbreviation", () => {
     expect(zoneLabel("Asia/Karachi", "2026-12-07T10:00", "America/Chicago")).toBe("Karachi time");
     expect(zoneLabel("America/Argentina/Buenos_Aires", "2026-12-07T10:00", "America/Chicago")).toBe("Buenos Aires time");
+  });
+});
+
+describe("codesNow", () => {
+  const lot = segment({ id: 7, kind: "parking", provider: "Lot A", origin: "Lot A", destination: null, start_local: "2026-11-20T06:00", start_zone: NY, end_local: "2026-11-27T17:00", end_zone: NY, details: {}, gate_code: { state: "ready", day: "2026-11-01" } });
+  const trips = [trip([lot])];
+
+  it("offers the code from three hours before entry to two hours after", () => {
+    expect(codesNow(trips, at("2026-11-20T02:59", NY))).toEqual([]);
+    expect(codesNow(trips, at("2026-11-20T03:00", NY))).toEqual([{ segment: lot, moment: "entry" }]);
+    expect(codesNow(trips, at("2026-11-20T07:59", NY))).toEqual([{ segment: lot, moment: "entry" }]);
+    expect(codesNow(trips, at("2026-11-20T08:00", NY))).toEqual([]);
+  });
+
+  it("offers it again from twelve hours before the exit until the exit time", () => {
+    expect(codesNow(trips, at("2026-11-27T04:59", NY))).toEqual([]);
+    expect(codesNow(trips, at("2026-11-27T05:00", NY))).toEqual([{ segment: lot, moment: "exit" }]);
+    expect(codesNow(trips, at("2026-11-27T17:00", NY))).toEqual([]);
+  });
+
+  it("offers nothing without a ready code, for a cancelled booking, with no times or for another kind", () => {
+    const when = at("2026-11-20T05:00", NY);
+    expect(codesNow([trip([{ ...lot, gate_code: { state: "choose", day: "2026-11-01" } }])], when)).toEqual([]);
+    expect(codesNow([trip([{ ...lot, status: "cancelled" }])], when)).toEqual([]);
+    expect(codesNow([trip([{ ...lot, details: { time_unknown: "yes" } }])], when)).toEqual([]);
+    expect(codesNow([trip([{ ...lot, kind: "hotel" }])], when)).toEqual([]);
   });
 });

@@ -15,6 +15,8 @@
   import LiveRefresh from "$lib/components/LiveRefresh.svelte";
   import DayTime from "$lib/components/DayTime.svelte";
   import ArrivalCard from "$lib/components/ArrivalCard.svelte";
+  import CodeNow from "$lib/components/CodeNow.svelte";
+  import { arrival } from "$lib/arrival.svelte";
   import GateCode from "$lib/components/GateCode.svelte";
   import LoungeNear from "$lib/components/LoungeNear.svelte";
   import { takeEarlyTrips } from "$lib/early";
@@ -28,7 +30,7 @@
   import { dateTile, laterLine, laterTrips, startsIn } from "$lib/side-column";
   import { showsCode } from "$lib/gate-code";
   import RowShowCode from "$lib/components/RowShowCode.svelte";
-  import { type Day, type DayItem, appWord, bookingCards, tripTravellers, vendorLink, dayIn, dayLabel, END_WORD, START_WORD, endAt, featuredTrip, flightEvidence, flightPage, hasFlightPage, headline, nextUp, nightsLabel, rangeLabel, startAt, subline, timesDiffer, todayLabel, tripDays, untimed, upcomingTitle, viewerZone } from "$lib/trips";
+  import { type Day, type DayItem, appWord, codesNow, bookingCards, tripTravellers, vendorLink, dayIn, dayLabel, END_WORD, START_WORD, endAt, featuredTrip, flightEvidence, flightPage, hasFlightPage, headline, nextUp, nightsLabel, rangeLabel, startAt, subline, timesDiffer, todayLabel, tripDays, untimed, upcomingTitle, viewerZone } from "$lib/trips";
   import KindTile from "$lib/components/KindTile.svelte";
   import { viewport } from "$lib/phone.svelte";
   import { ConfirmDialog } from "$lib/components/ui/confirm-dialog";
@@ -119,6 +121,9 @@
   });
 
   const today = $derived(dayIn(now, viewerZone()));
+  const arrivedAt = $derived(arrival.here && arrival.dismissed !== arrival.here.segmentId ? arrival.here.segmentId : null);
+  const codeCards = $derived(trips ? codesNow(trips, now).filter((c) => c.segment.id !== arrivedAt) : []);
+  const carded = $derived(new Set(codeCards.map((c) => c.segment.id)));
   const next = $derived(trips ? nextUp(trips, now) : null);
   const featured = $derived(trips ? featuredTrip(trips, next, today, now) : null);
   const days = $derived(featured ? tripDays(featured) : []);
@@ -256,6 +261,7 @@
 </div>
 
 {#if trips}<ArrivalCard segments={trips.flatMap((t) => t.segments)} {now} />{/if}
+{#each codeCards as c (c.segment.id)}<CodeNow segment={c.segment} moment={c.moment} {now} />{/each}
 
 {#if loadError}
   <Alert><AlertDescription class="flex flex-wrap items-center justify-between gap-3">
@@ -328,7 +334,7 @@
             {#if manage}<Button variant="action" href={manage} target="_blank" rel="noopener noreferrer">{appWord(s, now, isMobile())}</Button>
             {:else if vendor}<Button variant="action" href={vendor.href}>{vendor.label}</Button>{/if}
           {/if}
-          <GateCode segment={s} {now} onchanged={load} rechoose={false} /><Button href={`#trip/${s.trip_id}?segment=${s.id}`} variant="secondary">Open trip<span class="sr-only">: {next.trip.name}</span></Button></span>{/snippet}
+          <GateCode segment={s} {now} onchanged={load} rechoose={false} buttons={!carded.has(s.id)} /><Button href={`#trip/${s.trip_id}?segment=${s.id}`} variant="secondary">Open trip<span class="sr-only">: {next.trip.name}</span></Button></span>{/snippet}
       </NextBooking>
     {/if}
     {#if next.alongside.length}

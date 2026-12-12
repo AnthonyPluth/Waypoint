@@ -31,6 +31,7 @@ struct OfflineBridge {
     let settings: OfflineSettings
     var pending: PendingArrival = .shared
     var here: ArrivalHereAnswering = ArrivalHere.shared
+    var brightness: ScreenBrightening = ScreenBrightness.shared
 
     func answer(_ body: Any, server: URL) async throws -> [String: Any] {
         guard let request = body as? [String: Any], let type = request["type"] as? String else { throw Failure.unknownRequest }
@@ -55,6 +56,10 @@ struct OfflineBridge {
         case "arrivalHere":
             let found = await here.answer(server: server)
             return arrival(segmentId: found?.segmentId, tripId: found?.tripId)
+        case "brightness":
+            guard let full = request["full"] as? Bool else { throw Failure.unknownRequest }
+            await brightness.set(full: full)
+            return ["version": Self.version, "full": full]
         default:
             throw Failure.unknownRequest
         }

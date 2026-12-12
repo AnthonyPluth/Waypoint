@@ -24,19 +24,21 @@ afterEach(() => { viewport.phone = false; vi.restoreAllMocks(); });
 
 describe("PastBookings grouped", () => {
   it("lists Whole trip first, then a group per day in date order, then Other last", () => {
-    render(PastBookings, { segments: [...trip].reverse(), ontoggle: vi.fn() });
+    const undated = segment({ id: 7, kind: "visit", origin: "Arches", start_local: "", end_local: "" });
+    render(PastBookings, { segments: [undated, ...trip].reverse(), ontoggle: vi.fn() });
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Whole trip", "Thu, Jun 12, 2025", "Sun, Jun 15, 2025", "Thu, Jun 19, 2025", "Other"]);
   });
 
   it("names each list by its heading and puts a stay on its check-in day", () => {
     render(PastBookings, { segments: trip, ontoggle: vi.fn() });
     const day = screen.getByRole("list", { name: "Thu, Jun 12, 2025" });
-    expect(within(day).getAllByRole("button").map((b) => b.getAttribute("data-booking"))).toEqual(["1", "2"]);
+    expect(within(day).getAllByRole("button").map((b) => b.getAttribute("data-booking"))).toEqual(["6", "1", "2"]);
     expect(within(screen.getByRole("list", { name: "Whole trip" })).getByRole("button", { name: /Example Rentals/ })).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "Other" })).getByRole("button", { name: /Airport long-term parking/ })).toBeInTheDocument();
+    expect(within(day).getByRole("button", { name: "Airport long-term parking Park · 7 days" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Other" })).toBeNull();
   });
 
-  it("leaves the Other group out when nothing is parking", () => {
+  it("leaves the Other group out when every booking has a date", () => {
     render(PastBookings, { segments: trip.filter((s) => s.kind !== "parking"), ontoggle: vi.fn() });
     expect(screen.queryByRole("heading", { name: "Other" })).toBeNull();
   });
@@ -91,11 +93,11 @@ describe("PastBookings flat", () => {
     const names = within(screen.getByRole("list", { name: "Bookings" })).getAllByRole("listitem").map((li) => li.querySelector("a[data-flight-link], button[data-booking]:not([aria-label])")?.textContent?.replace(/\s+/g, " ").trim());
     expect(names).toEqual([
       "Example Rentals · Grand Junction Whole trip · Jun 12–19",
+      "Airport long-term parking Jun 12–19 · 7 days",
       "DEN to GJT Thu, Jun 12, 2025 · 9:40 AM",
       "Red Rock Lodge, Moab Jun 12–15 · 3 nights",
       "Cliffside Inn, Page Jun 15–18 · 3 nights",
       "FLG to DEN Thu, Jun 19, 2025 · 6:15 PM",
-      "Airport long-term parking Jun 12–19",
     ]);
   });
 

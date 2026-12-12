@@ -1,5 +1,6 @@
 import type { FlightStatus, LoyaltyEntry, Segment, Trip } from "./api-types";
 import { countryName } from "./stats";
+import { codeMoment, type CodeMoment } from "./gate-code";
 
 export type Traveler = Segment["travelers"][number];
 
@@ -158,14 +159,16 @@ export type BookingGroup = { key: string; heading: string; cards: Card[] };
 
 const wholeTrip = (s: Segment): boolean => s.kind === "car" && !sameDay(s);
 const startDay = (s: Segment): string => s.start_local.slice(0, 10);
+const hasStartDay = (s: Segment): boolean => /^\d{4}-\d{2}-\d{2}/.test(s.start_local ?? "");
 
 export function bookingGroups(segments: Segment[]): BookingGroup[] {
   const cards = bookingCards(segments).sort((a, b) => a.lead.start_local.localeCompare(b.lead.start_local));
-  const whole = cards.filter((c) => wholeTrip(c.lead));
-  const other = cards.filter((c) => !wholeTrip(c.lead) && c.lead.kind === "parking");
+  const dated = cards.filter((c) => hasStartDay(c.lead));
+  const whole = dated.filter((c) => wholeTrip(c.lead));
+  const other = cards.filter((c) => !hasStartDay(c.lead));
   const days = new Map<string, Card[]>();
-  for (const card of cards) {
-    if (wholeTrip(card.lead) || card.lead.kind === "parking") continue;
+  for (const card of dated) {
+    if (wholeTrip(card.lead)) continue;
     days.set(startDay(card.lead), [...(days.get(startDay(card.lead)) ?? []), card]);
   }
   return [
@@ -189,9 +192,13 @@ export function spanOf(s: Segment): string {
 }
 const timesOf = (s: Segment): string => (untimed(s) ? "time not recorded" : `${clock(s.start_local)} – ${clock(s.end_local)}${dayShift(s.start_local, s.end_local) ? ` ${dayShift(s.start_local, s.end_local)}` : ""}`);
 
-export function bookingSpan(s: Segment): string {
+const daysLabel = (s: Segment): string => {
   const days = daysBetween(`${startDay(s)}T00:00`, `${s.end_local.slice(0, 10)}T00:00`);
-  const length = s.kind === "parking" ? (days > 0 ? `${days} ${days === 1 ? "day" : "days"}` : "") : nightsLabel(startDay(s), s.end_local.slice(0, 10));
+  return days > 0 ? `${days} ${days === 1 ? "day" : "days"}` : "";
+};
+
+export function bookingSpan(s: Segment): string {
+  const length = s.kind === "parking" ? daysLabel(s) : nightsLabel(startDay(s), s.end_local.slice(0, 10));
   return [spanOf(s), length].filter(Boolean).join(" · ");
 }
 
@@ -200,7 +207,8 @@ export function bookingDetail(card: Card, dated: boolean): string {
   const nights = nightsLabel(startDay(s), s.end_local.slice(0, 10));
   const timed = s.kind === "flight" || s.kind === "train" || ((s.kind === "car") && sameDay(s));
   let detail: string;
-  if (s.kind === "hotel") detail = dated ? [spanOf(s), nights].filter(Boolean).join(" · ") : ["Check in", nights].filter(Boolean).join(" · ");
+  if (s.kind === "parking") detail = dated ? bookingSpan(s) : sameDay(s) ? ["Park", timesOf(s)].join(" · ") : ["Park", daysLabel(s)].filter(Boolean).join(" · ");
+  else if (s.kind === "hotel") detail = dated ? [spanOf(s), nights].filter(Boolean).join(" · ") : ["Check in", nights].filter(Boolean).join(" · ");
   else if (timed) detail = dated ? `${dayLabel(s.start_local)} · ${untimed(s) ? "time not recorded" : clock(s.start_local)}` : timesOf(s);
   else if (wholeTrip(s)) detail = dated ? `Whole trip · ${spanOf(s)}` : spanOf(s);
   else detail = s.kind === "visit" ? dayOf(s, s.start_local) : spanOf(s);
@@ -225,9 +233,20 @@ export function nextUp(trips: Trip[], now: number): NextUp | null {
   const going = started.filter((x) => !isBackground(x.segment)).sort(byStart)[0];
   if (going) return { ...going, state: "now", alongside };
   const coming = live.filter((x) => startAt(x.segment) > now).sort(byStart)[0];
-  if (coming) return { ...coming, state: "next", alongside };
-  const [held, ...rest] = alongside;
+  const finishing = coming ? alongside.filter((x) => x.trip.id !== coming.trip.id && endAt(x.segment) <= startAt(coming.segment)) : [];
+  if (coming && !finishing.length) return { ...coming, state: "next", alongside };
+  const [held, ...rest] = [...finishing, ...alongside.filter((x) => !finishing.includes(x))];
   return held ? { ...held, state: "now", alongside: rest } : null;
+}
+
+export type CodeNow = { segment: Segment; moment: CodeMoment };
+
+export function codesNow(trips: Trip[], now: number): CodeNow[] {
+  return trips.flatMap((trip) => trip.segments).flatMap((segment) => {
+    if (untimed(segment)) return [];
+    const moment = codeMoment(segment, startAt(segment), endAt(segment), now);
+    return moment ? [{ segment, moment }] : [];
+  }).sort((a, b) => (a.moment === "entry" ? startAt(a.segment) : endAt(a.segment)) - (b.moment === "entry" ? startAt(b.segment) : endAt(b.segment)) || a.segment.id - b.segment.id);
 }
 
 export const isPast = (trip: Trip, today: string): boolean => !!trip.end_date && trip.end_date < today;

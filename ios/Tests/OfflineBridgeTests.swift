@@ -91,6 +91,30 @@ final class OfflineBridgeTests: XCTestCase {
         reply["trips"] as? [[String: Any]] ?? []
     }
 
+    func testBrightnessAsksTheScreenAndAnswersWithWhatItDid() async throws {
+        let brightness = RecordingBrightness()
+        bridge.brightness = brightness
+        let reply = try await ask(["type": "brightness", "full": true])
+        XCTAssertEqual(reply["version"] as? Int, 1)
+        XCTAssertEqual(reply["full"] as? Bool, true)
+        _ = try await ask(["type": "brightness", "full": false])
+        let asked = await MainActor.run { brightness.asked }
+        XCTAssertEqual(asked, [true, false])
+    }
+
+    func testBrightnessWithoutFullIsRefused() async {
+        let brightness = RecordingBrightness()
+        bridge.brightness = brightness
+        do {
+            _ = try await ask(["type": "brightness"])
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual(error as? OfflineBridge.Failure, .unknownRequest)
+        }
+        let asked = await MainActor.run { brightness.asked }
+        XCTAssertEqual(asked, [])
+    }
+
     func testStatusWithNothingSaved() async throws {
         let reply = try await ask(["type": "status"])
         XCTAssertEqual(reply["version"] as? Int, 1)
