@@ -385,6 +385,74 @@ describe("the MapKit map", () => {
   });
 });
 
+describe("a stay near its arrival airport on a long route", () => {
+  const trip = [stopAt("Seattle", 47.45, -122.31), stopAt("Denver", 39.86, -104.67, "flight"), stopAt("Hotel", 39.99, -104.85, null, "stay")];
+  const km = (c: { latitude: number; longitude: number }, to: { latitude: number; longitude: number }) => {
+    const p = 0.017453292519943295;
+    const a = Math.sin(((to.latitude - c.latitude) * p) / 2) ** 2 + Math.cos(c.latitude * p) * Math.cos(to.latitude * p) * Math.sin(((to.longitude - c.longitude) * p) / 2) ** 2;
+    return 2 * 6371 * Math.asin(Math.sqrt(a));
+  };
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
+
+  it("puts the marker, the leg's end and the zoomed view on the stay's own coordinate", () => {
+    const { replay } = start({ stops: trip });
+    replay.update({ progress: 1, playing: false, calm: true });
+    const hotel = named("Hotel").coordinate;
+    expect(km(hotel, trip[2])).toBeLessThan(1);
+    const straight = overlays().find((o) => colorOf(o) === DEFAULT_PALETTE.stay)!;
+    expect(km(straight.points.at(-1)!, trip[2])).toBeLessThan(1);
+    replay.update({ progress: 0.75, playing: true, calm: false });
+    const rect = fake.last().rects.at(-1)!;
+    const point = mapPoint(trip[2].latitude, trip[2].longitude);
+    expect(point.x).toBeGreaterThanOrEqual(rect.x);
+    expect(point.x).toBeLessThanOrEqual(rect.x + rect.width);
+    expect(point.y).toBeGreaterThanOrEqual(rect.y);
+    expect(point.y).toBeLessThanOrEqual(rect.y + rect.height);
+  });
+
+  it("ends the road that arrives late on the stay's coordinate too", async () => {
+    const { replay } = start({ stops: trip });
+    replay.update({ progress: 0.75, playing: true, calm: false });
+    await flush();
+    replay.update({ progress: 1, playing: false, calm: true });
+    const line = overlays().find((o) => colorOf(o) === DEFAULT_PALETTE.stay)!;
+    expect(line.points).toHaveLength(windingPath(trip[1], trip[2]).flat().length + 2);
+    expect(km(line.points.at(-1)!, trip[2])).toBeLessThan(1);
+    expect(km(line.points[0], trip[1])).toBeLessThan(1);
+  });
+
+  it("asks Apple for the drive in and the drive back between the stay's true coordinate and the airport's, never a nudged one", async () => {
+    const there = [...trip, stopAt("Denver", 39.86, -104.67)];
+    start({ stops: there });
+    await flush();
+    const asked = fake.directions.calls.map((c) => [c.origin.latitude, c.origin.longitude, c.destination.latitude, c.destination.longitude]);
+    expect(asked).toEqual([[39.86, -104.67, 39.99, -104.85], [39.99, -104.85, 39.86, -104.67]]);
+  });
+
+  it("redraws the leg into the stay, and keeps the camera on the stay, when the road arrives while the replay is paused on it", async () => {
+    const back = [...trip, stopAt("Denver", 39.86, -104.67), stopAt("Seattle", 47.45, -122.31, "flight")];
+    const { replay } = start({ stops: back });
+    replay.update({ progress: 0.55, playing: false, calm: false });
+    const line = overlays().find((o) => colorOf(o) === DEFAULT_PALETTE.stay)!;
+    expect(line.points).toHaveLength(SAMPLES + 1);
+    await flush();
+    expect(line.points).toHaveLength(windingPath(trip[1], trip[2]).flat().length + 2);
+    expect(km(line.points.at(-1)!, trip[2])).toBeLessThan(1);
+    expect(km(named("Hotel").coordinate, trip[2])).toBeLessThan(1);
+  });
+
+  it("moves the marker aside by screen pixels while the whole route shows, and puts it back when the camera zooms in", () => {
+    const { replay: calmReplay } = start({ stops: trip });
+    calmReplay.update({ progress: 1, playing: false, calm: true });
+    expect(named("Hotel").factory().style.transform).not.toMatch(/^translate\(0px, ?0px\)$/);
+    fake.reset();
+    const back = [...trip, stopAt("Denver", 39.86, -104.67), stopAt("Seattle", 47.45, -122.31, "flight")];
+    const { replay: zoomed } = start({ stops: back });
+    zoomed.update({ progress: 0.55, playing: false, calm: false });
+    expect(named("Hotel").factory().style.transform.replace(/ /g, "")).toMatch(/^translate\(0px(,0px)?\)$/);
+  });
+});
+
 describe("driving routes from Apple's directions", () => {
   afterEach(() => { vi.useRealTimers(); });
   const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 10));

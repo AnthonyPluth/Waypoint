@@ -2,7 +2,7 @@ import { geoBounds, geoMercator, type GeoProjection } from "d3-geo";
 import { drivingRoutes, type Drive } from "./driving-routes";
 import type { Mk, MkAnnotation, MkMap, MkOverlay } from "./mapkit";
 import {
-  activeStop, cameraAt, legProgress, legsOf, moverAt, positions, reached, routeProjection,
+  activeStop, cameraAt, legProgress, legsOf, markerNudges, moverAt, positions, reached, routeProjection,
   type Box, type Leg, type Spot, type Stop, type Vehicle,
 } from "./route-replay";
 
@@ -153,11 +153,11 @@ export function createReplayMap(mk: Mk, host: HTMLElement, options: ReplayMapOpt
     try { map?.destroy(); } catch { map = null; }
     map = null;
   };
-  let stopMarks: { annotation: MkAnnotation; ping: SVGElement; shown: boolean }[];
+  let stopMarks: { annotation: MkAnnotation; node: HTMLElement; ping: SVGElement; shown: boolean }[];
   try {
     stopMarks = stops.map((stop, i) => {
       const made = stopElement(stop);
-      return { annotation: new mk.Annotation(coordinate(spots[i]), () => made.node, { visible: true }), ping: made.ping, shown: false };
+      return { annotation: new mk.Annotation(coordinate(spots[i]), () => made.node, { visible: true }), node: made.node, ping: made.ping, shown: false };
     });
     if (stopMarks.length > 0) {
       map?.addAnnotation(stopMarks[0].annotation);
@@ -195,7 +195,10 @@ export function createReplayMap(mk: Mk, host: HTMLElement, options: ReplayMapOpt
       host.setAttribute("data-zoomed", String(box.w < width - 0.5));
     }
     const now = calm ? stops.length - 1 : activeStop(stops.length, progress);
+    const nudges = markerNudges(stops, spots, width / box.w);
     stopMarks.forEach((mark, i) => {
+      const shift = `translate(${(nudges[i].x * scale).toFixed(1)}px,${(nudges[i].y * scale).toFixed(1)}px)`;
+      if (mark.node.style.transform !== shift) mark.node.style.transform = shift;
       const show = calm || reached(i, stops.length, progress);
       if (show && !mark.shown) { map?.addAnnotation(mark.annotation); mark.shown = true; }
       else if (!show && mark.shown) { map?.removeAnnotation(mark.annotation); mark.shown = false; }
