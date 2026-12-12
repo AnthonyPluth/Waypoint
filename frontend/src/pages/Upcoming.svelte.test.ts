@@ -664,6 +664,36 @@ describe("the reads started before the page opened", () => {
     expect(within(card).getByRole("link", { name: /Open / })).toBeInTheDocument();
   });
 
+  it("puts a big Show QR code card at the top from three hours before parking entry, in place of the Next up card's button", async () => {
+    const lot = segment({ id: 9, kind: "parking", provider: "Example Parking", origin: "Example Airport Long-Term Lot", destination: null, confirmation: "PK30417",
+      start_local: "2099-01-10T05:15", start_zone: NY, end_local: "2099-01-13T03:00", end_zone: NY, details: {}, gate_code: { state: "ready", day: "2098-12-20" }, travelers: [], has_email: true });
+    at("2099-01-10T03:00:00-05:00");
+    serve([trip([lot])]);
+    render(Upcoming);
+    const top = await screen.findByTestId("code-now");
+    expect(top).toHaveTextContent("Parking entry");
+    expect(top).toHaveTextContent("Example Airport Long-Term Lot");
+    expect(within(top).getByRole("button", { name: "Show QR code for Example Airport Long-Term Lot" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Show QR code for Example Airport Long-Term Lot" })).toHaveLength(1);
+    const heading = screen.getByRole("heading", { name: "Upcoming" });
+    expect(heading.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(top).getByRole("button", { name: /Show QR code/ }));
+    expect(await screen.findByRole("dialog", { name: "QR code" })).toBeInTheDocument();
+  });
+
+  it("keeps the trip home on the parking exit, with its code card, ahead of the next trip", async () => {
+    const lot = segment({ id: 9, kind: "parking", provider: "Example Parking", origin: "Example Airport Long-Term Lot", destination: null, confirmation: "PK30417",
+      start_local: "2099-01-03T05:15", start_zone: NY, end_local: "2099-01-10T16:00", end_zone: NY, details: {}, gate_code: { state: "ready", day: "2098-12-20" }, travelers: [], has_email: true });
+    const flightHome = segment({ id: 10, origin: "LHR", destination: "JFK", start_local: "2099-01-10T09:00", start_zone: LON, end_local: "2099-01-10T12:00", end_zone: NY });
+    const denver = trip([segment({ id: 30, origin: "JFK", destination: "DEN", start_local: "2099-01-20T08:00", start_zone: NY, end_local: "2099-01-20T11:00", end_zone: NY })], { id: 2, name: "Trip to Denver" });
+    at("2099-01-10T12:30:00-05:00");
+    serve([trip([lot, flightHome]), denver]);
+    render(Upcoming);
+    expect(await screen.findByTestId("code-now")).toHaveTextContent("Parking exit");
+    expect(screen.queryByRole("heading", { name: "JFK → DEN" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Trip to London" })).toBeInTheDocument();
+  });
+
   it("shows no QR code button on the Next up card of a flight", async () => {
     at("2026-11-20T09:00:00-05:00");
     serve([london]);

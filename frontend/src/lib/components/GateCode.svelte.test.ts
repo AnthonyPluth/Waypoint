@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("$lib/api", () => ({ api: vi.fn(), apiImage: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
 vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
-vi.mock("$lib/offline-shell", () => ({ inShell: vi.fn(() => false), shellLoad: vi.fn() }));
+vi.mock("$lib/offline-shell", () => ({ inShell: vi.fn(() => false), shellLoad: vi.fn(), shellBrightness: vi.fn(async () => true) }));
 
 import { api, apiImage } from "$lib/api";
-import { inShell, shellLoad } from "$lib/offline-shell";
+import { inShell, shellBrightness, shellLoad } from "$lib/offline-shell";
 import { segment } from "../../test/fixtures";
 import GateCode from "./GateCode.svelte";
 
@@ -64,6 +64,31 @@ describe("GateCode button", () => {
     unmount();
     render(GateCode, { segment: lot, now: Date.parse("2026-12-04T08:00:00Z") });
     expect(screen.queryByRole("button", { name: /Show QR code/ })).toBeNull();
+  });
+});
+
+describe("screen brightness", () => {
+  it("asks the iPhone app for full brightness while the code is open, puts it back on close, and drops the reminder", async () => {
+    vi.mocked(inShell).mockReturnValue(true);
+    render(GateCode, { segment: lot, now: NOW, buttons: false, showing: true });
+    const dialog = await screen.findByRole("dialog", { name: "QR code" });
+    await waitFor(() => expect(shellBrightness).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(dialog).not.toHaveTextContent("Turn your screen brightness up"));
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(shellBrightness).toHaveBeenLastCalledWith(false);
+  });
+
+  it("keeps the reminder when the app can't change the brightness, and asks nothing in a browser", async () => {
+    vi.mocked(inShell).mockReturnValue(true);
+    vi.mocked(shellBrightness).mockRejectedValueOnce(new Error("old app"));
+    const { unmount } = render(GateCode, { segment: lot, now: NOW, buttons: false, showing: true });
+    expect(await screen.findByRole("dialog", { name: "QR code" })).toHaveTextContent("Turn your screen brightness up");
+    unmount();
+    vi.mocked(shellBrightness).mockClear();
+    vi.mocked(inShell).mockReturnValue(false);
+    render(GateCode, { segment: lot, now: NOW, buttons: false, showing: true });
+    expect(await screen.findByRole("dialog", { name: "QR code" })).toHaveTextContent("Turn your screen brightness up");
+    expect(shellBrightness).not.toHaveBeenCalled();
   });
 });
 

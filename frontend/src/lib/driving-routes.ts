@@ -17,9 +17,16 @@ export const CARD_TRIPS = 12;
 export const CARD_WAIT_MS = 40;
 const NO_SAVED: SavedRoutes = new Map();
 
+export type RoadReason = "timeout" | "error" | "no-routes" | "no-directions" | "offline";
+export type RoadOutcome = { road: "saved" | "apple" } | { road: "none"; reason: RoadReason };
+type Answer = { path: RoutePath | null; reason: RoadReason };
+const answered = (path: RoutePath): Answer => ({ path, reason: "no-routes" });
+const failed = (reason: RoadReason): Answer => ({ path: null, reason: typeof navigator !== "undefined" && navigator.onLine === false && reason !== "no-directions" ? "offline" : reason });
+
 export type SavedRoutes = ReadonlyMap<string, RoutePath>;
 
 const found = new Map<string, RoutePath>();
+const outcomes = new Map<string, RoadOutcome>();
 const forCards = new Map<number, Promise<SavedRoutes>>();
 const queued: { trip: number; resolve: (routes: SavedRoutes) => void }[] = [];
 let queuedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -36,6 +43,7 @@ const tripKey = (trip: number, key: string): string => `${trip}:${key}`;
 
 export const clearRouteCache = (): void => {
   generation++;
+  outcomes.clear();
   found.clear();
   onServer.clear();
   sharing.clear();
@@ -86,12 +94,12 @@ function giveUp(directions: MkDirections | undefined, id: number): void {
   }
 }
 
-function ask(mk: Mk, from: LatLon, to: LatLon, timeoutMs: number): Promise<RoutePath | null> {
+function ask(mk: Mk, from: LatLon, to: LatLon, timeoutMs: number): Promise<Answer> {
   return new Promise((resolve) => {
     let finished = false;
     let id: number | undefined;
     let directions: MkDirections | undefined;
-    const finish = (value: RoutePath | null) => {
+    const finish = (value: Answer) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
@@ -99,21 +107,22 @@ function ask(mk: Mk, from: LatLon, to: LatLon, timeoutMs: number): Promise<Route
     };
     const timer = setTimeout(() => {
       if (id !== undefined) giveUp(directions, id);
-      finish(null);
+      finish(failed("timeout"));
     }, timeoutMs);
     try {
       const Directions = mk.Directions;
-      if (!Directions) { finish(null); return; }
+      if (!Directions) { finish(failed("no-directions")); return; }
       directions = new Directions();
       id = directions.route(
         { origin: new mk.Coordinate(from.latitude, from.longitude), destination: new mk.Coordinate(to.latitude, to.longitude), transportType: Directions.Transport.Automobile },
         (error, response) => {
-          if (error) { finish(null); return; }
-          finish(parseRoute(response?.routes?.[0]));
+          if (error) { finish(failed("error")); return; }
+          const path = parseRoute(response?.routes?.[0]);
+          finish(path ? answered(path) : failed("no-routes"));
         },
       );
     } catch {
-      finish(null);
+      finish(failed("error"));
     }
   });
 }
@@ -148,7 +157,7 @@ async function fromServer(trip: number, drives: Drive[], born: number): Promise<
     for (const route of reply.routes) {
       if (!isCoordinate(route?.start) || !isCoordinate(route?.end) || !isPath(route.path)) continue;
       const key = keyOf(route.start, route.end);
-      if (!found.has(key)) found.set(key, route.path);
+      if (!found.has(key)) { found.set(key, route.path); outcomes.set(key, { road: "saved" }); }
       onServer.add(tripKey(trip, key));
     }
   } catch {
@@ -196,16 +205,20 @@ function find(mk: Mk, from: LatLon, to: LatLon, timeoutMs: number, key: string):
   const inFlight = pending.get(key);
   if (inFlight) return inFlight;
   const born = generation;
-  const job = slot().then(() => (born === generation ? ask(mk, from, to, timeoutMs) : null)).then((path) => {
-    if (born !== generation) return null;
+  const job = slot().then(() => (born === generation ? ask(mk, from, to, timeoutMs) : null)).then((answer) => {
+    if (born !== generation || !answer) return null;
     release();
     pending.delete(key);
-    if (path) found.set(key, path);
+    const { path, reason } = answer;
+    if (path) { found.set(key, path); outcomes.set(key, { road: "apple" }); }
+    else outcomes.set(key, { road: "none", reason });
     return path;
   });
   pending.set(key, job);
   return job;
 }
+
+export const roadOutcome = (from: LatLon, to: LatLon): RoadOutcome | undefined => outcomes.get(keyOf(from, to));
 
 export const isDrive = (from: Pick<Stop, "latitude" | "longitude">, to: Pick<Stop, "latitude" | "longitude" | "via">): boolean =>
   to.via === null && (from.latitude !== to.latitude || from.longitude !== to.longitude);
