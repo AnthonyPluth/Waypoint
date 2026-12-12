@@ -1,5 +1,6 @@
 import type { FlightStatus, LoyaltyEntry, Segment, Trip } from "./api-types";
 import { countryName } from "./stats";
+import { codeMoment, type CodeMoment } from "./gate-code";
 
 export type Traveler = Segment["travelers"][number];
 
@@ -225,9 +226,20 @@ export function nextUp(trips: Trip[], now: number): NextUp | null {
   const going = started.filter((x) => !isBackground(x.segment)).sort(byStart)[0];
   if (going) return { ...going, state: "now", alongside };
   const coming = live.filter((x) => startAt(x.segment) > now).sort(byStart)[0];
-  if (coming) return { ...coming, state: "next", alongside };
-  const [held, ...rest] = alongside;
+  const finishing = coming ? alongside.filter((x) => x.trip.id !== coming.trip.id && endAt(x.segment) <= startAt(coming.segment)) : [];
+  if (coming && !finishing.length) return { ...coming, state: "next", alongside };
+  const [held, ...rest] = [...finishing, ...alongside.filter((x) => !finishing.includes(x))];
   return held ? { ...held, state: "now", alongside: rest } : null;
+}
+
+export type CodeNow = { segment: Segment; moment: CodeMoment };
+
+export function codesNow(trips: Trip[], now: number): CodeNow[] {
+  return trips.flatMap((trip) => trip.segments).flatMap((segment) => {
+    if (untimed(segment)) return [];
+    const moment = codeMoment(segment, startAt(segment), endAt(segment), now);
+    return moment ? [{ segment, moment }] : [];
+  }).sort((a, b) => (a.moment === "entry" ? startAt(a.segment) : endAt(a.segment)) - (b.moment === "entry" ? startAt(b.segment) : endAt(b.segment)) || a.segment.id - b.segment.id);
 }
 
 export const isPast = (trip: Trip, today: string): boolean => !!trip.end_date && trip.end_date < today;

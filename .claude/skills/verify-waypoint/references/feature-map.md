@@ -51,6 +51,14 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Fakes (the demo server can't):** `fake_shell`.
 - **Drive it:** `tools/control flow arrival-tap`; or `poetry run python run.py verify --flow arrival-tap`.
 
+#### `code-now`
+
+- **Starts at:** `#upcoming`.
+- **Widths:** phone, desktop.
+- **Touches:** `Show QR code`.
+- **Expects to see:** `Parking entry`, `Example Airport Long-Term Lot`, `Parking exit`.
+- **Drive it:** `tools/control flow code-now`; or `poetry run python run.py verify --flow code-now`.
+
 #### `cruise-ship`
 
 - **Starts at:** `#upcoming`.

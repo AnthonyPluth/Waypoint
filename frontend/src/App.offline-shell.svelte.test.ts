@@ -156,6 +156,17 @@ describe("an arrival with no connection, on the cached page", () => {
     expect(screen.queryByRole("button", { name: /Choose/ })).toBeNull();
   });
 
+  it("puts the big Show QR code card on the saved trips’ Upcoming near parking entry, and opens the saved picture at full brightness", async () => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 10, 20, 15, 0)));
+    shell = installShell({ trips: [saved(true)], savedAt: Date.now() });
+    render(App);
+    const card = await screen.findByTestId("code-now");
+    expect(card).toHaveTextContent("Parking entry");
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(within(card).getByRole("button", { name: "Show QR code for Harbour Parking, Lot B" }));
+    expect(await screen.findByRole("img", { name: "QR code for Harbour Parking, Lot B" })).toHaveAttribute("src", "data:image/png;base64,QUJD");
+    await waitFor(() => expect(shell.posts).toContainEqual({ type: "brightness", full: true }));
+  });
+
   it("puts the card on the saved trips’ Upcoming when the app says you are at a booking, and opens nothing by itself", async () => {
     shell = installShell({ trips: [saved(true)], savedAt: Date.now() });
     shell.replies.set("arrivalHere", { version: 1, segmentId: 6, tripId: 1 });
