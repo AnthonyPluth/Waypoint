@@ -20,6 +20,8 @@ FAKED = {"layover": "the flight page with its lounges reply trimmed in the brows
 
 RESTED = {"replay": "a state of the trip page, not a route of its own: the route replay of a past trip, rested on its last stop so the whole route shows (`still` in `OPENED_PAGES`)"}
 
+OPENED = {"bookings": "a state of the trip page, not a route of its own: a past trip's list of bookings (`tapIfPresent` in `OPENED_PAGES`)"}
+
 
 def exported_list(verify: str, name: str) -> list[str]:
     found = re.search(rf"export const {name} = \[(.*?)\];", verify, re.DOTALL)
@@ -71,6 +73,10 @@ def reach(page: str, labels: dict[str, str], tabs: list[str], more: list[str], i
         source = step["from"].split("?")[0]
         return (f"{RESTED[page]}; open a past trip from `#{source}` (filter by its year), then press End on the replay's slider; "
                 f"control `tools/control goto {source}`, then `click` the trip and `press` End on the slider")
+    if step.get("tapIfPresent") and page in OPENED:
+        source = step["from"].split("?")[0]
+        return (f"{OPENED[page]}; open a past trip from `#{source}` (on a phone, tap its **Bookings** row); "
+                f"control `tools/control goto {source}`, then `click` the trip (on a phone, `click` **Bookings**)")
     section = section_page(page, opened, signed)
     if section:
         source = step["from"]
@@ -216,7 +222,7 @@ def render(page_names: list[str], labels: dict[str, str], tabs: list[str], more:
                          f"`tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check "
                          f"`make verify PAGES=\"{page}\"` (it starts the signed-in demo server and opens the item `OPENED_PAGES` in "
                          f"frontend/verify/verify.mjs names).")
-        elif ((opened or {}).get(page, {}).get("tap") and page in FOLLOWED) or ((opened or {}).get(page, {}).get("still") and page in RESTED) or section_page(page, opened, signed):
+        elif ((opened or {}).get(page, {}).get("tap") and page in FOLLOWED) or ((opened or {}).get(page, {}).get("still") and page in RESTED) or ((opened or {}).get(page, {}).get("tapIfPresent") and page in OPENED) or section_page(page, opened, signed):
             lines.append(f"- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; "
                          f"`tools/control viewport phone|desktop`; batch check `make verify PAGES=\"{page}\"`.")
         elif page not in own:

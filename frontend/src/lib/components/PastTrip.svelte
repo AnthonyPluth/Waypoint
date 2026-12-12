@@ -217,7 +217,7 @@
 {#snippet stack()}
   {#if onpeople && avatars.length}
     <button type="button" class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" data-trip-travellers
-      aria-label={`People on this trip: ${names}`} onclick={onpeople}><AvatarStack people={avatars} /></button>
+      onclick={onpeople}><span class="sr-only">{`People on this trip: ${names}`}</span><span aria-hidden="true"><AvatarStack people={avatars} /></span></button>
   {:else}
     <AvatarStack people={avatars} />
   {/if}
