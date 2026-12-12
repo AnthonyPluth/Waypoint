@@ -1,0 +1,21 @@
+{
+  "name": "code-now",
+  "page": "upcoming",
+  "steps": [
+    { "clock": "2026-07-05T07:30:00Z" },
+    { "reload": true },
+    { "wait_for": "[data-testid='code-now']" },
+    { "expect_text": { "selector": "[data-testid='code-now']", "text": "Parking entry" } },
+    { "expect_text": { "selector": "[data-testid='code-now']", "text": "Example Airport Long-Term Lot" } },
+    { "screenshot": "entry" },
+    { "click": "[data-testid='code-now'] button:has-text('Show QR code')" },
+    { "wait_for": "[data-testid='code-square'] img" },
+    { "screenshot": "entry-code" },
+    { "press": { "selector": "[role='dialog']", "key": "Escape" } },
+    { "clock": "2026-07-08T05:00:00Z" },
+    { "reload": true },
+    { "wait_for": "[data-testid='code-now']" },
+    { "expect_text": { "selector": "[data-testid='code-now']", "text": "Parking exit" } },
+    { "screenshot": "exit" }
+  ]
+}

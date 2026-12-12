@@ -11,3 +11,17 @@ export function squareSide(room: number, natural: number): number {
 
 export const showsCode = (s: { kind: string; status: string; gate_code: { state: string } | null }, endMs: number, now: number): boolean =>
   s.kind === "parking" && s.status !== "cancelled" && s.gate_code?.state === "ready" && endMs > now;
+
+const HOUR = 3_600_000;
+export const ENTRY_BEFORE = 3 * HOUR;
+export const ENTRY_AFTER = 2 * HOUR;
+export const EXIT_BEFORE = 12 * HOUR;
+
+export type CodeMoment = "entry" | "exit";
+
+export function codeMoment(s: { kind: string; status: string; gate_code: { state: string } | null }, startMs: number, endMs: number, now: number): CodeMoment | null {
+  if (!showsCode(s, endMs, now) || !Number.isFinite(startMs)) return null;
+  if (now >= startMs - ENTRY_BEFORE && now < startMs + ENTRY_AFTER) return "entry";
+  if (now >= endMs - EXIT_BEFORE) return "exit";
+  return null;
+}
