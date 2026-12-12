@@ -1,5 +1,5 @@
 import { geoBounds, geoMercator, type GeoProjection } from "d3-geo";
-import { drivingRoutes, type Drive } from "./driving-routes";
+import { drivingRoutes, roadOutcome, type Drive } from "./driving-routes";
 import type { Mk, MkAnnotation, MkMap, MkOverlay } from "./mapkit";
 import {
   activeStop, cameraAt, legProgress, legsOf, markerNudges, moverAt, positions, reached, routeProjection,
@@ -262,7 +262,19 @@ export function createReplayMap(mk: Mk, host: HTMLElement, options: ReplayMapOpt
     driven.push({ index: i, drive: { from: a, to: b } });
   });
   drivingRoutes(mk, tripId, driven.map((d) => d.drive)).forEach((answer, n) => {
-    void answer.then((route) => { if (route) adopt(driven[n].index, route); });
+    void answer.then((route) => {
+      if (over) return;
+      const { index, drive } = driven[n];
+      const outcome = roadOutcome(drive.from, drive.to);
+      if (outcome) {
+        host.setAttribute(`data-road-${index}`, outcome.road);
+        if (outcome.road === "none") {
+          host.setAttribute(`data-road-reason-${index}`, outcome.reason);
+          console.warn(`Replay drive without a road: ${outcome.reason}`);
+        }
+      }
+      if (route) adopt(index, route);
+    });
   });
 
   return {

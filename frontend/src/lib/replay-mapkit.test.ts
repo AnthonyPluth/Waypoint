@@ -543,6 +543,67 @@ describe("driving routes from Apple's directions", () => {
     expect(opts.onFailure).not.toHaveBeenCalled();
   });
 
+  describe("says why a drive has no road, in the page and once in the console, with nothing about the place", () => {
+    const warn = () => vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const hostOf = () => fake.last().host;
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it.each<[DirectionsMode, string]>([["ok", "apple"]])("marks a road from Apple (%s)", async (mode, road) => {
+      const spy = warn();
+      fake.directions.mode = mode;
+      start({ stops: drive });
+      await flush();
+      expect(hostOf().getAttribute("data-road-0")).toBe(road);
+      expect(hostOf().hasAttribute("data-road-reason-0")).toBe(false);
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it("marks a saved road", async () => {
+      server.mockResolvedValue({ routes: [{ start: origin, end: destination, path: windingPath(origin, destination).flat().map((c) => [c.latitude, c.longitude]) }] });
+      start({ stops: drive, tripId: 3 });
+      await flush();
+      expect(hostOf().getAttribute("data-road-0")).toBe("saved");
+    });
+
+    it.each<[DirectionsMode, string]>([["error", "error"], ["empty", "no-routes"], ["malformed", "no-routes"], ["throw", "error"]])("gives %s as %s", async (mode, reason) => {
+      const spy = warn();
+      fake.directions.mode = mode;
+      start({ stops: drive });
+      await flush();
+      expect(hostOf().getAttribute("data-road-0")).toBe("none");
+      expect(hostOf().getAttribute("data-road-reason-0")).toBe(reason);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(`Replay drive without a road: ${reason}`);
+    });
+
+    it("gives a call that never answers as a timeout", async () => {
+      vi.useFakeTimers();
+      const spy = warn();
+      fake.directions.mode = "hang";
+      start({ stops: drive });
+      await vi.advanceTimersByTimeAsync(ROUTE_TIMEOUT_MS + 10);
+      expect(hostOf().getAttribute("data-road-reason-0")).toBe("timeout");
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives a MapKit with no directions as no-directions", async () => {
+      const spy = warn();
+      createReplayMap({ ...fakeMk, Directions: undefined }, document.createElement("div"), options({ stops: drive }));
+      await flush();
+      expect(spy).toHaveBeenCalledWith("Replay drive without a road: no-directions");
+    });
+
+    it("gives a failed call while the device is offline as offline", async () => {
+      const spy = warn();
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      fake.directions.mode = "error";
+      start({ stops: drive });
+      await flush();
+      expect(hostOf().getAttribute("data-road-reason-0")).toBe("offline");
+      expect(spy).toHaveBeenCalledWith("Replay drive without a road: offline");
+    });
+  });
+
   it("keeps the line when this MapKit has no directions at all", async () => {
     const old = { ...fakeMk, Directions: undefined };
     const opts = options({ stops: drive });
