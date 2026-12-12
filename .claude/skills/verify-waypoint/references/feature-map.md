@@ -1075,6 +1075,12 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Reach it:** a state of the flight page, not a route of its own: the flight page with its lounges reply trimmed in the browser to the connection airport (`fake` in `OPENED_PAGES`); open a trip from `#trips` and click its return flight card (LHR → JFK), which opens the flight page in one tap; control `tools/control goto trips`, then `click` a trip and `click` its return flight card (LHR → JFK), which opens the flight page in one tap.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="layover"`.
 
+## replay (`replay`)
+
+- **What exists:** No docs page of its own.
+- **Reach it:** a state of the trip page, not a route of its own: the route replay of a past trip, rested on its last stop so the whole route shows (`still` in `OPENED_PAGES`); open a past trip from `#trips` (filter by its year), then press End on the replay's slider; control `tools/control goto trips`, then `click` the trip and `press` End on the slider.
+- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="replay"`.
+
 ## design (`design`)
 
 - **What exists:** No docs page of its own.
