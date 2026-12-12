@@ -1078,8 +1078,8 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 ## bookings (`bookings`)
 
 - **What exists:** No docs page of its own.
-- **Reach it:** URL `#bookings`; control `tools/control goto bookings`.
-- **Drive it:** `tools/control goto bookings`, `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="bookings"`.
+- **Reach it:** a state of the trip page, not a route of its own: a past trip's list of bookings (`tapIfPresent` in `OPENED_PAGES`); open a past trip from `#trips` (on a phone, tap its **Bookings** row); control `tools/control goto trips`, then `click` the trip (on a phone, `click` **Bookings**).
+- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="bookings"`.
 
 ## replay (`replay`)
 
