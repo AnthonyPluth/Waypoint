@@ -115,16 +115,19 @@ final class OfflineNavigation: NSObject {
     private let showCachedPage: (WKWebView) -> Void
     private let serverPageLoaded: (WKWebView) -> Void
     private let cachedPageLoaded: (WKWebView) -> Void
+    private let documentChanged: (WKWebView) -> Void
 
     init(wrapping wrapped: WKNavigationDelegate?, server: URL, gate: OfflineGate = .shared,
          showCachedPage: @escaping (WKWebView) -> Void, serverPageLoaded: @escaping (WKWebView) -> Void,
-         cachedPageLoaded: @escaping (WKWebView) -> Void = { _ in }) {
+         cachedPageLoaded: @escaping (WKWebView) -> Void = { _ in },
+         documentChanged: @escaping (WKWebView) -> Void = { _ in Task { @MainActor in ScreenBrightness.shared.lower() } }) {
         self.wrapped = wrapped
         self.server = server
         self.gate = gate
         self.showCachedPage = showCachedPage
         self.serverPageLoaded = serverPageLoaded
         self.cachedPageLoaded = cachedPageLoaded
+        self.documentChanged = documentChanged
     }
 
     override func responds(to aSelector: Selector!) -> Bool {
@@ -137,6 +140,11 @@ final class OfflineNavigation: NSObject {
 }
 
 extension OfflineNavigation: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        wrapped?.webView?(webView, didCommit: navigation)
+        documentChanged(webView)
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         wrapped?.webView?(webView, didFailProvisionalNavigation: navigation, withError: error)
         let failedURL = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL

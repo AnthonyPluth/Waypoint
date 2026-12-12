@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 import XCTest
 @testable import Waypoint
 
@@ -64,5 +65,13 @@ final class ScreenBrightnessTests: XCTestCase {
         brightness.set(full: false)
         brightness.appCameBack()
         XCTAssertEqual(screen.brightness, 0.4)
+    }
+
+    func testANewDocumentInTheWebViewLowersTheBrightness() {
+        var changed = 0
+        let navigation = OfflineNavigation(wrapping: nil, server: URL(string: "https://waypoint.example.com")!,
+                                           showCachedPage: { _ in }, serverPageLoaded: { _ in }, documentChanged: { _ in changed += 1 })
+        navigation.webView(WKWebView(), didCommit: nil)
+        XCTAssertEqual(changed, 1)
     }
 }
