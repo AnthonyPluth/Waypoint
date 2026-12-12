@@ -194,7 +194,7 @@ describe("flowProblems", () => {
     expect(flowProblems(ok)).toEqual([]);
   });
 
-  it("has the app's pages", () => expect(PAGES).toEqual(["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "layover", "design", "oauth-approve"]));
+  it("has the app's pages", () => expect(PAGES).toEqual(["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "layover", "replay", "design", "oauth-approve"]));
 
   it("opens the trip page on the signed-in server, from the trips list", () => {
     expect(SIGNED_PAGES).toEqual(["trip"]);
@@ -211,6 +211,9 @@ describe("flowProblems", () => {
     expect(OPENED_PAGES.flight.ready).toContain("[data-testid='flight-booking']");
     expect(OPENED_PAGES.flight.ready).toContain("[data-testid='flight-live']");
     expect(OPENED_PAGES.flight.ready).toContain("[data-testid='lounges'][data-airport='LHR'] li");
+    expect(OPENED_PAGES.replay.from).toBe("trips?year=2025");
+    expect(OPENED_PAGES.replay.still).toBe("input[aria-label='Position along the route']");
+    expect(OPENED_PAGES.replay.ready).toContain("[data-mapkit] [data-stop='San Francisco'] svg");
     expect(pageBase({ base: "http://a", signedBase: "http://b" }, "trip")).toBe("http://b");
     expect(pageBase({ base: "http://a", signedBase: "http://b" }, "trips")).toBe("http://a");
     expect(() => pageBase({ base: "http://a" }, "trip")).toThrow("page trip needs the signed-in demo server");
