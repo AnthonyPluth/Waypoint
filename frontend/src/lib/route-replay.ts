@@ -243,16 +243,19 @@ export function routeProjection(stops: Stop[], width: number, height: number, pa
 }
 
 export function positions(stops: Stop[], projection: GeoProjection): Spot[] {
-  const raw = stops.map((s) => {
+  return stops.map((s) => {
     const at = projection(lonLat(s));
     return { x: at?.[0] ?? 0, y: at?.[1] ?? 0 };
   });
-  return raw.map((p, i) => {
-    if (stops[i].kind !== "stay") return p;
-    const crowd = raw.slice(0, i).filter((q) => Math.hypot(p.x - q.x, p.y - q.y) < CROWDED_PX).length;
-    if (crowd === 0) return p;
+}
+
+export function markerNudges(stops: Stop[], spots: Spot[], zoom: number): Spot[] {
+  return spots.map((p, i) => {
+    if (stops[i].kind !== "stay") return { x: 0, y: 0 };
+    const crowd = spots.slice(0, i).filter((q) => Math.hypot(p.x - q.x, p.y - q.y) * zoom < CROWDED_PX).length;
+    if (crowd === 0) return { x: 0, y: 0 };
     const angle = -Math.PI / 4 + (crowd - 1) * (Math.PI / 2);
-    return { x: p.x + NUDGE_PX * Math.cos(angle), y: p.y + NUDGE_PX * Math.sin(angle) };
+    return { x: NUDGE_PX * Math.cos(angle), y: NUDGE_PX * Math.sin(angle) };
   });
 }
 
