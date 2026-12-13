@@ -76,7 +76,6 @@
 </script>
 
 <div class="mb-8">
-  <p class="eyebrow mb-2 text-primary">Make Waypoint yours</p>
   <h1 class="text-display">{group ? group.label : "Settings"}</h1>
   <p class="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">{group ? group.about : "Your account, connections and travel preferences."}</p>
 </div>
