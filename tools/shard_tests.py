@@ -10,6 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WEIGHTS_FILE = Path(__file__).with_name("test_weights.json")
 SECONDS_PER_UNKNOWN_TEST = 0.5
+SECONDS_PER_TEST_OVERHEAD = 0.05
+SECONDS_PER_CLASS_OVERHEAD = 0.1
 
 
 def class_suites(suite: unittest.TestSuite) -> Iterator[unittest.TestSuite]:
@@ -63,9 +65,14 @@ def assign(weighted: list[tuple[str, float]], total: int) -> dict[str, int]:
     return owner
 
 
+def class_weight(name: str, tests: int, weights: dict[str, float]) -> float:
+    measured = weights.get(name, tests * SECONDS_PER_UNKNOWN_TEST)
+    return measured + tests * SECONDS_PER_TEST_OVERHEAD + SECONDS_PER_CLASS_OVERHEAD
+
+
 def plan(suite: unittest.TestSuite, total: int, weights: dict[str, float]) -> list[list[unittest.TestSuite]]:
     rows = keyed(list(class_suites(suite)))
-    weighted = [(key, weights.get(name, suite_part.countTestCases() * SECONDS_PER_UNKNOWN_TEST)) for key, name, suite_part in rows]
+    weighted = [(key, class_weight(name, suite_part.countTestCases(), weights)) for key, name, suite_part in rows]
     owner = assign(weighted, total)
     shards: list[list[unittest.TestSuite]] = [[] for _ in range(total)]
     for key, _, suite_part in rows:
@@ -104,8 +111,9 @@ def describe(suite: unittest.TestSuite, total: int, weights: dict[str, float]) -
     shards = plan(suite, total, weights)
     rows = []
     for index, shard in enumerate(shards, 1):
-        estimate = sum(weights.get(class_name(part), part.countTestCases() * SECONDS_PER_UNKNOWN_TEST) for part in shard if part.countTestCases())
-        rows.append(f"shard {index}: {len(shard)} classes, {case_ids(shard).total()} tests, about {estimate:.0f} test-seconds")
+        sizes = [class_weight(class_name(part), part.countTestCases(), weights) for part in shard if part.countTestCases()]
+        estimate, longest = sum(sizes), max(sizes, default=0.0)
+        rows.append(f"shard {index}: {len(shard)} classes, {case_ids(shard).total()} tests, about {estimate:.0f} test-seconds, longest class {longest:.0f}s")
     return "\n".join(rows)
 
 
@@ -146,7 +154,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("total", type=int)
     run.add_argument("arguments", nargs=argparse.REMAINDER)
     check = commands.add_parser("check")
-    check.add_argument("totals", type=int, nargs="*", default=[2, 3, 4, 5, 6, 7, 8])
+    check.add_argument("totals", type=int, nargs="*", default=list(range(1, 13)))
+    check.add_argument("--show", type=int, default=6)
     weights = commands.add_parser("weights")
     weights.add_argument("directory", type=Path)
     weights.add_argument("--to", type=Path, default=WEIGHTS_FILE)
@@ -167,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         for problem in problems[:20]:
             print(f"  {problem}")
         failed = failed or bool(problems)
-    print(describe(suite, max(args.totals), known))
+    print(describe(suite, args.show, known))
     return 1 if failed else 0
 
 
