@@ -281,7 +281,7 @@ def _file(conn: db.Connection, mailbox_id: int, viewer: Viewer, message_id: str,
           ignored: list[str], now: float, why: Counter[str] | None = None, again: bool = False,
           backfill: bool = False, strong: bool = True, follow: list[followup.Followed] | None = None,
           joined: list[int] | None = None, gaps: list[str] | None = None,
-          refreshed: list[Refreshed] | None = None) -> tuple[int, int, list[int] | None, str | None]:
+          refreshed: list[Refreshed] | None = None, ask: bool = True) -> tuple[int, int, list[int] | None, str | None]:
     why = Counter() if why is None else why
     if again:
         conn.execute(delete(ScannedMessage).where(ScannedMessage.mailbox_id == mailbox_id, ScannedMessage.message_id == message_id))
@@ -331,7 +331,7 @@ def _file(conn: db.Connection, mailbox_id: int, viewer: Viewer, message_id: str,
                    parking=_parking_in(message.bookings))
         if read:
             review.set_read_suggestions(conn, mailbox_id, message_id, read)
-        if not usable and (strong or message.markup or message.bookings) and autoask.active(conn):
+        if ask and not usable and (strong or message.markup or message.bookings) and autoask.active(conn):
             autoask.wait(conn, mailbox_id, message_id)
         queued = 1
     elif held:
@@ -792,6 +792,30 @@ def _scan(mailbox_id: int, now: float, today: date, again: bool = False, backfil
     if why:
         monitoring.log("What stopped messages being read: " + "; ".join(f"{n} × {what}" for what, n in sorted(why.items())) + ".")
     return Result("done", None, read, made, queued, tally["pending"], skipped, capped)
+
+
+class SharedResult(NamedTuple):
+    bookings: int
+    review: int
+    attached: bool
+
+
+def file_shared(mailbox_id: int, message_id: str, raw: dict[str, Any], message: extract.Message, now: float) -> SharedResult | None:
+    followed: list[followup.Followed] = []
+    with _filing, db.session() as conn:
+        owner = conn.execute(select(Mailbox.owner_sub).where(Mailbox.id == mailbox_id)).scalar()
+        viewer = None if owner is None else _viewer(owner, conn)
+        if viewer is None:
+            return None
+        if conn.execute(select(ReviewItem.id).where(ReviewItem.mailbox_id == mailbox_id, ReviewItem.message_id == message_id)).scalar() is not None:
+            return SharedResult(0, 0, False)
+        made, queued, wanted, _outcome = _file(conn, mailbox_id, viewer, message_id, message, [], now, follow=followed, ask=False)
+    if wanted is not None:
+        keep_message(mailbox_id, message_id, raw, wanted, now)
+    if followed:
+        _keep_code_quietly(mailbox_id, followed[0].segment_id, raw, now)
+    monitoring.log(f"Read a shared message: {made} booking(s) added or changed, {queued} to review.")
+    return SharedResult(made, queued, bool(followed))
 
 
 def run(mailbox_id: int, today: date, again: bool = False, backfill: bool = False, sender: str | None = None) -> Result:

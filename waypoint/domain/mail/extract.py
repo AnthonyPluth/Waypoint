@@ -841,6 +841,17 @@ def own_sender(message: Mapping[str, Any]) -> str | None:
     return sender
 
 
+def envelope(raw: bytes, now: float) -> dict[str, Any]:
+    return {"raw": base64.urlsafe_b64encode(raw).decode().rstrip("="), "internalDate": str(int(now * 1000))}
+
+
+def decode_upload(encoded: str) -> bytes | None:
+    try:
+        return base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
+
 def keep(message: Mapping[str, Any], fetch: Fetch | None = None) -> tuple[Content, list[Image]]:
     parsed = _parsed(message)
     subject: str | None = None

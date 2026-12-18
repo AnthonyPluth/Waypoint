@@ -1929,7 +1929,20 @@
         "tests/test_mail_scan.py"
       ],
       "docs": [
-        "start/review"
+        "start/ios"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/review/share",
+      "handler": "waypoint/server/api/review.py:api_review_share",
+      "web": [],
+      "tests": [
+        "tests/test_api_contract.py",
+        "tests/test_review_share.py"
+      ],
+      "docs": [
+        "start/ios"
       ]
     },
     {
@@ -2046,7 +2059,8 @@
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
-        "tests/test_mail_scan.py"
+        "tests/test_mail_scan.py",
+        "tests/test_review_share.py"
       ],
       "docs": [
         "start/review"

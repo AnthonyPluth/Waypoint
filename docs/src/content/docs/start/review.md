@@ -89,6 +89,10 @@ Each such name is listed here with the segment it’s on. Choose the person it i
 
 A hotel, rental car or parking booking added from an item, like one added by hand, is for everyone on the trip it joins, so its guest name is not kept.
 
+## Sharing to Review from your iPhone
+
+In the iPhone app, **Share** in Mail, Safari or Files lists Waypoint. What you share (selected text, a web address or an email, calendar, web page or text file) is handed to the app on your phone, and the app sends it to your Waypoint the next time it opens. Waypoint reads it the way it reads mail from your mailbox: bookings it is sure of are added, and anything else waits here, with what you shared kept only while an item waits on it. A shared link is kept as text; Waypoint never opens it. It is read into the first Gmail mailbox you connected, so connect one first. A PDF isn't read yet.
+
 ## Letting an AI assistant help
 
 An assistant you connected over [MCP](/Waypoint/start/mcp/#the-review-queue) can list these items, compare each with your trips (with a confidence of exact, likely or possible, and the fields that agreed) and, if you allowed changes, match, add or dismiss them. It sees only what Waypoint read from each email, not the email, unless you switched on **Read email text** for that connection in Settings.

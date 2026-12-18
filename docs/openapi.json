@@ -3687,6 +3687,48 @@
         }
       }
     },
+    "/api/review/share": {
+      "post": {
+        "operationId": "api_review_share",
+        "x-handler": "waypoint/server/api/review.py:api_review_share",
+        "parameters": [
+          {
+            "name": "X-Waypoint",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareToReviewBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedToReview"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/review/who/{id}": {
       "post": {
         "operationId": "api_review_who",
@@ -9863,6 +9905,61 @@
         },
         "required": [
           "share"
+        ],
+        "additionalProperties": false
+      },
+      "ShareToReviewBody": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "text",
+              "url",
+              "file"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "SharedToReview": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "bookings": {
+            "type": "integer"
+          },
+          "review": {
+            "type": "integer"
+          },
+          "attached": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "bookings",
+          "review",
+          "attached"
         ],
         "additionalProperties": false
       },

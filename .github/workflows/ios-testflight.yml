@@ -39,6 +39,8 @@ jobs:
           IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
           IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
           IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_SHARE_PROFILE_BASE64: ${{ secrets.IOS_SHARE_PROFILE_BASE64 }}
+          IOS_WIDGETS_PROFILE_BASE64: ${{ secrets.IOS_WIDGETS_PROFILE_BASE64 }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_P8_BASE64 }}
@@ -46,7 +48,7 @@ jobs:
           WAYPOINT_BUNDLE_ID: ${{ vars.WAYPOINT_BUNDLE_ID }}
         run: |
           missing=""
-          for name in IOS_DIST_CERT_P12_BASE64 IOS_DIST_CERT_PASSWORD IOS_PROVISIONING_PROFILE_BASE64 \
+          for name in IOS_DIST_CERT_P12_BASE64 IOS_DIST_CERT_PASSWORD IOS_PROVISIONING_PROFILE_BASE64 IOS_SHARE_PROFILE_BASE64 IOS_WIDGETS_PROFILE_BASE64 \
               APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_P8_BASE64 \
               DEVELOPMENT_TEAM WAYPOINT_BUNDLE_ID; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
@@ -100,6 +102,8 @@ jobs:
           IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
           IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
           IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_SHARE_PROFILE_BASE64: ${{ secrets.IOS_SHARE_PROFILE_BASE64 }}
+          IOS_WIDGETS_PROFILE_BASE64: ${{ secrets.IOS_WIDGETS_PROFILE_BASE64 }}
         run: |
           keychain="$RUNNER_TEMP/waypoint-signing.keychain-db"
           keychain_password=$(openssl rand -base64 32)
@@ -112,15 +116,20 @@ jobs:
           rm -f "$RUNNER_TEMP/dist.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
           security list-keychains -d user -s "$keychain" login.keychain-db
-          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
-          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
-          profile_uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/profile.plist")
-          profile_name=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")
-          rm -f "$RUNNER_TEMP/profile.plist"
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$profile_uuid.mobileprovision"
-          rm -f "$RUNNER_TEMP/profile.mobileprovision"
-          echo "PROFILE_NAME=$profile_name" >> "$GITHUB_ENV"
+          install_profile() {
+            echo "$2" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+            security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+            profile_uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/profile.plist")
+            profile_name=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")
+            rm -f "$RUNNER_TEMP/profile.plist"
+            cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$profile_uuid.mobileprovision"
+            rm -f "$RUNNER_TEMP/profile.mobileprovision"
+            echo "$1=$profile_name" >> "$GITHUB_ENV"
+          }
+          install_profile PROFILE_NAME "$IOS_PROVISIONING_PROFILE_BASE64"
+          install_profile SHARE_PROFILE_NAME "$IOS_SHARE_PROFILE_BASE64"
+          install_profile WIDGETS_PROFILE_NAME "$IOS_WIDGETS_PROFILE_BASE64"
       - name: Find the latest release version
         id: version
         # Read now, after the environment's approval, so a release cut while the run waited counts. Releases are cut by docker.yml.
@@ -159,7 +168,9 @@ jobs:
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="Apple Distribution" \
-            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME"
+            WAYPOINT_PROFILE_NAME="$PROFILE_NAME" \
+            WAYPOINT_SHARE_PROFILE_NAME="$SHARE_PROFILE_NAME" \
+            WAYPOINT_WIDGETS_PROFILE_NAME="$WIDGETS_PROFILE_NAME"
       - name: Export the .ipa
         env:
           DEVELOPMENT_TEAM: ${{ vars.DEVELOPMENT_TEAM }}
@@ -174,7 +185,11 @@ jobs:
               "teamID": os.environ["DEVELOPMENT_TEAM"],
               "signingStyle": "manual",
               "signingCertificate": "Apple Distribution",
-              "provisioningProfiles": {os.environ["WAYPOINT_BUNDLE_ID"]: os.environ["PROFILE_NAME"]},
+              "provisioningProfiles": {
+                  os.environ["WAYPOINT_BUNDLE_ID"]: os.environ["PROFILE_NAME"],
+                  os.environ["WAYPOINT_BUNDLE_ID"] + ".share": os.environ["SHARE_PROFILE_NAME"],
+                  os.environ["WAYPOINT_BUNDLE_ID"] + ".widgets": os.environ["WIDGETS_PROFILE_NAME"],
+              },
               "uploadSymbols": True,
           }
           with open(os.path.join(os.environ["RUNNER_TEMP"], "ExportOptions.plist"), "wb") as out:

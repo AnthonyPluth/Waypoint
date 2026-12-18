@@ -112,6 +112,7 @@ actor ServerSession {
         let url = try ServerClient.normalize(address)
         if try await ServerClient.opensWithoutSignIn(url) {
             await offline.serverChanged(from: server, to: url)
+            if server != url { await ShareDelivery.shared.discard() }
             keep(server: url, tokens: nil)
             open = true
             Keychain.set(Data("1".utf8), for: Self.openKey)
@@ -120,6 +121,7 @@ actor ServerSession {
         let endpoints = try await ServerClient.endpoints(url)
         let fresh = try await signIn().run(endpoints: endpoints)
         await offline.serverChanged(from: server, to: url)
+        if server != url { await ShareDelivery.shared.discard() }
         keep(server: url, tokens: fresh)
         open = false
         Keychain.remove(Self.openKey)
@@ -230,6 +232,7 @@ actor ServerSession {
         Keychain.remove(Self.serverKey)
         webSessionExpiresAt = nil
         await offline.signedOut()
+        await ShareDelivery.shared.discard()
         Task { await retryPendingRevocations() }
         await Self.clearWebData(host: host)
     }

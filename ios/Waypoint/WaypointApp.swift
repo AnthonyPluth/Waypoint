@@ -3,6 +3,7 @@ import UIKit
 
 @main
 struct WaypointApp: App {
+    @UIApplicationDelegateAdaptor(WaypointAppDelegate.self) private var appDelegate
     @State private var phase: Phase = .starting
     @State private var launch = LaunchGate()
     @Environment(\.scenePhase) private var scenePhase
@@ -41,6 +42,11 @@ struct WaypointApp: App {
             }
             .onReceive(NotificationCenter.default.publisher(for: .webViewUnauthorized)) { _ in
                 Task { await endSession() }
+            }
+            .onOpenURL { url in
+                guard let page = WidgetLink.page(from: url) else { return }
+                PendingPage.shared.hold(page)
+                NotificationCenter.default.post(name: .openSavedPage, object: nil)
             }
         }
     }
@@ -106,6 +112,7 @@ struct WaypointApp: App {
             ShellViewController.serverURL = url
             phase = .shell
             Task { await OfflineSync.shared.sync() }
+            Task { await ShareDelivery.shared.deliver() }
         case .cachedPage(let url):
             ShellViewController.serverURL = url
             phase = .shell
@@ -133,6 +140,8 @@ struct WaypointApp: App {
         await ArrivalWatch.shared.activated()
         if let server = await ServerSession.shared.server { await ArrivalHere.shared.landed(server: server) }
         await OfflineSync.shared.sync()
+        await ShareDelivery.shared.deliver()
+        await WidgetFlightPublisher.live.refresh()
     }
 
     @MainActor
