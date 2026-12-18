@@ -846,7 +846,6 @@ def envelope(raw: bytes, now: float) -> dict[str, Any]:
 
 
 def decode_upload(encoded: str) -> bytes | None:
-    """The bytes of a file the app shared, sent as base64 text; None if it isn't valid base64."""
     try:
         return base64.b64decode(encoded, validate=True)
     except (binascii.Error, ValueError):
