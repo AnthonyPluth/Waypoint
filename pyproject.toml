@@ -77,7 +77,7 @@ id = "server-on-top"
 name = "Only the server imports the server (the domain, providers, storage and shared modules don't)"
 type = "forbidden"
 source_modules = ["waypoint.domain", "waypoint.providers", "waypoint.storage", "waypoint.tls", "waypoint.validate", "waypoint.es256",
-                  "waypoint.dates", "waypoint.monitoring", "waypoint.oidc"]
+                  "waypoint.dates", "waypoint.geo", "waypoint.monitoring", "waypoint.oidc"]
 forbidden_modules = ["waypoint.server"]
 
 [[tool.importlinter.contracts]]

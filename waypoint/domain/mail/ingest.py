@@ -4,6 +4,7 @@ import re
 from datetime import datetime
 from typing import Literal
 
+from ... import geo
 from ...storage import db
 from ...storage.models import Segment
 from .. import airports, loyalty, people, place_zones, trips
@@ -64,7 +65,7 @@ def _times(conn: db.Connection, b: extract.Booking, start_zone: str, end_zone: s
     origin, destination = airports.coords(conn, b.origin or ""), airports.coords(conn, b.destination or "")
     if origin is None or destination is None:
         raise Ambiguous()
-    km = airports.distance_km(origin, destination)
+    km = geo.distance_km(origin, destination)
 
     def minutes(first: str, last: str) -> float:
         return (trips.instant(last, end_zone) - trips.instant(first, start_zone)).total_seconds() / 60

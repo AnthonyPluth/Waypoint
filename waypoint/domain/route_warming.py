@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import itertools
 import json
-import math
 import os
 import time
 from collections.abc import Callable
@@ -13,7 +12,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from .. import monitoring
+from .. import geo, monitoring
 from ..providers import mapkit
 from ..storage import db
 from ..storage.models import DrivingRoute
@@ -22,7 +21,6 @@ from .visibility import Viewer
 
 HOUSEHOLD = Viewer(None, household=True)
 SAME_PLACE_KM = 30.0
-EARTH_KM = 6371.0
 MAX_PER_RUN = 200
 HOUR_ENV = "WAYPOINT_ROUTE_WARMING_HOUR"
 DEFAULT_HOUR = 0
@@ -67,9 +65,7 @@ def _head(text: str) -> str:
 
 
 def _km(a: Point | Visit, b: Point | Visit) -> float:
-    lat1, lat2 = math.radians(a.latitude), math.radians(b.latitude)
-    half = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(math.radians(b.longitude - a.longitude) / 2) ** 2
-    return 2 * math.asin(min(1.0, math.sqrt(half))) * EARTH_KM
+    return geo.distance_km((a.latitude, a.longitude), (b.latitude, b.longitude))
 
 
 def _same_place(a: Point | Visit, b: Point | Visit) -> bool:

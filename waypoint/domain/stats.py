@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
@@ -10,6 +9,7 @@ from typing import Literal, TypedDict, cast
 
 from sqlalchemy import func, select
 
+from .. import geo
 from ..storage import db, geocode, reference
 from ..storage.models import Airline, Airport
 from . import people, seatmaps, trippeople, trips, us_states, visibility
@@ -214,9 +214,7 @@ class Stats(TypedDict):
 
 
 def distance_km(a: tuple[float, float], b: tuple[float, float]) -> float:
-    (la1, lo1), (la2, lo2) = ((math.radians(x), math.radians(y)) for x, y in (a, b))
-    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
-    return 2 * EARTH_RADIUS_KM * math.asin(min(1.0, math.sqrt(h)))
+    return geo.distance_km(a, b, EARTH_RADIUS_KM)
 
 
 def seat_position(seat: str | None, details: Mapping[str, str] | None = None) -> SeatPosition:
