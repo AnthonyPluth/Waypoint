@@ -1,0 +1,175 @@
+import argparse
+import json
+import os
+import sys
+import unittest
+from collections import Counter
+from collections.abc import Iterator
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WEIGHTS_FILE = Path(__file__).with_name("test_weights.json")
+SECONDS_PER_UNKNOWN_TEST = 0.5
+
+
+def class_suites(suite: unittest.TestSuite) -> Iterator[unittest.TestSuite]:
+    if any(isinstance(item, unittest.TestCase) for item in suite):
+        yield suite
+        return
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from class_suites(item)
+
+
+def suite_cases(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from suite_cases(item)
+        else:
+            yield item
+
+
+def class_name(suite: unittest.TestSuite) -> str:
+    first = next(suite_cases(suite))
+    return f"{type(first).__module__}.{type(first).__qualname__}"
+
+
+def keyed(suites: list[unittest.TestSuite]) -> list[tuple[str, str, unittest.TestSuite]]:
+    seen: Counter[str] = Counter()
+    rows = []
+    for suite in suites:
+        if not suite.countTestCases():
+            continue
+        name = class_name(suite)
+        seen[name] += 1
+        key = name if seen[name] == 1 else f"{name}#{seen[name]}"
+        rows.append((key, name, suite))
+    return rows
+
+
+def load_weights(path: Path = WEIGHTS_FILE) -> dict[str, float]:
+    if not path.exists():
+        return {}
+    return {name: float(seconds) for name, seconds in json.loads(path.read_text()).items()}
+
+
+def assign(weighted: list[tuple[str, float]], total: int) -> dict[str, int]:
+    loads = [0.0] * total
+    owner: dict[str, int] = {}
+    for key, weight in sorted(weighted, key=lambda item: (-item[1], item[0])):
+        lightest = min(range(total), key=lambda index: (loads[index], index))
+        loads[lightest] += weight
+        owner[key] = lightest + 1
+    return owner
+
+
+def plan(suite: unittest.TestSuite, total: int, weights: dict[str, float]) -> list[list[unittest.TestSuite]]:
+    rows = keyed(list(class_suites(suite)))
+    weighted = [(key, weights.get(name, suite_part.countTestCases() * SECONDS_PER_UNKNOWN_TEST)) for key, name, suite_part in rows]
+    owner = assign(weighted, total)
+    shards: list[list[unittest.TestSuite]] = [[] for _ in range(total)]
+    for key, _, suite_part in rows:
+        shards[owner[key] - 1].append(suite_part)
+    return shards
+
+
+def discover() -> unittest.TestSuite:
+    os.chdir(ROOT)
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    return unittest.TestLoader().discover("tests", top_level_dir=".")
+
+
+def case_ids(suites: list[unittest.TestSuite]) -> Counter[str]:
+    return Counter(case.id() for suite in suites for case in suite_cases(suite))
+
+
+def verify(suite: unittest.TestSuite, total: int, weights: dict[str, float]) -> list[str]:
+    everything = case_ids([suite])
+    shards = plan(suite, total, weights)
+    problems = []
+    union: Counter[str] = Counter()
+    for index, shard in enumerate(shards, 1):
+        ids = case_ids(shard)
+        union.update(ids)
+        if not ids:
+            problems.append(f"shard {index} of {total} runs no tests")
+    for name in sorted(set(everything) | set(union)):
+        if everything[name] != union[name]:
+            problems.append(f"{name}: discovered {everything[name]} time(s), run {union[name]} time(s) across {total} shards")
+    return problems
+
+
+def describe(suite: unittest.TestSuite, total: int, weights: dict[str, float]) -> str:
+    shards = plan(suite, total, weights)
+    rows = []
+    for index, shard in enumerate(shards, 1):
+        estimate = sum(weights.get(class_name(part), part.countTestCases() * SECONDS_PER_UNKNOWN_TEST) for part in shard if part.countTestCases())
+        rows.append(f"shard {index}: {len(shard)} classes, {case_ids(shard).total()} tests, about {estimate:.0f} test-seconds")
+    return "\n".join(rows)
+
+
+def run_shard(index: int, total: int, arguments: list[str]) -> int:
+    from unittest_parallel import main as parallel
+
+    original = unittest.TestLoader.discover
+
+    def discover_shard(self, *args, **kwargs):
+        suite = original(self, *args, **kwargs)
+        selected = unittest.TestSuite(plan(suite, total, load_weights())[index - 1])
+        print(f"Shard {index} of {total}: {selected.countTestCases()} of {suite.countTestCases()} tests", file=sys.stderr)
+        return selected
+
+    unittest.TestLoader.discover = discover_shard
+    try:
+        parallel.main(arguments)
+    except SystemExit as stop:
+        return stop.code if isinstance(stop.code, int) else int(bool(stop.code))
+    return 0
+
+
+def write_weights(directory: Path, destination: Path) -> int:
+    seconds: Counter[str] = Counter()
+    for report in sorted(directory.glob("**/*.json")):
+        for test in json.loads(report.read_text()).get("tests", []):
+            seconds[f"{test['module']}.{test['class']}"] += test["seconds"]
+    destination.write_text(json.dumps({name: round(value, 2) for name, value in sorted(seconds.items())}, indent=0, sort_keys=True) + "\n")
+    print(f"{len(seconds)} classes, {sum(seconds.values()):.0f} test-seconds in {destination}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="shard_tests")
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run")
+    run.add_argument("index", type=int)
+    run.add_argument("total", type=int)
+    run.add_argument("arguments", nargs=argparse.REMAINDER)
+    check = commands.add_parser("check")
+    check.add_argument("totals", type=int, nargs="*", default=[2, 3, 4, 5, 6, 7, 8])
+    weights = commands.add_parser("weights")
+    weights.add_argument("directory", type=Path)
+    weights.add_argument("--to", type=Path, default=WEIGHTS_FILE)
+    args = parser.parse_args(argv)
+    if args.command == "weights":
+        return write_weights(args.directory, args.to)
+    if args.command == "run":
+        if not 1 <= args.index <= args.total:
+            parser.error("index runs from 1 to total")
+        rest = args.arguments[1:] if args.arguments[:1] == ["--"] else args.arguments
+        return run_shard(args.index, args.total, rest)
+    suite = discover()
+    known = load_weights()
+    failed = False
+    for total in args.totals:
+        problems = verify(suite, total, known)
+        print(f"{total} shards: {'every test runs exactly once' if not problems else 'FAILED'}")
+        for problem in problems[:20]:
+            print(f"  {problem}")
+        failed = failed or bool(problems)
+    print(describe(suite, max(args.totals), known))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

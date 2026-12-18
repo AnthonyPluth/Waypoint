@@ -1,9 +1,19 @@
 name: Docker image
 
-# Every push to main: run the tests (on Postgres, the only database Waypoint supports) and, at the same time, build the image for Intel/AMD and
-# ARM with the next version (v1.2.3) baked in. Only once the tests pass is it published to GitHub Container Registry as
-# ghcr.io/<owner>/waypoint:latest plus :1.2.3, :v1.2.3, :1.2 and :1 (so you can pin a version), the version tagged and a
-# GitHub Release published for it; then untagged leftovers are deleted.
+# Every push to main: run the tests (on Postgres, the only database Waypoint supports) and, at the same time, build the
+# image for Intel/AMD and ARM with the next version (v1.2.3) baked in. Only once the tests pass is it published to
+# GitHub Container Registry as ghcr.io/<owner>/waypoint:latest plus :1.2.3, :v1.2.3, :1.2 and :1 (so you can pin a
+# version), the version tagged and a GitHub Release published for it; then untagged leftovers are deleted.
+#
+# The jobs a release waits for run side by side, to get from a push to a published image in under five minutes:
+#   test (6 shards)   the Python tests, each shard on a runner of its own (tools/shard_tests.py)
+#     -> coverage     the shards' coverage combined, and the coverage floor
+#   lint              the dependency audit, ruff, mypy, import-linter, and that the shards run every test exactly once
+#   web               the web app's type-check, ESLint and build
+#   web-test (3)      Vitest in shards, with coverage
+#     -> web-coverage the shards' reports merged, and the coverage thresholds
+#   build             the image, built and started (fleet's workflow)
+# then publish. `codecov` (the Python reports) is not one of them: a Codecov outage never holds up a release.
 #
 # Versions: each push bumps the patch number (v1.0.0 -> v1.0.1). Put "#minor" in a commit message (or start it with
 # "feat:") for v1.1.0, and "#major" (or "BREAKING CHANGE") for v2.0.0.
@@ -42,8 +52,10 @@ defaults:
 jobs:
   # What a pull request changes, so the jobs it can't affect are skipped (a skipped job counts as passed, for the merge
   # gate too). Anything not listed as the web app's alone, or the backend's alone (the workflows, the Dockerfile, ...),
-  # runs everything, and so does every push to main and every manual run.
+  # runs everything, and so does every push to main and every manual run: those skip this job (it only reads a pull
+  # request's files), and the jobs that read its answer run when it was skipped, so a release doesn't wait for it.
   changes:
+    if: github.event_name == 'pull_request'
     runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 5
     permissions:
@@ -91,80 +103,188 @@ jobs:
           { echo "backend=$backend"; echo "web=$web"; echo "web_tests<<END_OF_FILES"; echo "$web_tests"; echo "END_OF_FILES"; } >> "$GITHUB_OUTPUT"
           echo "Python tests: $backend; web app checks: $web; web app tests: $([ "$web_tests" = all ] && echo all || echo "related to $(grep -c . <<< "$web_tests" || true) changed file(s)")"
 
-  # The Python tests, on Postgres (the only database Waypoint supports), with coverage, lint, type-check and the
-  # dependency audit.
+  # The Python tests, on Postgres (the only database Waypoint supports), in six shards that run at the same time, each on
+  # a runner of its own with a throwaway Postgres of its own and tools/test_jobs.sh worker processes. tools/shard_tests.py
+  # splits the test classes between the shards by how long each took (tools/test_weights.json); `lint` proves that every
+  # test runs in exactly one shard. Each shard measures coverage and saves its data; `coverage` combines them.
   test:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true') }}
     runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false         # every shard's failures show in one run
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
+      # A throwaway Postgres for the tests, not a service container: a service can't take server settings. The data
+      # directory is in memory and nothing is flushed to disk (fsync, synchronous_commit and full_page_writes off): a
+      # crash loses the database, which is fine for a database that lives for one test run. Never for the image, the
+      # Compose files or the docs' production setup. max_connections follows the number of test processes. It starts in
+      # the background (pulling the image is the slow part) while the dependencies install; "Wait for Postgres" waits.
+      # Its name and port carry the shard, so shards that share one self-hosted machine don't meet.
+      - name: Start Postgres in the background
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          jobs="$(tools/test_jobs.sh)"
+          port=$(( 54320 + SHARD ))
+          name="waypoint-test-pg-$SHARD"
+          { echo "TEST_JOBS=$jobs"; echo "PG_NAME=$name"; echo "DATABASE_URL=postgresql://waypoint:waypoint@127.0.0.1:$port/waypoint"; } >> "$GITHUB_ENV"
+          docker rm -f "$name" > /dev/null 2>&1 || true
+          setsid docker run -d --name "$name" --shm-size=1g --tmpfs /var/lib/postgresql/data -p "127.0.0.1:$port:5432" \
+            -e POSTGRES_USER=waypoint -e POSTGRES_PASSWORD=waypoint -e POSTGRES_DB=waypoint postgres:16 \
+            -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=512MB -c max_connections="$(( jobs * 30 + 100 ))" \
+            > "$RUNNER_TEMP/postgres-start.log" 2>&1 < /dev/null &
       # 3.14 is the only Python Waypoint supports: what the image runs (see the Dockerfile).
       - uses: ./.github/actions/setup-python-poetry   # zizmor: ignore[self-repository] -- GitHub's documented form for a local action
         with:
           python-version: "3.14"
-      # A throwaway Postgres for the tests, not a service container: a service can't take server settings. The data
-      # directory is in memory and nothing is flushed to disk (fsync, synchronous_commit and full_page_writes off): a
-      # crash loses the database, which is fine for a database that lives for one test run. Never for the image, the
-      # Compose files or the docs' production setup. max_connections follows the number of test processes.
-      - name: Start Postgres
+      - name: Wait for Postgres
         run: |
-          jobs="$(tools/test_jobs.sh)"
-          echo "TEST_JOBS=$jobs" >> "$GITHUB_ENV"
-          docker rm -f waypoint-test-pg || true
-          docker run -d --name waypoint-test-pg --shm-size=1g --tmpfs /var/lib/postgresql/data -p 5432:5432 \
-            -e POSTGRES_USER=waypoint -e POSTGRES_PASSWORD=waypoint -e POSTGRES_DB=waypoint postgres:16 \
-            -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=512MB -c max_connections="$(( jobs * 30 + 100 ))"
-          for _ in $(seq 1 60); do
-            docker exec waypoint-test-pg pg_isready -h 127.0.0.1 -p 5432 -U waypoint -d waypoint && exit 0
-            sleep 1
+          for _ in $(seq 1 240); do
+            docker exec "$PG_NAME" pg_isready -h 127.0.0.1 -p 5432 -U waypoint -d waypoint > /dev/null 2>&1 && exit 0
+            sleep 0.5
           done
-          docker logs waypoint-test-pg
+          cat "$RUNNER_TEMP/postgres-start.log"
+          docker logs "$PG_NAME" || true
           exit 1
-      # The run also measures how much of Waypoint the tests run: the table goes in the run's summary, and the report
-      # goes to Codecov (the README's backend badge), along with each test's result (JUnit XML, from
-      # tests/junit_result.py) for Codecov's test analytics. A manual run with `timings` prints where the time goes
-      # instead.
-      - name: Run tests and measure coverage
+      # The run also measures how much of Waypoint the tests run (the shard's data goes to `coverage`) and writes each
+      # test's result (JUnit XML, from tests/junit_result.py) for Codecov's test analytics. A manual run with `timings`
+      # prints where the time goes instead.
+      - name: Run this shard's tests and measure coverage
         env:
-          DATABASE_URL: postgresql://waypoint:waypoint@localhost:5432/waypoint
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
           TIMINGS: ${{ inputs.timings }}
           JUNIT_DIR: junit
+          TIMINGS_DIR: timings
           PYTHONPATH: .            # so unittest-parallel finds tests/junit_result.py and tests/timing_result.py
           TMPDIR: /dev/shm         # the tests' scratch folders live in RAM
         run: |
+          shard=(poetry run python tools/shard_tests.py run "$SHARD" "$SHARDS" -- -t . -s tests --level class -j "$TEST_JOBS")
           if [ "$TIMINGS" = true ]; then
-            export TIMINGS_DIR="$RUNNER_TEMP/timings"
-            poetry run unittest-parallel -t . -s tests --level class -j "$TEST_JOBS" --result tests.timing_result.TimingResult || status=$?
-            tools/fleet test-timings "$TIMINGS_DIR" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit "${status:-0}"
+            "${shard[@]}" --result tests.timing_result.TimingResult
+            exit 0
           fi
-          poetry run unittest-parallel -t . -s tests --level class -j "$TEST_JOBS" --coverage --coverage-rcfile pyproject.toml --result tests.junit_result.JUnitResult
-          poetry run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
-          poetry run coverage xml -q -o coverage.xml
+          "${shard[@]}" --coverage --coverage-rcfile pyproject.toml --result tests.junit_result.JUnitResult
+          mkdir coverage-data
+          mv .coverage "coverage-data/shard-$SHARD"
+      - name: Save the shard's coverage data
+        if: inputs.timings != true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: coverage-data-${{ matrix.shard }}
+          path: coverage-data/shard-${{ matrix.shard }}
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
+      - name: Save the shard's test results
+        if: inputs.timings != true && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: junit-${{ matrix.shard }}
+          path: junit
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: ignore
+      - name: Save the shard's timings
+        if: inputs.timings == true && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: timings-${{ matrix.shard }}
+          path: timings
+          retention-days: 7
+          compression-level: 1
+          if-no-files-found: error
       - name: Stop Postgres
         if: always()
-        run: docker rm -f waypoint-test-pg
-      - name: Upload coverage to Codecov
-        if: inputs.timings != true
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5   # v7.1.1
+        run: docker rm -f "$PG_NAME" || true
+
+  # The shards' coverage, combined: the report in the run's summary, and the coverage floor (the floors are
+  # [tool.fleet.coverage] in pyproject.toml; tools/fleet runs fleet at the version .fleet/version names). It installs
+  # coverage and nothing else: it is on the way to the release. The Codecov uploads are in `codecov`, off that way. A
+  # manual run with `timings` prints the slowest tests and classes of all shards here, and keeps the weights file
+  # that tools/shard_tests.py would write from them.
+  coverage:
+    needs: test
+    runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
-          files: coverage.xml
-          flags: backend
-          disable_search: true
-          token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: false   # a Codecov outage never holds up a release
-      # The floors are [tool.fleet.coverage] in pyproject.toml; tools/fleet runs fleet at the version .fleet/version names.
-      - name: Coverage floor (fleet coverage-floor)
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install coverage at the version Poetry pins
+        run: python3 -m pip install --quiet "coverage==$(sed -n 's/^coverage = "\(.*\)"$/\1/p' pyproject.toml)" "uv==0.12.21"
+      - name: Fetch the shards' coverage data
+        if: inputs.timings != true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          pattern: coverage-data-*
+          merge-multiple: true
+          path: coverage-data
+      - name: Combine, report and check the floors
         if: inputs.timings != true
         run: |
-          poetry run coverage json -q -o coverage.json
+          python3 -m coverage combine --rcfile pyproject.toml coverage-data
+          python3 -m coverage report --rcfile pyproject.toml --format=markdown >> "$GITHUB_STEP_SUMMARY"
+          python3 -m coverage xml --rcfile pyproject.toml -q -o coverage.xml
+          python3 -m coverage json --rcfile pyproject.toml -q -o coverage.json
           tools/fleet coverage-floor coverage.json
+      - name: Save the combined report for Codecov
+        if: inputs.timings != true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
+      - name: Fetch the shards' timings
+        if: inputs.timings == true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          pattern: timings-*
+          merge-multiple: true
+          path: timings
+      - name: Where the time goes
+        if: inputs.timings == true
+        run: |
+          tools/fleet test-timings timings | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 tools/shard_tests.py weights timings --to test_weights.json
+      - name: Keep the weights file
+        if: inputs.timings == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: test-weights
+          path: test_weights.json
+          retention-days: 7
+          if-no-files-found: error
+
+  # The reports go to Codecov (the README's backend badge) and its test analytics. A Codecov outage never holds up a
+  # release, so this is not one of the jobs the release waits for.
+  codecov:
+    needs: [test, coverage]
+    if: ${{ !cancelled() && inputs.timings != true && needs.test.result != 'skipped' }}
+    runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the shards' test results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          pattern: junit-*
+          merge-multiple: true
+          path: junit
       - name: Upload test results to Codecov
-        if: inputs.timings != true && !cancelled()
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5   # v7.1.1
         with:
           report_type: test_results
@@ -173,16 +293,51 @@ jobs:
           disable_search: true
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+      - name: Fetch the combined coverage report
+        if: needs.coverage.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: coverage-xml
+      - name: Upload coverage to Codecov
+        if: needs.coverage.result == 'success'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5   # v7.1.1
+        with:
+          files: coverage.xml
+          flags: backend
+          disable_search: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+
+  # The checks of the Python code that need its dependencies but not a database: the dependency audit, ruff, mypy
+  # (settings in pyproject.toml; it runs in the Poetry environment so it sees Waypoint's dependencies) and the backend's
+  # import boundaries (import-linter's contracts in pyproject.toml; AGENTS.md → Layout), and the proof that the test
+  # shards between them run every test exactly once (tools/shard_tests.py check). Each runs even when another failed.
+  lint:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true') }}
+    runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-poetry   # zizmor: ignore[self-repository] -- GitHub's documented form for a local action
+        with:
+          python-version: "3.14"
       - name: Check dependencies for known vulnerabilities
         run: poetry run pip-audit
       - name: Lint (Python with ruff)
+        if: ${{ !cancelled() }}
         run: poetry run ruff check .
-      # Type-check (settings in pyproject.toml). mypy runs in the Poetry environment so it sees Waypoint's dependencies.
       - name: Type-check (Python with mypy)
+        if: ${{ !cancelled() }}
         run: poetry run mypy
-      # The backend's import boundaries (import-linter's contracts in pyproject.toml; AGENTS.md → Layout).
       - name: Check import boundaries (Python with import-linter)
+        if: ${{ !cancelled() }}
         run: poetry run lint-imports
+      - name: Check every test runs in exactly one shard
+        if: ${{ !cancelled() }}
+        run: poetry run python tools/shard_tests.py check
 
   # The feature map (docs/feature-map.json and its docs page) is generated from the routes, the web app, the tests and
   # the docs, so any of them can make it stale; it runs on every change. So does the API contract (docs/openapi.json and
@@ -215,11 +370,15 @@ jobs:
       # job's form, and this one is an input.
       "runs-on": ${{ vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"' }}
 
-  # The web app (frontend/): type-check and lint it (the lint covers waypoint/static/ too), run its unit tests with
-  # coverage, and build it (reporting its bundle sizes to Codecov).
+  # The web app (frontend/) is checked in parallel jobs: `web` type-checks and lints it (the lint covers
+  # waypoint/static/ too), builds it (reporting its bundle sizes to Codecov) and, for a pull request that changes only
+  # files under src/, runs just the tests that import them; `web-test` runs the unit tests (Vitest) in three shards
+  # with coverage, and `web-coverage` merges the shards' reports, holds them to the coverage floor
+  # (frontend/vite.config.ts) and sends them to Codecov. The shards run on every push to main, and on a pull request
+  # that could reach every test (see `changes`).
   web:
     needs: changes
-    if: needs.changes.outputs.web == 'true'
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.web == 'true') }}
     runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 20
     defaults:
@@ -237,21 +396,84 @@ jobs:
         run: npm run check
       - name: Lint (ESLint, also over waypoint/static/)
         run: npm run lint
-      - name: Unit tests (Vitest), measuring coverage
-        if: needs.changes.outputs.web_tests == 'all'
-        run: npm run coverage -- --reporter=default --reporter=junit --outputFile.junit=junit.xml
       # A pull request that changes only files under src/ runs just the tests that import them (see `changes`), without
       # coverage: a share of the tests would report most of the app as untested.
       - name: Unit tests (Vitest), only those the change can affect
-        if: needs.changes.outputs.web_tests != 'all'
+        if: github.event_name == 'pull_request' && needs.changes.outputs.web_tests != 'all'
         env:
           CHANGED: ${{ needs.changes.outputs.web_tests }}
         run: |
           mapfile -t changed < <(grep . <<< "$CHANGED" || true)
           if [ "${#changed[@]}" -eq 0 ]; then echo "No file under frontend/src/ changed."; exit 0; fi
           npx vitest related --run --passWithNoTests "${changed[@]}"   # every path starts with src/, never with -
+      - name: Build (and send its bundle sizes to Codecov)
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: npm run build
+
+  web-test:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.web == 'true' && needs.changes.outputs.web_tests == 'all') }}
+    runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        shell: bash
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-app   # zizmor: ignore[self-repository] -- GitHub's documented form for a local action
+        with:
+          directory: frontend
+      # A shard measures only its share of the app, so it doesn't hold the coverage thresholds: `web-coverage` does,
+      # over the merged reports.
+      - name: Unit tests (Vitest), one shard, measuring coverage
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          npx vitest run --coverage --shard="$SHARD/$SHARDS" --reporter=blob --outputFile.blob="blob-reports/blob-$SHARD.json" \
+            --coverage.thresholds.statements=0 --coverage.thresholds.lines=0 --coverage.thresholds.functions=0 --coverage.thresholds.branches=0
+      - name: Save the shard's report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: vitest-blob-${{ matrix.shard }}
+          path: frontend/blob-reports
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
+
+  web-coverage:
+    needs: web-test
+    runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-app   # zizmor: ignore[self-repository] -- GitHub's documented form for a local action
+        with:
+          directory: frontend
+      - name: Fetch the shards' reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          pattern: vitest-blob-*
+          merge-multiple: true
+          path: frontend/blob-reports
+      - name: Merge the shards' reports (and hold the coverage thresholds)
+        run: npx vitest run --merge-reports=blob-reports --coverage --reporter=default --reporter=junit --outputFile.junit=junit.xml
       - name: Upload coverage to Codecov
-        if: needs.changes.outputs.web_tests == 'all'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5   # v7.1.1
         with:
           files: frontend/coverage/lcov.info
@@ -260,7 +482,7 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
       - name: Upload test results to Codecov
-        if: needs.changes.outputs.web_tests == 'all' && !cancelled()
+        if: ${{ !cancelled() }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5   # v7.1.1
         with:
           report_type: test_results
@@ -269,10 +491,6 @@ jobs:
           disable_search: true
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
-      - name: Build (and send its bundle sizes to Codecov)
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-        run: npm run build
 
   # The image pipeline is fleet's reusable workflow (AnthonyPluth/fleet, .github/workflows/docker.yml), called twice: the
   # build runs while the tests run (it works out the version, builds the image, checks it starts and fills the build
@@ -299,7 +517,7 @@ jobs:
       "runs-on": ${{ vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"' }}
 
   publish:
-    needs: [test, web, build]
+    needs: [test, coverage, lint, web, web-test, web-coverage, build]
     if: needs.build.outputs.skip != 'true'
     permissions:
       contents: write          # the tag and the release
