@@ -1217,6 +1217,21 @@ export interface ShareBody {
   share: boolean;
 }
 
+export interface ShareToReviewBody {
+  kind: "text" | "url" | "file";
+  text?: string;
+  url?: string;
+  name?: string;
+  file?: string;
+}
+
+export interface SharedToReview {
+  ok: boolean;
+  bookings: number;
+  review: number;
+  attached: boolean;
+}
+
 export interface ShowCosts {
   show_costs: boolean;
 }
@@ -1731,6 +1746,7 @@ export interface Endpoints {
   "POST /api/feed": { body: never; reply: FeedMade };
   "DELETE /api/feed": { body: never; reply: Ok };
   "GET /api/review": { body: never; reply: Review };
+  "POST /api/review/share": { body: ShareToReviewBody; reply: SharedToReview };
   "POST /api/review/who/{id}": { body: WhoBody; reply: Matched };
   "POST /api/review/{id}/ignore": { body: never; reply: Ignoring };
   "POST /api/review/{id}/match": { body: MatchBody; reply: Ok };

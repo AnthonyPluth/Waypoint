@@ -5,13 +5,15 @@ from typing import Any, cast
 
 from ... import validate
 from ...domain import people, trips
+import base64
+import binascii
 import time
 
-from ...domain.mail import gatecode, review, scan
+from ...domain.mail import gatecode, review, scan, shared
 from ...providers import gmail
 from ...storage import db
 from ..common import NO_IMAGE, ApiError, Response, image_response, own_session, position, row_id
-from ..contract import Attached, Ignoring, Matched, MatchBody, Ok, Preview, Review, ReviewCandidate, ReviewItem, ReviewMatch, SameBooking, SegmentBody, WhoBody
+from ..contract import Attached, Ignoring, Matched, MatchBody, Ok, Preview, Review, ReviewCandidate, ReviewItem, ReviewMatch, SameBooking, SegmentBody, ShareToReviewBody, SharedToReview, WhoBody
 from .mailboxes import owner
 from .trips import segment_fields, viewer
 
@@ -172,3 +174,48 @@ def api_review_image(conn, _q, _b, item_id: str, index: str) -> Response:
     if found is None:
         raise ApiError(NO_IMAGE, 404)
     return image_response(found)
+
+
+NO_MAILBOX = "Connect a Gmail mailbox in Waypoint first: what you share is read the way a mailbox's mail is, and waits in that mailbox's Review."
+BAD_FILE = 'Send "file" as base64 text'
+
+
+def _shared_text(body: Mapping[str, Any], key: str, limit: int) -> str | None:
+    value = body.get(key)
+    if value is not None and not isinstance(value, str):
+        raise ApiError(f'Send "{key}" as text')
+    return _v.text(value, key, limit)
+
+
+def _shared_file(body: Mapping[str, Any]) -> tuple[str | None, bytes | None]:
+    encoded = body.get("file")
+    if encoded is None:
+        return None, None
+    if not isinstance(encoded, str):
+        raise ApiError(BAD_FILE)
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        raise ApiError(BAD_FILE) from None
+    if len(data) > shared.MAX_FILE:
+        raise ApiError("That file is too large to share to Waypoint.", 413)
+    return _shared_text(body, "name", 255), data
+
+
+def api_review_share(conn, _q, body: ShareToReviewBody) -> SharedToReview:
+    kind = body.get("kind")
+    if kind not in shared.KINDS:
+        raise ApiError('Send "kind" as text, url or file')
+    text = _shared_text(body, "text", shared.MAX_TEXT)
+    link = _shared_text(body, "url", 2000)
+    name, data = _shared_file(body)
+    now = time.time()
+    try:
+        raw = shared.build(str(kind), text, link, name, data, now)
+        mailbox_id = shared.mailbox_for(conn, owner())
+    except shared.Unreadable as e:
+        raise ApiError(str(e)) from None
+    except shared.NoMailbox:
+        raise ApiError(NO_MAILBOX, 409) from None
+    done = shared.file_into(mailbox_id, viewer(conn), raw, now)
+    return {"ok": True, "bookings": done.bookings, "review": done.review, "attached": done.attached}

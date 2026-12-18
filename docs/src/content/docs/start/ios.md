@@ -115,6 +115,10 @@ Setup happens once:
 
 Until they exist, the workflow stops at its first step and names what is missing. The first run, started by hand on 2026-11-16, succeeded. The full checklist, with what each secret holds, is in the [iPhone app README](https://github.com/AnthonyPluth/Waypoint/blob/main/ios/README.md).
 
+## Share to Waypoint
+
+Waypoint appears in the share sheet of Mail, Safari and Files. The share extension holds no sign-in and makes no request: it writes what you shared into a folder shared only with the Waypoint app (an App Group), and the app sends it to your server's Review queue (`POST /api/review/share`) with its own sign-in the next time it opens. Items the app couldn't send stay in that folder until it can, and are deleted when you sign out or switch servers. See [Review](/Waypoint/start/review/#sharing-to-review-from-your-iphone).
+
 ## Export compliance (encryption)
 
 The app declares `ITSAppUsesNonExemptEncryption` as `false` in its `Info.plist`. This is the answer to Apple's export-compliance question, given once so App Store Connect does not ask on every build. It says the app uses only the encryption built into the phone: HTTPS, the Keychain and the system sign-in sheet.

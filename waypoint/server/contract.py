@@ -367,6 +367,21 @@ class WhoBody(TypedDict):
     new_guest: NotRequired[str]
 
 
+class ShareToReviewBody(TypedDict):
+    kind: Literal["text", "url", "file"]
+    text: NotRequired[str]
+    url: NotRequired[str]
+    name: NotRequired[str]
+    file: NotRequired[str]
+
+
+class SharedToReview(TypedDict):
+    ok: bool
+    bookings: int
+    review: int
+    attached: bool
+
+
 class Matched(TypedDict):
     ok: bool
     matched: int

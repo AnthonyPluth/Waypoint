@@ -106,6 +106,7 @@ struct WaypointApp: App {
             ShellViewController.serverURL = url
             phase = .shell
             Task { await OfflineSync.shared.sync() }
+            Task { await ShareDelivery.shared.deliver() }
         case .cachedPage(let url):
             ShellViewController.serverURL = url
             phase = .shell
@@ -133,6 +134,7 @@ struct WaypointApp: App {
         await ArrivalWatch.shared.activated()
         if let server = await ServerSession.shared.server { await ArrivalHere.shared.landed(server: server) }
         await OfflineSync.shared.sync()
+        await ShareDelivery.shared.deliver()
     }
 
     @MainActor

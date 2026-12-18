@@ -795,6 +795,24 @@ def _scan(mailbox_id: int, now: float, today: date, again: bool = False, backfil
     return Result("done", None, read, made, queued, tally["pending"], skipped, capped)
 
 
+class SharedResult(NamedTuple):
+    bookings: int
+    review: int
+    attached: bool
+
+
+def file_shared(mailbox_id: int, viewer: Viewer, message_id: str, raw: dict[str, Any], message: extract.Message, now: float) -> SharedResult:
+    followed: list[followup.Followed] = []
+    with _filing, db.session() as conn:
+        made, queued, wanted, _outcome = _file(conn, mailbox_id, viewer, message_id, message, [], now, follow=followed)
+    if wanted is not None:
+        keep_message(mailbox_id, message_id, raw, wanted, now)
+    if followed:
+        _keep_code_quietly(mailbox_id, followed[0].segment_id, raw, now)
+    monitoring.log(f"Read a shared message: {made} booking(s) added or changed, {queued} to review.")
+    return SharedResult(made, queued, bool(followed))
+
+
 def run(mailbox_id: int, today: date, again: bool = False, backfill: bool = False, sender: str | None = None) -> Result:
     result = scan(mailbox_id, time.time(), today, again, backfill, sender)
     chained = 0

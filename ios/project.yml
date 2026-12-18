@@ -29,11 +29,14 @@ targets:
         buildPhase: resources
       - path: capacitor.config.json
         buildPhase: resources
+      - path: Shared
     dependencies:
       - package: Capacitor
         product: Capacitor
       - package: Capacitor
         product: Cordova
+      - target: WaypointShare
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(WAYPOINT_BUNDLE_ID)
@@ -42,6 +45,27 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Entitlements/Waypoint.entitlements
+  # The share extension (Mail, Safari, Files). It shares only the App Group folder with the app: no Capacitor, no Keychain access group, no
+  # network code. The app sends what it leaves (ShareDelivery.swift) with its own sign-in.
+  WaypointShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+        excludes:
+          - Info.plist
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WAYPOINT_BUNDLE_ID).share
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Entitlements/ShareExtension.entitlements
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
   WaypointTests:
     type: bundle.unit-test
     platform: iOS
