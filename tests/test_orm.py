@@ -21,7 +21,6 @@ class SessionLayerTests(DbCase):
         whole = db.rows(self.c.execute(select(User)))[0]
         self.assertEqual(list(whole), [c.name for c in schema.users.c])
         self.assertEqual((whole["sub"], whole["email"], whole["first_name"]), ("s1", "ana@example.com", None))
-        self.assertEqual(db.as_dict(self.c.orm.get(User, "s1")), whole)
         self.assertRaisesRegex(TypeError, "SQL text isn't supported", self.c.execute, "SELECT * FROM users")
 
     def test_rowcount_and_scalars(self):

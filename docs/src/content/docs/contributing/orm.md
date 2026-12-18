@@ -19,7 +19,7 @@ When you rewrite an existing query, the rule is **no change in behaviour**: same
 | Models | `waypoint/storage/models.py` | One class per table, mapping schema.py’s own `Table` (`__table__ = schema.settings`), so no migration. `User`, `AuthSession`, `AuthPending`, `Setting`, and more as the travel features land. |
 | Connection | `db.connect()`, `db.session()` | `conn.execute()` takes a statement; SQL text raises `TypeError`. `conn.sa` is the SQLAlchemy connection underneath. |
 | ORM Session | `conn.orm` | A `sqlalchemy.orm.Session` on the same connection and transaction. |
-| Helpers | `waypoint/storage/db.py` | `upsert`, `insert_ignore`, `dialect_insert`, `rows`, `as_dict`, `Result.scalar()/scalars()` |
+| Helpers | `waypoint/storage/db.py` | `upsert`, `insert_ignore`, `dialect_insert`, `rows`, `Result.scalar()/scalars()` |
 | Guard | `tests/test_orm_guard.py` | Fails on SQL text passed to `execute()`, or a `text()` not listed in `RAW_SQL`, anywhere in `waypoint/` or `tests/`. |
 
 ## Two ways to run a statement
@@ -174,7 +174,7 @@ trip.notes = None
 - Changes are written at the next `conn.execute()`, `conn.orm` query or `conn.commit()`. If you need a generated id now, `conn.orm.flush()` then read `obj.id`.
 - Attributes not set on a new object are left out of the INSERT, so server defaults apply.
 - `conn.orm.get()` loads every column (including big `raw` JSON). For a mere existence check use `conn.execute(select(Model.id).where(...)).fetchone()`.
-- To return an object as a dict: `db.as_dict(obj)` (columns in table order). For lists, prefer `db.rows(conn.execute(select(...)))`.
+- To return rows as dicts: `db.rows(conn.execute(select(...)))`.
 - To delete, prefer `conn.execute(delete(Model).where(...))`. The relationships are view-only, so nothing cascades.
 
 ## API responses

@@ -19,15 +19,6 @@ def parse_number(v, drop: str = ",$") -> float:
     return db.number(s.strip())
 
 
-def parse_external(v, drop: str = "") -> float | None:
-    if v is None or v == "" or isinstance(v, bool):
-        return None
-    try:
-        return parse_number(v, drop)
-    except (TypeError, ValueError, OverflowError):
-        return None
-
-
 def flag(v) -> int:
     return 1 if v in TRUE else 0
 

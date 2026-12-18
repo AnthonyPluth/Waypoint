@@ -396,7 +396,3 @@ def rows(cur) -> list[dict]:
     if hasattr(cur, "mappings"):
         return [dict(m) for m in cur.mappings()]
     return [dict(r) for r in cur.fetchall()]
-
-
-def as_dict(obj) -> dict:
-    return {a.key: getattr(obj, a.key) for a in inspect(obj).mapper.column_attrs}
