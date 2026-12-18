@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 
+from collections.abc import Callable
 from typing import TypedDict
 
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -93,15 +94,12 @@ def forget(conn: db.Connection, owner: str) -> None:
     conn.execute(delete(AppDevice).where(AppDevice.owner_sub == owner))
 
 
-def wake(conn: db.Connection, owner: str, tag: str) -> tuple[int, int]:
-    creds = credentials()
-    if creds is None:
-        return 0, 0
+def _fan_out(conn: db.Connection, owner: str, send: Callable[[AppDevice], None]) -> tuple[int, int]:
     reached = tried = 0
     for d in conn.orm.scalars(select(AppDevice).where(AppDevice.owner_sub == owner).order_by(AppDevice.id)).all():
         tried += 1
         try:
-            apns.push(creds, d.token, d.environment, tag if _TAG.fullmatch(tag) else None)
+            send(d)
             reached += 1
         except apns.Gone:
             conn.execute(delete(AppDevice).where(AppDevice.id == d.id))
@@ -109,6 +107,13 @@ def wake(conn: db.Connection, owner: str, tag: str) -> tuple[int, int]:
         except Exception as e:
             monitoring.report(e, values=False)
     return reached, tried
+
+
+def wake(conn: db.Connection, owner: str, tag: str) -> tuple[int, int]:
+    creds = credentials()
+    if creds is None:
+        return 0, 0
+    return _fan_out(conn, owner, lambda d: apns.push(creds, d.token, d.environment, tag if _TAG.fullmatch(tag) else None))
 
 
 def alert(conn: db.Connection, owner: str, tag: str, text: dict[str, str], data: dict[str, object],
@@ -118,15 +123,4 @@ def alert(conn: db.Connection, owner: str, tag: str, text: dict[str, str], data:
         return 0, 0
     content = apns.alert_body(text["title"], text["body"], data)
     extra = {} if expires is None else {"expires": expires}
-    reached = tried = 0
-    for d in conn.orm.scalars(select(AppDevice).where(AppDevice.owner_sub == owner).order_by(AppDevice.id)).all():
-        tried += 1
-        try:
-            apns.push(creds, d.token, d.environment, tag, content=content, **extra)
-            reached += 1
-        except apns.Gone:
-            conn.execute(delete(AppDevice).where(AppDevice.id == d.id))
-            tried -= 1
-        except Exception as e:
-            monitoring.report(e, values=False)
-    return reached, tried
+    return _fan_out(conn, owner, lambda d: apns.push(creds, d.token, d.environment, tag, content=content, **extra))
