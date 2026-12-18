@@ -1,6 +1,7 @@
 <script lang="ts">
   import { act, errMsg } from "$lib/act";
   import { app, layout, route } from "$lib/app.svelte";
+  import { tickNow } from "$lib/clock";
   import { tick, untrack } from "svelte";
   import { apiCall } from "$lib/contract";
   import type { LoyaltyEntry, Person, Segment, Trip } from "$lib/api-types";
@@ -146,10 +147,7 @@
 
 
   let now = $state(Date.now());
-  $effect(() => {
-    const tick = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(tick);
-  });
+  $effect(() => tickNow((t) => (now = t)));
   followFlightStatus(() => trip?.segments ?? [], () => app.sessionExpired);
 
   const id = $derived(tripId === null ? route.sub : String(tripId));

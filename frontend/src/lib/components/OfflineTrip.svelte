@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Segment } from "$lib/api-types";
   import { app } from "$lib/app.svelte";
+  import { tickNow } from "$lib/clock";
   import ArrivalOpen from "$lib/components/ArrivalOpen.svelte";
   import CopyCode from "$lib/components/CopyCode.svelte";
   import GateCode from "$lib/components/GateCode.svelte";
@@ -17,10 +18,7 @@
   const costsShown = $derived(app.state?.show_costs !== false);
 
   let now = $state(Date.now());
-  $effect(() => {
-    const tick = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(tick);
-  });
+  $effect(() => tickNow((t) => (now = t)));
 
   const trip = $derived(copy.trip!);
   const cards = $derived(bookingCards(trip.segments));

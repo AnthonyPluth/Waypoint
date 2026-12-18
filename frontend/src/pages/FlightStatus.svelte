@@ -2,6 +2,7 @@
   import { act, errMsg } from "$lib/act";
   import type { Segment, Trip } from "$lib/api-types";
   import { app, route } from "$lib/app.svelte";
+  import { tickNow } from "$lib/clock";
   import { cityNames } from "$lib/cities.svelte";
   import { apiCall } from "$lib/contract";
   import { Alert, AlertDescription } from "$lib/components/ui/alert";
@@ -31,10 +32,7 @@
   let busy = $state(false);
   let refreshFailed = $state(false);
   let now = $state(Date.now());
-  $effect(() => {
-    const tick = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(tick);
-  });
+  $effect(() => tickNow((t) => (now = t)));
 
   const tripId = $derived(route.sub);
   const segmentId = $derived(flightRoute(route.rest));

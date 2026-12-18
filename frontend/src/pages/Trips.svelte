@@ -2,6 +2,7 @@
   import { tick, untrack } from "svelte";
   import { errMsg } from "$lib/act";
   import { app, currentEntry, route, setQuery } from "$lib/app.svelte";
+  import { tickNow } from "$lib/clock";
   import { apiCall } from "$lib/contract";
   import { takeEarlyTrips } from "$lib/early";
   import type { Person, Trip, TripCover } from "$lib/api-types";
@@ -126,10 +127,7 @@
   const years = $derived(trips ? tripYears(trips) : []);
   const filtering = $derived(!!(who || text || year));
   let now = $state(Date.now());
-  $effect(() => {
-    const tick = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(tick);
-  });
+  $effect(() => tickNow((t) => (now = t)));
   const today = () => dayIn(now, viewerZone());
   const comingUp = $derived(trips ? splitTrips(trips, today()).upcoming.length : 0);
   const shown = $derived.by(() => {
