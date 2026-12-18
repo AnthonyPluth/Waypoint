@@ -2,7 +2,6 @@ import type { AirportLounges, Lounge } from "./api-types";
 
 const OTHER = "other: ";
 
-export const PRIORITY_PASS = "Priority Pass";
 export const PRIORITY_PASS_CARD_URL = "prioritypass://";
 
 export const networkLabel = (network: string): string => (network.startsWith(OTHER) ? network.slice(OTHER.length) : network);
