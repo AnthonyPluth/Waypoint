@@ -1,13 +1,9 @@
 import unittest
 
 from waypoint import validate
-from waypoint.server.common import ApiError, clamped_int, query_int, row_id, text
+from waypoint.server.common import ApiError, clamped_int, row_id, text
 
 OFF = ("false", "0", "no", "off", "", None, 0, False, [], {})
-
-
-def q(**kw):
-    return {k: [str(v)] for k, v in kw.items()}
 
 
 class FlagTests(unittest.TestCase):
@@ -21,20 +17,6 @@ class FlagTests(unittest.TestCase):
 
 
 class WholeNumberTests(unittest.TestCase):
-    def test_query_numbers(self):
-        for bad in ("abc", "2.5", "nan", "inf", "1e13", "true"):
-            with self.subTest(v=bad):
-                with self.assertRaisesRegex(ApiError, "^The limit must be a whole number$") as cm:
-                    query_int(q(limit=bad), "limit", 200, 1, 1000)
-                self.assertEqual(cm.exception.status, 400)
-                with self.assertRaisesRegex(ApiError, "^The number of days must be a whole number$"):
-                    query_int(q(days=bad), "days", 90, 14, 365, "number of days")
-        self.assertEqual(query_int(q(limit="5000"), "limit", 200, 1, 1000), 1000)
-        self.assertEqual(query_int(q(limit="-3"), "limit", 200, 1, 1000), 1)
-        self.assertEqual(query_int(q(limit="3.0"), "limit", 200, 1, 1000), 3)
-        self.assertEqual(query_int({}, "limit", 200, 1, 1000), 200)
-        self.assertEqual(query_int(q(limit=""), "limit", 200, 1, 1000), 200)
-
     def test_clamped(self):
         for bad in ("abc", [], {}, True, "2.5", 2.5):
             with self.subTest(v=bad), self.assertRaisesRegex(ApiError, "^The days must be a whole number$"):

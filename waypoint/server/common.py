@@ -109,10 +109,6 @@ def clamped_int(v, label: str, default: int, low: int, high: int) -> int:
     return max(low, min(default if n is None else int(n), high))
 
 
-def query_int(q, key: str, default: int, low: int, high: int, label: str | None = None) -> int:
-    return clamped_int((q.get(key) or [""])[0], label or key, default, low, high)
-
-
 def text(v, field: str) -> str:
     if v is None:
         return ""

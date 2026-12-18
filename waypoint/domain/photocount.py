@@ -215,10 +215,3 @@ def one_cap(people: int = 1) -> Callable[[db.Connection, int, Sequence[int]], di
         asked[0] += 1
         return unshared_counts(conn, person_id, trip_ids, min(ends[0], now + max(0.0, ends[0] - now) / left))
     return count
-
-
-def unshared_count(conn: db.Connection, person_id: int, trip_id: int) -> int:
-    counted = unshared_counts(conn, person_id, [trip_id])[trip_id]
-    if counted is None:
-        raise Unchecked()
-    return counted

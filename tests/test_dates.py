@@ -33,19 +33,6 @@ class ClampTests(unittest.TestCase):
         self.assertEqual(dates.month_end(date(2026, 1, 31)), date(2026, 1, 31))
 
 
-class MonthLengthAndGapTests(unittest.TestCase):
-    def test_days_in_month(self):
-        self.assertEqual([dates.days_in_month(date(2026, m, 1)) for m in range(1, 13)],
-                         [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
-        self.assertEqual(dates.days_in_month(date(2028, 2, 10)), 29)
-
-    def test_months_between_counts_calendar_months_whatever_the_days(self):
-        self.assertEqual(dates.months_between(date(2026, 1, 31), date(2026, 3, 1)), 2)
-        self.assertEqual(dates.months_between(date(2025, 11, 15), date(2026, 2, 1)), 3)
-        self.assertEqual(dates.months_between(date(2026, 5, 1), date(2026, 5, 31)), 0)
-        self.assertEqual(dates.months_between(date(2026, 3, 1), date(2025, 12, 31)), -3)
-
-
 class AddMonthsTests(unittest.TestCase):
     def test_the_same_day_or_the_months_last(self):
         self.assertEqual(dates.add_months(date(2026, 1, 31), 1), date(2026, 2, 28))
@@ -93,29 +80,9 @@ class MonthStartTests(unittest.TestCase):
         self.assertEqual(dates.month_start(date(2026, 3, 15), 1200).year, 2126)
 
 
-class NextAfterTests(unittest.TestCase):
-    def test_strictly_after(self):
-        self.assertEqual(dates.next_after(date(2026, 9, 5), 2), date(2026, 10, 2))
-        self.assertEqual(dates.next_after(date(2026, 9, 5), 5), date(2026, 10, 5))
-        self.assertEqual(dates.next_after(date(2026, 9, 5), 30), date(2026, 9, 30))
-        self.assertEqual(dates.next_after(date(2026, 1, 31), 31), date(2026, 2, 28))
-        self.assertEqual(dates.next_after(date(2026, 2, 28), 31), date(2026, 3, 31))
-        self.assertEqual(dates.next_after(date(2028, 2, 28), 31), date(2028, 2, 29))
-        self.assertEqual(dates.next_after(date(2026, 12, 20), 10), date(2027, 1, 10))
-        self.assertEqual(dates.next_after(date(2026, 12, 31), 31), date(2027, 1, 31))
-
-
 class MonthKeyTests(unittest.TestCase):
     def test_keys(self):
         self.assertEqual(dates.month_key(date(2026, 9, 23)), "2026-09")
         self.assertEqual(dates.key_start("2026-09"), date(2026, 9, 1))
         self.assertEqual(dates.next_month_key("2026-09"), "2026-10")
         self.assertEqual(dates.next_month_key("2026-12"), "2027-01")
-
-    def test_the_months_ending_with_one(self):
-        self.assertEqual(dates.month_keys(date(2026, 2, 28), 4), ["2025-11", "2025-12", "2026-01", "2026-02"])
-        self.assertEqual(dates.month_keys(date(2026, 12, 31), 1), ["2026-12"])
-        self.assertEqual(dates.month_keys(date(2026, 3, 31), 0), [])
-        keys = dates.month_keys(date(2026, 9, 1), 24)
-        self.assertEqual((len(keys), keys[0], keys[-1]), (24, "2024-10", "2026-09"))
-        self.assertEqual(keys, sorted(set(keys)))

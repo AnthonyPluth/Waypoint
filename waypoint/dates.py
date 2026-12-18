@@ -25,19 +25,6 @@ def month_start(d: date, n: int = 0) -> date:
     return date(d.year, d.month, 1) + relativedelta(months=n)
 
 
-def next_after(d: date, day: int) -> date:
-    this_month = clamp_day(d.year, d.month, day)
-    return this_month if this_month > d else add_months(this_month, 1, day)
-
-
-def days_in_month(d: date) -> int:
-    return month_end(d).day
-
-
-def months_between(a: date, b: date) -> int:
-    return (b.year - a.year) * 12 + b.month - a.month
-
-
 def month_key(d: date) -> str:
     return f"{d:%Y-%m}"
 
@@ -49,7 +36,3 @@ def key_start(key: str) -> date:
 
 def next_month_key(key: str) -> str:
     return month_key(month_start(key_start(key), 1))
-
-
-def month_keys(last: date, months: int) -> list[str]:
-    return [month_key(month_start(last, i - months + 1)) for i in range(months)]

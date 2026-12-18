@@ -239,12 +239,6 @@ def matched(conn: db.Connection, viewer: Viewer, said: ai.Suggestion, fields: tr
     return None
 
 
-def assess(conn: db.Connection, viewer: Viewer, said: ai.Suggestion, fields: trips.SegmentIn | None, received: str | None,
-           sign: Signals, sender: str | None) -> Reason | None:
-    found = matched(conn, viewer, said, fields, received, sign, sender)
-    return found[0] if found else None
-
-
 def _seats_held(conn: db.Connection, seg: Segment, said: ai.Suggestion, sign: Signals, superseded: bool) -> bool:
     held = {(t.get("seat") or "").upper() for t in trips.effective_travelers(conn, seg)} | {(trips.decode_details(seg.details).get("seat") or "").upper()}
     if superseded:

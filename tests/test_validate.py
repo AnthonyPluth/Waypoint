@@ -34,20 +34,6 @@ class ParseNumberTests(unittest.TestCase):
         self.assertEqual(validate.parse_number(2.5, drop=""), 2.5)
 
 
-class ParseExternalTests(unittest.TestCase):
-    def test_a_number_in_another_systems_reply(self):
-        self.assertEqual(validate.parse_external("-12.34"), -12.34)
-        self.assertEqual(validate.parse_external(5), 5.0)
-        self.assertEqual(validate.parse_external(" 7.5 "), 7.5)
-        self.assertEqual(validate.parse_external("$1,234.50", drop=",$"), 1234.5)
-
-    def test_anything_else_is_none(self):
-        for bad in (None, "", "nan", "NaN", "inf", "-Infinity", float("nan"), float("inf"), "1e13", 1e300, 10 ** 400,
-                    "abc", "1,000", True, False, {"amount": 1}, [1]):
-            with self.subTest(v=bad):
-                self.assertIsNone(validate.parse_external(bad))
-
-
 class NumberTests(unittest.TestCase):
     v = validate.Validator(Oops)
 

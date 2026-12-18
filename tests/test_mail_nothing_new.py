@@ -88,7 +88,8 @@ class NothingNewCase(ScanAiCase):
     def assess(self, said, received=None, convert=False, sign=None, sender="example-air.example"):
         def run(conn):
             fields = scan._ai_fields(conn, said) if convert else None
-            return nothing_new.assess(conn, self.jane, said, fields, received, sign or nothing_new.Signals(False), sender)
+            found = nothing_new.matched(conn, self.jane, said, fields, received, sign or nothing_new.Signals(False), sender)
+            return found[0] if found else None
         return self.read(run)
 
     def edit_known(self, **changes):

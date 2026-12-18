@@ -662,12 +662,8 @@ class UnsharedCountTests(AccessCase):
             conn.execute(update(PhotoSource).where(PhotoSource.id == self.sources["ben"]).values(api_key=source_row(1, "x").api_key))
         immich.search.side_effect = immich.Unavailable(immich.UNREACHABLE)
         self.assertIsNone(self.count())
-        with db.session() as conn:
-            with self.assertRaises(photocount.Unchecked):
-                photocount.unshared_count(conn, self.person["ben"], self.trip)
         immich.search.side_effect = self.search
-        with db.session() as conn:
-            self.assertEqual(photocount.unshared_count(conn, self.person["ben"], self.trip), 1)
+        self.assertEqual(self.count(), 1)
 
     def test_a_dense_instant_fails_the_count_and_a_partners_one_is_stepped_through(self):
         def dense(source, taken_after, taken_before, *, updated_after=None, page=1, seconds=None):
