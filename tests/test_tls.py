@@ -289,7 +289,19 @@ class DeadlineTests(unittest.TestCase):
         self.assertIn(urllib.request.HTTPHandler, kinds)
 
 
+class _FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
 class _Unanswered:
+    clock = _FakeClock()
     made: list[_Unanswered] = []
     answers_at: set[int] = set()
     refuse = False
@@ -313,11 +325,11 @@ class _Unanswered:
     def connect(self, address):
         self.address = address
         if address[1] in _Unanswered.answers_at:
-            time.sleep(_Unanswered.delay)
+            _Unanswered.clock.sleep(_Unanswered.delay)
             return
         if _Unanswered.refuse:
             raise ConnectionRefusedError("refused")
-        time.sleep(self.timeout)
+        _Unanswered.clock.sleep(self.timeout)
         raise TimeoutError("timed out")
 
     def close(self):
@@ -327,18 +339,24 @@ class _Unanswered:
 class ConnectDeadlineTests(unittest.TestCase):
     ADDRESSES = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", port)) for port in range(8001, 8007)]
 
+    def setUp(self):
+        self.clock = _Unanswered.clock = _FakeClock()
+        patcher = mock.patch.object(tls, "time", self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def connect(self, cls, answers_at=(), refuse=False, delay=0.0, **kwargs):
         _Unanswered.made, _Unanswered.answers_at, _Unanswered.refuse, _Unanswered.delay = [], set(answers_at), refuse, delay
-        conn = cls("photos.example.invalid", 8000, timeout=10, deadline=time.monotonic() + 0.5, **kwargs)
+        conn = cls("photos.example.invalid", 8000, timeout=10, deadline=self.clock.monotonic() + 0.5, **kwargs)
         with mock.patch.object(socket, "getaddrinfo", return_value=self.ADDRESSES), mock.patch.object(socket, "socket", _Unanswered):
             conn.connect()
         return conn
 
     def test_several_unanswered_addresses_together_stay_inside_the_deadline(self):
-        began = time.monotonic()
+        began = self.clock.monotonic()
         with self.assertRaises(TimeoutError):
             self.connect(tls._DeadlineHTTPConnection)
-        self.assertLess(time.monotonic() - began, 1.5)
+        self.assertLess(self.clock.monotonic() - began, 1.5)
         self.assertTrue(all(s.timeout <= 0.5 for s in _Unanswered.made))
 
     def test_the_first_address_that_answers_inside_the_deadline_is_used(self):
@@ -357,9 +375,9 @@ class ConnectDeadlineTests(unittest.TestCase):
         seen = []
 
         def wrap(sock, **kwargs):
-            seen.append((sock.timeout, self.deadline - time.monotonic()))
+            seen.append((sock.timeout, self.deadline - self.clock.monotonic()))
             return sock
-        self.deadline = time.monotonic() + 0.5
+        self.deadline = self.clock.monotonic() + 0.5
         conn = tls._DeadlineHTTPSConnection("photos.example.invalid", 8000, timeout=10, deadline=self.deadline, context=context)
         _Unanswered.made, _Unanswered.answers_at, _Unanswered.refuse, _Unanswered.delay = [], {8001}, False, delay
         with mock.patch.object(socket, "getaddrinfo", return_value=self.ADDRESSES), mock.patch.object(socket, "socket", _Unanswered), \
@@ -381,7 +399,7 @@ class ConnectDeadlineTests(unittest.TestCase):
         self.assertEqual(conn.sock.sock.bound, ("127.0.0.1", 0))
 
     def test_no_address_at_all_is_an_error(self):
-        conn = tls._DeadlineHTTPConnection("photos.example.invalid", 8000, timeout=10, deadline=time.monotonic() + 5)
+        conn = tls._DeadlineHTTPConnection("photos.example.invalid", 8000, timeout=10, deadline=self.clock.monotonic() + 5)
         with mock.patch.object(socket, "getaddrinfo", return_value=[]), self.assertRaises(OSError):
             conn.connect()
 
