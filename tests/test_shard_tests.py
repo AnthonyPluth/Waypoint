@@ -170,11 +170,13 @@ class RunShardTests(unittest.TestCase):
 
         parallel = types.ModuleType("unittest_parallel")
         parallel.main = types.SimpleNamespace(main=fake_main)
-        environment = {} if ids_directory is None else {shard_tests.IDS_DIR_VARIABLE: str(ids_directory)}
         with mock.patch.dict(sys.modules, {"unittest_parallel": parallel}), \
-                mock.patch.dict(os.environ, environment), \
+                mock.patch.dict(os.environ), \
                 mock.patch.object(unittest.TestLoader, "discover", lambda self, *a, **k: suite), \
                 contextlib.redirect_stderr(io.StringIO()):
+            os.environ.pop(shard_tests.IDS_DIR_VARIABLE, None)
+            if ids_directory is not None:
+                os.environ[shard_tests.IDS_DIR_VARIABLE] = str(ids_directory)
             code = shard_tests.run_shard(2, 3, ["-s", "tests"])
             patched = unittest.TestLoader.discover
         return code, seen, suite, patched
@@ -191,10 +193,16 @@ class RunShardTests(unittest.TestCase):
         self.assertEqual(record["selected"], sorted(expected.elements()))
 
     def test_no_ids_are_written_without_the_variable(self):
-        with mock.patch.dict(os.environ), mock.patch.object(shard_tests, "write_shard_ids") as write:
-            os.environ.pop(shard_tests.IDS_DIR_VARIABLE, None)
+        with mock.patch.object(shard_tests, "write_shard_ids") as write:
             self.run_with(SystemExit(0))
         write.assert_not_called()
+
+    def test_a_directory_the_surrounding_run_named_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.dict(os.environ, {shard_tests.IDS_DIR_VARIABLE: folder}):
+                self.run_with(SystemExit(0))
+                self.assertEqual(os.environ[shard_tests.IDS_DIR_VARIABLE], folder)
+            self.assertEqual(list(Path(folder).iterdir()), [])
 
     def test_the_loader_is_restored(self):
         suite = make_suite([1])
