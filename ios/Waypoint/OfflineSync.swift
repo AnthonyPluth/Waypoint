@@ -85,7 +85,7 @@ actor OfflineSync {
     static let shared = OfflineSync(
         server: { await ServerSession.shared.server },
         bearer: { try await ServerSession.shared.offlineBearer() },
-        parametersChanged: { ShortcutParameters.refresh() },
+        parametersChanged: { ShortcutParameters.refresh(); WidgetFlightPublisher.refreshInBackground() },
         watching: ArrivalWatch.shared)
 
     enum Outcome: Equatable {

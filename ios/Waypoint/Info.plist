@@ -33,6 +33,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>WaypointAppGroup</key>
 	<string>group.$(WAYPOINT_BUNDLE_ID)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
