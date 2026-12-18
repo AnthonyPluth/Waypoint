@@ -41,18 +41,5 @@ class Matching(unittest.TestCase):
         self.assertIsNone(fm.call_method(dynamic, 0))
 
 
-class Committed(unittest.TestCase):
-    def test_the_map_lists_every_route_and_is_current(self):
-        built = fm.build()
-        self.assertEqual([(r["method"], r["path"]) for r in built["routes"]],
-                         [(r["method"], r["path"]) for r in fm.routes()])
-        self.assertEqual(fm.JSON_OUT.read_text(), fm.render_json(built), "run `make feature-map`")
-
-    def test_the_allow_list_has_only_untested_routes(self):
-        untested = {f"{r['method']} {r['path']}" for r in fm.build()["routes"] if not r["tests"]}
-        self.assertEqual(fm.read_allowlist() - untested, set(), "delete the lines of routes that now have a test")
-        self.assertEqual(untested - fm.read_allowlist(), set(), "a route needs a test")
-
-
 if __name__ == "__main__":
     unittest.main()

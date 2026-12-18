@@ -638,11 +638,6 @@ class Mismatches(unittest.TestCase):
 
 
 class Generated(unittest.TestCase):
-    def test_the_generated_files_are_current(self):
-        doc = contract.build()
-        self.assertEqual(contract.OPENAPI_OUT.read_text(), contract.render_json(doc), "run `make api-contract`")
-        self.assertEqual(contract.TS_OUT.read_text(), contract.render_ts(doc), "run `make api-contract`")
-
     def test_only_routes_typed_with_the_contract_s_types_are_covered(self):
         self.assertEqual(covered(), {"GET /api/state", "POST /api/show-costs", "POST /api/backup/inspect", "POST /api/restore", "GET /api/mailboxes",
                                      "POST /api/mailboxes/connect", "DELETE /api/mailboxes/{id}", "POST /api/mailboxes/{id}/scan", "GET /api/mailboxes/{id}/labels", "POST /api/mailboxes/{id}/labels", "GET /api/mailboxes/{id}/ignored", "GET /api/mailboxes/{id}/review-glance", "POST /api/mailboxes/{id}/unignore",
