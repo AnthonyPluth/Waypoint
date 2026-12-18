@@ -28,7 +28,6 @@ def _site(names: tuple[str, ...], domain: str, kinds: tuple[str, ...], source: s
 
 
 FLIGHT, HOTEL, CAR, TRAIN, CRUISE, PARKING = ("flight",), ("hotel",), ("car",), ("train",), ("cruise",), ("parking",)
-APP_ONLY_CLAIMS = "the vendor's app claims only account, check-in or parameter-driven paths, none a neutral page: the vendor's home page"
 
 VENDORS: tuple[Vendor, ...] = (
     _app(("delta air lines", "delta"), ("delta.com",), FLIGHT, "https://www.delta.com/managetrip",

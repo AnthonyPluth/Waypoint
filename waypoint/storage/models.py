@@ -1,16 +1,12 @@
 from __future__ import annotations
 
-from sqlalchemy.orm import DeclarativeBase, Mapped, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped
 
 from . import schema
 
 
 class Base(DeclarativeBase):
     metadata = schema.metadata
-
-
-def _rel(target: str, join: str, **kw):
-    return relationship(target, primaryjoin=join, viewonly=True, lazy="raise", **kw)
 
 
 class AuthPending(Base):
