@@ -918,10 +918,12 @@ class OneMessageOnlyTests(ScanAiCase, Kept):
         self.assertEqual([c.args[2] for c in picked.call_args_list], [scan.BUDGET - 100.0] * 2)
 
 
-class ReviewPathTests(ScanAiCase, Kept):
+class ReviewPathTestsBase(ScanAiCase, Kept):
     TWO = raw_of("Your parking reservation", {"a": QR, "b": OTHER_QR}, text=f"Reservation PK30417. {CANARY_TEXT}")
+
     SUGGESTION = {"kind": "parking", "provider": "Example Parking", "confirmation": "PK30417", "origin": "Example Airport Long-Term Lot",
                   "start_local": "2026-12-01T05:15", "end_local": "2026-12-04T03:00", "start_zone": "America/New_York", "end_zone": "America/New_York"}
+
     HOTEL = {**SUGGESTION, "kind": "hotel", "origin": "Harbour Hotel", "confirmation": "H88231"}
 
     def setUp(self):
@@ -979,6 +981,28 @@ class ReviewPathTests(ScanAiCase, Kept):
                 gate_codes.states(conn, [self.segment])[self.segment])))
         return look
 
+    def two_items(self):
+        newer = png(410, 410, b"NEWER-CANDIDATE-1")
+        newer_too = png(420, 420, b"NEWER-CANDIDATE-2")
+        self.fresh()
+        self.read(lambda conn: conn.execute(ReviewItem.__table__.delete()))
+        with no_leaks(self, *CANARIES, *NEWER_CANARIES, database=self.path):
+            scan.keep_message(self.mailbox, "m-old", self.two(day="Fri, 16 Oct 2026 09:00:00 +0100"), [], NOW)
+            scan.keep_message(self.mailbox, "m-new", raw_of("Your parking reservation", {"x": newer, "y": newer_too},
+                                                             text=f"Reservation PK30417. {CANARY_TEXT}", day="Mon, 19 Oct 2026 09:00:00 +0100"), [], NOW + 1)
+
+        def hold(conn):
+            for mid in ("m-old", "m-new"):
+                review.add(conn, self.mailbox, mid, "mail.exampleparking.example", "2026-10-16", "no_markup", NOW)
+        self.read(hold)
+        ids = {r["message_id"]: int(r["id"]) for r in self.read(lambda conn: conn.execute(select(ReviewItem.id, ReviewItem.message_id)).fetchall())}
+        return ids["m-old"], ids["m-new"], base64.b64encode(newer).decode(), base64.b64encode(newer_too).decode()
+
+    def two(self, **more) -> dict:
+        return raw_of("Your parking reservation", {"a": QR, "b": OTHER_QR}, text=f"Reservation PK30417. {CANARY_TEXT}", **more)
+
+
+class ReviewPathTests(ReviewPathTestsBase):
     def test_every_review_path_picks_the_picture_after_it_commits(self):
         for _, item, run in self.each():
             seen: list = []
@@ -991,6 +1015,110 @@ class ReviewPathTests(ScanAiCase, Kept):
             self.assertEqual(body["messages"][1]["images"], [base64.b64encode(QR).decode(), base64.b64encode(OTHER_QR).decode()])
             self.assertNotIn(CANARY_TEXT, json.dumps(body["messages"]))
 
+    def test_a_pick_that_raises_is_reported_without_values_and_never_fails_the_action(self):
+        for name, item, run in self.each():
+            with mock.patch.object(ai, "pick_picture", side_effect=RuntimeError(CANARY_TEXT)), mock.patch.object(gatecode.monitoring, "report") as report:
+                run(item)
+            report.assert_called_once()
+            self.assertEqual(report.call_args.kwargs, {"values": False})
+            self.assertEqual(self.state(), ("choose", "2026-10-16"), name)
+
+    def test_with_no_ollama_address_saved_nothing_is_sent_whatever_the_review_path(self):
+        self.turn_off()
+        for name, item, run in self.each():
+            with no_leaks(self, *CANARIES, database=self.path):
+                run(item)
+            self.assertEqual(self.fake.requests, [], name)
+            self.assertEqual(self.state(), ("choose", "2026-10-16"))
+
+    def test_a_stay_resolved_from_review_sends_no_picture(self):
+        stay = self.park(STAY)
+        item = self.fresh(held=[({**self.HOTEL}, [stay])])
+        self.act(review_api.api_review_match, {}, {"entry": 1, "segment_id": stay}, item)
+        self.assertEqual(self.fake.requests, [])
+
+    def test_one_action_that_attaches_and_then_dismisses_makes_one_request(self):
+        for content, status in (("{}", 500), ('{"picture": 2}', 200)):
+            item = self.fresh()
+            self.fake.content, self.fake.status = content, status
+            self.act(review_api.api_review_attach, {}, dict(self.SUGGESTION), item)
+            self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, item)
+            self.assertEqual(len(self.fake.requests), 1, content)
+
+    def test_a_booking_linked_to_the_message_before_counts_toward_the_limit_of_one(self):
+        other = self.park({**PARKING, "confirmation": "PK30418"})
+        item = self.fresh()
+        self.read(lambda conn: stored_mail.link(conn, other, self.mailbox, "m-r"))
+        done = self.read(lambda conn: review.dismiss(conn, "u-jane", item, (self.jane, [self.segment])))
+        self.assertEqual((done.segments, done.parking), ((self.segment,), 2))
+
+    def test_two_review_items_resolved_at_once_leave_the_newer_message_as_the_opener_and_send_only_its_pictures(self):
+        old_item, new_item, newer, newer_too = self.two_items()
+        old_done: list = []
+
+        def resolve_old():
+            old_done.append(self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, old_item))
+
+        thread = threading.Thread(target=resolve_old)
+        with no_leaks(self, *CANARIES, *NEWER_CANARIES, database=self.path, sent_ok=True):
+            with db.session() as conn:
+                linked = review.dismiss(conn, "u-jane", new_item, (self.jane, [self.segment]))
+                thread.start()
+                thread.join(1.0)
+                self.assertTrue(thread.is_alive())
+            thread.join(15)
+            gatecode.settle_linked(linked, NOW + 5)
+        sent = json.dumps(self.fake.requests)
+        self.assertEqual((len(self.fake.requests), newer in sent, newer_too in sent, base64.b64encode(QR).decode() in sent,
+                          base64.b64encode(OTHER_QR).decode() in sent), (1, True, True, False, False))
+        self.assertEqual(self.state(), ("ready", "2026-10-19") if self.image() else ("choose", "2026-10-19"))
+
+    def test_the_message_that_opened_the_choice_gets_its_pick_by_a_review_action(self):
+        for name, setup, run in ((n, s, r) for n, (s, r) in self.paths().items()):
+            with self.subTest(path=name):
+                item = self.fresh(**setup)
+                run(item)
+                self.assertEqual(len(self.fake.requests), 1)
+
+    def test_a_message_dated_between_the_first_opener_and_the_one_that_reopened_sends_nothing(self):
+        for name, setup, run in ((n, s, r) for n, (s, r) in self.paths().items()):
+            with self.subTest(path=name):
+                item = self.fresh(raw=self.two(day="Sat, 17 Oct 2026 09:00:00 +0100"), **setup)
+                scan.keep_message(self.mailbox, "m-first", self.two(day="Fri, 16 Oct 2026 09:00:00 +0100"), [self.segment], NOW - 2)
+                scan.keep_message(self.mailbox, "m-last", self.two(day="Mon, 19 Oct 2026 09:00:00 +0100"), [self.segment], NOW - 1)
+                self.fake.reset()
+                self.fake.content = '{"picture": 1}'
+                with no_leaks(self, *CANARIES, database=self.path):
+                    run(item)
+                self.assertEqual((self.fake.requests, self.state(), self.image()), ([], ("choose", "2026-10-19"), None))
+                opener = self.read(lambda conn: conn.execute(select(SegmentCode.opened_by)).scalar())
+                self.assertEqual(opener, self.read(lambda conn: gate_codes.stored_id(conn, self.mailbox, "m-last")))
+
+    def test_dropping_one_of_two_parking_bookings_and_resolving_the_other_sends_nothing(self):
+        other = self.park({**PARKING, "confirmation": "PK30418"})
+        both = [(self.SUGGESTION, [self.segment]), ({**self.SUGGESTION, "confirmation": "PK30418"}, [other])]
+        for handler in (review_api.api_review_match, assistant_api.api_assistant_review_match):
+            item = self.fresh(held=both, parking=2)
+            self.act(review_api.api_review_dismiss, {"entry": ["2"]}, None, item)
+            self.act(handler, {}, {"entry": 1, "segment_id": self.segment}, item)
+            self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-16")))
+
+    def test_an_item_made_when_filing_a_two_parking_message_failed_still_holds_the_count(self):
+        self.read(lambda conn: conn.execute(ReviewItem.__table__.delete()))
+        self.add_mail("m-fail", mail("Your parking reservations", {"a": QR, "b": OTHER_QR}, f"Reservations PK30417 and PK30418. {CANARY_TEXT}"))
+        real = scan.extract.read
+        two = (types.SimpleNamespace(kind="parking"), types.SimpleNamespace(kind="parking"))
+        with mock.patch.object(scan, "_file", side_effect=RuntimeError("boom")), mock.patch.object(gatecode.monitoring, "report"), \
+                mock.patch.object(scan.extract, "read", side_effect=lambda raw: dataclasses.replace(real(raw), bookings=two)):
+            self.scan()
+        [item] = self.read(lambda conn: conn.execute(select(ReviewItem.id, ReviewItem.parking)).fetchall())
+        self.assertEqual(item["parking"], 2)
+        self.fake.reset()
+        self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, item["id"])
+        self.assertEqual(self.fake.requests, [])
+
+
+class ReviewPathTestsPart2(ReviewPathTestsBase):
     def test_only_the_pictures_of_the_message_the_person_resolved_are_sent(self):
         item = self.fresh(held=[(self.SUGGESTION, [self.segment])])
         scan.keep_message(self.mailbox, "m-old", raw_of("Your parking reservation", {"c": png(310, 310, b"OLDER-ONE-1"), "d": png(320, 320, b"OLDER-TWO-2")},
@@ -1002,6 +1130,88 @@ class ReviewPathTests(ScanAiCase, Kept):
         self.assertNotIn(base64.b64encode(png(310, 310, b"OLDER-ONE-1")).decode(), body["messages"][1]["images"])
         self.assertEqual(self.image(), {"type": "image/png", "data": OTHER_QR})
 
+    def test_a_busy_database_after_the_commit_never_fails_the_action(self):
+        for _, item, run in self.each():
+            with mock.patch.object(ai, "pick_picture", side_effect=RuntimeError("busy")), mock.patch.object(gatecode.db, "is_busy", return_value=True):
+                run(item)
+            self.assertEqual(self.state(), ("choose", "2026-10-16"))
+
+    def test_two_parking_bookings_in_the_message_are_left_to_a_person(self):
+        other = self.park({**PARKING, "confirmation": "PK30418"})
+        both = [(self.SUGGESTION, [self.segment]), ({**self.SUGGESTION, "confirmation": "PK30418"}, [other])]
+        for handler, body in ((review_api.api_review_match, {"entry": 1, "segment_id": self.segment}),
+                              (assistant_api.api_assistant_review_match, {"entry": 1, "segment_id": self.segment})):
+            item = self.fresh(held=both)
+            self.act(handler, {}, body, item)
+            self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-16")))
+        item = self.fresh(suggestions=[self.SUGGESTION, {**self.SUGGESTION, "confirmation": "PK30418"}])
+        self.act(assistant_api.api_assistant_review_create, {}, {"entry": 1}, item)
+        self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-16")))
+
+    def test_an_item_dismissed_with_no_booking_sends_nothing(self):
+        item = self.fresh()
+        self.act(review_api.api_review_dismiss, {}, None, item)
+        self.assertEqual(self.fake.requests, [])
+
+    def test_repeating_an_attach_that_already_committed_succeeds_the_same_way_and_asks_nothing(self):
+        item = self.fresh()
+        first = self.act(review_api.api_review_attach, {}, dict(self.SUGGESTION), item)
+        again = self.act(review_api.api_review_attach, {}, dict(self.SUGGESTION), item)
+        self.assertEqual((first, again, self.fake.requests), ({"ok": True, "segment_id": self.segment}, {"ok": True, "segment_id": self.segment}, []))
+
+    def test_two_requests_for_the_same_item_are_resolved_one_after_the_other(self):
+        other = self.park({**PARKING, "confirmation": "PK30418"})
+        item = self.fresh()
+        outcome: list = []
+
+        def second():
+            with db.session() as conn:
+                outcome.append(review.dismiss(conn, "u-jane", item, (self.jane, [other])))
+
+        with db.session() as conn:
+            first = review.dismiss(conn, "u-jane", item, (self.jane, [self.segment]))
+            thread = threading.Thread(target=second)
+            thread.start()
+            thread.join(1.0)
+            self.assertTrue(thread.is_alive())
+        thread.join(10)
+        self.assertEqual((first.segments, outcome), ((self.segment,), [None]))
+        self.assertEqual(self.read(lambda conn: stored_mail.message_ids(conn, [other])), {})
+
+    def test_the_older_message_resolved_first_is_replaced_by_the_newer_and_sends_nothing_after(self):
+        old_item, new_item, newer, _newer_too = self.two_items()
+        self.fake.status = 500
+        with no_leaks(self, *CANARIES, *NEWER_CANARIES, database=self.path, sent_ok=True):
+            self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, old_item)
+            self.assertEqual(self.state(), ("choose", "2026-10-16"))
+            self.fake.reset()
+            self.fake.content = '{"picture": 1}'
+            self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, new_item)
+        sent = json.dumps(self.fake.requests)
+        self.assertEqual((len(self.fake.requests), newer in sent, base64.b64encode(QR).decode() in sent), (1, True, False))
+
+    def test_a_choice_opened_before_the_opener_was_kept_sends_nothing_for_any_message(self):
+        item = self.fresh(held=[(self.SUGGESTION, [self.segment])])
+        scan.keep_message(self.mailbox, "m-open", self.two(), [self.segment], NOW - 1)
+        self.read(lambda conn: conn.execute(SegmentCode.__table__.update().values(opened_by=None)))
+        self.act(review_api.api_review_match, {}, {"entry": 1, "segment_id": self.segment}, item)
+        self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-16")))
+
+    def test_the_scan_paths_leave_a_message_dated_between_them_unsent(self):
+        scan.keep_message(self.mailbox, "m-first", self.two(day="Fri, 16 Oct 2026 09:00:00 +0100"), [self.segment], NOW)
+        scan.keep_message(self.mailbox, "m-last", self.two(day="Mon, 19 Oct 2026 09:00:00 +0100"), [self.segment], NOW + 1)
+        self.fake.reset()
+        scan._keep_quietly(self.mailbox, "m-mid", self.two(day="Sat, 17 Oct 2026 09:00:00 +0100"), [self.segment], NOW + 2)
+        scan.keep_code(self.mailbox, self.segment, self.two(day="Sat, 17 Oct 2026 09:00:00 +0100"), NOW + 3)
+        self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-19")))
+
+    def test_a_single_parking_message_still_picks(self):
+        item = self.fresh(held=[(self.SUGGESTION, [self.segment])], parking=1)
+        self.act(review_api.api_review_match, {}, {"entry": 1, "segment_id": self.segment}, item)
+        self.assertEqual((len(self.fake.requests), self.image()), (1, {"type": "image/png", "data": OTHER_QR}))
+
+
+class ReviewPathTestsPart3(ReviewPathTestsBase):
     def test_a_model_that_fails_leaves_the_choice_open_and_the_review_action_still_succeeds(self):
         for content, status in (("{}", 500), ("I can only read text.", 200), ('{"picture": 3}', 200), ("", 200)):
             for name, item, run in self.each():
@@ -1010,20 +1220,6 @@ class ReviewPathTests(ScanAiCase, Kept):
                 self.assertEqual((self.state(), self.image()), (("choose", "2026-10-16"), None), (name, content))
                 self.assertEqual(len(self.fake.requests), 1)
                 self.assertEqual(self.read(lambda conn: conn.execute(select(func.count()).select_from(SegmentMessage)).scalar()), 1)
-
-    def test_a_pick_that_raises_is_reported_without_values_and_never_fails_the_action(self):
-        for name, item, run in self.each():
-            with mock.patch.object(ai, "pick_picture", side_effect=RuntimeError(CANARY_TEXT)), mock.patch.object(gatecode.monitoring, "report") as report:
-                run(item)
-            report.assert_called_once()
-            self.assertEqual(report.call_args.kwargs, {"values": False})
-            self.assertEqual(self.state(), ("choose", "2026-10-16"), name)
-
-    def test_a_busy_database_after_the_commit_never_fails_the_action(self):
-        for _, item, run in self.each():
-            with mock.patch.object(ai, "pick_picture", side_effect=RuntimeError("busy")), mock.patch.object(gatecode.db, "is_busy", return_value=True):
-                run(item)
-            self.assertEqual(self.state(), ("choose", "2026-10-16"))
 
     def test_a_slow_model_is_cut_off_at_the_cap_so_the_reply_waits_no_longer_than_that(self):
         with mock.patch.object(ai, "pick_picture", wraps=ai.pick_picture) as picked:
@@ -1048,43 +1244,12 @@ class ReviewPathTests(ScanAiCase, Kept):
         self.assertEqual((self.state(), self.image()), (("choose", "2026-10-16"), None))
         self.assertEqual(self.read(lambda conn: conn.execute(select(func.count()).select_from(ReviewItem)).scalar()), 0)
 
-    def test_with_no_ollama_address_saved_nothing_is_sent_whatever_the_review_path(self):
-        self.turn_off()
-        for name, item, run in self.each():
-            with no_leaks(self, *CANARIES, database=self.path):
-                run(item)
-            self.assertEqual(self.fake.requests, [], name)
-            self.assertEqual(self.state(), ("choose", "2026-10-16"))
-
-    def test_two_parking_bookings_in_the_message_are_left_to_a_person(self):
-        other = self.park({**PARKING, "confirmation": "PK30418"})
-        both = [(self.SUGGESTION, [self.segment]), ({**self.SUGGESTION, "confirmation": "PK30418"}, [other])]
-        for handler, body in ((review_api.api_review_match, {"entry": 1, "segment_id": self.segment}),
-                              (assistant_api.api_assistant_review_match, {"entry": 1, "segment_id": self.segment})):
-            item = self.fresh(held=both)
-            self.act(handler, {}, body, item)
-            self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-16")))
-        item = self.fresh(suggestions=[self.SUGGESTION, {**self.SUGGESTION, "confirmation": "PK30418"}])
-        self.act(assistant_api.api_assistant_review_create, {}, {"entry": 1}, item)
-        self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-16")))
-
     def test_a_message_already_filed_for_a_second_parking_booking_is_left_to_a_person(self):
         other = self.park({**PARKING, "confirmation": "PK30418"})
         item = self.fresh(held=[(self.SUGGESTION, [self.segment])])
         self.read(lambda conn: stored_mail.link(conn, other, self.mailbox, "m-r"))
         self.act(review_api.api_review_match, {}, {"entry": 1, "segment_id": self.segment}, item)
         self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-16")))
-
-    def test_a_stay_resolved_from_review_sends_no_picture(self):
-        stay = self.park(STAY)
-        item = self.fresh(held=[({**self.HOTEL}, [stay])])
-        self.act(review_api.api_review_match, {}, {"entry": 1, "segment_id": stay}, item)
-        self.assertEqual(self.fake.requests, [])
-
-    def test_an_item_dismissed_with_no_booking_sends_nothing(self):
-        item = self.fresh()
-        self.act(review_api.api_review_dismiss, {}, None, item)
-        self.assertEqual(self.fake.requests, [])
 
     def test_an_older_message_than_the_one_that_opened_the_choice_sends_nothing(self):
         for name, item, run in self.each():
@@ -1093,20 +1258,6 @@ class ReviewPathTests(ScanAiCase, Kept):
             with no_leaks(self, *CANARIES, database=self.path):
                 run(item)
             self.assertEqual((self.fake.requests, self.state(), self.image()), ([], ("choose", "2026-10-19"), None), name)
-
-    def test_one_action_that_attaches_and_then_dismisses_makes_one_request(self):
-        for content, status in (("{}", 500), ('{"picture": 2}', 200)):
-            item = self.fresh()
-            self.fake.content, self.fake.status = content, status
-            self.act(review_api.api_review_attach, {}, dict(self.SUGGESTION), item)
-            self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, item)
-            self.assertEqual(len(self.fake.requests), 1, content)
-
-    def test_repeating_an_attach_that_already_committed_succeeds_the_same_way_and_asks_nothing(self):
-        item = self.fresh()
-        first = self.act(review_api.api_review_attach, {}, dict(self.SUGGESTION), item)
-        again = self.act(review_api.api_review_attach, {}, dict(self.SUGGESTION), item)
-        self.assertEqual((first, again, self.fake.requests), ({"ok": True, "segment_id": self.segment}, {"ok": True, "segment_id": self.segment}, []))
 
     def test_two_attaches_of_one_item_to_different_bookings_send_nothing_when_each_is_finished(self):
         other = self.park({**PARKING, "confirmation": "PK30418"})
@@ -1117,32 +1268,6 @@ class ReviewPathTests(ScanAiCase, Kept):
         self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, item)
         self.assertEqual(self.fake.requests, [])
         self.assertEqual(self.state(other), ("choose", "2026-10-16"))
-
-    def test_a_booking_linked_to_the_message_before_counts_toward_the_limit_of_one(self):
-        other = self.park({**PARKING, "confirmation": "PK30418"})
-        item = self.fresh()
-        self.read(lambda conn: stored_mail.link(conn, other, self.mailbox, "m-r"))
-        done = self.read(lambda conn: review.dismiss(conn, "u-jane", item, (self.jane, [self.segment])))
-        self.assertEqual((done.segments, done.parking), ((self.segment,), 2))
-
-    def test_two_requests_for_the_same_item_are_resolved_one_after_the_other(self):
-        other = self.park({**PARKING, "confirmation": "PK30418"})
-        item = self.fresh()
-        outcome: list = []
-
-        def second():
-            with db.session() as conn:
-                outcome.append(review.dismiss(conn, "u-jane", item, (self.jane, [other])))
-
-        with db.session() as conn:
-            first = review.dismiss(conn, "u-jane", item, (self.jane, [self.segment]))
-            thread = threading.Thread(target=second)
-            thread.start()
-            thread.join(1.0)
-            self.assertTrue(thread.is_alive())
-        thread.join(10)
-        self.assertEqual((first.segments, outcome), ((self.segment,), [None]))
-        self.assertEqual(self.read(lambda conn: stored_mail.message_ids(conn, [other])), {})
 
     def test_filing_a_suggestion_waits_for_the_items_lock_before_touching_the_booking(self):
         with no_leaks(self, *CANARIES, database=self.path):
@@ -1167,59 +1292,6 @@ class ReviewPathTests(ScanAiCase, Kept):
             thread.join(15)
             self.assertEqual((errors, thread.is_alive()), ([], False))
 
-    def two_items(self):
-        newer = png(410, 410, b"NEWER-CANDIDATE-1")
-        newer_too = png(420, 420, b"NEWER-CANDIDATE-2")
-        self.fresh()
-        self.read(lambda conn: conn.execute(ReviewItem.__table__.delete()))
-        with no_leaks(self, *CANARIES, *NEWER_CANARIES, database=self.path):
-            scan.keep_message(self.mailbox, "m-old", self.two(day="Fri, 16 Oct 2026 09:00:00 +0100"), [], NOW)
-            scan.keep_message(self.mailbox, "m-new", raw_of("Your parking reservation", {"x": newer, "y": newer_too},
-                                                             text=f"Reservation PK30417. {CANARY_TEXT}", day="Mon, 19 Oct 2026 09:00:00 +0100"), [], NOW + 1)
-
-        def hold(conn):
-            for mid in ("m-old", "m-new"):
-                review.add(conn, self.mailbox, mid, "mail.exampleparking.example", "2026-10-16", "no_markup", NOW)
-        self.read(hold)
-        ids = {r["message_id"]: int(r["id"]) for r in self.read(lambda conn: conn.execute(select(ReviewItem.id, ReviewItem.message_id)).fetchall())}
-        return ids["m-old"], ids["m-new"], base64.b64encode(newer).decode(), base64.b64encode(newer_too).decode()
-
-    def test_two_review_items_resolved_at_once_leave_the_newer_message_as_the_opener_and_send_only_its_pictures(self):
-        old_item, new_item, newer, newer_too = self.two_items()
-        old_done: list = []
-
-        def resolve_old():
-            old_done.append(self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, old_item))
-
-        thread = threading.Thread(target=resolve_old)
-        with no_leaks(self, *CANARIES, *NEWER_CANARIES, database=self.path, sent_ok=True):
-            with db.session() as conn:
-                linked = review.dismiss(conn, "u-jane", new_item, (self.jane, [self.segment]))
-                thread.start()
-                thread.join(1.0)
-                self.assertTrue(thread.is_alive())
-            thread.join(15)
-            gatecode.settle_linked(linked, NOW + 5)
-        sent = json.dumps(self.fake.requests)
-        self.assertEqual((len(self.fake.requests), newer in sent, newer_too in sent, base64.b64encode(QR).decode() in sent,
-                          base64.b64encode(OTHER_QR).decode() in sent), (1, True, True, False, False))
-        self.assertEqual(self.state(), ("ready", "2026-10-19") if self.image() else ("choose", "2026-10-19"))
-
-    def test_the_older_message_resolved_first_is_replaced_by_the_newer_and_sends_nothing_after(self):
-        old_item, new_item, newer, _newer_too = self.two_items()
-        self.fake.status = 500
-        with no_leaks(self, *CANARIES, *NEWER_CANARIES, database=self.path, sent_ok=True):
-            self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, old_item)
-            self.assertEqual(self.state(), ("choose", "2026-10-16"))
-            self.fake.reset()
-            self.fake.content = '{"picture": 1}'
-            self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, new_item)
-        sent = json.dumps(self.fake.requests)
-        self.assertEqual((len(self.fake.requests), newer in sent, base64.b64encode(QR).decode() in sent), (1, True, False))
-
-    def two(self, **more) -> dict:
-        return raw_of("Your parking reservation", {"a": QR, "b": OTHER_QR}, text=f"Reservation PK30417. {CANARY_TEXT}", **more)
-
     def test_only_the_message_that_opened_the_choice_is_sent_however_the_dates_compare(self):
         undated = self.two(day="")
         cases = (("equal day", "Fri, 16 Oct 2026 09:00:00 +0100", self.two(), 0),
@@ -1238,20 +1310,6 @@ class ReviewPathTests(ScanAiCase, Kept):
                         run(item)
                     self.assertEqual(len(self.fake.requests), sent)
 
-    def test_the_message_that_opened_the_choice_gets_its_pick_by_a_review_action(self):
-        for name, setup, run in ((n, s, r) for n, (s, r) in self.paths().items()):
-            with self.subTest(path=name):
-                item = self.fresh(**setup)
-                run(item)
-                self.assertEqual(len(self.fake.requests), 1)
-
-    def test_a_choice_opened_before_the_opener_was_kept_sends_nothing_for_any_message(self):
-        item = self.fresh(held=[(self.SUGGESTION, [self.segment])])
-        scan.keep_message(self.mailbox, "m-open", self.two(), [self.segment], NOW - 1)
-        self.read(lambda conn: conn.execute(SegmentCode.__table__.update().values(opened_by=None)))
-        self.act(review_api.api_review_match, {}, {"entry": 1, "segment_id": self.segment}, item)
-        self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-16")))
-
     def test_a_follow_up_with_the_same_day_does_not_reopen_the_choice_and_a_newer_one_does(self):
         self.turn_on()
         scan.keep_message(self.mailbox, "m-open", self.two(), [self.segment], NOW)
@@ -1264,48 +1322,12 @@ class ReviewPathTests(ScanAiCase, Kept):
         scan.keep_code(self.mailbox, self.segment, self.two(day="Mon, 19 Oct 2026 09:00:00 +0100"), NOW + 3)
         self.assertEqual(len(self.fake.requests), 1)
 
-    def test_a_message_dated_between_the_first_opener_and_the_one_that_reopened_sends_nothing(self):
-        for name, setup, run in ((n, s, r) for n, (s, r) in self.paths().items()):
-            with self.subTest(path=name):
-                item = self.fresh(raw=self.two(day="Sat, 17 Oct 2026 09:00:00 +0100"), **setup)
-                scan.keep_message(self.mailbox, "m-first", self.two(day="Fri, 16 Oct 2026 09:00:00 +0100"), [self.segment], NOW - 2)
-                scan.keep_message(self.mailbox, "m-last", self.two(day="Mon, 19 Oct 2026 09:00:00 +0100"), [self.segment], NOW - 1)
-                self.fake.reset()
-                self.fake.content = '{"picture": 1}'
-                with no_leaks(self, *CANARIES, database=self.path):
-                    run(item)
-                self.assertEqual((self.fake.requests, self.state(), self.image()), ([], ("choose", "2026-10-19"), None))
-                opener = self.read(lambda conn: conn.execute(select(SegmentCode.opened_by)).scalar())
-                self.assertEqual(opener, self.read(lambda conn: gate_codes.stored_id(conn, self.mailbox, "m-last")))
-
-    def test_the_scan_paths_leave_a_message_dated_between_them_unsent(self):
-        scan.keep_message(self.mailbox, "m-first", self.two(day="Fri, 16 Oct 2026 09:00:00 +0100"), [self.segment], NOW)
-        scan.keep_message(self.mailbox, "m-last", self.two(day="Mon, 19 Oct 2026 09:00:00 +0100"), [self.segment], NOW + 1)
-        self.fake.reset()
-        scan._keep_quietly(self.mailbox, "m-mid", self.two(day="Sat, 17 Oct 2026 09:00:00 +0100"), [self.segment], NOW + 2)
-        scan.keep_code(self.mailbox, self.segment, self.two(day="Sat, 17 Oct 2026 09:00:00 +0100"), NOW + 3)
-        self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-19")))
-
     def test_a_message_that_held_a_second_parking_booking_sends_nothing_whatever_was_dropped_or_could_not_be_read(self):
         for name, setup, run in ((n, s, r) for n, (s, r) in self.paths().items()):
             with self.subTest(path=name):
                 item = self.fresh(parking=2, **setup)
                 run(item)
                 self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-16")), name)
-
-    def test_dropping_one_of_two_parking_bookings_and_resolving_the_other_sends_nothing(self):
-        other = self.park({**PARKING, "confirmation": "PK30418"})
-        both = [(self.SUGGESTION, [self.segment]), ({**self.SUGGESTION, "confirmation": "PK30418"}, [other])]
-        for handler in (review_api.api_review_match, assistant_api.api_assistant_review_match):
-            item = self.fresh(held=both, parking=2)
-            self.act(review_api.api_review_dismiss, {"entry": ["2"]}, None, item)
-            self.act(handler, {}, {"entry": 1, "segment_id": self.segment}, item)
-            self.assertEqual((self.fake.requests, self.state()), ([], ("choose", "2026-10-16")))
-
-    def test_a_single_parking_message_still_picks(self):
-        item = self.fresh(held=[(self.SUGGESTION, [self.segment])], parking=1)
-        self.act(review_api.api_review_match, {}, {"entry": 1, "segment_id": self.segment}, item)
-        self.assertEqual((len(self.fake.requests), self.image()), (1, {"type": "image/png", "data": OTHER_QR}))
 
     def test_the_count_of_parking_bookings_the_ai_read_is_kept_and_never_lowered(self):
         self.fresh()
@@ -1319,17 +1341,3 @@ class ReviewPathTests(ScanAiCase, Kept):
         self.assertEqual(count(), 2)
         self.read(lambda conn: review.raise_parking(conn, self.mailbox, "m-r", 3))
         self.assertEqual(count(), 3)
-
-    def test_an_item_made_when_filing_a_two_parking_message_failed_still_holds_the_count(self):
-        self.read(lambda conn: conn.execute(ReviewItem.__table__.delete()))
-        self.add_mail("m-fail", mail("Your parking reservations", {"a": QR, "b": OTHER_QR}, f"Reservations PK30417 and PK30418. {CANARY_TEXT}"))
-        real = scan.extract.read
-        two = (types.SimpleNamespace(kind="parking"), types.SimpleNamespace(kind="parking"))
-        with mock.patch.object(scan, "_file", side_effect=RuntimeError("boom")), mock.patch.object(gatecode.monitoring, "report"), \
-                mock.patch.object(scan.extract, "read", side_effect=lambda raw: dataclasses.replace(real(raw), bookings=two)):
-            self.scan()
-        [item] = self.read(lambda conn: conn.execute(select(ReviewItem.id, ReviewItem.parking)).fetchall())
-        self.assertEqual(item["parking"], 2)
-        self.fake.reset()
-        self.act(review_api.api_review_dismiss, {"segment": [str(self.segment)]}, None, item["id"])
-        self.assertEqual(self.fake.requests, [])

@@ -36,6 +36,33 @@ class PooledSchemaTests(unittest.TestCase):
             self.assertEqual(conn.execute(select(sa.func.count()).select_from(schema.airlines).where(schema.airlines.c.code == "ZZZ")).scalar(), 0)
             self.assertEqual(conn.execute(select(sa.func.count()).select_from(sa.table("alembic_version"))).scalar(), 1)
 
+    def test_a_table_the_test_emptied_again_still_has_its_numbers_started_over(self):
+        self.lease("/pool/emptied.db")
+        with db.session("/pool/emptied.db") as conn:
+            conn.execute(insert(schema.trips).values(name="Gone again", auto=True))
+            conn.execute(sa.delete(schema.trips))
+        shared.POOL.release("/pool/emptied.db")
+        self.lease("/pool/emptied-next.db")
+        with db.session("/pool/emptied-next.db") as conn:
+            conn.execute(insert(schema.trips).values(name="Fresh", auto=True))
+            self.assertEqual(conn.execute(select(schema.trips.c.id)).scalar(), 1)
+
+    def test_reference_rows_a_test_deleted_or_changed_come_back_and_untouched_ones_are_not_copied_again(self):
+        self.lease("/pool/ref-a.db")
+        name = db.TEST_SCHEMAS["/pool/ref-a.db"]
+        with db.session("/pool/ref-a.db") as conn:
+            conn.execute(sa.update(schema.airports).where(schema.airports.c.code == "JFK").values(name="Changed"))
+        shared.POOL.release("/pool/ref-a.db")
+        self.lease("/pool/ref-b.db")
+        with db.session("/pool/ref-b.db") as conn:
+            self.assertNotEqual(conn.execute(select(schema.airports.c.name).where(schema.airports.c.code == "JFK")).scalar(), "Changed")
+        with shared.POOL.connect() as conn:
+            before = shared.POOL.reference_signature(conn, name)
+        shared.POOL.release("/pool/ref-b.db")
+        self.lease("/pool/ref-c.db")
+        with shared.POOL.connect() as conn:
+            self.assertEqual(shared.POOL.reference_signature(conn, name), before)
+
     def test_two_databases_held_at_once_do_not_share_rows(self):
         a, b = self.lease("/pool/one.db"), self.lease("/pool/two.db")
         self.assertNotEqual(a, b)
