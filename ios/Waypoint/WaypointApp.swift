@@ -42,6 +42,11 @@ struct WaypointApp: App {
             .onReceive(NotificationCenter.default.publisher(for: .webViewUnauthorized)) { _ in
                 Task { await endSession() }
             }
+            .onOpenURL { url in
+                guard let page = WidgetLink.page(from: url) else { return }
+                PendingPage.shared.hold(page)
+                NotificationCenter.default.post(name: .openSavedPage, object: nil)
+            }
         }
     }
 
@@ -133,6 +138,7 @@ struct WaypointApp: App {
         await ArrivalWatch.shared.activated()
         if let server = await ServerSession.shared.server { await ArrivalHere.shared.landed(server: server) }
         await OfflineSync.shared.sync()
+        await WidgetFlightPublisher.live.refresh()
     }
 
     @MainActor

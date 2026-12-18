@@ -21,6 +21,7 @@ targets:
       - path: Waypoint
         excludes:
           - public
+      - path: Shared
       # Capacitor's CAPBridgeViewController exits the app at launch (even with a remote serverURL) unless the bundle holds
       # public/ and capacitor.config.json. XcodeGen's target spec has no `resources:` key (it would be ignored), so both
       # go here as resources; the ios workflow checks they land in the built app.
@@ -34,6 +35,13 @@ targets:
         product: Capacitor
       - package: Capacitor
         product: Cordova
+      # Embeds the widget extension in the app.
+      - target: WaypointWidgets
+    entitlements:
+      path: Waypoint/Waypoint.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(WAYPOINT_BUNDLE_ID)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(WAYPOINT_BUNDLE_ID)
@@ -42,6 +50,30 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
+  # The flight widgets and Live Activity. They read only the file the app writes into the App Group (Shared/WidgetSnapshotStore.swift), never
+  # the saved trips, the Keychain or the network. Live Activities need iOS 16.2.
+  WaypointWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.2"
+    sources:
+      - path: WaypointWidgets
+        excludes:
+          - Info.plist
+      - path: Shared
+    entitlements:
+      path: WaypointWidgets/WaypointWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(WAYPOINT_BUNDLE_ID)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WAYPOINT_BUNDLE_ID).widgets
+        INFOPLIST_FILE: WaypointWidgets/Info.plist
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: "YES"
   WaypointTests:
     type: bundle.unit-test
     platform: iOS
