@@ -211,6 +211,7 @@ jobs:
   # that tools/shard_tests.py would write from them.
   coverage:
     needs: test
+    if: ${{ !cancelled() && needs.test.result == 'success' }}
     runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
@@ -258,6 +259,9 @@ jobs:
         run: |
           tools/fleet test-timings timings | tee -a "$GITHUB_STEP_SUMMARY"
           python3 tools/shard_tests.py weights timings --to test_weights.json
+          echo "::group::test_weights.json"
+          cat test_weights.json
+          echo "::endgroup::"
       - name: Keep the weights file
         if: inputs.timings == true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
@@ -452,6 +456,7 @@ jobs:
 
   web-coverage:
     needs: web-test
+    if: ${{ !cancelled() && needs.web-test.result == 'success' }}
     runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 20
     defaults:
@@ -516,9 +521,11 @@ jobs:
         DATABASE_URL=postgresql://smoke:smoke@smoke-db:5432/smoke
       "runs-on": ${{ vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"' }}
 
+  # The release waits for every job above it to have passed, spelled out because a job whose ancestor was skipped (`changes`,
+  # on a push) is skipped itself unless its `if` says otherwise.
   publish:
     needs: [test, coverage, lint, web, web-test, web-coverage, build]
-    if: needs.build.outputs.skip != 'true'
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.coverage.result == 'success' && needs.lint.result == 'success' && needs.web.result == 'success' && needs.web-test.result == 'success' && needs.web-coverage.result == 'success' && needs.build.result == 'success' && needs.build.outputs.skip != 'true' }}
     permissions:
       contents: write          # the tag and the release
       packages: write          # the push, and the cleanup of untagged versions
