@@ -108,8 +108,8 @@ jobs:
   # a runner of its own with a throwaway Postgres of its own and tools/test_jobs.sh worker processes. tools/shard_tests.py
   # splits the test classes between the shards by how long each took (tools/test_weights.json); `lint` proves that every
   # test runs in exactly one shard, and each shard saves the test ids it discovered and chose (`shard-ids-N`) so that
-# `coverage` proves the same for what the runners really did. Each shard measures coverage and saves its data;
-# `coverage` combines them.
+  # `coverage` proves the same for what the runners really did. Each shard measures coverage and saves its data;
+  # `coverage` combines them.
   test:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true') }}
@@ -141,8 +141,8 @@ jobs:
           { echo "TEST_JOBS=$jobs"; echo "PG_NAME=$name"; } >> "$GITHUB_ENV"
           cutoff=$(date -d '1 hour ago' +%s)
           for old in $(docker ps -aq --filter label=waypoint-test-pg 2> /dev/null); do
-            created=$(date -d "$(docker inspect -f '{{.Created}}' "$old" 2> /dev/null)" +%s 2> /dev/null || echo "$cutoff")
-            if [ "$created" -lt "$cutoff" ]; then docker rm -f "$old" > /dev/null 2>&1 || true; fi
+            created=$(docker inspect -f '{{.Created}}' "$old" 2> /dev/null || true)
+            if [ -n "$created" ] && [ "$(date -d "$created" +%s)" -lt "$cutoff" ]; then docker rm -f "$old" > /dev/null 2>&1 || true; fi
           done
           setsid docker run -d --name "$name" --label waypoint-test-pg --shm-size=1g --tmpfs /var/lib/postgresql/data -p 127.0.0.1::5432 \
             -e POSTGRES_USER=waypoint -e POSTGRES_PASSWORD=waypoint -e POSTGRES_DB=waypoint postgres:16 \
@@ -189,7 +189,6 @@ jobs:
           mkdir coverage-data
           mv .coverage "coverage-data/shard-$SHARD"
       - name: Save the ids the shard found and chose
-        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: shard-ids-${{ matrix.shard }}

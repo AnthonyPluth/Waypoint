@@ -127,7 +127,6 @@ def write_shard_ids(directory: Path, index: int, total: int, discovered: list[st
 
 
 def covered(directory: Path) -> list[str]:
-    """What is wrong with the ids files the shards wrote: standard library only, no test code imported."""
     records: dict[int, dict] = {}
     problems: list[str] = []
     for path in sorted(directory.glob("**/shard-*.json")):
