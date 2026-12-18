@@ -63,6 +63,9 @@ struct Answer: Equatable {
     let card: AnswerCard?
     /// The web app's hash route the card opens, such as `#trip/3` or `#trip/3/flight/12`.
     let page: String?
+    /// The two ids of the booking whose code the app opens (the parking answer only), the same hand-over as an arrival notification's tap.
+    /// Never a code, a name or a place.
+    var arrival: PendingArrival.Target? = nil
 
     static func fixed(_ kind: Kind, _ spoken: String) -> Answer {
         Answer(kind: kind, spoken: spoken, card: nil, page: nil)
@@ -423,7 +426,8 @@ struct TripAnswers {
         let chosen = current.min(by: { ($0.exit, $0.trip.id, $0.booking.id) < ($1.exit, $1.trip.id, $1.booking.id) })
             ?? next.min(by: { ($0.entry, $0.trip.id, $0.booking.id) < ($1.entry, $1.trip.id, $1.booking.id) })
         guard let chosen else { return .noParking }
-        return Answer(kind: .parking, spoken: "Opening your parking at \(chosen.lot).", card: nil, page: "#trip/\(chosen.trip.id)")
+        return Answer(kind: .parking, spoken: "Opening your parking at \(chosen.lot).", card: nil, page: "#trip/\(chosen.trip.id)",
+                      arrival: PendingArrival.Target(segmentId: chosen.booking.id, tripId: chosen.trip.id))
     }
 
     // MARK: Time zones
