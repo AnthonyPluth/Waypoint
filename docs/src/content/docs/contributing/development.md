@@ -34,6 +34,8 @@ docker stop waypoint-test-pg
 
 `make test-timings` prints the slowest tests and classes and the time spent making and emptying databases (on the same Postgres as `make test`). The “Docker image” workflow prints the same in its run summary when started by hand with “timings” ticked. Neither is part of `make check`.
 
+CI runs the same tests in six shards at once, each on a runner of its own with a throwaway Postgres of its own, so a push to `main` reaches a published image in under five minutes. `tools/shard_tests.py` splits the test classes between the shards by how long each took (`tools/test_weights.json`, seconds per class; a class that isn't in it counts as half a second a test), and each shard runs its share with the same `unittest-parallel` command as `make test`, measuring coverage. Each shard also saves the ids of the tests it found and the ones it chose, and the `coverage` job first checks (`tools/shard_tests.py covered`) that every shard found the same tests and that each was chosen by exactly one shard, which `make shard-check` can't see because each runner plans on its own; then it combines the six coverage files and holds the floors, and the `lint` job runs `make shard-check`, which fails when the shards between them would skip a test or run one twice. `make test` never shards. A new test file or class needs nothing: it lands in a shard by its size. To rebalance after the suite has changed a lot, start the “Docker image” workflow by hand on a branch with “timings” ticked: its run summary prints the slowest tests and classes of all shards, and it keeps a `test-weights` artifact to download as `tools/test_weights.json`.
+
 A new database, for the tests and for a first start, is built in one step (`db.create_fresh`): the tables from `waypoint/storage/schema.py`, the airport and airline rows, and the stamp for the newest migration, with no migration replayed. A database that already has tables and a version is upgraded by `upgrade head`. `tests/test_migrations.py` builds one database each way and compares them.
 
 The migration history up to revision `0034` is one baseline, `0034_baseline.py`, written out in full with its airport and airline rows (`down_revision = None`). The earlier migrations and their tests are in the repository’s history. A backup made at an older revision is refused with a message saying so: restore it with the last release before the squash, then take a new backup.
@@ -44,7 +46,7 @@ The migration history up to revision `0034` is one baseline, `0034_baseline.py`,
 
 - ruff, mypy and import-linter, and Waypoint’s own Semgrep rules;
 - the fleet checks (see [Merging](#merging)), the feature map and the API contract checks;
-- the Python tests, on Postgres and in parallel as CI runs them (`make test`);
+- the Python tests, on Postgres and in parallel as CI runs them (`make test`), and `make shard-check`, which proves that CI’s test shards run every test exactly once;
 - the web app’s type-check, ESLint, Vitest tests and build, and the docs site’s build.
 
 `make setup` installs the backend’s and the web app’s dependencies on a fresh checkout. `make lint`, `make test` and `make frontend-check` each run one part.
@@ -263,7 +265,7 @@ Some jobs always use GitHub’s runners, whatever `RUNS_ON` says:
 A self-hosted runner needs:
 
 - Linux on x64, bash and git;
-- Docker, because the Postgres tests run Postgres as a service container and the image build uses Docker Buildx with QEMU for ARM.
+- Docker, because the tests start a throwaway Postgres container (one per test shard, named for the run, attempt and shard and on a host port Docker picks, so runs and shards can share a machine; one a crashed job left behind is removed by the next start once it is an hour old) and the image build uses Docker Buildx with QEMU for ARM.
 
 The setup actions install Python and Node themselves. Add the runner to this repository (Settings → Actions → Runners), not to an organization, and keep “Require approval for all external contributors” on (Settings → Actions → General).
 
@@ -271,7 +273,7 @@ The fleet checks (`tools/fleet checks`, the workflow conventions) hold every job
 
 ## Releases
 
-Every push to `main` runs the tests and, at the same time, builds the image for `linux/amd64` and `linux/arm64` with the next version baked in, and checks that it starts. Nothing is published until the tests pass; then GitHub Actions:
+Every push to `main` runs the tests and, at the same time, builds the image for `linux/amd64` and `linux/arm64` with the next version baked in, and checks that it starts. The Python tests run in six shards at the same time and the web app’s Vitest tests in three, and the checks (ruff, mypy, import-linter, the dependency audit) run beside them, so the release waits for about three minutes of tests and checks instead of a dozen. Nothing is published until the tests pass; then GitHub Actions:
 
 1. pushes the image (already built, so this is quick) as `ghcr.io/anthonypluth/waypoint` tagged `latest`, `2.131.5` (and `v2.131.5`), `2.131` and `2`;
 2. tags the version and publishes a [GitHub Release](https://github.com/AnthonyPluth/Waypoint/releases) with notes;

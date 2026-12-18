@@ -28,12 +28,12 @@ WITH_POSTGRES ?= tools/throwaway-postgres run --
 # doesn't run on Python 3.14, so it goes through pipx, on pipx's own Python.
 SEMGREP ?= pipx run semgrep==1.146.0
 
-.PHONY: setup check lint python-lint frontend-lint semgrep test test-timings db-up db-down fix \
+.PHONY: setup check lint python-lint frontend-lint semgrep test shard-check test-timings db-up db-down fix \
 	frontend-check frontend-typecheck frontend-test frontend-build docs docs-build docs-site verify feature-map feature-map-check \
 	fleet-checks fleet-sync api-contract api-contract-check verify-skill verify-skill-print user-feature-map control-smoke
 
 # frontend-lint is a prerequisite of both lint and frontend-check, and make runs it once.
-check: lint feature-map-check api-contract-check fleet-checks test frontend-check docs-build
+check: lint shard-check feature-map-check api-contract-check fleet-checks test frontend-check docs-build
 
 # Ruff, mypy and import-linter's boundaries (the contracts in pyproject.toml) for Python, ESLint over the web app and
 # waypoint/static (the same lint CI runs), and Waypoint's own Semgrep rules.
@@ -59,6 +59,11 @@ test:
 	$(WITH_POSTGRES) $(UNITTEST_PARALLEL) --coverage --coverage-rcfile pyproject.toml
 	poetry run coverage json -q -o coverage.json
 	$(FLEET) coverage-floor coverage.json
+
+# CI runs the tests in shards (tools/shard_tests.py); this proves that however many it uses, every test runs in exactly one.
+# It discovers the tests and runs none. `make test` always runs them all in one process pool.
+shard-check:
+	poetry run python tools/shard_tests.py check
 
 # A throwaway Postgres that stays up until `make db-down` (for tools/control, which needs one, and for runs of single test files:
 # `DATABASE_URL=... poetry run python -m unittest tests.test_x`). It prints the DATABASE_URL to export.
