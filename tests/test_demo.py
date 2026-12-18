@@ -1,4 +1,5 @@
 import json
+import unittest
 from datetime import UTC, date, datetime, timedelta
 
 from collections import Counter
@@ -10,9 +11,17 @@ from waypoint import tls
 from waypoint.domain import demo, driving_routes, flightstatus, people, photos, stats, trips
 from waypoint.domain.visibility import Viewer
 from waypoint.providers import flightstatus as flightservice
-from waypoint.storage import gate_codes, secretbox, stored_mail
+from waypoint.storage import db, gate_codes, secretbox, stored_mail
 from waypoint.storage.models import DrivingRoute, ReviewItem, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, Segment
-from tests.shared import DbCase
+from tests.shared import DbCase, own_database
+
+
+def assert_around(case, found, today: date) -> None:
+    day = today.isoformat()
+    case.assertEqual(len([t for t in found if (t["end_date"] or "") < day]), 5)
+    case.assertEqual(len([t for t in found if (t["start_date"] or "") <= day <= (t["end_date"] or "")]), 1)
+    case.assertEqual(len([t for t in found if (t["start_date"] or "") > day]), 5)
+    case.assertTrue(all(t["segments"] for t in found))
 
 
 class DemoTests(DbCase):
@@ -21,6 +30,11 @@ class DemoTests(DbCase):
         meta.reflect(self.c.sa)
         return sum(self.c.sa.execute(select(func.count()).select_from(t)).scalar() or 0
                    for t in meta.sorted_tables if t.name != "alembic_version")
+
+    def test_keeps_its_trips_around_today_across_a_year_end(self):
+        demo.seed(self.c, date(2026, 12, 30))
+        found = trips.listing(self.c, Viewer(None, household=True))
+        assert_around(self, found, date(2026, 12, 30))
 
     def test_says_how_many_rows_it_added(self):
         before = self.rows()
@@ -35,8 +49,24 @@ class DemoTests(DbCase):
         self.assertEqual(len({r.get("alternative") for r in readings}), 1)
         self.assertIsNotNone(readings[0].get("alternative"))
 
+
+class SeededDemo(unittest.TestCase):
+    TODAY = date(2026, 10, 5)
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        failed = mock.patch.object(tls, "urlopen", side_effect=AssertionError("seeding the demo opened a connection"))
+        failed.start()
+        cls.addClassCleanup(failed.stop)
+        path = own_database(cls)
+        cls.c = db.connect(path)
+        cls.addClassCleanup(cls.c.close)
+        demo.seed(cls.c, cls.TODAY)
+
+
+class DemoOctoberTests(SeededDemo):
     def test_keeps_the_road_of_one_of_the_road_trips_two_drives_for_the_trips_cards(self):
-        demo.seed(self.c, date(2026, 10, 5))
         (row,) = list(self.c.orm.scalars(select(DrivingRoute)))
         self.assertEqual(len(json.loads(row.path)), 5)
         household = Viewer(None, household=True)
@@ -44,30 +74,17 @@ class DemoTests(DbCase):
         self.assertEqual([t["trip_id"] for t in found], [row.trip_id])
         self.assertEqual(len(found[0]["routes"]), 1)
 
-    def check_dates(self, today: date) -> None:
-        demo.seed(self.c, today)
-        found = trips.listing(self.c, Viewer(None, household=True))
-        day = today.isoformat()
-        self.assertEqual(len([t for t in found if (t["end_date"] or "") < day]), 5)
-        self.assertEqual(len([t for t in found if (t["start_date"] or "") <= day <= (t["end_date"] or "")]), 1)
-        self.assertEqual(len([t for t in found if (t["start_date"] or "") > day]), 5)
-        self.assertTrue(all(t["segments"] for t in found))
-
     def test_has_a_past_trip_one_in_progress_and_some_to_come(self):
-        self.check_dates(date(2026, 10, 5))
-
-    def test_keeps_its_trips_around_today_across_a_year_end(self):
-        self.check_dates(date(2026, 12, 30))
+        found = trips.listing(self.c, Viewer(None, household=True))
+        assert_around(self, found, self.TODAY)
 
     def test_the_family_flights_are_each_on_two_bookings_one_flight(self):
-        demo.seed(self.c, date(2026, 10, 5))
         found = [s for t in trips.listing(self.c, Viewer(None, household=True)) for s in t["segments"] if s["details"].get("flight_number") in ("AA 101", "AA 102")]
         self.assertEqual(len(found), 4)
         self.assertEqual({s["confirmation"] for s in found}, {"KQ7M2X", "MW5T9Z"})
         self.assertEqual([len(g) for g in trips.flight_groups(found)], [2, 2])
 
     def test_stats_has_something_in_every_section_and_more_than_one_year(self):
-        demo.seed(self.c, date(2026, 10, 5))
         got = stats.compute(self.c, Viewer(None, household=True), None, None, datetime(2026, 10, 5, 12, tzinfo=UTC))
         assert got is not None
         f = got["flights"]
@@ -80,7 +97,6 @@ class DemoTests(DbCase):
         self.assertTrue(got["parking"]["lots"] and got["parking"]["days"] and got["parking"]["bookings"])
 
     def test_has_parking_on_a_trip_with_flights_and_one_still_to_come(self):
-        demo.seed(self.c, date(2026, 10, 5))
         found = trips.listing(self.c, Viewer(None, household=True))
         with_parking = [t for t in found if any(s["kind"] == "parking" for s in t["segments"])]
         self.assertEqual(len(with_parking), 2)
@@ -90,7 +106,6 @@ class DemoTests(DbCase):
         self.assertEqual((lot["start_zone"], lot["details"]["space_type"]), ("America/New_York", "Covered"))
 
     def test_the_coming_parking_booking_keeps_a_made_up_gate_code_chosen_from_its_email_and_the_past_one_none(self):
-        demo.seed(self.c, date(2026, 10, 5))
         found = trips.listing(self.c, Viewer(None, household=True))
         lots = sorted((s for t in found for s in t["segments"] if s["kind"] == "parking"), key=lambda s: s["start_local"])
         self.assertEqual([s["gate_code"] for s in lots], [None, {"state": "ready", "day": "2026-10-04"}])
@@ -108,16 +123,11 @@ class DemoKeepsASavedKey(DbCase):
         self.assertEqual(flightstatus.aerodatabox_key(self.c), "made-up-real-key-123456")
 
 
-class DemoPhotoTests(DbCase):
-    TODAY = date(2026, 10, 5)
-
-    def setUp(self):
-        super().setUp()
-        failed = mock.patch.object(tls, "urlopen", side_effect=AssertionError("seeding the demo opened a connection"))
-        failed.start()
-        self.addCleanup(failed.stop)
-        demo.seed(self.c, self.TODAY)
-        self.jane, self.sam = (people.person_for_sub(self.c, sub) for sub in ("demo-jane", "demo-sam"))
+class DemoPhotoTests(SeededDemo):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.jane, cls.sam = (people.person_for_sub(cls.c, sub) for sub in ("demo-jane", "demo-sam"))
 
     def trip_of(self, origin: str) -> int:
         trip_id = self.c.orm.scalars(select(Segment.trip_id).where(Segment.origin == origin).order_by(Segment.id)).first()
@@ -126,15 +136,6 @@ class DemoPhotoTests(DbCase):
 
     def count(self, model, *where) -> int:
         return self.c.orm.scalar(select(func.count()).select_from(model).where(*where)) or 0
-
-    def test_the_demo_flight_status_key_is_never_sent_anywhere(self):
-        self.assertEqual(flightstatus.aerodatabox_key(self.c), flightservice.DEMO_KEY)
-        for now in (datetime(2026, 10, 5, h, 0, tzinfo=UTC) + timedelta(days=d) for d in range(0, 30, 2) for h in (6, 18)):
-            flightstatus.run_due(self.c, now)
-        with self.assertRaises(flightservice.Unavailable):
-            flightservice.fetch(flightservice.DEMO_KEY, "EX101", "2026-10-05")
-        with self.assertRaises(flightservice.Unavailable):
-            flightservice.subscribe(flightservice.DEMO_KEY, "EX101", "https://waypoint.example.com/hook")
 
     def test_each_member_has_a_demo_library_that_is_never_synced(self):
         sources = self.c.orm.scalars(select(PhotoSource).order_by(PhotoSource.person_id)).all()
@@ -202,3 +203,21 @@ class DemoPhotoTests(DbCase):
             got = photos.for_trip(self.c, Viewer(who), self.trip_of("Bayview Inn"))
             assert got
             self.assertEqual(got["counts"]["total"], 0)
+
+
+class DemoFlightKeyTests(DbCase):
+    def setUp(self):
+        super().setUp()
+        failed = mock.patch.object(tls, "urlopen", side_effect=AssertionError("seeding the demo opened a connection"))
+        failed.start()
+        self.addCleanup(failed.stop)
+        demo.seed(self.c, date(2026, 10, 5))
+
+    def test_the_demo_flight_status_key_is_never_sent_anywhere(self):
+        self.assertEqual(flightstatus.aerodatabox_key(self.c), flightservice.DEMO_KEY)
+        for now in (datetime(2026, 10, 5, h, 0, tzinfo=UTC) + timedelta(days=d) for d in range(0, 30, 2) for h in (6, 18)):
+            flightstatus.run_due(self.c, now)
+        with self.assertRaises(flightservice.Unavailable):
+            flightservice.fetch(flightservice.DEMO_KEY, "EX101", "2026-10-05")
+        with self.assertRaises(flightservice.Unavailable):
+            flightservice.subscribe(flightservice.DEMO_KEY, "EX101", "https://waypoint.example.com/hook")

@@ -59,19 +59,23 @@ def count(path: str) -> int:
     tree = ast.parse(src)
     rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
     texts, modules = _sqlalchemy_names(tree)
-    scopes = {id(tree): _string_names(tree)}
+    scopes = {id(tree): tree}
+    names_of: dict[int, set[str]] = {}
     parents = {}
     for p in ast.walk(tree):
         for ch in ast.iter_child_nodes(p):
             parents[id(ch)] = p
             if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                scopes[id(ch)] = _string_names(ch)
+                scopes[id(ch)] = ch
 
     def names_for(node) -> set[str]:
         p = parents.get(id(node))
         while p is not None and id(p) not in scopes:
             p = parents.get(id(p))
-        return scopes[id(p) if p is not None else id(tree)]
+        key = id(p) if p is not None else id(tree)
+        if key not in names_of:
+            names_of[key] = _string_names(scopes[key])
+        return names_of[key]
 
     n = 0
     for node in ast.walk(tree):

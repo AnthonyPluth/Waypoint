@@ -71,7 +71,7 @@ def stored(photo_id):
         return {k: getattr(row, k) for k in ("trip_id", "segment_id", "match", "distance_km", "decided_by", "decided_at", "latitude", "longitude", "location_source")}
 
 
-class PhotoRoutes(RouteCase):
+class PhotoRoutesBase(RouteCase):
     def setUp(self):
         super().setUp()
         empty_immich(self)
@@ -119,6 +119,38 @@ class PhotoRoutes(RouteCase):
         self.share(who, seg["trip_id"])
         return seg
 
+    def located(self, segment_id, where):
+        with db.session() as conn:
+            conn.execute(update(Segment).where(Segment.id == segment_id).values(latitude=where[0], longitude=where[1]))
+
+    def labels(self, trip, cases):
+        ids = [self.photo(self.ana, trip, local, zone, where=where, segment_id=segment, located="exif" if where else None) for local, zone, where, segment, _ in cases]
+        found = {p["id"]: p["zone"] for p in self.listing("ana", trip)["photos"]}
+        self.assertEqual([found[i] for i in ids], [expected for *_, expected in cases])
+
+    def cruise(self, trip, with_point=True):
+        voyage = self.book("ana", {**CRUISE, "origin": "Galveston", "destination": "Galveston", "start_zone": CHICAGO, "end_zone": CHICAGO, "itinerary": CALLS},
+                           trip_id=trip, travelers=[{"person_id": self.person["ana"]}])
+        self.located(voyage["id"], GALVESTON if with_point else (None, None))
+        return voyage["id"]
+
+    def week(self):
+        week = self.own_trip("ana", "Week")
+        self.book("ana", OUT, trip_id=week, travelers=[{"person_id": self.person["ana"]}])
+        self.book("ana", HOTEL, trip_id=week)
+        return week
+
+    def review(self, who="ana"):
+        return self.ok(who, "GET", "/api/photos/review")["photos"]
+
+    def at(self, photo, trip):
+        return {"trip_id": trip, "decided_at": stored(photo)["decided_at"] or 1.0}
+
+    def undo(self, who, photo, body):
+        return self.call(who, "POST", f"/api/photos/{photo}/undo", body)
+
+
+class PhotoRoutes(PhotoRoutesBase):
     def test_members_on_the_trip_get_every_librarys_photos_and_a_stranger_the_missing_trips_404(self):
         mine = self.photo(self.ana, self.trip, "2026-06-02T10:00", where=SOHO, segment_id=self.stay["id"], distance=1.2)
         theirs = self.photo(self.ben, self.trip, "2026-06-01T20:00", NEW_YORK, offset=-240, segment_id=self.flight["id"], match="time")
@@ -139,36 +171,6 @@ class PhotoRoutes(RouteCase):
         self.assertEqual(self.call("ana", "GET", "/api/trips/99999/photos"), stranger)
         self.assertEqual(self.call("ana", "GET", "/api/trips/x/photos"), stranger)
 
-    def test_whoever_booked_a_segment_of_the_trip_without_being_on_it_sees_the_trip_but_not_its_photos(self):
-        booked = self.book("ana", {**OUT, "start_local": "2026-09-01T19:00", "end_local": "2026-09-02T07:10"}, travelers=[{"person_id": self.person["ben"]}])
-        self.share("ben", booked["trip_id"])
-        only = self.photo(self.ben, booked["trip_id"], "2026-09-02T09:00", segment_id=booked["id"])
-        self.assertEqual(self.ok("ana", "GET", f"/api/trips/{booked['trip_id']}")["id"], booked["trip_id"])
-        self.assertEqual(self.listing("ana", booked["trip_id"])["photos"], [])
-        self.assertEqual([p["id"] for p in self.listing("ben", booked["trip_id"])["photos"]], [only])
-        self.assertEqual(self.call("cy", "GET", f"/api/trips/{booked['trip_id']}/photos")[0], 404)
-        self.ok("ben", "POST", f"/api/segments/{booked['id']}", {"travelers": [{"person_id": self.person["ben"]}, {"person_id": self.person["ana"]}]})
-        self.assertEqual(self.listing("ana", booked["trip_id"])["photos"], [])
-        self.assertEqual(self.ok("ben", "GET", f"/api/trips/{booked['trip_id']}/photo-sharing")["state"], "ask")
-        self.confirm("ben", booked["trip_id"])
-        self.assertEqual([p["id"] for p in self.listing("ana", booked["trip_id"])["photos"]], [only])
-
-    def test_the_canonical_row_is_chosen_before_needs_a_look_filters_so_an_asset_shows_once(self):
-        with db.session() as conn:
-            conn.execute(update(PhotoSource).where(PhotoSource.id == self.ana).values(status="refused"))
-        second = self.keep(PhotoSource(person_id=self.person["ana"], owner_sub="sub-ana", url=URL + "1", immich_user_id="immich-user-1",
-                                       api_key=secretbox.encrypt(KEY) or "", status="ok", created=1.0))
-        placed = self.photo(self.ana, self.trip, "2026-06-02T10:00", where=SOHO, asset="twice-3p8q")
-        torn = self.photo(second, None, "2026-06-02T10:00", where=SOHO, match="ambiguous", asset="twice-3p8q")
-        self.assertEqual(self.listing("ana")["photos"], [])
-        self.assertEqual([p["id"] for p in self.ok("ana", "GET", "/api/photos/review")["photos"]], [torn])
-        self.assertEqual(self.call("ana", "POST", f"/api/photos/{placed}", {"trip_id": self.trip}), (404, {"error": "No such photo"}))
-        with db.session() as conn:
-            conn.execute(update(PhotoSource).where(PhotoSource.id == self.ana).values(status="ok"))
-        self.assertEqual([p["id"] for p in self.listing("ana")["photos"]], [placed])
-        self.assertEqual(self.ok("ana", "GET", "/api/photos/review")["photos"], [])
-        self.assertEqual(self.call("ana", "POST", f"/api/photos/{torn}", {"excluded": True}), (404, {"error": "No such photo"}))
-
     def test_the_same_asset_through_two_libraries_of_one_person_is_one_photo(self):
         second = self.keep(PhotoSource(person_id=self.person["ana"], owner_sub="sub-ana", url=URL + "1", immich_user_id="immich-user-1",
                                        api_key=secretbox.encrypt(KEY) or "", status="ok", created=1.0))
@@ -187,64 +189,12 @@ class PhotoRoutes(RouteCase):
         self.assertEqual(self.ok("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{first}")["count"], 1)
         self.assertEqual([p["id"] for p in self.listing("ben")["photos"]], [first])
 
-    def test_ambiguous_home_and_unmatched_rows_never_show_on_a_trip(self):
-        for match in ("ambiguous", "home", "none"):
-            self.photo(self.ana, self.trip, "2026-06-02T10:00", match=match, where=SOHO)
-        far = self.photo(self.ana, self.trip, "2026-06-03T10:00", match="far", where=(48.85, 2.35), distance=410.0)
-        timed = self.photo(self.ben, self.trip, "2026-06-04T10:00", match="time")
-        got = self.listing("ana")
-        self.assertEqual([(p["id"], p["match"]) for p in got["photos"]], [(far, "far"), (timed, "time")])
-        self.assertEqual(got["counts"], {"total": 2, "located": 1, "inferred": 0, "far": 1})
-
-    def test_the_zone_label_comes_with_the_photo_or_else_from_its_booking(self):
-        self.ok("ana", "POST", f"/api/segments/{self.stay['id']}", {"status": "cancelled"})
-        cases = [(self.photo(self.ana, self.trip, "2026-06-02T03:00", offset=-420), "UTC−07:00"),
-                 (self.photo(self.ana, self.trip, "2026-06-02T10:00", offset=0), "UTC"),
-                 (self.photo(self.ana, self.trip, "2026-06-02T15:30", offset=330), "UTC+05:30"),
-                 (self.photo(self.ana, self.trip, "2026-06-01T20:00", NEW_YORK, segment_id=self.flight["id"]), NEW_YORK),
-                 (self.photo(self.ana, self.trip, "2026-06-02T07:10", segment_id=self.flight["id"]), LONDON),
-                 (self.photo(self.ana, self.trip, "2026-06-02T09:00", segment_id=self.flight["id"]), LONDON),
-                 (self.photo(self.ana, self.trip, "2026-06-03T09:00", segment_id=self.stay["id"]), LONDON),
-                 (self.photo(self.ana, self.trip, "2026-06-03T09:30"), None)]
-        labels = {p["id"]: p["zone"] for p in self.listing("ana")["photos"]}
-        self.assertEqual([labels[i] for i, _ in cases], [z for _, z in cases])
-
-    def located(self, segment_id, where):
-        with db.session() as conn:
-            conn.execute(update(Segment).where(Segment.id == segment_id).values(latitude=where[0], longitude=where[1]))
-
-    def labels(self, trip, cases):
-        ids = [self.photo(self.ana, trip, local, zone, where=where, segment_id=segment, located="exif" if where else None) for local, zone, where, segment, _ in cases]
-        found = {p["id"]: p["zone"] for p in self.listing("ana", trip)["photos"]}
-        self.assertEqual([found[i] for i in ids], [expected for *_, expected in cases])
-
     def test_a_flight_reads_at_the_airport_the_photo_is_near_else_by_its_clock(self):
         f, jfk = self.flight["id"], (40.6413, -73.7781)
         self.labels(self.trip, [("2026-06-01T17:00", NEW_YORK, jfk, f, NEW_YORK), ("2026-06-01T20:00", NEW_YORK, jfk, f, NEW_YORK), ("2026-06-02T09:00", LONDON, jfk, f, NEW_YORK),
                                 ("2026-06-01T17:00", NEW_YORK, HEATHROW, f, LONDON), ("2026-06-02T06:30", LONDON, HEATHROW, f, LONDON), ("2026-06-02T09:00", LONDON, HEATHROW, f, LONDON),
                                 ("2026-06-01T17:00", NEW_YORK, REYKJAVIK, f, NEW_YORK), ("2026-06-02T02:00", LONDON, REYKJAVIK, f, NEW_YORK), ("2026-06-02T07:10", LONDON, REYKJAVIK, f, LONDON),
                                 ("2026-06-01T17:00", NEW_YORK, None, f, NEW_YORK), ("2026-06-02T02:00", LONDON, None, f, NEW_YORK), ("2026-06-02T09:00", LONDON, None, f, LONDON)])
-
-    def test_a_stay_and_a_parking_booking_read_in_their_one_zone_wherever_the_photo_is(self):
-        self.located(self.stay["id"], SOHO)
-        lot = self.book("ana", {"kind": "parking", "origin": "Pike Lot", "start_local": "2026-06-04T06:00", "end_local": "2026-06-05T22:00",
-                                "start_zone": "America/Denver", "end_zone": "America/Denver"}, trip_id=self.trip)
-        self.located(lot["id"], DENVER)
-        cases = []
-        for where in (SOHO, GARE_DU_NORD, None):
-            cases += [(local, LONDON, where, self.stay["id"], LONDON) for local in ("2026-06-02T12:00", "2026-06-05T12:00", "2026-06-08T12:00")]
-            cases += [(local, "America/Denver", DENVER if where is SOHO else where, lot["id"], "America/Denver") for local in ("2026-06-04T05:00", "2026-06-04T18:00", "2026-06-05T23:00")]
-        self.labels(self.trip, cases)
-
-    def test_a_one_way_rental_reads_at_the_pickup_point_when_near_it_else_by_its_clock(self):
-        car = self.book("ana", {"kind": "car", "origin": "Denver Airport", "destination": "Phoenix Airport", "provider": "Example Cars",
-                                "start_local": "2026-06-04T10:00", "end_local": "2026-06-05T10:00", "start_zone": "America/Denver", "end_zone": "America/Phoenix"},
-                        trip_id=self.trip)
-        self.located(car["id"], DENVER)
-        c, denver, phoenix = car["id"], "America/Denver", "America/Phoenix"
-        self.labels(self.trip, [("2026-06-04T09:00", denver, DENVER, c, denver), ("2026-06-04T18:00", denver, DENVER, c, denver), ("2026-06-05T11:00", phoenix, DENVER, c, denver),
-                                ("2026-06-04T09:00", denver, PHOENIX, c, denver), ("2026-06-05T09:00", phoenix, PHOENIX, c, denver), ("2026-06-05T11:00", phoenix, PHOENIX, c, phoenix),
-                                ("2026-06-04T09:00", denver, None, c, denver), ("2026-06-04T18:00", denver, None, c, denver), ("2026-06-05T11:00", phoenix, None, c, phoenix)])
 
     def test_a_train_reads_at_its_arrival_station_when_near_it_else_by_its_clock(self):
         train = self.book("ana", {"kind": "train", "origin": "London St Pancras", "destination": "Paris Gare du Nord", "provider": "Example Rail",
@@ -255,29 +205,6 @@ class PhotoRoutes(RouteCase):
         self.labels(self.trip, [("2026-06-03T08:00", LONDON, GARE_DU_NORD, t, PARIS), ("2026-06-03T10:00", LONDON, GARE_DU_NORD, t, PARIS), ("2026-06-03T13:00", PARIS, GARE_DU_NORD, t, PARIS),
                                 ("2026-06-03T08:45", LONDON, ST_PANCRAS, t, LONDON), ("2026-06-03T10:00", LONDON, ST_PANCRAS, t, LONDON), ("2026-06-03T13:00", PARIS, ST_PANCRAS, t, PARIS),
                                 ("2026-06-03T08:45", LONDON, None, t, LONDON), ("2026-06-03T10:00", LONDON, None, t, LONDON), ("2026-06-03T12:30", PARIS, None, t, PARIS)])
-
-    def test_a_visit_reads_in_its_countrys_zone_wherever_the_photo_is(self):
-        japan = self.own_trip("ana", "Japan")
-        visit = self.book("ana", {"kind": "visit", "destination": "JP", "start_local": "2026-06-20T00:00", "end_local": "2026-06-22T00:00"}, trip_id=japan)
-        self.located(visit["id"], TOKYO)
-        v, tokyo = visit["id"], "Asia/Tokyo"
-        self.labels(japan, [(local, tokyo, where, v, tokyo) for where in (TOKYO, SOHO, None) for local in ("2026-06-19T12:00", "2026-06-21T12:00", "2026-06-23T12:00")])
-
-    def cruise(self, trip, with_point=True):
-        voyage = self.book("ana", {**CRUISE, "origin": "Galveston", "destination": "Galveston", "start_zone": CHICAGO, "end_zone": CHICAGO, "itinerary": CALLS},
-                           trip_id=trip, travelers=[{"person_id": self.person["ana"]}])
-        self.located(voyage["id"], GALVESTON if with_point else (None, None))
-        return voyage["id"]
-
-    def test_a_cruise_reads_at_the_port_the_photo_is_near_else_by_the_ships_clock_and_its_calls(self):
-        voyage = self.own_trip("ana", "Gulf cruise")
-        c = self.cruise(voyage)
-        self.labels(voyage, [("2026-03-01T15:00", CHICAGO, GALVESTON, c, CHICAGO), ("2026-03-04T12:00", CHICAGO, GALVESTON, c, CHICAGO), ("2026-03-08T09:00", CHICAGO, GALVESTON, c, CHICAGO),
-                             ("2026-03-03T12:00", CANCUN, COZUMEL, c, CANCUN), ("2026-03-03T06:00", CANCUN, COZUMEL, c, CANCUN), ("2026-03-05T12:00", PUERTO_RICO, SAN_JUAN, c, PUERTO_RICO),
-                             ("2026-03-01T15:00", CHICAGO, AT_SEA, c, CHICAGO), ("2026-03-04T12:00", CHICAGO, AT_SEA, c, CHICAGO), ("2026-03-03T12:00", CANCUN, AT_SEA, c, CANCUN),
-                             ("2026-03-08T09:00", CHICAGO, AT_SEA, c, CHICAGO),
-                             ("2026-03-01T15:00", CHICAGO, None, c, CHICAGO), ("2026-03-04T12:00", CHICAGO, None, c, CHICAGO), ("2026-03-03T12:00", CANCUN, None, c, CANCUN),
-                             ("2026-03-05T12:00", PUERTO_RICO, None, c, PUERTO_RICO), ("2026-03-08T09:00", CHICAGO, None, c, CHICAGO)])
 
     def test_a_cruise_without_its_own_point_keeps_the_ships_clock_away_from_its_calls(self):
         voyage = self.own_trip("ana", "Gulf cruise")
@@ -291,19 +218,6 @@ class PhotoRoutes(RouteCase):
         self.assertEqual((main.origin, main.zone, main.to_zone, main.borrowed), (calls[0].origin, CHICAGO, CHICAGO, True))
         self.assertEqual([(p.zone, p.borrowed) for p in calls], [(CANCUN, False), (PUERTO_RICO, False)])
 
-    def test_photos_are_ordered_by_the_instant_whatever_its_spelling(self):
-        spelled = [("2026-06-02T09:00:00Z", "09:00Z"), ("2026-06-02T08:30:00+00:00", "08:30"), ("2026-06-02T08:00:00", "naive 08:00"),
-                   ("2026-06-02T12:45:00+05:00", "07:45 as +05:00"), ("2026-06-02T09:00:00+00:00", "09:00 again")]
-        ids = [self.photo(self.ana, self.trip, f"2026-06-02T{n:02d}:00", taken_utc=text) for n, (text, _) in enumerate(spelled)]
-        self.assertEqual([p["id"] for p in self.listing("ana")["photos"]], [ids[3], ids[2], ids[1], ids[0], ids[4]])
-
-    def test_a_trip_with_no_bookings_shows_its_photos_with_no_zone_and_no_pin_for_the_unplaced(self):
-        empty = self.own_trip("ana", "Zoë’s week")
-        only = self.photo(self.ana, empty, "2026-07-02T10:00", match="time")
-        got = self.listing("ana", empty)
-        self.assertEqual([(p["id"], p["zone"], p["segment_id"], p["cluster"]) for p in got["photos"]], [(only, None, None, None)])
-        self.assertEqual(got["clusters"], [])
-
     def test_the_same_asset_in_two_libraries_is_two_photos(self):
         first = self.photo(self.ana, self.trip, "2026-06-02T10:00", where=SOHO)
         second = self.photo(self.ben, self.trip, "2026-06-02T10:00", where=SOHO)
@@ -311,6 +225,176 @@ class PhotoRoutes(RouteCase):
         self.assertEqual([p["id"] for p in got["photos"]], [first, second])
         self.assertEqual([p["count"] for p in got["people"]], [1, 1])
         self.assertEqual(got["clusters"][0]["count"], 2)
+
+    def test_an_unsettled_photo_can_be_left_off_every_trip_it_could_join(self):
+        week = self.own_trip("ana", "Week")
+        self.book("ana", {**HOTEL, "start_local": "2026-06-03T15:00", "end_local": "2026-06-05T10:00"}, trip_id=week)
+        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
+        self.assertEqual([c["id"] for c in self.ok("ana", "GET", "/api/photos/review")["photos"][0]["candidates"]], [self.trip, week])
+        got = self.ok("ana", "POST", f"/api/photos/{torn}", {"excluded": True})
+        self.assertEqual((got["trip_id"], got["match"]), (None, "ambiguous"))
+        self.assertEqual(self.ok("ana", "GET", "/api/photos/review")["photos"], [])
+        for trip in (self.trip, week):
+            self.assertEqual([p["id"] for p in self.ok("ana", "GET", f"/api/trips/{trip}/photo-sharing")["removed"]], [torn], trip)
+            self.assertEqual(self.listing("ana", trip)["photos"], [])
+        self.assertEqual(self.call("ana", "POST", f"/api/photos/{torn}", {"excluded": True}), (404, {"error": "No such photo"}))
+        self.assertEqual(self.call("ana", "POST", f"/api/photos/{torn}", {"trip_id": week}), (404, {"error": "No such photo"}))
+        self.ok("ana", "DELETE", f"/api/trips/{week}/photo-exclusions/{torn}")
+        self.assertEqual([p["id"] for p in self.listing("ana", week)["photos"]], [torn])
+        self.assertEqual(stored(torn)["decided_by"], "auto")
+
+    def test_undoing_a_pick_reaches_the_same_asset_in_a_second_library(self):
+        week = self.week()
+        second = self.keep(PhotoSource(person_id=self.person["ana"], owner_sub="sub-ana", url=URL + "1", immich_user_id="immich-user-1",
+                                       api_key=secretbox.encrypt(KEY) or "", status="ok", created=1.0))
+        first = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO, asset="twice-4v8n")
+        twin = self.photo(second, None, "2026-06-04T12:00", match="ambiguous", where=SOHO, asset="twice-4v8n")
+        self.ok("ana", "POST", f"/api/photos/{first}", {"trip_id": week})
+        self.assertEqual((stored(twin)["trip_id"], stored(twin)["decided_by"]), (week, "owner"))
+        self.ok("ana", "POST", f"/api/photos/{first}/undo", self.at(first, week))
+        self.assertEqual([(stored(i)["trip_id"], stored(i)["match"], stored(i)["decided_by"]) for i in (first, twin)], [(None, "ambiguous", "auto")] * 2)
+        self.assertEqual([p["id"] for p in self.review()], [first])
+        self.assertEqual(self.undo("ana", twin, self.at(twin, week)), (404, {"error": "No such photo"}))
+
+    def test_an_undo_bound_to_an_older_placement_cannot_reverse_a_newer_one_on_the_same_trip(self):
+        week = self.week()
+        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
+        first = self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": week})
+        self.assertIsInstance(first["decided_at"], float)
+        self.assertEqual(stored(torn)["decided_at"], first["decided_at"])
+        old = {"trip_id": week, "decided_at": first["decided_at"]}
+        self.ok("ana", "POST", f"/api/photos/{torn}/undo", old)
+        self.assertEqual(stored(torn)["decided_at"], None)
+        second = self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": week})
+        self.assertGreater(second["decided_at"], first["decided_at"])
+        before = stored(torn)
+        self.assertEqual(self.undo("ana", torn, old), (409, {"error": photos.UNDO_CHANGED}))
+        self.assertEqual(stored(torn), before)
+        self.assertEqual((before["trip_id"], before["decided_by"], before["decided_at"]), (week, "owner", second["decided_at"]))
+        self.ok("ana", "POST", f"/api/photos/{torn}/undo", {"trip_id": week, "decided_at": second["decided_at"]})
+        self.assertEqual((stored(torn)["trip_id"], stored(torn)["decided_at"]), (None, None))
+
+    def test_an_undo_of_a_leaving_off_cannot_reverse_a_later_leaving_off_of_the_same_photo(self):
+        week = self.week()
+        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
+        one = self.ok("ana", "POST", f"/api/photos/{torn}", {"excluded": True})["removed_at"]
+        self.ok("ana", "POST", f"/api/photos/{torn}/undo", {"left_off": one})
+        two = self.ok("ana", "POST", f"/api/photos/{torn}", {"excluded": True})["removed_at"]
+        self.assertGreater(two, one)
+        self.assertEqual(self.undo("ana", torn, {"left_off": one}), (409, {"error": photos.UNDO_CHANGED}))
+        self.assertEqual([p["id"] for p in self.ok("ana", "GET", f"/api/trips/{week}/photo-sharing")["removed"]], [torn])
+        self.assertEqual(self.review(), [])
+        self.ok("ana", "POST", f"/api/photos/{torn}/undo", {"left_off": two})
+        self.assertEqual([p["id"] for p in self.review()], [torn])
+
+    def test_undoing_a_removal_with_its_stamp_keeps_a_far_photo_in_needs_a_look(self):
+        far = self.photo(self.ana, self.trip, "2026-06-03T10:00", match="far", where=ROME, segment_id=self.stay["id"], distance=1400.0)
+        stamp = self.ok("ana", "POST", f"/api/trips/{self.trip}/photo-exclusions", {"photo_ids": [far]})["removed"][0]["removed_at"]
+        self.assertEqual(self.review(), [])
+        self.ok("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{far}?created={stamp}")
+        self.assertEqual([(p["id"], p["trip_id"], p["match"]) for p in self.review()], [(far, self.trip, "far")])
+        self.assertEqual(stored(far)["decided_by"], "auto")
+
+    def test_an_undo_that_would_leave_the_photo_outside_every_trip_is_refused_and_changes_nothing(self):
+        week = self.week()
+        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
+        self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": week})
+        before = stored(torn)
+        with db.session() as conn:
+            conn.execute(delete(PhotoGrant).where(PhotoGrant.trip_id.in_([week, self.trip])))
+        self.assertEqual(self.undo("ana", torn, self.at(torn, week)), (409, {"error": photos.UNDO_CHANGED}))
+        self.assertEqual(stored(torn), before)
+
+    def test_a_photo_without_gps_is_placed_from_the_itinerary_of_the_trip_it_moves_to(self):
+        later = self.later()
+        guessed = self.photo(self.ana, self.trip, "2027-01-02T12:00", where=SOHO, located="inferred", segment_id=self.stay["id"], match="time")
+        got = self.ok("ana", "POST", f"/api/photos/{guessed}", {"trip_id": later["trip_id"]})
+        self.assertEqual((got["match"], got["segment_id"], got["location_source"], got["distance_km"], got["zone"]), ("time", later["id"], "inferred", None, LONDON))
+        self.assertAlmostEqual(got["latitude"], HEATHROW[0], delta=0.05)
+        self.assertAlmostEqual(got["longitude"], HEATHROW[1], delta=0.05)
+        self.assertEqual(self.listing("ana", later["trip_id"])["clusters"][0]["inferred"], True)
+        empty = self.own_trip("ana")
+        self.assertEqual(self.call("ana", "POST", f"/api/photos/{guessed}", {"trip_id": empty}), (409, {"error": "That trip’s dates don’t cover this photo"}))
+        self.assertEqual(stored(guessed)["trip_id"], later["trip_id"])
+        blank = self.photo(self.ana, None, "2027-01-02T12:00", match="ambiguous")
+        got = self.ok("ana", "POST", f"/api/photos/{blank}", {"trip_id": later["trip_id"]})
+        self.assertEqual((got["match"], got["segment_id"], got["location_source"]), ("time", later["id"], "inferred"))
+
+    def test_a_removed_photo_carries_the_removals_stamp_for_undo(self):
+        mine = self.photo(self.ana, self.trip, "2026-06-02T12:00", where=SOHO)
+        got = self.ok("ana", "POST", f"/api/trips/{self.trip}/photo-exclusions", {"photo_ids": [mine]})
+        stamp = got["removed"][0]["removed_at"]
+        self.assertIsInstance(stamp, float)
+        self.assertEqual(self.ok("ana", "GET", f"/api/trips/{self.trip}/photo-sharing")["removed"][0]["removed_at"], stamp)
+        self.assertIsNone(self.ok("ana", "GET", f"/api/trips/{self.trip}/photos")["photos"][0]["removed_at"]) if self.ok("ana", "GET", f"/api/trips/{self.trip}/photos")["photos"] else None
+        self.assertEqual(self.call("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{mine}?created={stamp + 1}")[0], 409)
+        self.assertEqual(self.ok("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{mine}?created={stamp}")["removed_count"], 0)
+
+    def test_a_blank_query_value_on_another_route_is_still_dropped(self):
+        self.assertEqual(self.ok("ana", "GET", "/api/stats?person=&year=")["person"], None)
+
+    def test_the_replies_never_carry_the_asset_id_the_library_address_or_the_key(self):
+        mine = self.photo(self.ana, self.trip, "2026-06-02T10:00", where=SOHO, segment_id=self.stay["id"])
+        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous")
+        with no_leaks(self, ASSET, URL, KEY, "immich-user-1"):
+            replies = [self.listing("ana"), self.ok("ana", "GET", "/api/photos/review"), self.ok("ana", "POST", f"/api/photos/{mine}", {"trip_id": self.trip}),
+                       self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": self.trip}), self.call("ben", "POST", f"/api/photos/{mine}", {"trip_id": self.trip})[1],
+                       self.call("cy", "GET", f"/api/trips/{self.trip}/photos")[1], self.ok("ana", "GET", f"/api/trips/{self.trip}/photo-sharing"),
+                       self.ok("ana", "POST", f"/api/trips/{self.trip}/photo-exclusions", {"photo_ids": [mine]}), self.ok("ana", "GET", "/api/photo-grants"),
+                       self.ok("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{mine}"), self.ok("ana", "DELETE", f"/api/trips/{self.trip}/photo-sharing"),
+                       self.ok("ana", "POST", f"/api/photo-sharing-prefs/{self.person['ana']}", {"share_all": True})]
+        text = json.dumps(replies)
+        for canary in (ASSET, URL, KEY, "immich-user-1", "asset", "api_key", "source_id"):
+            self.assertNotIn(canary, text, canary)
+
+
+class PhotoRoutesPart2(PhotoRoutesBase):
+    def test_whoever_booked_a_segment_of_the_trip_without_being_on_it_sees_the_trip_but_not_its_photos(self):
+        booked = self.book("ana", {**OUT, "start_local": "2026-09-01T19:00", "end_local": "2026-09-02T07:10"}, travelers=[{"person_id": self.person["ben"]}])
+        self.share("ben", booked["trip_id"])
+        only = self.photo(self.ben, booked["trip_id"], "2026-09-02T09:00", segment_id=booked["id"])
+        self.assertEqual(self.ok("ana", "GET", f"/api/trips/{booked['trip_id']}")["id"], booked["trip_id"])
+        self.assertEqual(self.listing("ana", booked["trip_id"])["photos"], [])
+        self.assertEqual([p["id"] for p in self.listing("ben", booked["trip_id"])["photos"]], [only])
+        self.assertEqual(self.call("cy", "GET", f"/api/trips/{booked['trip_id']}/photos")[0], 404)
+        self.ok("ben", "POST", f"/api/segments/{booked['id']}", {"travelers": [{"person_id": self.person["ben"]}, {"person_id": self.person["ana"]}]})
+        self.assertEqual(self.listing("ana", booked["trip_id"])["photos"], [])
+        self.assertEqual(self.ok("ben", "GET", f"/api/trips/{booked['trip_id']}/photo-sharing")["state"], "ask")
+        self.confirm("ben", booked["trip_id"])
+        self.assertEqual([p["id"] for p in self.listing("ana", booked["trip_id"])["photos"]], [only])
+
+    def test_ambiguous_home_and_unmatched_rows_never_show_on_a_trip(self):
+        for match in ("ambiguous", "home", "none"):
+            self.photo(self.ana, self.trip, "2026-06-02T10:00", match=match, where=SOHO)
+        far = self.photo(self.ana, self.trip, "2026-06-03T10:00", match="far", where=(48.85, 2.35), distance=410.0)
+        timed = self.photo(self.ben, self.trip, "2026-06-04T10:00", match="time")
+        got = self.listing("ana")
+        self.assertEqual([(p["id"], p["match"]) for p in got["photos"]], [(far, "far"), (timed, "time")])
+        self.assertEqual(got["counts"], {"total": 2, "located": 1, "inferred": 0, "far": 1})
+
+    def test_a_stay_and_a_parking_booking_read_in_their_one_zone_wherever_the_photo_is(self):
+        self.located(self.stay["id"], SOHO)
+        lot = self.book("ana", {"kind": "parking", "origin": "Pike Lot", "start_local": "2026-06-04T06:00", "end_local": "2026-06-05T22:00",
+                                "start_zone": "America/Denver", "end_zone": "America/Denver"}, trip_id=self.trip)
+        self.located(lot["id"], DENVER)
+        cases = []
+        for where in (SOHO, GARE_DU_NORD, None):
+            cases += [(local, LONDON, where, self.stay["id"], LONDON) for local in ("2026-06-02T12:00", "2026-06-05T12:00", "2026-06-08T12:00")]
+            cases += [(local, "America/Denver", DENVER if where is SOHO else where, lot["id"], "America/Denver") for local in ("2026-06-04T05:00", "2026-06-04T18:00", "2026-06-05T23:00")]
+        self.labels(self.trip, cases)
+
+    def test_a_visit_reads_in_its_countrys_zone_wherever_the_photo_is(self):
+        japan = self.own_trip("ana", "Japan")
+        visit = self.book("ana", {"kind": "visit", "destination": "JP", "start_local": "2026-06-20T00:00", "end_local": "2026-06-22T00:00"}, trip_id=japan)
+        self.located(visit["id"], TOKYO)
+        v, tokyo = visit["id"], "Asia/Tokyo"
+        self.labels(japan, [(local, tokyo, where, v, tokyo) for where in (TOKYO, SOHO, None) for local in ("2026-06-19T12:00", "2026-06-21T12:00", "2026-06-23T12:00")])
+
+    def test_photos_are_ordered_by_the_instant_whatever_its_spelling(self):
+        spelled = [("2026-06-02T09:00:00Z", "09:00Z"), ("2026-06-02T08:30:00+00:00", "08:30"), ("2026-06-02T08:00:00", "naive 08:00"),
+                   ("2026-06-02T12:45:00+05:00", "07:45 as +05:00"), ("2026-06-02T09:00:00+00:00", "09:00 again")]
+        ids = [self.photo(self.ana, self.trip, f"2026-06-02T{n:02d}:00", taken_utc=text) for n, (text, _) in enumerate(spelled)]
+        self.assertEqual([p["id"] for p in self.listing("ana")["photos"]], [ids[3], ids[2], ids[1], ids[0], ids[4]])
 
     def test_decide_refuses_another_persons_photo_and_a_trip_they_are_not_on_or_have_not_shared(self):
         mine = self.photo(self.ana, self.trip, "2026-06-02T10:00", where=SOHO)
@@ -336,50 +420,6 @@ class PhotoRoutes(RouteCase):
             self.assertEqual(self.call("ana", "POST", f"/api/photos/{mine}", body), (400, {"error": 'Send "trip_id" to put the photo on a trip, or "excluded" to leave it off'}), body)
         self.assertEqual((stored(mine)["trip_id"], stored(mine)["decided_by"]), (self.trip, None))
 
-    def test_the_owner_places_a_photo_and_the_row_remembers_it_was_their_choice(self):
-        later = self.later()
-        unsettled = self.photo(self.ana, None, "2027-01-02T09:00", where=SOHO, match="ambiguous")
-        got = self.ok("ana", "POST", f"/api/photos/{unsettled}", {"trip_id": later["trip_id"]})
-        self.assertEqual((got["trip_id"], got["match"], got["segment_id"], got["zone"], got["cluster"]), (later["trip_id"], "place", later["id"], LONDON, None))
-        self.assertAlmostEqual(got["distance_km"], 23.0, delta=1.5)
-        self.assertEqual([p["id"] for p in self.listing("ana", later["trip_id"])["photos"]], [unsettled])
-        self.assertEqual(self.listing("ana")["photos"], [])
-        row = stored(unsettled)
-        self.assertEqual((row["trip_id"], row["decided_by"], row["match"], row["location_source"]), (later["trip_id"], "owner", "place", "exif"))
-        self.assertEqual((row["latitude"], row["longitude"]), SOHO)
-
-    def test_an_unsettled_photo_can_be_left_off_every_trip_it_could_join(self):
-        week = self.own_trip("ana", "Week")
-        self.book("ana", {**HOTEL, "start_local": "2026-06-03T15:00", "end_local": "2026-06-05T10:00"}, trip_id=week)
-        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
-        self.assertEqual([c["id"] for c in self.ok("ana", "GET", "/api/photos/review")["photos"][0]["candidates"]], [self.trip, week])
-        got = self.ok("ana", "POST", f"/api/photos/{torn}", {"excluded": True})
-        self.assertEqual((got["trip_id"], got["match"]), (None, "ambiguous"))
-        self.assertEqual(self.ok("ana", "GET", "/api/photos/review")["photos"], [])
-        for trip in (self.trip, week):
-            self.assertEqual([p["id"] for p in self.ok("ana", "GET", f"/api/trips/{trip}/photo-sharing")["removed"]], [torn], trip)
-            self.assertEqual(self.listing("ana", trip)["photos"], [])
-        self.assertEqual(self.call("ana", "POST", f"/api/photos/{torn}", {"excluded": True}), (404, {"error": "No such photo"}))
-        self.assertEqual(self.call("ana", "POST", f"/api/photos/{torn}", {"trip_id": week}), (404, {"error": "No such photo"}))
-        self.ok("ana", "DELETE", f"/api/trips/{week}/photo-exclusions/{torn}")
-        self.assertEqual([p["id"] for p in self.listing("ana", week)["photos"]], [torn])
-        self.assertEqual(stored(torn)["decided_by"], "auto")
-
-    def week(self):
-        week = self.own_trip("ana", "Week")
-        self.book("ana", OUT, trip_id=week, travelers=[{"person_id": self.person["ana"]}])
-        self.book("ana", HOTEL, trip_id=week)
-        return week
-
-    def review(self, who="ana"):
-        return self.ok(who, "GET", "/api/photos/review")["photos"]
-
-    def at(self, photo, trip):
-        return {"trip_id": trip, "decided_at": stored(photo)["decided_at"] or 1.0}
-
-    def undo(self, who, photo, body):
-        return self.call(who, "POST", f"/api/photos/{photo}/undo", body)
-
     def test_undoing_a_pick_returns_the_photo_to_needs_a_look_as_it_was(self):
         week = self.week()
         torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
@@ -393,29 +433,6 @@ class PhotoRoutes(RouteCase):
         self.assertEqual(self.undo("ana", torn, self.at(torn, week)), (409, {"error": photos.UNDO_CHANGED}))
         self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": self.trip})
         self.assertEqual([p["id"] for p in self.listing("ana")["photos"]], [torn])
-
-    def test_undoing_keep_returns_a_far_photo_to_needs_a_look_on_its_trip(self):
-        far = self.photo(self.ana, self.trip, "2026-06-03T10:00", match="far", where=ROME, segment_id=self.stay["id"], distance=1400.0)
-        before = stored(far)
-        self.ok("ana", "POST", f"/api/photos/{far}", {"trip_id": self.trip})
-        self.assertEqual((self.review(), stored(far)["decided_by"]), ([], "owner"))
-        got = self.ok("ana", "POST", f"/api/photos/{far}/undo", self.at(far, self.trip))
-        self.assertEqual((got["trip_id"], got["match"]), (self.trip, "far"))
-        self.assertEqual(stored(far), {**before, "decided_by": "auto", "segment_id": self.flight["id"], "distance_km": stored(far)["distance_km"]})
-        self.assertEqual([(p["id"], p["trip_id"], p["match"]) for p in self.review()], [(far, self.trip, "far")])
-
-    def test_undoing_a_pick_reaches_the_same_asset_in_a_second_library(self):
-        week = self.week()
-        second = self.keep(PhotoSource(person_id=self.person["ana"], owner_sub="sub-ana", url=URL + "1", immich_user_id="immich-user-1",
-                                       api_key=secretbox.encrypt(KEY) or "", status="ok", created=1.0))
-        first = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO, asset="twice-4v8n")
-        twin = self.photo(second, None, "2026-06-04T12:00", match="ambiguous", where=SOHO, asset="twice-4v8n")
-        self.ok("ana", "POST", f"/api/photos/{first}", {"trip_id": week})
-        self.assertEqual((stored(twin)["trip_id"], stored(twin)["decided_by"]), (week, "owner"))
-        self.ok("ana", "POST", f"/api/photos/{first}/undo", self.at(first, week))
-        self.assertEqual([(stored(i)["trip_id"], stored(i)["match"], stored(i)["decided_by"]) for i in (first, twin)], [(None, "ambiguous", "auto")] * 2)
-        self.assertEqual([p["id"] for p in self.review()], [first])
-        self.assertEqual(self.undo("ana", twin, self.at(twin, week)), (404, {"error": "No such photo"}))
 
     def test_leaving_off_carries_its_stamp_and_undoing_it_returns_the_photo_to_needs_a_look(self):
         week = self.week()
@@ -433,35 +450,6 @@ class PhotoRoutes(RouteCase):
             self.assertEqual(self.ok("ana", "GET", f"/api/trips/{trip}/photo-sharing")["removed"], [], trip)
         self.assertEqual(self.undo("ana", torn, {"left_off": stamp}), (409, {"error": photos.UNDO_CHANGED}))
 
-    def test_undoing_a_leaving_off_keeps_the_exclusions_it_did_not_write(self):
-        week = self.week()
-        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
-        stamp = self.ok("ana", "POST", f"/api/photos/{torn}", {"excluded": True})["removed_at"]
-        with db.session() as conn:
-            conn.execute(update(PhotoExclusion).where(PhotoExclusion.trip_id == week).values(created=stamp + 5))
-        self.assertEqual(self.undo("ana", torn, {"left_off": stamp + 1}), (409, {"error": photos.UNDO_CHANGED}))
-        self.ok("ana", "POST", f"/api/photos/{torn}/undo", {"left_off": stamp})
-        self.assertEqual((stored(torn)["trip_id"], stored(torn)["decided_by"], self.review()), (self.trip, "auto", []))
-        self.assertEqual([p["id"] for p in self.ok("ana", "GET", f"/api/trips/{week}/photo-sharing")["removed"]], [torn])
-
-    def test_an_undo_bound_to_an_older_placement_cannot_reverse_a_newer_one_on_the_same_trip(self):
-        week = self.week()
-        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
-        first = self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": week})
-        self.assertIsInstance(first["decided_at"], float)
-        self.assertEqual(stored(torn)["decided_at"], first["decided_at"])
-        old = {"trip_id": week, "decided_at": first["decided_at"]}
-        self.ok("ana", "POST", f"/api/photos/{torn}/undo", old)
-        self.assertEqual(stored(torn)["decided_at"], None)
-        second = self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": week})
-        self.assertGreater(second["decided_at"], first["decided_at"])
-        before = stored(torn)
-        self.assertEqual(self.undo("ana", torn, old), (409, {"error": photos.UNDO_CHANGED}))
-        self.assertEqual(stored(torn), before)
-        self.assertEqual((before["trip_id"], before["decided_by"], before["decided_at"]), (week, "owner", second["decided_at"]))
-        self.ok("ana", "POST", f"/api/photos/{torn}/undo", {"trip_id": week, "decided_at": second["decided_at"]})
-        self.assertEqual((stored(torn)["trip_id"], stored(torn)["decided_at"]), (None, None))
-
     def test_retrying_an_undo_whose_answer_was_lost_cannot_reverse_a_placement_made_since(self):
         week = self.week()
         torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
@@ -474,30 +462,6 @@ class PhotoRoutes(RouteCase):
         self.assertEqual(stored(torn), before)
         self.assertEqual((before["trip_id"], before["decided_at"]), (week, again["decided_at"]))
 
-    def test_a_placement_stamp_is_shared_with_the_same_asset_in_a_second_library_and_cleared_with_the_choice(self):
-        week = self.week()
-        second = self.keep(PhotoSource(person_id=self.person["ana"], owner_sub="sub-ana", url=URL + "1", immich_user_id="immich-user-1",
-                                       api_key=secretbox.encrypt(KEY) or "", status="ok", created=1.0))
-        first = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO, asset="twice-7c1d")
-        twin = self.photo(second, None, "2026-06-04T12:00", match="ambiguous", where=SOHO, asset="twice-7c1d")
-        got = self.ok("ana", "POST", f"/api/photos/{first}", {"trip_id": week})
-        self.assertEqual((stored(first)["decided_at"], stored(twin)["decided_at"]), (got["decided_at"], got["decided_at"]))
-        self.ok("ana", "POST", f"/api/photos/{first}/undo", {"trip_id": week, "decided_at": got["decided_at"]})
-        self.assertEqual((stored(first)["decided_at"], stored(twin)["decided_at"]), (None, None))
-
-    def test_an_undo_of_a_leaving_off_cannot_reverse_a_later_leaving_off_of_the_same_photo(self):
-        week = self.week()
-        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
-        one = self.ok("ana", "POST", f"/api/photos/{torn}", {"excluded": True})["removed_at"]
-        self.ok("ana", "POST", f"/api/photos/{torn}/undo", {"left_off": one})
-        two = self.ok("ana", "POST", f"/api/photos/{torn}", {"excluded": True})["removed_at"]
-        self.assertGreater(two, one)
-        self.assertEqual(self.undo("ana", torn, {"left_off": one}), (409, {"error": photos.UNDO_CHANGED}))
-        self.assertEqual([p["id"] for p in self.ok("ana", "GET", f"/api/trips/{week}/photo-sharing")["removed"]], [torn])
-        self.assertEqual(self.review(), [])
-        self.ok("ana", "POST", f"/api/photos/{torn}/undo", {"left_off": two})
-        self.assertEqual([p["id"] for p in self.review()], [torn])
-
     def test_undoing_an_old_leaving_off_cannot_clobber_a_newer_keep_on_one_of_its_trips(self):
         week = self.week()
         torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
@@ -509,31 +473,6 @@ class PhotoRoutes(RouteCase):
         self.assertEqual(self.undo("ana", torn, {"left_off": stamp}), (409, {"error": photos.UNDO_CHANGED}))
         self.assertEqual(stored(torn), before)
         self.assertEqual([p["id"] for p in self.ok("ana", "GET", f"/api/trips/{self.trip}/photo-sharing")["removed"]], [torn])
-
-    def test_undoing_an_old_pick_cannot_clobber_a_newer_pick_elsewhere_or_run_twice_from_two_sessions(self):
-        week = self.week()
-        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
-        self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": week})
-        self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": self.trip})
-        before = stored(torn)
-        self.assertEqual(self.undo("ana", torn, self.at(torn, week)), (409, {"error": photos.UNDO_CHANGED}))
-        self.assertEqual(stored(torn), before)
-        self.ok("ana", "POST", f"/api/photos/{torn}/undo", self.at(torn, self.trip))
-        for body in (self.at(torn, self.trip), self.at(torn, week)):
-            self.assertEqual(self.undo("ana", torn, body), (409, {"error": photos.UNDO_CHANGED}))
-        self.assertEqual((stored(torn)["trip_id"], stored(torn)["match"]), (None, "ambiguous"))
-        stamp = self.ok("ana", "POST", f"/api/photos/{torn}", {"excluded": True})["removed_at"]
-        self.ok("ana", "POST", f"/api/photos/{torn}/undo", {"left_off": stamp})
-        self.assertEqual(self.undo("ana", torn, {"left_off": stamp}), (409, {"error": photos.UNDO_CHANGED}))
-        self.assertEqual((stored(torn)["trip_id"], stored(torn)["match"]), (None, "ambiguous"))
-
-    def test_undoing_a_removal_with_its_stamp_keeps_a_far_photo_in_needs_a_look(self):
-        far = self.photo(self.ana, self.trip, "2026-06-03T10:00", match="far", where=ROME, segment_id=self.stay["id"], distance=1400.0)
-        stamp = self.ok("ana", "POST", f"/api/trips/{self.trip}/photo-exclusions", {"photo_ids": [far]})["removed"][0]["removed_at"]
-        self.assertEqual(self.review(), [])
-        self.ok("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{far}?created={stamp}")
-        self.assertEqual([(p["id"], p["trip_id"], p["match"]) for p in self.review()], [(far, self.trip, "far")])
-        self.assertEqual(stored(far)["decided_by"], "auto")
 
     def test_undo_acts_only_for_the_photos_own_person_and_never_reverses_another_choice(self):
         week = self.week()
@@ -552,33 +491,6 @@ class PhotoRoutes(RouteCase):
         self.assertEqual((stored(mine)["trip_id"], stored(mine)["decided_by"]), (self.trip, None))
         self.assertEqual(self.undo("ben", mine, {"left_off": 1.0}), (404, gone))
 
-    def test_undo_refuses_a_request_that_does_not_name_exactly_what_it_reverses(self):
-        week = self.week()
-        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
-        self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": week})
-        nothing = {"error": photos_api.NOTHING_TO_UNDO}
-        for body in ({}, {"trip_id": None}, {"left_off": None}, {"trip_id": week}, {"decided_at": 1.0}, {"left_off": 1.0, "decided_at": 1.0},
-                     {"trip_id": week, "decided_at": 1.0, "left_off": 1.0}, {"trip_id": week, "decided_at": 1.0, "excluded": True}, {"hidden": True}):
-            self.assertEqual(self.undo("ana", torn, body), (400, nothing), body)
-        for odd in ("abc", True, 1.5, 0, [1]):
-            self.assertEqual(self.undo("ana", torn, {"trip_id": odd})[0], 400, odd)
-        for odd in ("1", True, [1], {}, "nan"):
-            self.assertEqual(self.undo("ana", torn, {"trip_id": week, "decided_at": odd})[0], 400, odd)
-            self.assertEqual(self.undo("ana", torn, {"left_off": odd}), (400, {"error": photos_api.NOT_A_STAMP_OF_LEAVING}), odd)
-        status, _ = self.req("POST", f"/api/photos/{torn}/undo", None, self.who["ana"])
-        self.assertEqual(status, 400)
-        self.assertEqual((stored(torn)["trip_id"], stored(torn)["decided_by"]), (week, "owner"))
-
-    def test_an_undo_that_would_leave_the_photo_outside_every_trip_is_refused_and_changes_nothing(self):
-        week = self.week()
-        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
-        self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": week})
-        before = stored(torn)
-        with db.session() as conn:
-            conn.execute(delete(PhotoGrant).where(PhotoGrant.trip_id.in_([week, self.trip])))
-        self.assertEqual(self.undo("ana", torn, self.at(torn, week)), (409, {"error": photos.UNDO_CHANGED}))
-        self.assertEqual(stored(torn), before)
-
     def test_the_undo_replies_never_carry_the_asset_id_the_library_address_or_the_key(self):
         week = self.week()
         torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
@@ -592,31 +504,6 @@ class PhotoRoutes(RouteCase):
         text = json.dumps(replies)
         for canary in (ASSET, URL, KEY, "immich-user-1", "asset_id", "api_key", "source_id"):
             self.assertNotIn(canary, text, canary)
-
-    def test_a_far_photo_the_owner_accepts_stays_flagged_but_leaves_needs_a_look(self):
-        far = self.photo(self.ana, self.trip, "2026-06-03T10:00", match="far", where=ROME, segment_id=self.stay["id"], distance=1400.0)
-        self.assertEqual([p["id"] for p in self.ok("ana", "GET", "/api/photos/review")["photos"]], [far])
-        got = self.ok("ana", "POST", f"/api/photos/{far}", {"trip_id": self.trip})
-        self.assertEqual((got["match"], got["segment_id"]), ("far", self.flight["id"]))
-        self.assertAlmostEqual(got["distance_km"], 1435.0, delta=15.0)
-        self.assertEqual(self.ok("ana", "GET", "/api/photos/review")["photos"], [])
-        self.assertEqual([(p["id"], p["match"]) for p in self.listing("ben")["photos"]], [(far, "far")])
-        self.assertEqual(stored(far)["decided_by"], "owner")
-
-    def test_a_photo_without_gps_is_placed_from_the_itinerary_of_the_trip_it_moves_to(self):
-        later = self.later()
-        guessed = self.photo(self.ana, self.trip, "2027-01-02T12:00", where=SOHO, located="inferred", segment_id=self.stay["id"], match="time")
-        got = self.ok("ana", "POST", f"/api/photos/{guessed}", {"trip_id": later["trip_id"]})
-        self.assertEqual((got["match"], got["segment_id"], got["location_source"], got["distance_km"], got["zone"]), ("time", later["id"], "inferred", None, LONDON))
-        self.assertAlmostEqual(got["latitude"], HEATHROW[0], delta=0.05)
-        self.assertAlmostEqual(got["longitude"], HEATHROW[1], delta=0.05)
-        self.assertEqual(self.listing("ana", later["trip_id"])["clusters"][0]["inferred"], True)
-        empty = self.own_trip("ana")
-        self.assertEqual(self.call("ana", "POST", f"/api/photos/{guessed}", {"trip_id": empty}), (409, {"error": "That trip’s dates don’t cover this photo"}))
-        self.assertEqual(stored(guessed)["trip_id"], later["trip_id"])
-        blank = self.photo(self.ana, None, "2027-01-02T12:00", match="ambiguous")
-        got = self.ok("ana", "POST", f"/api/photos/{blank}", {"trip_id": later["trip_id"]})
-        self.assertEqual((got["match"], got["segment_id"], got["location_source"]), ("time", later["id"], "inferred"))
 
     def test_a_confirmation_carries_the_audience_and_the_libraries_it_saw_and_a_stale_one_answers_409(self):
         seen = self.ok("ana", "GET", f"/api/trips/{self.trip}/photo-sharing")
@@ -647,6 +534,175 @@ class PhotoRoutes(RouteCase):
         self.assertEqual(self.ok("ana", "POST", prefs, {"share_all": True, "audiences": {str(later["trip_id"]): pending["audience"]}, "sources": seen["sources"],
                                                         "count_token": token})["share_all"], True)
         self.assertEqual(self.ok("ana", "GET", f"/api/trips/{later['trip_id']}/photo-sharing")["state"], "shared")
+
+    def test_a_put_back_stamp_that_is_not_a_finite_number_is_a_400(self):
+        mine = self.photo(self.ana, self.trip, "2026-06-02T12:00", where=SOHO)
+        self.ok("ana", "POST", f"/api/trips/{self.trip}/photo-exclusions", {"photo_ids": [mine]})
+        for bad in ("nan", "inf", "-inf", "abc", "1e999", "1e400"):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.call("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{mine}?created={bad}"),
+                                 (400, {"error": 'Send "created" as a number'}))
+
+    def test_moving_to_a_trip_whose_bookings_are_all_cancelled_is_refused_because_its_sharing_ended(self):
+        later = self.later()
+        self.ok("ana", "POST", f"/api/segments/{later['id']}", {"status": "cancelled"})
+        self.assertEqual(self.ok("ana", "GET", f"/api/trips/{later['trip_id']}/photo-sharing")["state"], "none")
+        mine = self.photo(self.ana, self.trip, "2027-01-02T09:00", where=SOHO, segment_id=self.stay["id"], distance=1.0)
+        self.assertEqual(self.call("ana", "POST", f"/api/photos/{mine}", {"trip_id": later["trip_id"]}), (400, {"error": "Share your photos on that trip first"}))
+        self.assertEqual((stored(mine)["trip_id"], stored(mine)["decided_by"]), (self.trip, None))
+        self.assertEqual(self.call("ana", "POST", f"/api/trips/{later['trip_id']}/photo-sharing", {"scope": "trip"})[0], 400)
+
+    def test_assistants_never_reach_the_photo_routes(self):
+        for pattern in ROUTES:
+            self.assertTrue(mcp_access.blocked(pattern), pattern)
+            for method in ("GET", "POST", "DELETE"):
+                self.assertIsNone(mcp_http.needs(method, pattern), f"{method} {pattern}")
+
+
+class PhotoRoutesPart3(PhotoRoutesBase):
+    def test_the_canonical_row_is_chosen_before_needs_a_look_filters_so_an_asset_shows_once(self):
+        with db.session() as conn:
+            conn.execute(update(PhotoSource).where(PhotoSource.id == self.ana).values(status="refused"))
+        second = self.keep(PhotoSource(person_id=self.person["ana"], owner_sub="sub-ana", url=URL + "1", immich_user_id="immich-user-1",
+                                       api_key=secretbox.encrypt(KEY) or "", status="ok", created=1.0))
+        placed = self.photo(self.ana, self.trip, "2026-06-02T10:00", where=SOHO, asset="twice-3p8q")
+        torn = self.photo(second, None, "2026-06-02T10:00", where=SOHO, match="ambiguous", asset="twice-3p8q")
+        self.assertEqual(self.listing("ana")["photos"], [])
+        self.assertEqual([p["id"] for p in self.ok("ana", "GET", "/api/photos/review")["photos"]], [torn])
+        self.assertEqual(self.call("ana", "POST", f"/api/photos/{placed}", {"trip_id": self.trip}), (404, {"error": "No such photo"}))
+        with db.session() as conn:
+            conn.execute(update(PhotoSource).where(PhotoSource.id == self.ana).values(status="ok"))
+        self.assertEqual([p["id"] for p in self.listing("ana")["photos"]], [placed])
+        self.assertEqual(self.ok("ana", "GET", "/api/photos/review")["photos"], [])
+        self.assertEqual(self.call("ana", "POST", f"/api/photos/{torn}", {"excluded": True}), (404, {"error": "No such photo"}))
+
+    def test_the_zone_label_comes_with_the_photo_or_else_from_its_booking(self):
+        self.ok("ana", "POST", f"/api/segments/{self.stay['id']}", {"status": "cancelled"})
+        cases = [(self.photo(self.ana, self.trip, "2026-06-02T03:00", offset=-420), "UTC−07:00"),
+                 (self.photo(self.ana, self.trip, "2026-06-02T10:00", offset=0), "UTC"),
+                 (self.photo(self.ana, self.trip, "2026-06-02T15:30", offset=330), "UTC+05:30"),
+                 (self.photo(self.ana, self.trip, "2026-06-01T20:00", NEW_YORK, segment_id=self.flight["id"]), NEW_YORK),
+                 (self.photo(self.ana, self.trip, "2026-06-02T07:10", segment_id=self.flight["id"]), LONDON),
+                 (self.photo(self.ana, self.trip, "2026-06-02T09:00", segment_id=self.flight["id"]), LONDON),
+                 (self.photo(self.ana, self.trip, "2026-06-03T09:00", segment_id=self.stay["id"]), LONDON),
+                 (self.photo(self.ana, self.trip, "2026-06-03T09:30"), None)]
+        labels = {p["id"]: p["zone"] for p in self.listing("ana")["photos"]}
+        self.assertEqual([labels[i] for i, _ in cases], [z for _, z in cases])
+
+    def test_a_one_way_rental_reads_at_the_pickup_point_when_near_it_else_by_its_clock(self):
+        car = self.book("ana", {"kind": "car", "origin": "Denver Airport", "destination": "Phoenix Airport", "provider": "Example Cars",
+                                "start_local": "2026-06-04T10:00", "end_local": "2026-06-05T10:00", "start_zone": "America/Denver", "end_zone": "America/Phoenix"},
+                        trip_id=self.trip)
+        self.located(car["id"], DENVER)
+        c, denver, phoenix = car["id"], "America/Denver", "America/Phoenix"
+        self.labels(self.trip, [("2026-06-04T09:00", denver, DENVER, c, denver), ("2026-06-04T18:00", denver, DENVER, c, denver), ("2026-06-05T11:00", phoenix, DENVER, c, denver),
+                                ("2026-06-04T09:00", denver, PHOENIX, c, denver), ("2026-06-05T09:00", phoenix, PHOENIX, c, denver), ("2026-06-05T11:00", phoenix, PHOENIX, c, phoenix),
+                                ("2026-06-04T09:00", denver, None, c, denver), ("2026-06-04T18:00", denver, None, c, denver), ("2026-06-05T11:00", phoenix, None, c, phoenix)])
+
+    def test_a_cruise_reads_at_the_port_the_photo_is_near_else_by_the_ships_clock_and_its_calls(self):
+        voyage = self.own_trip("ana", "Gulf cruise")
+        c = self.cruise(voyage)
+        self.labels(voyage, [("2026-03-01T15:00", CHICAGO, GALVESTON, c, CHICAGO), ("2026-03-04T12:00", CHICAGO, GALVESTON, c, CHICAGO), ("2026-03-08T09:00", CHICAGO, GALVESTON, c, CHICAGO),
+                             ("2026-03-03T12:00", CANCUN, COZUMEL, c, CANCUN), ("2026-03-03T06:00", CANCUN, COZUMEL, c, CANCUN), ("2026-03-05T12:00", PUERTO_RICO, SAN_JUAN, c, PUERTO_RICO),
+                             ("2026-03-01T15:00", CHICAGO, AT_SEA, c, CHICAGO), ("2026-03-04T12:00", CHICAGO, AT_SEA, c, CHICAGO), ("2026-03-03T12:00", CANCUN, AT_SEA, c, CANCUN),
+                             ("2026-03-08T09:00", CHICAGO, AT_SEA, c, CHICAGO),
+                             ("2026-03-01T15:00", CHICAGO, None, c, CHICAGO), ("2026-03-04T12:00", CHICAGO, None, c, CHICAGO), ("2026-03-03T12:00", CANCUN, None, c, CANCUN),
+                             ("2026-03-05T12:00", PUERTO_RICO, None, c, PUERTO_RICO), ("2026-03-08T09:00", CHICAGO, None, c, CHICAGO)])
+
+    def test_a_trip_with_no_bookings_shows_its_photos_with_no_zone_and_no_pin_for_the_unplaced(self):
+        empty = self.own_trip("ana", "Zoë’s week")
+        only = self.photo(self.ana, empty, "2026-07-02T10:00", match="time")
+        got = self.listing("ana", empty)
+        self.assertEqual([(p["id"], p["zone"], p["segment_id"], p["cluster"]) for p in got["photos"]], [(only, None, None, None)])
+        self.assertEqual(got["clusters"], [])
+
+    def test_the_owner_places_a_photo_and_the_row_remembers_it_was_their_choice(self):
+        later = self.later()
+        unsettled = self.photo(self.ana, None, "2027-01-02T09:00", where=SOHO, match="ambiguous")
+        got = self.ok("ana", "POST", f"/api/photos/{unsettled}", {"trip_id": later["trip_id"]})
+        self.assertEqual((got["trip_id"], got["match"], got["segment_id"], got["zone"], got["cluster"]), (later["trip_id"], "place", later["id"], LONDON, None))
+        self.assertAlmostEqual(got["distance_km"], 23.0, delta=1.5)
+        self.assertEqual([p["id"] for p in self.listing("ana", later["trip_id"])["photos"]], [unsettled])
+        self.assertEqual(self.listing("ana")["photos"], [])
+        row = stored(unsettled)
+        self.assertEqual((row["trip_id"], row["decided_by"], row["match"], row["location_source"]), (later["trip_id"], "owner", "place", "exif"))
+        self.assertEqual((row["latitude"], row["longitude"]), SOHO)
+
+    def test_undoing_keep_returns_a_far_photo_to_needs_a_look_on_its_trip(self):
+        far = self.photo(self.ana, self.trip, "2026-06-03T10:00", match="far", where=ROME, segment_id=self.stay["id"], distance=1400.0)
+        before = stored(far)
+        self.ok("ana", "POST", f"/api/photos/{far}", {"trip_id": self.trip})
+        self.assertEqual((self.review(), stored(far)["decided_by"]), ([], "owner"))
+        got = self.ok("ana", "POST", f"/api/photos/{far}/undo", self.at(far, self.trip))
+        self.assertEqual((got["trip_id"], got["match"]), (self.trip, "far"))
+        self.assertEqual(stored(far), {**before, "decided_by": "auto", "segment_id": self.flight["id"], "distance_km": stored(far)["distance_km"]})
+        self.assertEqual([(p["id"], p["trip_id"], p["match"]) for p in self.review()], [(far, self.trip, "far")])
+
+    def test_undoing_a_leaving_off_keeps_the_exclusions_it_did_not_write(self):
+        week = self.week()
+        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
+        stamp = self.ok("ana", "POST", f"/api/photos/{torn}", {"excluded": True})["removed_at"]
+        with db.session() as conn:
+            conn.execute(update(PhotoExclusion).where(PhotoExclusion.trip_id == week).values(created=stamp + 5))
+        self.assertEqual(self.undo("ana", torn, {"left_off": stamp + 1}), (409, {"error": photos.UNDO_CHANGED}))
+        self.ok("ana", "POST", f"/api/photos/{torn}/undo", {"left_off": stamp})
+        self.assertEqual((stored(torn)["trip_id"], stored(torn)["decided_by"], self.review()), (self.trip, "auto", []))
+        self.assertEqual([p["id"] for p in self.ok("ana", "GET", f"/api/trips/{week}/photo-sharing")["removed"]], [torn])
+
+    def test_a_placement_stamp_is_shared_with_the_same_asset_in_a_second_library_and_cleared_with_the_choice(self):
+        week = self.week()
+        second = self.keep(PhotoSource(person_id=self.person["ana"], owner_sub="sub-ana", url=URL + "1", immich_user_id="immich-user-1",
+                                       api_key=secretbox.encrypt(KEY) or "", status="ok", created=1.0))
+        first = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO, asset="twice-7c1d")
+        twin = self.photo(second, None, "2026-06-04T12:00", match="ambiguous", where=SOHO, asset="twice-7c1d")
+        got = self.ok("ana", "POST", f"/api/photos/{first}", {"trip_id": week})
+        self.assertEqual((stored(first)["decided_at"], stored(twin)["decided_at"]), (got["decided_at"], got["decided_at"]))
+        self.ok("ana", "POST", f"/api/photos/{first}/undo", {"trip_id": week, "decided_at": got["decided_at"]})
+        self.assertEqual((stored(first)["decided_at"], stored(twin)["decided_at"]), (None, None))
+
+    def test_undoing_an_old_pick_cannot_clobber_a_newer_pick_elsewhere_or_run_twice_from_two_sessions(self):
+        week = self.week()
+        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
+        self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": week})
+        self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": self.trip})
+        before = stored(torn)
+        self.assertEqual(self.undo("ana", torn, self.at(torn, week)), (409, {"error": photos.UNDO_CHANGED}))
+        self.assertEqual(stored(torn), before)
+        self.ok("ana", "POST", f"/api/photos/{torn}/undo", self.at(torn, self.trip))
+        for body in (self.at(torn, self.trip), self.at(torn, week)):
+            self.assertEqual(self.undo("ana", torn, body), (409, {"error": photos.UNDO_CHANGED}))
+        self.assertEqual((stored(torn)["trip_id"], stored(torn)["match"]), (None, "ambiguous"))
+        stamp = self.ok("ana", "POST", f"/api/photos/{torn}", {"excluded": True})["removed_at"]
+        self.ok("ana", "POST", f"/api/photos/{torn}/undo", {"left_off": stamp})
+        self.assertEqual(self.undo("ana", torn, {"left_off": stamp}), (409, {"error": photos.UNDO_CHANGED}))
+        self.assertEqual((stored(torn)["trip_id"], stored(torn)["match"]), (None, "ambiguous"))
+
+    def test_undo_refuses_a_request_that_does_not_name_exactly_what_it_reverses(self):
+        week = self.week()
+        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous", where=SOHO)
+        self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": week})
+        nothing = {"error": photos_api.NOTHING_TO_UNDO}
+        for body in ({}, {"trip_id": None}, {"left_off": None}, {"trip_id": week}, {"decided_at": 1.0}, {"left_off": 1.0, "decided_at": 1.0},
+                     {"trip_id": week, "decided_at": 1.0, "left_off": 1.0}, {"trip_id": week, "decided_at": 1.0, "excluded": True}, {"hidden": True}):
+            self.assertEqual(self.undo("ana", torn, body), (400, nothing), body)
+        for odd in ("abc", True, 1.5, 0, [1]):
+            self.assertEqual(self.undo("ana", torn, {"trip_id": odd})[0], 400, odd)
+        for odd in ("1", True, [1], {}, "nan"):
+            self.assertEqual(self.undo("ana", torn, {"trip_id": week, "decided_at": odd})[0], 400, odd)
+            self.assertEqual(self.undo("ana", torn, {"left_off": odd}), (400, {"error": photos_api.NOT_A_STAMP_OF_LEAVING}), odd)
+        status, _ = self.req("POST", f"/api/photos/{torn}/undo", None, self.who["ana"])
+        self.assertEqual(status, 400)
+        self.assertEqual((stored(torn)["trip_id"], stored(torn)["decided_by"]), (week, "owner"))
+
+    def test_a_far_photo_the_owner_accepts_stays_flagged_but_leaves_needs_a_look(self):
+        far = self.photo(self.ana, self.trip, "2026-06-03T10:00", match="far", where=ROME, segment_id=self.stay["id"], distance=1400.0)
+        self.assertEqual([p["id"] for p in self.ok("ana", "GET", "/api/photos/review")["photos"]], [far])
+        got = self.ok("ana", "POST", f"/api/photos/{far}", {"trip_id": self.trip})
+        self.assertEqual((got["match"], got["segment_id"]), ("far", self.flight["id"]))
+        self.assertAlmostEqual(got["distance_km"], 1435.0, delta=15.0)
+        self.assertEqual(self.ok("ana", "GET", "/api/photos/review")["photos"], [])
+        self.assertEqual([(p["id"], p["match"]) for p in self.listing("ben")["photos"]], [(far, "far")])
+        self.assertEqual(stored(far)["decided_by"], "owner")
 
     def test_a_trip_scope_confirmation_and_share_on_all_need_the_snapshots_the_confirmation_showed(self):
         route, seen = f"/api/trips/{self.trip}/photo-sharing", self.ok("ana", "GET", f"/api/trips/{self.trip}/photo-sharing")
@@ -681,42 +737,12 @@ class PhotoRoutes(RouteCase):
         self.assertEqual(self.ok("ana", "POST", prefs, {"share_all": False})["share_all"], False)
         self.assertEqual(self.ok("ana", "POST", prefs, {"share_all": True, "default_scope": "only_me"}), {"default_scope": "only_me", "share_all": True})
 
-    def test_a_removed_photo_carries_the_removals_stamp_for_undo(self):
-        mine = self.photo(self.ana, self.trip, "2026-06-02T12:00", where=SOHO)
-        got = self.ok("ana", "POST", f"/api/trips/{self.trip}/photo-exclusions", {"photo_ids": [mine]})
-        stamp = got["removed"][0]["removed_at"]
-        self.assertIsInstance(stamp, float)
-        self.assertEqual(self.ok("ana", "GET", f"/api/trips/{self.trip}/photo-sharing")["removed"][0]["removed_at"], stamp)
-        self.assertIsNone(self.ok("ana", "GET", f"/api/trips/{self.trip}/photos")["photos"][0]["removed_at"]) if self.ok("ana", "GET", f"/api/trips/{self.trip}/photos")["photos"] else None
-        self.assertEqual(self.call("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{mine}?created={stamp + 1}")[0], 409)
-        self.assertEqual(self.ok("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{mine}?created={stamp}")["removed_count"], 0)
-
-    def test_a_put_back_stamp_that_is_not_a_finite_number_is_a_400(self):
-        mine = self.photo(self.ana, self.trip, "2026-06-02T12:00", where=SOHO)
-        self.ok("ana", "POST", f"/api/trips/{self.trip}/photo-exclusions", {"photo_ids": [mine]})
-        for bad in ("nan", "inf", "-inf", "abc", "1e999", "1e400"):
-            with self.subTest(bad=bad):
-                self.assertEqual(self.call("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{mine}?created={bad}"),
-                                 (400, {"error": 'Send "created" as a number'}))
-
     def test_a_blank_put_back_stamp_is_a_400_not_no_stamp(self):
         mine = self.photo(self.ana, self.trip, "2026-06-02T12:00", where=SOHO)
         self.ok("ana", "POST", f"/api/trips/{self.trip}/photo-exclusions", {"photo_ids": [mine]})
         self.assertEqual(self.call("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{mine}?created="),
                          (400, {"error": 'Send "created" as a number'}))
         self.assertEqual(self.ok("ana", "GET", f"/api/trips/{self.trip}/photo-sharing")["removed"][0]["removed_at"] is not None, True)
-
-    def test_a_blank_query_value_on_another_route_is_still_dropped(self):
-        self.assertEqual(self.ok("ana", "GET", "/api/stats?person=&year=")["person"], None)
-
-    def test_moving_to_a_trip_whose_bookings_are_all_cancelled_is_refused_because_its_sharing_ended(self):
-        later = self.later()
-        self.ok("ana", "POST", f"/api/segments/{later['id']}", {"status": "cancelled"})
-        self.assertEqual(self.ok("ana", "GET", f"/api/trips/{later['trip_id']}/photo-sharing")["state"], "none")
-        mine = self.photo(self.ana, self.trip, "2027-01-02T09:00", where=SOHO, segment_id=self.stay["id"], distance=1.0)
-        self.assertEqual(self.call("ana", "POST", f"/api/photos/{mine}", {"trip_id": later["trip_id"]}), (400, {"error": "Share your photos on that trip first"}))
-        self.assertEqual((stored(mine)["trip_id"], stored(mine)["decided_by"]), (self.trip, None))
-        self.assertEqual(self.call("ana", "POST", f"/api/trips/{later['trip_id']}/photo-sharing", {"scope": "trip"})[0], 400)
 
     def test_needs_a_look_lists_the_persons_unsettled_photos_with_the_trips_they_could_join(self):
         week = self.own_trip("ana", "Zoë’s week in Montréal")
@@ -740,26 +766,6 @@ class PhotoRoutes(RouteCase):
         self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": week})
         self.assertEqual([p["id"] for p in self.ok("ana", "GET", "/api/photos/review")["photos"]], [far])
         self.assertEqual([p["id"] for p in self.listing("ana", week)["photos"]], [torn])
-
-    def test_the_replies_never_carry_the_asset_id_the_library_address_or_the_key(self):
-        mine = self.photo(self.ana, self.trip, "2026-06-02T10:00", where=SOHO, segment_id=self.stay["id"])
-        torn = self.photo(self.ana, None, "2026-06-04T12:00", match="ambiguous")
-        with no_leaks(self, ASSET, URL, KEY, "immich-user-1"):
-            replies = [self.listing("ana"), self.ok("ana", "GET", "/api/photos/review"), self.ok("ana", "POST", f"/api/photos/{mine}", {"trip_id": self.trip}),
-                       self.ok("ana", "POST", f"/api/photos/{torn}", {"trip_id": self.trip}), self.call("ben", "POST", f"/api/photos/{mine}", {"trip_id": self.trip})[1],
-                       self.call("cy", "GET", f"/api/trips/{self.trip}/photos")[1], self.ok("ana", "GET", f"/api/trips/{self.trip}/photo-sharing"),
-                       self.ok("ana", "POST", f"/api/trips/{self.trip}/photo-exclusions", {"photo_ids": [mine]}), self.ok("ana", "GET", "/api/photo-grants"),
-                       self.ok("ana", "DELETE", f"/api/trips/{self.trip}/photo-exclusions/{mine}"), self.ok("ana", "DELETE", f"/api/trips/{self.trip}/photo-sharing"),
-                       self.ok("ana", "POST", f"/api/photo-sharing-prefs/{self.person['ana']}", {"share_all": True})]
-        text = json.dumps(replies)
-        for canary in (ASSET, URL, KEY, "immich-user-1", "asset", "api_key", "source_id"):
-            self.assertNotIn(canary, text, canary)
-
-    def test_assistants_never_reach_the_photo_routes(self):
-        for pattern in ROUTES:
-            self.assertTrue(mcp_access.blocked(pattern), pattern)
-            for method in ("GET", "POST", "DELETE"):
-                self.assertIsNone(mcp_http.needs(method, pattern), f"{method} {pattern}")
 
 
 class PhotoViewers(Household):
