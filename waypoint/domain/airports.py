@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from functools import cache
 from typing import NamedTuple, TypedDict
 
@@ -81,12 +80,6 @@ def zones(conn: db.Connection, codes: list[str]) -> dict[str, str]:
 def coords(conn: db.Connection, code: str) -> tuple[float, float] | None:
     a = conn.orm.get(Airport, code.strip().upper())
     return (a.latitude, a.longitude) if a else None
-
-
-def distance_km(a: tuple[float, float], b: tuple[float, float]) -> float:
-    la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
-    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
-    return 2 * 6371.0 * math.asin(min(1.0, math.sqrt(h)))
 
 
 def zone_for_place(conn: db.Connection, city: str | None, country: str | None) -> str | None:

@@ -5,8 +5,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from .. import geo
 from ..storage import reference
-from . import airports
 
 NEARBY_HOURS = 6.0
 AIRPORT_KM = 20.0
@@ -40,7 +40,7 @@ def gap_hours(a: Span, b: Span) -> float:
 def places_near(texts: Iterable[str | None], point: tuple[float, float] | None) -> frozenset[str]:
     found = {word for text in texts if text for word in CODE_WORD.findall(text) if word not in NOT_AIRPORTS and word in reference.airport_points()}
     if point is not None:
-        found.update(code for code, there in reference.airport_points().items() if airports.distance_km(point, there) <= AIRPORT_KM)
+        found.update(code for code, there in reference.airport_points().items() if geo.distance_km(point, there) <= AIRPORT_KM)
     return frozenset(found)
 
 
