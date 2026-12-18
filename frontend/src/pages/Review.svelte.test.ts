@@ -2,6 +2,7 @@
 import { chooseZone } from "../test/zone";
 import { render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
@@ -71,6 +72,11 @@ function serve(failOn?: string) {
   });
 }
 
+const flush = async () => {
+  await tick();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await tick();
+};
 afterEach(() => { vi.useRealTimers(); setQuery(""); });
 beforeEach(() => { sameQueue = []; sameAs = null; sameFails = ""; vi.mocked(api).mockReset(); vi.mocked(toast.success).mockReset(); vi.mocked(toast.error).mockReset();  calls = []; segmentsMade = 0; secondSegmentFails = ""; takeOffGate = null; takeOffFails = ""; forgetAirportZones(); previewFails = ""; truncated = false; held = { matches: [], items: [item()], who: [who()] }; serve(); });
 
@@ -185,7 +191,7 @@ describe("Review", () => {
     await waitFor(() => expect(reloads).toBeGreaterThanOrEqual(2));
     await waitFor(() => expect(deletes()).toHaveLength(2));
     release();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await flush();
     expect(screen.queryByTestId("review-item")).toBeNull();
   });
 
@@ -208,10 +214,10 @@ describe("Review", () => {
     await userEvent.click((await screen.findAllByRole("button", { name: /^Dismiss: / }))[0]!);
     await waitFor(() => expect(reloads).toBe(2));
     gates[0]!();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await flush();
     expect(screen.getAllByTestId("review-item")).toHaveLength(1);
     gates[1]!();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await flush();
     expect(screen.getAllByTestId("review-item")).toHaveLength(1);
     expect(deletes()).toHaveLength(2);
   });

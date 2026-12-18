@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
@@ -19,6 +20,11 @@ import Settings from "./Settings.svelte";
 const file = (name = "backup.json.gz") => new File(["x"], name, { type: "application/gzip" });
 const inspected = { created: "2026-09-01T10:00:00Z", source: "postgres", counts: { trips: 3, loyalty_ids: 2 }, current: { trips: 1 }, database: "postgres" };
 
+const flush = async () => {
+  await tick();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await tick();
+};
 beforeEach(() => { vi.mocked(api).mockReset(); app.state = state(); });
 afterEach(() => { app.state = null; flightStatus.list = null; route.sub = ""; route.query = ""; history.replaceState(null, "", "/"); });
 
@@ -380,7 +386,7 @@ describe("Settings photos, sharing and Needs a look stay together", () => {
     await screen.findByText("Fits two trips: Canyon weekend and Redstone weekend.");
     await user.click(screen.getByRole("button", { name: "Pause, Jane Doe’s library" }));
     await waitFor(() => expect(vi.mocked(api).mock.calls.filter(([p]) => p === "/api/photo-grants")).toHaveLength(2));
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await flush();
     expect(vi.mocked(api).mock.calls.filter(([p]) => p === "/api/photo-grants")).toHaveLength(2);
     expect(vi.mocked(api).mock.calls.filter(([p]) => p === "/api/photos/review")).toHaveLength(2);
   });

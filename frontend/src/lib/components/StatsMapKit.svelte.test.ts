@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { render, screen, waitFor, within } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StatsFlights } from "$lib/api-types";
 
@@ -46,6 +47,11 @@ const items = (map: FakeMap, kind: string) => [...map.overlays].map((o) => descr
 const labels = (map: FakeMap, kind: string) => items(map, kind).map((i) => i.label).sort();
 const overlayOf = (map: FakeMap, kind: string, label: string) => [...map.overlays].find((o) => described(o)?.kind === kind && described(o)?.label === label) as FakeOverlay;
 const annotationOf = (map: FakeMap, text: string) => [...map.annotations].find((a) => described(a)?.label.startsWith(text))!;
+const settled = async (load: typeof loadStates) => {
+  await waitFor(() => expect(load).toHaveBeenCalled());
+  await Promise.allSettled(vi.mocked(load).mock.results.map((r) => r.value));
+  await tick();
+};
 const ready = async (): Promise<FakeMap> => {
   await waitFor(() => expect(fake.maps).toHaveLength(1));
   return fake.last();
@@ -121,7 +127,7 @@ describe("StatsMapKit", () => {
     expect(labels(map, "country")).toEqual(["Japan", "United States of America"]);
     map.zoomTo(10);
     await waitFor(() => expect(loadStates).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 300));
+    await settled(loadStates);
     expect(items(map, "state")).toHaveLength(0);
   });
 
@@ -220,7 +226,7 @@ describe("StatsMapKit", () => {
       const map = await ready();
       await waitFor(() => expect(items(map, "country")).toHaveLength(1));
       map.zoomTo(10);
-      await new Promise((r) => setTimeout(r, 400));
+      await settled(loadStates);
       expect(items(map, "state")).toHaveLength(0);
     });
   });

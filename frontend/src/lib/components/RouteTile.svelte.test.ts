@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
@@ -47,6 +47,7 @@ const pending = () => screen.getByTestId("kinds-tile").dataset.pending;
 const legs = (container: HTMLElement) => [...container.querySelectorAll("[data-testid='route-overlay'] g path")].map((p) => p.getAttribute("d") ?? "");
 const dots = (container: HTMLElement) => [...container.querySelectorAll("[data-testid='route-overlay'] circle")];
 const anyone = vi.fn();
+const until = <T>(check: () => T) => vi.waitFor(check, { interval: 10 });
 
 const size = (width: number, height: number) => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
@@ -54,6 +55,7 @@ const size = (width: number, height: number) => {
 };
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   vi.mocked(api).mockReset();
   anyone.mockReset();
   clearSnapshots();
@@ -63,6 +65,7 @@ beforeEach(() => {
   app.offline = false;
 });
 afterEach(() => {
+  vi.useRealTimers();
   delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
   delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
   app.state = null;
@@ -73,7 +76,7 @@ describe("a Past card's map on Apple's snapshot", () => {
   it("asks for the card's places and then its address, once, for the card's own size and the viewer's language", async () => {
     serve();
     const { container } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     expect(asked("/api/trips/9/places")).toHaveLength(1);
     expect(asked("/api/map-snapshots")).toHaveLength(1);
     const query = new URLSearchParams(String(asked("/api/map-snapshots")[0][0]).split("?")[1]);
@@ -84,7 +87,7 @@ describe("a Past card's map on Apple's snapshot", () => {
     serve();
     const { container } = render(PastTripCard, { trip: driven(9), today: TODAY });
     expect(pending()).toBe("true");
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     const img = image(container)!;
     expect(img.getAttribute("src")).toBe(ADDRESS);
     expect([img.getAttribute("loading"), img.getAttribute("referrerpolicy"), img.getAttribute("alt")]).toEqual(["lazy", "no-referrer", ""]);
@@ -97,7 +100,7 @@ describe("a Past card's map on Apple's snapshot", () => {
   it("draws the route and the stops on the image once it has loaded, and takes the kinds away", async () => {
     serve();
     const { container } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     await fireEvent.load(image(container)!);
     expect(tile()).toHaveAttribute("data-drawn", "true");
     expect(legs(container)).toHaveLength(1);
@@ -110,7 +113,7 @@ describe("a Past card's map on Apple's snapshot", () => {
   it("puts each stop where Web Mercator puts it for the centre and zoom the server chose", async () => {
     serve();
     const { container } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     await fireEvent.load(image(container)!);
     const [first, second] = dots(container).map((d) => [Number(d.getAttribute("cx")), Number(d.getAttribute("cy"))]);
     for (const [got, place] of [[first, DENVER], [second, SALT_LAKE]] as const) {
@@ -125,7 +128,7 @@ describe("a Past card's map on Apple's snapshot", () => {
     const wide = { trip_id: 9, url: ADDRESS, center: FRAME.center, zoom: 3, width: 495, height: 233 };
     serve({ snapshots: { snapshots: [wide] } });
     const { container } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     await fireEvent.load(image(container)!);
     const overlay = container.querySelector("[data-testid='route-overlay']")!;
     expect(overlay.getAttribute("viewBox")).toBe("0 0 495 233");
@@ -141,9 +144,9 @@ describe("a Past card's map on Apple's snapshot", () => {
     const road = [[39.74, -104.99], [40.1, -106.5], [40.5, -109.2], [40.76, -111.89]];
     serve({ roads: { trips: [{ trip_id: 9, routes: [{ start: DENVER, end: SALT_LAKE, path: road }] }] } });
     const { container } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     await fireEvent.load(image(container)!);
-    await waitFor(() => expect(legs(container)[0].match(/[ML]/g)).toHaveLength(road.length));
+    await until(() => expect(legs(container)[0].match(/[ML]/g)).toHaveLength(road.length));
     expect(asked("/api/driving-routes")).toHaveLength(1);
     expect(String(asked("/api/driving-routes")[0][0])).toBe("/api/driving-routes?trip=9");
   });
@@ -151,7 +154,7 @@ describe("a Past card's map on Apple's snapshot", () => {
   it("draws a flight as an arc in the route colour, with its airports in the airport colour, and asks for no road", async () => {
     serve({ places: places({ stays: [], airports }) });
     const { container } = render(PastTripCard, { trip: flown, today: TODAY });
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     await fireEvent.load(image(container)!);
     expect(container.querySelector("[data-testid='route-overlay'] path.stroke-map-route")).not.toBeNull();
     expect(legs(container)[0]).toContain(" Q");
@@ -162,10 +165,10 @@ describe("a Past card's map on Apple's snapshot", () => {
   it("keeps the image drawn when the list reloads the trip and gives the card a fresh copy of it", async () => {
     serve();
     const { container, rerender } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     await fireEvent.load(image(container)!);
     await rerender({ trip: { ...driven(9), name: "Renamed" }, today: TODAY });
-    await new Promise((r) => setTimeout(r, 80));
+    await vi.advanceTimersByTimeAsync(80);
     expect(tile()).toHaveAttribute("data-drawn", "true");
     expect(asked("/api/map-snapshots")).toHaveLength(1);
   });
@@ -173,22 +176,22 @@ describe("a Past card's map on Apple's snapshot", () => {
   it("asks for a new address when the trip's stops change, and draws the new route on the new image", async () => {
     serve();
     const { container, rerender } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     await fireEvent.load(image(container)!);
     const moved = places({ stays: [{ segment_id: 91, ...DENVER, precision: "city" }, { segment_id: 92, latitude: 33.45, longitude: -112.07, precision: "city" }] });
     serve({ places: moved });
     await rerender({ trip: { ...driven(9), name: "Edited" }, today: TODAY });
-    await waitFor(() => expect(asked("/api/map-snapshots")).toHaveLength(1));
+    await until(() => expect(asked("/api/map-snapshots")).toHaveLength(1));
     clearRouteCache();
     const { container: again } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(asked("/api/map-snapshots")).toHaveLength(2));
+    await until(() => expect(asked("/api/map-snapshots")).toHaveLength(2));
     expect(again).toBeTruthy();
   });
 
   it("gives every card on a page the same limit of four places lookups and a single batched address request", async () => {
     serve();
     const cards = [1, 2, 3].map((n) => render(PastTripCard, { trip: driven(20 + n), today: TODAY }));
-    await waitFor(() => expect(cards.every((c) => image(c.container) !== null)).toBe(true));
+    await until(() => expect(cards.every((c) => image(c.container) !== null)).toBe(true));
     expect(asked("/api/map-snapshots")).toHaveLength(1);
     expect(new URLSearchParams(String(asked("/api/map-snapshots")[0][0]).split("?")[1]).getAll("trip")).toEqual(["21", "22", "23"]);
   });
@@ -200,7 +203,7 @@ describe("a Past card of a trip with a single stay", () => {
   it("draws the stay alone on the map when it has a place and Home is not set", async () => {
     serve({ places: places({ stays: [{ segment_id: 91, ...DENVER, precision: "city" }] }) });
     const { container } = render(PastTripCard, { trip: lone(9), today: TODAY });
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     await fireEvent.load(image(container)!);
     expect(asked("/api/map-snapshots")).toHaveLength(1);
     expect(tile()).toHaveAttribute("data-drawn", "true");
@@ -212,7 +215,7 @@ describe("a Past card of a trip with a single stay", () => {
   it("draws the way out from Home to the stay and back when Home is set", async () => {
     serve({ places: places({ home: { city: "Boulder", latitude: 40.01, longitude: -105.27 }, stays: [{ segment_id: 91, ...DENVER, precision: "city" }] }) });
     const { container } = render(PastTripCard, { trip: lone(9), today: TODAY });
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     await fireEvent.load(image(container)!);
     expect(dots(container)).toHaveLength(3);
     expect(legs(container)).toHaveLength(2);
@@ -221,8 +224,8 @@ describe("a Past card of a trip with a single stay", () => {
   it("keeps the kinds tile when the stay has no place Waypoint can find", async () => {
     serve({ places: places({ stays: [] }) });
     const { container } = render(PastTripCard, { trip: lone(9), today: TODAY });
-    await waitFor(() => expect(pending()).toBe("false"));
-    await new Promise((r) => setTimeout(r, 80));
+    await until(() => expect(pending()).toBe("false"));
+    await vi.advanceTimersByTimeAsync(80);
     expect(asked("/api/map-snapshots")).toHaveLength(0);
     expect(image(container)).toBeNull();
     expect(screen.getByTestId("trip-kinds")).toBeInTheDocument();
@@ -231,7 +234,7 @@ describe("a Past card of a trip with a single stay", () => {
   it("asks for nothing while the trip has not ended", async () => {
     serve();
     render(PastTripCard, { trip: lone(9), today: "2026-09-04" });
-    await new Promise((r) => setTimeout(r, 80));
+    await vi.advanceTimersByTimeAsync(80);
     expect(vi.mocked(api)).not.toHaveBeenCalled();
   });
 });
@@ -241,7 +244,7 @@ describe("when there is no map to show", () => {
     setUp();
     serve();
     const { container } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await new Promise((r) => setTimeout(r, 80));
+    await vi.advanceTimersByTimeAsync(80);
     expect(vi.mocked(api)).not.toHaveBeenCalled();
     expect(image(container)).toBeNull();
     expect(tile()).toHaveAttribute("data-drawn", "false");
@@ -252,7 +255,7 @@ describe("when there is no map to show", () => {
   it("makes no request for a card with photos", async () => {
     serve();
     render(PastTripCard, { trip: driven(9), today: TODAY, photos: 3, covers: [11, 12, 13] });
-    await new Promise((r) => setTimeout(r, 80));
+    await vi.advanceTimersByTimeAsync(80);
     expect(vi.mocked(api)).not.toHaveBeenCalled();
     expect(screen.queryByTestId("route-tile")).toBeNull();
   });
@@ -260,8 +263,8 @@ describe("when there is no map to show", () => {
   it("asks for no address when the trip has no stop it can place, and shows the kinds at full strength", async () => {
     serve({ places: places({ stays: [] }) });
     const { container } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(pending()).toBe("false"));
-    await new Promise((r) => setTimeout(r, 80));
+    await until(() => expect(pending()).toBe("false"));
+    await vi.advanceTimersByTimeAsync(80);
     expect(asked("/api/map-snapshots")).toHaveLength(0);
     expect(image(container)).toBeNull();
     expect(screen.getByTestId("trip-kinds")).toBeInTheDocument();
@@ -272,14 +275,14 @@ describe("when there is no map to show", () => {
     const visit = trip([segment({ id: 1, trip_id: 9, kind: "visit", start_local: "2026-09-03T00:00", end_local: "2026-09-04T00:00" })], { id: 9, start_date: "2026-09-03", end_date: "2026-09-04" });
     render(PastTripCard, { trip: visit, today: TODAY });
     render(PastTripCard, { trip: driven(10), today: "2026-09-04" });
-    await new Promise((r) => setTimeout(r, 80));
+    await vi.advanceTimersByTimeAsync(80);
     expect(vi.mocked(api)).not.toHaveBeenCalled();
   });
 
   it("shows the kinds at full strength, with no image and no message, when the server leaves the trip out", async () => {
     serve({ snapshots: { snapshots: [] } });
     const { container } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(pending()).toBe("false"));
+    await until(() => expect(pending()).toBe("false"));
     expect(image(container)).toBeNull();
     expect(screen.getByTestId("trip-kinds")).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/couldn.t|failed|error/i);
@@ -288,8 +291,8 @@ describe("when there is no map to show", () => {
   it("shows the kinds at full strength when the address can't be had, and doesn't ask again", async () => {
     serve({ fail: "snapshots" });
     render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(pending()).toBe("false"));
-    await new Promise((r) => setTimeout(r, 120));
+    await until(() => expect(pending()).toBe("false"));
+    await vi.advanceTimersByTimeAsync(120);
     expect(asked("/api/map-snapshots")).toHaveLength(1);
     expect(asked("/api/driving-routes")).toHaveLength(0);
   });
@@ -297,14 +300,14 @@ describe("when there is no map to show", () => {
   it("shows the kinds at full strength when the image fails, takes the image away, and doesn't try again until the page reloads", async () => {
     serve();
     const { container } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(image(container)).not.toBeNull());
+    await until(() => expect(image(container)).not.toBeNull());
     await fireEvent.error(image(container)!);
     expect(image(container)).toBeNull();
     expect(container.querySelector("[data-testid='route-overlay']")).toBeNull();
     expect(pending()).toBe("false");
     expect(screen.getByTestId("kinds-tile").className).not.toContain("opacity-50");
     expect(tile()).toHaveAttribute("data-drawn", "false");
-    await new Promise((r) => setTimeout(r, 120));
+    await vi.advanceTimersByTimeAsync(120);
     expect(asked("/api/map-snapshots")).toHaveLength(1);
   });
 
@@ -312,8 +315,8 @@ describe("when there is no map to show", () => {
     size(0, 0);
     serve();
     const { unmount } = render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(asked("/api/trips/9/places")).toHaveLength(1));
-    await new Promise((r) => setTimeout(r, 80));
+    await until(() => expect(asked("/api/trips/9/places")).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(80);
     expect(asked("/api/map-snapshots")).toHaveLength(0);
     unmount();
   });
@@ -322,7 +325,7 @@ describe("when there is no map to show", () => {
     size(5000, 900);
     serve();
     render(PastTripCard, { trip: driven(9), today: TODAY });
-    await waitFor(() => expect(asked("/api/map-snapshots")).toHaveLength(1));
+    await until(() => expect(asked("/api/map-snapshots")).toHaveLength(1));
     const query = new URLSearchParams(String(asked("/api/map-snapshots")[0][0]).split("?")[1]);
     expect([query.get("w"), query.get("h")]).toEqual(["640", "640"]);
   });
