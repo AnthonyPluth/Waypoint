@@ -7,7 +7,8 @@ name: Docker image
 #
 # The jobs a release waits for run side by side, to get from a push to a published image in under five minutes:
 #   test (6 shards)   the Python tests, each shard on a runner of its own (tools/shard_tests.py)
-#     -> coverage     the shards' coverage combined, and the coverage floor
+#     -> coverage     first that the shards between them ran every test exactly once (each shard saves the ids it
+#                     found and chose), then the shards' coverage combined, and the coverage floor
 #   lint              the dependency audit, ruff, mypy, import-linter, and that the shards run every test exactly once
 #   web               the web app's type-check, ESLint and build
 #   web-test (3)      Vitest in shards, with coverage
@@ -106,7 +107,9 @@ jobs:
   # The Python tests, on Postgres (the only database Waypoint supports), in six shards that run at the same time, each on
   # a runner of its own with a throwaway Postgres of its own and tools/test_jobs.sh worker processes. tools/shard_tests.py
   # splits the test classes between the shards by how long each took (tools/test_weights.json); `lint` proves that every
-  # test runs in exactly one shard. Each shard measures coverage and saves its data; `coverage` combines them.
+  # test runs in exactly one shard, and each shard saves the test ids it discovered and chose (`shard-ids-N`) so that
+# `coverage` proves the same for what the runners really did. Each shard measures coverage and saves its data;
+# `coverage` combines them.
   test:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true') }}
@@ -125,17 +128,23 @@ jobs:
       # crash loses the database, which is fine for a database that lives for one test run. Never for the image, the
       # Compose files or the docs' production setup. max_connections follows the number of test processes. It starts in
       # the background (pulling the image is the slow part) while the dependencies install; "Wait for Postgres" waits.
-      # Its name and port carry the shard, so shards that share one self-hosted machine don't meet.
+      # The container is named for this run, attempt and shard, and Docker picks its host port ("Wait for Postgres" reads
+      # it), so runs and shards that share one self-hosted machine never meet; "Stop Postgres" removes it. A crashed job
+      # can't clean up after itself, so each start also removes this workflow's test containers more than an hour old
+      # (the label) and leaves younger ones, which may belong to a run still going.
       - name: Start Postgres in the background
         env:
           SHARD: ${{ matrix.shard }}
         run: |
           jobs="$(tools/test_jobs.sh)"
-          port=$(( 54320 + SHARD ))
-          name="waypoint-test-pg-$SHARD"
-          { echo "TEST_JOBS=$jobs"; echo "PG_NAME=$name"; echo "DATABASE_URL=postgresql://waypoint:waypoint@127.0.0.1:$port/waypoint"; } >> "$GITHUB_ENV"
-          docker rm -f "$name" > /dev/null 2>&1 || true
-          setsid docker run -d --name "$name" --shm-size=1g --tmpfs /var/lib/postgresql/data -p "127.0.0.1:$port:5432" \
+          name="waypoint-test-pg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$SHARD"
+          { echo "TEST_JOBS=$jobs"; echo "PG_NAME=$name"; } >> "$GITHUB_ENV"
+          cutoff=$(date -d '1 hour ago' +%s)
+          for old in $(docker ps -aq --filter label=waypoint-test-pg 2> /dev/null); do
+            created=$(date -d "$(docker inspect -f '{{.Created}}' "$old" 2> /dev/null)" +%s 2> /dev/null || echo "$cutoff")
+            if [ "$created" -lt "$cutoff" ]; then docker rm -f "$old" > /dev/null 2>&1 || true; fi
+          done
+          setsid docker run -d --name "$name" --label waypoint-test-pg --shm-size=1g --tmpfs /var/lib/postgresql/data -p 127.0.0.1::5432 \
             -e POSTGRES_USER=waypoint -e POSTGRES_PASSWORD=waypoint -e POSTGRES_DB=waypoint postgres:16 \
             -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=512MB -c max_connections="$(( jobs * 30 + 100 ))" \
             > "$RUNNER_TEMP/postgres-start.log" 2>&1 < /dev/null &
@@ -146,9 +155,14 @@ jobs:
       - name: Wait for Postgres
         run: |
           for _ in $(seq 1 240); do
-            docker exec "$PG_NAME" pg_isready -h 127.0.0.1 -p 5432 -U waypoint -d waypoint > /dev/null 2>&1 && exit 0
+            port=$(docker port "$PG_NAME" 5432/tcp 2> /dev/null | head -n 1 | sed 's/.*://' || true)
+            if [ -n "$port" ] && docker exec "$PG_NAME" pg_isready -h 127.0.0.1 -p 5432 -U waypoint -d waypoint > /dev/null 2>&1; then
+              echo "DATABASE_URL=postgresql://waypoint:waypoint@127.0.0.1:$port/waypoint" >> "$GITHUB_ENV"
+              exit 0
+            fi
             sleep 0.5
           done
+          echo "::error::Postgres never published its port or never became ready"
           cat "$RUNNER_TEMP/postgres-start.log"
           docker logs "$PG_NAME" || true
           exit 1
@@ -164,6 +178,7 @@ jobs:
           TIMINGS_DIR: timings
           PYTHONPATH: .            # so unittest-parallel finds tests/junit_result.py and tests/timing_result.py
           TMPDIR: /dev/shm         # the tests' scratch folders live in RAM
+          SHARD_IDS_DIR: shard-ids # the ids this shard found and chose, for `coverage`'s proof that every test ran once
         run: |
           shard=(poetry run python tools/shard_tests.py run "$SHARD" "$SHARDS" -- -t . -s tests --level class -j "$TEST_JOBS")
           if [ "$TIMINGS" = true ]; then
@@ -173,6 +188,15 @@ jobs:
           "${shard[@]}" --coverage --coverage-rcfile pyproject.toml --result tests.junit_result.JUnitResult
           mkdir coverage-data
           mv .coverage "coverage-data/shard-$SHARD"
+      - name: Save the ids the shard found and chose
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: shard-ids-${{ matrix.shard }}
+          path: shard-ids/shard-${{ matrix.shard }}.json
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
       - name: Save the shard's coverage data
         if: inputs.timings != true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
@@ -204,7 +228,9 @@ jobs:
         if: always()
         run: docker rm -f "$PG_NAME" || true
 
-  # The shards' coverage, combined: the report in the run's summary, and the coverage floor (the floors are
+  # First the proof that the shards, which each discovered and planned on a runner of their own, between them ran every
+  # test exactly once (tools/shard_tests.py covered, which reads the ids each saved; standard library only). Then the
+  # shards' coverage, combined: the report in the run's summary, and the coverage floor (the floors are
   # [tool.fleet.coverage] in pyproject.toml; tools/fleet runs fleet at the version .fleet/version names). It installs
   # coverage and nothing else: it is on the way to the release. The Codecov uploads are in `codecov`, off that way. A
   # manual run with `timings` prints the slowest tests and classes of all shards here, and keeps the weights file
@@ -223,6 +249,14 @@ jobs:
           python-version: "3.14"
       - name: Install coverage at the version Poetry pins
         run: python3 -m pip install --quiet "coverage==$(sed -n 's/^coverage = "\(.*\)"$/\1/p' pyproject.toml)" "uv==0.12.21"
+      - name: Fetch the ids the shards found and chose
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          pattern: shard-ids-*
+          merge-multiple: true
+          path: shard-ids
+      - name: Check the shards ran every test exactly once
+        run: python3 tools/shard_tests.py covered shard-ids
       - name: Fetch the shards' coverage data
         if: inputs.timings != true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2

@@ -117,6 +117,59 @@ def describe(suite: unittest.TestSuite, total: int, weights: dict[str, float]) -
     return "\n".join(rows)
 
 
+IDS_DIR_VARIABLE = "SHARD_IDS_DIR"
+
+
+def write_shard_ids(directory: Path, index: int, total: int, discovered: list[str], selected: list[str]) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    record = {"index": index, "total": total, "discovered": discovered, "selected": selected}
+    (directory / f"shard-{index}.json").write_text(json.dumps(record, indent=0) + "\n")
+
+
+def covered(directory: Path) -> list[str]:
+    """What is wrong with the ids files the shards wrote: standard library only, no test code imported."""
+    records: dict[int, dict] = {}
+    problems: list[str] = []
+    for path in sorted(directory.glob("**/shard-*.json")):
+        try:
+            record = json.loads(path.read_text())
+            index, total = int(record["index"]), int(record["total"])
+            discovered, selected = Counter(record["discovered"]), Counter(record["selected"])
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            problems.append(f"{path.name}: unreadable ({error!r})")
+            continue
+        if index in records:
+            problems.append(f"{path.name}: a second file for shard {index}")
+            continue
+        records[index] = {"total": total, "discovered": discovered, "selected": selected}
+    totals = {record["total"] for record in records.values()}
+    if len(totals) > 1:
+        problems.append(f"the shards disagree on the total: {sorted(totals)}")
+    if not records and not problems:
+        problems.append(f"no shard files in {directory}")
+    if len(totals) == 1:
+        (total,) = totals
+        for index in range(1, total + 1):
+            if index not in records:
+                problems.append(f"shard {index} of {total} wrote no file")
+        for index in sorted(set(records) - set(range(1, total + 1))):
+            problems.append(f"shard {index} is outside 1..{total}")
+    if records:
+        first = min(records)
+        reference = records[first]["discovered"]
+        for index, record in sorted(records.items()):
+            if record["discovered"] != reference:
+                differing = sorted(set(record["discovered"].items()) ^ set(reference.items()))
+                problems.append(f"shard {index} discovered different tests than shard {first}, e.g. {[name for name, _ in differing[:3]]}")
+        selected: Counter[str] = Counter()
+        for record in records.values():
+            selected.update(record["selected"])
+        for name in sorted(set(reference) | set(selected)):
+            if reference[name] != selected[name]:
+                problems.append(f"{name}: discovered {reference[name]} time(s), run {selected[name]} time(s) across the shards")
+    return problems
+
+
 def run_shard(index: int, total: int, arguments: list[str]) -> int:
     from unittest_parallel import main as parallel
 
@@ -126,6 +179,9 @@ def run_shard(index: int, total: int, arguments: list[str]) -> int:
         suite = original(self, *args, **kwargs)
         selected = unittest.TestSuite(plan(suite, total, load_weights())[index - 1])
         print(f"Shard {index} of {total}: {selected.countTestCases()} of {suite.countTestCases()} tests", file=sys.stderr)
+        directory = os.environ.get(IDS_DIR_VARIABLE)
+        if directory:
+            write_shard_ids(Path(directory), index, total, sorted(case_ids([suite]).elements()), sorted(case_ids([selected]).elements()))
         return selected
 
     unittest.TestLoader.discover = discover_shard
@@ -133,6 +189,8 @@ def run_shard(index: int, total: int, arguments: list[str]) -> int:
         parallel.main(arguments)
     except SystemExit as stop:
         return stop.code if isinstance(stop.code, int) else int(bool(stop.code))
+    finally:
+        unittest.TestLoader.discover = original
     return 0
 
 
@@ -158,12 +216,20 @@ def main(argv: list[str] | None = None) -> int:
     check = commands.add_parser("check")
     check.add_argument("totals", type=int, nargs="*", default=list(range(1, 13)))
     check.add_argument("--show", type=int, default=6)
+    cover = commands.add_parser("covered")
+    cover.add_argument("directory", type=Path)
     weights = commands.add_parser("weights")
     weights.add_argument("directory", type=Path)
     weights.add_argument("--to", type=Path, default=WEIGHTS_FILE)
     args = parser.parse_args(argv)
     if args.command == "weights":
         return write_weights(args.directory, args.to)
+    if args.command == "covered":
+        problems = covered(args.directory)
+        print("every shard found the same tests and every test ran in exactly one shard" if not problems else "FAILED")
+        for problem in problems[:20]:
+            print(f"  {problem}")
+        return 1 if problems else 0
     if args.command == "run":
         if not 1 <= args.index <= args.total:
             parser.error("index runs from 1 to total")
