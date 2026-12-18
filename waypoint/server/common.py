@@ -75,6 +75,7 @@ def keep_blank(fn):
 
 
 _ID = re.compile(r"[0-9]{1,18}")
+_body = validate.Validator(ApiError, too_long="The {label} is too long (at most {limit} characters)")
 _query = validate.Validator(ApiError, drop="", not_number="The {label} must be a whole number")
 
 
@@ -156,3 +157,9 @@ def host_allowed(host_header: str) -> bool:
     except ValueError:
         pass
     return host.endswith(SAFE_SUFFIXES) or "." not in host
+
+
+def body_text(body: Mapping[str, Any], key: str, label: str, limit: int, required: bool = False) -> str | None:
+    if key in body and body[key] is not None and not isinstance(body[key], str):
+        raise ApiError(f'Send "{key}" as text')
+    return _body.text(body.get(key), label, limit, required)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any
 
 DELAYED_AFTER_MINUTES = 15
 
@@ -57,3 +58,7 @@ class Status:
 def normalize(number: str | None) -> str | None:
     n = re.sub(r"[\s-]", "", number or "").upper()
     return n if FLIGHT_NUMBER.fullmatch(n) else None
+
+
+def short_text(value: Any, limit: int = 20) -> str | None:
+    return value.strip()[:limit] or None if isinstance(value, str) else None

@@ -11,7 +11,7 @@ from ...domain import airports, driving_routes, loyalty, money, people, tripmap,
 from ...domain.mail import ai
 from ...domain.visibility import Viewer
 from ...storage import db
-from ..common import NO_IMAGE, ApiError, Response, _current, image_response, own_session, position, row_id
+from ..common import NO_IMAGE, ApiError, Response, _current, body_text, image_response, own_session, position, row_id
 from ..contract import (Airport, AirportMatches, DestinationBody, DestinationSuggestion, EmailsCleared, GateCodeBody, MergeBody, MoveBody, Ok, Segment, SegmentBody, SegmentEdit, SegmentEmails, SplitBody, StoredEmail, Trip, TripBody,
                         TripList, TripPlaces, TripSummaries, TripSummary)
 
@@ -40,12 +40,6 @@ def viewer(conn) -> Viewer:
     return Viewer(people.person_for_sub(conn, str(sub)) if sub else None)
 
 
-def _text(body: Mapping[str, Any], key: str, label: str, limit: int, required: bool = False) -> str | None:
-    if key in body and body[key] is not None and not isinstance(body[key], str):
-        raise ApiError(f'Send "{key}" as text')
-    return _v.text(body.get(key), label, limit, required)
-
-
 def _id(value: Any, missing: str) -> int:
     return row_id(value, missing, 400)
 
@@ -68,8 +62,8 @@ def _itinerary(raw: Any) -> list[trips.PortIn]:
         raise ApiError('Send "itinerary" as a list of ports')
     if len(raw) > trips.MAX_PORTS:
         raise ApiError(f"Add at most {trips.MAX_PORTS} ports of call")
-    return [{"name": _text(p, "name", "port’s name", NAME_LIMIT, required=True) or "", "zone": _text(p, "zone", "port’s time zone", 60) or "",
-             "arrive_local": _text(p, "arrive_local", "arrival", 30), "depart_local": _text(p, "depart_local", "departure", 30)}
+    return [{"name": body_text(p, "name", "port’s name", NAME_LIMIT, required=True) or "", "zone": body_text(p, "zone", "port’s time zone", 60) or "",
+             "arrive_local": body_text(p, "arrive_local", "arrival", 30), "depart_local": body_text(p, "depart_local", "departure", 30)}
             for p in raw]
 
 
@@ -82,9 +76,9 @@ def _travelers(raw: Any) -> list[trips.TravelerIn]:
     for t in raw:
         pid = t.get("person_id")
         one: trips.TravelerIn = {"person_id": None if pid is None else _id(pid, "Choose travellers from People"),
-                                 "name": _text(t, "name", "traveller’s name", NAME_LIMIT)}
+                                 "name": body_text(t, "name", "traveller’s name", NAME_LIMIT)}
         if "seat" in t:
-            one["seat"] = _text(t, "seat", "seat", trips.SEAT_LIMIT)
+            one["seat"] = body_text(t, "seat", "seat", trips.SEAT_LIMIT)
         found.append(one)
     return found
 
@@ -119,9 +113,9 @@ def segment_fields(body: Mapping[str, Any]) -> trips.SegmentIn:
             out[key] = body[key]
     for key, (label, limit) in TEXTS.items():
         if key in body:
-            out[key] = _text(body, key, label, limit)   # type: ignore[literal-required]
+            out[key] = body_text(body, key, label, limit)   # type: ignore[literal-required]
     if "manage_url" in body:
-        out["manage_url"] = _link(_text(body, "manage_url", "manage link", 500))
+        out["manage_url"] = _link(body_text(body, "manage_url", "manage link", 500))
     if "details" in body:
         out["details"] = _details(body["details"])
     if "travelers" in body:
@@ -136,10 +130,10 @@ def segment_fields(body: Mapping[str, Any]) -> trips.SegmentIn:
 def trip_fields(body: Mapping[str, Any], creating: bool) -> trips.TripIn:
     out: trips.TripIn = {}
     if "name" in body or creating:
-        out["name"] = _text(body, "name", "name", NAME_LIMIT, required=True) or ""
+        out["name"] = body_text(body, "name", "name", NAME_LIMIT, required=True) or ""
     for key, label, limit in (("destination", "destination", NAME_LIMIT), ("notes", "notes", NOTES_LIMIT)):
         if key in body:
-            out[key] = _text(body, key, label, limit)   # type: ignore[literal-required]
+            out[key] = body_text(body, key, label, limit)   # type: ignore[literal-required]
     for key in ("start_date", "end_date"):
         if key in body:
             out[key] = _v.day(body[key], key.replace("_", " "))   # type: ignore[literal-required]
@@ -262,7 +256,7 @@ def api_trip_split(conn, _q, body: SplitBody, trip_id) -> Trip:
 @own_session
 def api_trip_destination_suggest(_conn, _q, body: DestinationBody, trip_id) -> DestinationSuggestion:
     this = row_id(trip_id, NO_TRIP)
-    draft = _text(body, "name", "name", NAME_LIMIT)
+    draft = body_text(body, "name", "name", NAME_LIMIT)
     with db.session() as conn:
         facts = trips.destination_facts(conn, viewer(conn), this, draft)
         cfg = ai.mail_config(conn)
