@@ -41,15 +41,16 @@ def _terminate_holders(conn, name) -> None:
     ENDED[0] += len(ended)
 
 
-def _with_holders_ended(conn, name, statement) -> None:
+def _with_holders_ended(conn, name, action) -> None:
     import psycopg
     from psycopg import sql
     conn.execute(sql.SQL("SET lock_timeout = {}").format(sql.Literal(LOCK_WAIT)))
+    run = action if callable(action) else (lambda: conn.execute(action))
     try:
-        conn.execute(statement)
+        run()
     except psycopg.errors.LockNotAvailable:
         _terminate_holders(conn, name)
-        conn.execute(statement)
+        run()
 
 
 class SchemaPool:
@@ -59,6 +60,8 @@ class SchemaPool:
         self.made = 0
         self.template = None
         self.tables: list[str] = []
+        self.emptied: list[str] = []
+        self.signatures: dict[str, tuple] = {}
 
     def connect(self):
         import psycopg
@@ -71,6 +74,8 @@ class SchemaPool:
             conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(name)))
         db.TEST_SCHEMAS[path] = name
         db.init(path)
+        with self.connect() as conn:
+            self.signatures[name] = self.reference_signature(conn, name)
 
     def start(self) -> None:
         from psycopg import sql
@@ -88,6 +93,7 @@ class SchemaPool:
         db.TEST_SCHEMAS.pop("template", None)
         with self.connect() as conn:
             self.tables = [r[0] for r in conn.execute(sql.SQL("SELECT tablename FROM pg_tables WHERE schemaname = %s ORDER BY 1"), [self.template])]
+        self.emptied = [t for t in self.tables if t != "alembic_version" and t not in KEPT_BETWEEN_TESTS]
 
     def acquire(self, path) -> None:
         from waypoint.storage import db
@@ -99,16 +105,40 @@ class SchemaPool:
         self.made += 1
         self.make(f"p_{os.getpid()}_{self.made}", path)
 
-    def release(self, path) -> None:
+    def reference_signature(self, conn, name):
         from psycopg import sql
+        return tuple(conn.execute(sql.SQL("SELECT count(*), max(xmin::text::bigint) FROM {}").format(sql.Identifier(name, t))).fetchone()
+                     for t in KEPT_BETWEEN_TESTS if t != "alembic_version")
+
+    def to_empty(self, conn, name) -> list[str]:
+        from psycopg import sql
+        written = sql.SQL(" UNION ALL ").join(sql.SQL("SELECT {}::text WHERE EXISTS (SELECT 1 FROM {})").format(sql.Literal(t), sql.Identifier(name, t))
+                                              for t in self.emptied)
+        moved = sql.SQL("SELECT t.relname::text FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace "
+                        "JOIN pg_depend d ON d.refobjid = t.oid AND d.deptype IN ('a', 'i') "
+                        "JOIN pg_class q ON q.oid = d.objid AND q.relkind = 'S' "
+                        "WHERE n.nspname = {} AND t.relname = ANY({}) AND CASE WHEN q.relkind = 'S' THEN pg_sequence_last_value(q.oid) END IS NOT NULL"
+                        ).format(sql.Literal(name), sql.Literal(self.emptied))
+        return sorted({r[0] for r in conn.execute(written + sql.SQL(" UNION ALL ") + moved).fetchall()})
+
+    def clean(self, conn, name) -> None:
+        from psycopg import sql
+        dirty = self.to_empty(conn, name)
+        if dirty:
+            conn.execute(sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(sql.SQL(", ").join(sql.Identifier(name, t) for t in dirty)))
+        if self.reference_signature(conn, name) != self.signatures[name]:
+            copies = sql.SQL("; ").join(sql.SQL("INSERT INTO {} SELECT * FROM {}").format(sql.Identifier(name, t), sql.Identifier(self.template, t))
+                                        for t in KEPT_BETWEEN_TESTS if t != "alembic_version")
+            conn.execute(sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(sql.SQL(", ").join(sql.Identifier(name, t) for t in KEPT_BETWEEN_TESTS
+                                                                               if t != "alembic_version")))
+            conn.execute(copies)
+            self.signatures[name] = self.reference_signature(conn, name)
+
+    def release(self, path) -> None:
         from waypoint.storage import db
         name = db.TEST_SCHEMAS.pop(path)
-        names = sql.SQL(", ").join(sql.Identifier(name, t) for t in self.tables if t != "alembic_version")
-        copies = sql.SQL("; ").join(sql.SQL("INSERT INTO {} SELECT * FROM {}").format(sql.Identifier(name, t), sql.Identifier(self.template, t))
-                                    for t in KEPT_BETWEEN_TESTS if t != "alembic_version")
-        statement = sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE; {}").format(names, copies)
         with self.connect() as conn:
-            _with_holders_ended(conn, name, statement)
+            _with_holders_ended(conn, name, lambda: self.clean(conn, name))
         self.free.append(name)
 
 
