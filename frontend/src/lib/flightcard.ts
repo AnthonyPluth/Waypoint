@@ -309,13 +309,6 @@ export function bookingTimes(v: FlightCardView, viewer: string): { left: string;
   return { left: `${left} ${withZone(v.depart, show)}`, right: v.seenByPhone ? right : `${right} ${withZone(v.arrive, show)}${v.arrive.later ? ` ${v.arrive.later}` : ""}` };
 }
 
-export function footerPlace(v: FlightCardView): string {
-  const terminal = v.facts.find((f) => f.label === "Terminal")?.value ?? null;
-  const gate = v.facts.find((f) => f.label === "Gate")?.value ?? null;
-  if (!terminal && !gate) return "Terminal — · Gate —";
-  return [terminal && `Terminal ${terminal}`, gate && `Gate ${gate}`].filter(Boolean).join(" · ");
-}
-
 export function nextFlightShown(v: FlightCardView, bookedDeparture: number, now: number): boolean {
   if (v.state === "in-the-air") return true;
   return (v.state === "scheduled" || v.state === "boarding" || v.state === "delayed") && bookedDeparture - now <= DAY_MS;
