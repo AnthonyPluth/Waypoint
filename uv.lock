@@ -1020,7 +1020,7 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1,<3.0" },
     { name = "python-dateutil", specifier = ">=2.9,<3.0" },
     { name = "pywebpush", specifier = ">=2.0,<3.0" },
-    { name = "sqlalchemy", specifier = ">=2.1.9,<3.0" },
+    { name = "sqlalchemy", specifier = ">=2.1.10,<3.0" },
     { name = "tzdata", specifier = ">=2026.6" },
 ]
 

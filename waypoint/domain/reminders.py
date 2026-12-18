@@ -281,7 +281,7 @@ def run_due(conn: db.Connection, now: datetime, today: date, hour: int, send: Se
     stamp = now.timestamp()
     end_lapsed(conn, stamp)
     sent = 0
-    for owner in sorted(set(conn.execute(select(PushDevice.owner_sub)).scalars()) | app_push.owners(conn)):
+    for owner in sorted(owners(conn)):
         chosen = prefs(conn, owner)
         if not (chosen["check_in"] or chosen["day_of"]):
             continue
@@ -339,7 +339,7 @@ def times_due(conn: db.Connection, since: float, now: datetime, sender_for: Call
     send = sender_for()
     stamp = now.timestamp()
     sent = 0
-    for owner in sorted(set(conn.execute(select(PushDevice.owner_sub)).scalars()) | app_push.owners(conn)):
+    for owner in sorted(owners(conn)):
         waiting = _times_waiting(conn, owner)
         if not prefs(conn, owner)["check_in"]:
             _times_forget(conn, owner, waiting)
@@ -383,7 +383,7 @@ def _unsent_review(conn: db.Connection, owner: str, arrived: list[str], mailbox_
 def review_due(conn: db.Connection, since: float, now: float, send: Send, mailbox_ids: Collection[int]) -> int:
     end_lapsed(conn, now)
     sent = 0
-    for owner in sorted(set(conn.execute(select(PushDevice.owner_sub)).scalars()) | app_push.owners(conn)):
+    for owner in sorted(owners(conn)):
         if not prefs(conn, owner)["review"]:
             continue
         arrived = _unsent_review(conn, owner, review.arrived(conn, owner, since, mailbox_ids), mailbox_ids)
