@@ -72,12 +72,12 @@ def class_weight(name: str, tests: int, weights: dict[str, float]) -> float:
 
 def plan(suite: unittest.TestSuite, total: int, weights: dict[str, float]) -> list[list[unittest.TestSuite]]:
     rows = keyed(list(class_suites(suite)))
-    weighted = [(key, class_weight(name, suite_part.countTestCases(), weights)) for key, name, suite_part in rows]
-    owner = assign(weighted, total)
-    shards: list[list[unittest.TestSuite]] = [[] for _ in range(total)]
-    for key, _, suite_part in rows:
-        shards[owner[key] - 1].append(suite_part)
-    return shards
+    weighted = {key: class_weight(name, part.countTestCases(), weights) for key, name, part in rows}
+    owner = assign(list(weighted.items()), total)
+    shards: list[list[tuple[float, str, unittest.TestSuite]]] = [[] for _ in range(total)]
+    for key, _, part in rows:
+        shards[owner[key] - 1].append((weighted[key], key, part))
+    return [[part for _, _, part in sorted(shard, key=lambda item: (-item[0], item[1]))] for shard in shards]
 
 
 def discover() -> unittest.TestSuite:
@@ -139,7 +139,9 @@ def run_shard(index: int, total: int, arguments: list[str]) -> int:
 def write_weights(directory: Path, destination: Path) -> int:
     seconds: Counter[str] = Counter()
     for report in sorted(directory.glob("**/*.json")):
-        for test in json.loads(report.read_text()).get("tests", []):
+        tests = json.loads(report.read_text()).get("tests", [])
+        print(f"{report.name}: {len(tests)} tests, {sum(test['seconds'] for test in tests):.0f} test-seconds")
+        for test in tests:
             seconds[f"{test['module']}.{test['class']}"] += test["seconds"]
     destination.write_text(json.dumps({name: round(value, 2) for name, value in sorted(seconds.items())}, indent=0, sort_keys=True) + "\n")
     print(f"{len(seconds)} classes, {sum(seconds.values()):.0f} test-seconds in {destination}")

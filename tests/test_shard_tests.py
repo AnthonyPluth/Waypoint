@@ -41,6 +41,13 @@ class ShardTests(unittest.TestCase):
         loads = sorted(sum(weights[shard_tests.class_name(part)] for part in shard) for shard in shards)
         self.assertEqual(loads, [100, 105])
 
+    def test_a_shard_runs_its_heaviest_classes_first(self):
+        suite = make_suite([1] * 8)
+        weights = {f"tests.fake.Case{index}": float(seconds) for index, seconds in enumerate([5, 50, 1, 30, 2, 40, 3, 20])}
+        for shard in shard_tests.plan(suite, 2, weights):
+            seconds = [weights[shard_tests.class_name(part)] for part in shard]
+            self.assertEqual(seconds, sorted(seconds, reverse=True))
+
     def test_the_plan_does_not_depend_on_the_run(self):
         suite = make_suite([4, 4, 2, 7, 1, 1, 3])
         weights = {"tests.fake.Case3": 50.0}
