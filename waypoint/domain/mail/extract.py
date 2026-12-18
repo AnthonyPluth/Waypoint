@@ -841,6 +841,14 @@ def own_sender(message: Mapping[str, Any]) -> str | None:
     return sender
 
 
+def decode_upload(encoded: str) -> bytes | None:
+    """The bytes of a file the app shared, sent as base64 text; None if it isn't valid base64."""
+    try:
+        return base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
+
 def keep(message: Mapping[str, Any], fetch: Fetch | None = None) -> tuple[Content, list[Image]]:
     parsed = _parsed(message)
     subject: str | None = None

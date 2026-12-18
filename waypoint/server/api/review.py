@@ -5,11 +5,9 @@ from typing import Any, cast
 
 from ... import validate
 from ...domain import people, trips
-import base64
-import binascii
 import time
 
-from ...domain.mail import gatecode, review, scan, shared
+from ...domain.mail import extract, gatecode, review, scan, shared
 from ...providers import gmail
 from ...storage import db
 from ..common import NO_IMAGE, ApiError, Response, image_response, own_session, position, row_id
@@ -193,10 +191,9 @@ def _shared_file(body: Mapping[str, Any]) -> tuple[str | None, bytes | None]:
         return None, None
     if not isinstance(encoded, str):
         raise ApiError(BAD_FILE)
-    try:
-        data = base64.b64decode(encoded, validate=True)
-    except (binascii.Error, ValueError):
-        raise ApiError(BAD_FILE) from None
+    data = extract.decode_upload(encoded)
+    if data is None:
+        raise ApiError(BAD_FILE)
     if len(data) > shared.MAX_FILE:
         raise ApiError("That file is too large to share to Waypoint.", 413)
     return _shared_text(body, "name", 255), data
