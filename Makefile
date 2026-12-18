@@ -21,9 +21,11 @@ UNITTEST_PARALLEL ?= $(UNITTEST_PARALLEL_BASE) -j $(PG_JOBS)
 # Runs what follows against $$DATABASE_URL when it is set (a Postgres of your own: an empty database is fine), and otherwise
 # on a throwaway Postgres that tools/throwaway-postgres starts for the command and stops after (Docker, or Postgres's own programs).
 WITH_POSTGRES ?= tools/throwaway-postgres run --
-# Waypoint's own Semgrep rules (.semgrep/waypoint.yml), at the version .github/workflows/security.yml pins (change both
-# together). Semgrep isn't in the Poetry environment: it pins dependencies of its own and doesn't run on Python 3.14,
-# so it goes through pipx, on pipx's own Python.
+# Waypoint's own Semgrep rules (.semgrep/waypoint.yml), at the version the Security scans workflow runs them at (fleet's
+# reusable .github/workflows/security.yml, AnthonyPluth/fleet, at the commit .github/workflows/security.yml here pins:
+# 1.146.0 at v7.4.0). Nothing checks the two match without fetching fleet, so a fleet update that moves fleet's pin
+# moves this one in the same pull request. Semgrep isn't in the Poetry environment: it pins dependencies of its own and
+# doesn't run on Python 3.14, so it goes through pipx, on pipx's own Python.
 SEMGREP ?= pipx run semgrep==1.146.0
 
 .PHONY: setup check lint python-lint frontend-lint semgrep test test-timings db-up db-down fix \
@@ -170,17 +172,39 @@ api-contract:
 api-contract-check:
 	$(PYTHON) tools/api_contract.py --check
 
-# Checks that replaced instructions (`fleet checks`, configured by [tool.fleet] in pyproject.toml, plus Waypoint's own in
-# tools/app_checks.py): one Alembic head, a test for each new migration, the workflows' conventions, the skills and
-# generated references, and the Co-Authored-By trailer on your commits since main, as CI checks a pull request's. Then
-# `fleet drift`: the AGENTS.md blocks, the vendored .claude/ files and tools/fleet are fleet's at .fleet/version.
+# Checks that replaced instructions: `fleet checks` as [tool.fleet] in pyproject.toml configures them (what each key
+# checks: fleet's docs/adopting.md, "[tool.fleet]"), on your commits since main as CI checks a pull request's, with
+# Waypoint's own in tools/app_checks.py: each mail parser registered, with its three fixtures and a test; the app dark
+# only; each manage link a bare host with a test; no committed screenshot that is one colour. Then `fleet drift`: the
+# AGENTS.md blocks, the vendored .claude/ files and tools/fleet are fleet's at .fleet/version.
 fleet-checks:
 	$(FLEET) checks --commits origin/main..HEAD
 	$(FLEET) drift
 
-# Moves fleet's content here (the AGENTS.md blocks, .claude/skills/fleet-*, .claude/agents/fleet-reviewer.md,
-# .claude/hooks/fleet-session-start.sh, tools/fleet and .fleet/version) to a fleet release: `make fleet-sync version=v1.2.3`.
-# The workflow pins in .github/workflows/ move with Dependabot, and fleet-sync.yml normally runs this after they do.
+# Brings fleet's content (the AGENTS.md blocks, .claude/skills/fleet-*, .claude/agents/fleet-reviewer.md,
+# .claude/agents/fleet-dev.md, .claude/hooks/fleet-session-start.sh, tools/fleet and .fleet/version) to the version the
+# workflow pins carry (`uses: AnthonyPluth/fleet/.github/workflows/<name>.yml@<sha>   # vX.Y.Z`), as
+# .github/workflows/fleet-sync.yml does after a pin bump (fleet's docs/adopting.md, "Content sync"). It doesn't go
+# through tools/fleet: that runs fleet at .fleet/version's commit, the content's current one, and `fleet sync --to
+# vX.Y.Z` refuses unless the running fleet is the commit the workflow pins carry at that version. So this runs fleet at
+# the pins' commit, and there is no version override: another version has no commit to name here. It fails when the
+# pins don't all carry the same commit and version. uv is installed the way tools/fleet does when it's missing.
 fleet-sync:
-	@test -n "$(version)" || { echo "Say which release: make fleet-sync version=v1.2.3" >&2; exit 1; }
-	$(FLEET) sync --to $(version)
+	@set -eu; \
+	pins=$$(grep -rhoE 'AnthonyPluth/fleet/\.github/workflows/[A-Za-z0-9_.-]+\.yml@[0-9a-f]{40} +# v[0-9]+\.[0-9]+\.[0-9]+' .github/workflows \
+		| sed -E 's/.*@([0-9a-f]{40}) +# (v[0-9.]+)$$/\1 \2/' | sort -u); \
+	if [ -z "$$pins" ]; then \
+		echo "fleet-sync: no 'uses: AnthonyPluth/fleet/.github/workflows/<name>.yml@<40-hex sha>   # vX.Y.Z' pins in .github/workflows" >&2; exit 1; \
+	fi; \
+	if [ "$$(printf '%s\n' "$$pins" | wc -l)" -ne 1 ]; then \
+		echo "fleet-sync: the workflow pins disagree on the fleet commit or version (sha version):" >&2; \
+		printf '%s\n' "$$pins" | sed 's/^/  /' >&2; \
+		echo "Make every pin the same release (a Dependabot fleet update moves them together), then run it again." >&2; exit 1; \
+	fi; \
+	set -- $$pins; sha=$$1; version=$$2; \
+	export PATH="$$HOME/.local/bin:$$PATH"; \
+	if ! command -v uvx >/dev/null 2>&1; then \
+		python3 -m pip install --quiet --user "$$(grep -oE 'uv==[0-9][0-9.]*' tools/fleet | head -1)"; \
+	fi; \
+	echo "fleet-sync: fleet $$version at $$sha"; \
+	uvx --from "git+https://github.com/AnthonyPluth/fleet@$$sha" fleet sync --to "$$version"
