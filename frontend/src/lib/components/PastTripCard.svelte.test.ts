@@ -16,7 +16,7 @@ const traveller = (id: number, name: string) => ({ id, person_id: id, name, seat
 const lisbon = trip([segment({ id: 1, trip_id: 9, start_local: "2026-09-03T09:00", end_local: "2026-09-10T10:00", travelers: [traveller(1, "Ada Brook"), traveller(2, "June Brook")] })], { id: 9, name: "Lisbon + Alentejo", destination: "Portugal", start_date: "2026-09-03", end_date: "2026-09-10" });
 const card = () => screen.getByRole("link");
 
-beforeEach(() => { vi.mocked(api).mockReset(); vi.mocked(api).mockRejectedValue(new Error("down")); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); vi.mocked(api).mockReset(); vi.mocked(api).mockRejectedValue(new Error("down")); });
 afterEach(() => { vi.useRealTimers(); app.state = null; });
 
 describe("PastTripCard", () => {
@@ -122,7 +122,7 @@ describe("PastTripCard", () => {
   it("keeps the plain tile and asks for nothing at all when MapKit is off", async () => {
     app.state = state({ mapkit: false });
     render(PastTripCard, { trip: lisbon, today: TODAY });
-    await new Promise((r) => setTimeout(r, 80));
+    await vi.advanceTimersByTimeAsync(80);
     expect(api).not.toHaveBeenCalled();
     expect(within(within(card()).getByTestId("route-tile")).getByTestId("trip-kinds")).toBeInTheDocument();
   });
@@ -132,7 +132,7 @@ describe("PastTripCard", () => {
     render(PastTripCard, { trip: lisbon, today: TODAY, photos: 3, covers: [11, 12, 13] });
     for (const img of [...card().querySelectorAll("img")]) await fireEvent.error(img);
     expect(card().querySelectorAll("img")).toHaveLength(0);
-    await new Promise((r) => setTimeout(r, 120));
+    await vi.advanceTimersByTimeAsync(120);
     expect(api).not.toHaveBeenCalled();
     expect(within(card()).getByTestId("route-tile")).toHaveAttribute("data-drawn", "false");
     expect(within(card()).getByTestId("trip-kinds")).toBeInTheDocument();
@@ -141,7 +141,7 @@ describe("PastTripCard", () => {
   it("waits to look up a route until the list knows which cards have photos", async () => {
     app.state = state({ mapkit: true });
     const { rerender } = render(PastTripCard, { trip: lisbon, today: TODAY, coversKnown: false });
-    await new Promise((r) => setTimeout(r, 80));
+    await vi.advanceTimersByTimeAsync(80);
     expect(api).not.toHaveBeenCalled();
     await rerender({ trip: lisbon, today: TODAY, coversKnown: true });
     await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/trips/9/places", expect.anything()));
@@ -150,11 +150,11 @@ describe("PastTripCard", () => {
   it("makes no snapshot request for a card with photos, or for a trip with fewer than two stops", async () => {
     app.state = state({ mapkit: true });
     const { unmount } = render(PastTripCard, { trip: lisbon, today: TODAY, photos: 5, covers: [1, 2] });
-    await new Promise((r) => setTimeout(r, 80));
+    await vi.advanceTimersByTimeAsync(80);
     unmount();
     const one = trip([segment({ id: 1, trip_id: 9, kind: "hotel", origin: "Inn", destination: "Denver", start_local: "2026-09-03T15:00", end_local: "2026-09-05T10:00" })], { id: 9, start_date: "2026-09-03", end_date: "2026-09-05" });
     render(PastTripCard, { trip: one, today: TODAY });
-    await new Promise((r) => setTimeout(r, 80));
+    await vi.advanceTimersByTimeAsync(80);
     expect(vi.mocked(api).mock.calls.some(([path]) => String(path).startsWith("/api/map-snapshots"))).toBe(false);
   });
 
@@ -177,9 +177,9 @@ describe("PastTripCard", () => {
     for (const t of many) render(PastTripCard, { trip: t, today: TODAY });
     await vi.waitFor(() => expect(asked).toBe(4));
     expect(peak).toBe(4);
-    while (waiting.length) { waiting.shift()!(); await new Promise((r) => setTimeout(r, 0)); }
+    while (waiting.length) { waiting.shift()!(); await vi.advanceTimersByTimeAsync(0); }
     await vi.waitFor(() => expect(asked).toBe(10));
-    while (waiting.length) { waiting.shift()!(); await new Promise((r) => setTimeout(r, 0)); }
+    while (waiting.length) { waiting.shift()!(); await vi.advanceTimersByTimeAsync(0); }
     expect(peak).toBe(4);
   });
 });

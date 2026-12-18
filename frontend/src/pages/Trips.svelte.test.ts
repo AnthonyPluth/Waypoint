@@ -52,6 +52,12 @@ beforeEach(() => {
   serve();
 });
 afterEach(() => { vi.useRealTimers(); panes.two = false; viewport.phone = false; app.state = null; });
+const fakeTimeouts = () => {
+  const now = new Date();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(now);
+};
+const quiet = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const person = (name: string) => screen.getByRole("button", { name });
 const travelling = () => screen.getByRole("group", { name: "Travelling" });
 const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -401,6 +407,7 @@ describe("changing a trip in the pane", () => {
   });
 
   it("keeps the pane on the trip it was showing when a booking is moved into a past trip", async () => {
+    fakeTimeouts();
     store = [trip([segment({ id: 6, trip_id: 6, start_local: "2026-10-12T09:00", end_local: "2026-10-14T09:00" })], { id: 6, name: "Trip to Rome" }), ...store];
     location.hash = "#trips?trip=1";
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -415,7 +422,7 @@ describe("changing a trip in the pane", () => {
     await u.selectOptions(choose, "3");
     await u.click(within(dialog).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(within(screen.getByRole("list", { name: "Past trips in 2026" })).getByRole("link", { name: /Trip to Orlando/ })).toBeInTheDocument());
-    await new Promise((r) => setTimeout(r, 200));
+    await quiet(200);
     expect(route.query).toBe("trip=1");
     expect(within(screen.getByRole("region", { name: "Selected trip" })).getByRole("heading", { level: 1, name: "Trip to London" })).toBeInTheDocument();
   });
@@ -534,6 +541,7 @@ describe("changing a trip in the pane", () => {
 
 describe("overlapping loads", () => {
   it("doesn’t let an earlier, slower reply overwrite a newer list", async () => {
+    fakeTimeouts();
     panes.two = true;
     const named = (name: string) => trip([segment({ id: 1, trip_id: 1 })], { id: 1, name });
     let release: (v: unknown) => void = () => {};
@@ -566,7 +574,7 @@ describe("overlapping loads", () => {
     const upcoming = screen.getByRole("list", { name: "Upcoming trips" });
     await waitFor(() => expect(within(upcoming).getByText("Second name")).toBeInTheDocument());
     release({ trips: [named("First name")] });
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet(20);
     expect(within(screen.getByRole("list", { name: "Upcoming trips" })).getByText("Second name")).toBeInTheDocument();
     expect(screen.queryByText("First name")).toBeNull();
   });
@@ -1179,6 +1187,7 @@ describe("past trip cards", () => {
     });
 
     it("keeps the photo rule for cards when the summaries fail: a card with photos, or with unknown coverage, still asks Apple for nothing", async () => {
+      fakeTimeouts();
       app.state = state({ mapkit: true });
       serveCards({ trips: [{ trip_id: 31, count: 168, covers: [11, 12, 13] }] });
       const base = vi.mocked(api).getMockImplementation()!;
@@ -1189,24 +1198,26 @@ describe("past trip cards", () => {
       });
       render(Trips);
       await waitFor(() => expect(within(beach()).getByTestId("photo-pill")).toHaveTextContent("168"));
-      await new Promise((r) => setTimeout(r, 300));
+      await quiet(300);
       expect(beach()).not.toHaveAccessibleName(/ mi,/);
       expect(vi.mocked(api).mock.calls.filter(([path]) => String(path).endsWith("/places") || String(path).startsWith("/api/map-snapshots") || String(path).startsWith("/api/driving-routes"))).toHaveLength(0);
     });
   });
 
   it("asks Apple for nothing, for any card, when the covers reply fails, since a card may have photos it can't see", async () => {
+    fakeTimeouts();
     app.state = state({ mapkit: true });
     serveCards(Object.assign(new Error("down"), { status: 500 }));
     const base = vi.mocked(api).getMockImplementation()!;
     vi.mocked(api).mockImplementation(async (path, opts) => (String(path).endsWith("/places") || String(path).startsWith("/api/map-snapshots") ? Promise.reject(new Error("must not be asked")) : base(path, opts)) as never);
     render(Trips);
     await screen.findByRole("link", { name: /^Beach,/ });
-    await new Promise((r) => setTimeout(r, 300));
+    await quiet(300);
     expect(vi.mocked(api).mock.calls.filter(([path]) => String(path).endsWith("/places") || String(path).startsWith("/api/map-snapshots"))).toHaveLength(0);
   });
 
   it("keeps asking Apple for nothing about a trip with photos when a later reload's covers reply fails", async () => {
+    fakeTimeouts();
     panes.two = true;
     app.state = state({ mapkit: true });
     serveCards({ trips: [{ trip_id: 31, count: 168, covers: [11, 12, 13] }] });
@@ -1231,23 +1242,25 @@ describe("past trip cards", () => {
     await u.type(within(pane).getByLabelText("Name"), "Renamed");
     await u.click(within(pane).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(vi.mocked(api).mock.calls.some(([path]) => path === "/api/photos/trip-covers")).toBe(true));
-    await new Promise((r) => setTimeout(r, 300));
+    await quiet(300);
     expect(vi.mocked(api).mock.calls.filter(([path]) => String(path) === "/api/trips/31/places" || ((String(path).startsWith("/api/map-snapshots") || String(path).startsWith("/api/driving-routes")) && askedIds(path).includes(31)))).toHaveLength(0);
     expect(within(beach()).getByTestId("photo-pill")).toHaveTextContent("168");
   });
 
   it("asks Apple nothing about a past trip the covers reply doesn't mention, since its coverage is undetermined", async () => {
+    fakeTimeouts();
     app.state = state({ mapkit: true });
     const omitted = trip([segment({ id: 71, trip_id: 70, kind: "hotel", start_local: "2026-03-10T15:00", end_local: "2026-03-12T10:00", origin: null, destination: "Denver" }), segment({ id: 72, trip_id: 70, kind: "hotel", start_local: "2026-03-12T15:00", end_local: "2026-03-14T10:00", origin: null, destination: "Boise" })], { id: 70, name: "Omitted", start_date: "2026-03-10", end_date: "2026-03-14" });
     serve([omitted, ...past()]);
     coverReply = { trips: [{ trip_id: 31, count: 0, covers: [] }, { trip_id: 32, count: 0, covers: [] }] };
     render(Trips);
     await screen.findByRole("link", { name: /^Omitted,/ });
-    await new Promise((r) => setTimeout(r, 300));
+    await quiet(300);
     expect(vi.mocked(api).mock.calls.filter(([path]) => String(path) === "/api/trips/70/places" || ((String(path).startsWith("/api/map-snapshots") || String(path).startsWith("/api/driving-routes")) && askedIds(path).includes(70)))).toHaveLength(0);
   });
 
   it("asks Apple nothing about a trip that becomes past while the page is open and isn't in the covers reply", async () => {
+    fakeTimeouts();
     vi.setSystemTime(new Date("2026-08-15T12:00:00Z"));
     app.state = state({ mapkit: true });
     const ending = trip([segment({ id: 61, trip_id: 61, kind: "hotel", start_local: "2026-08-10T15:00", end_local: "2026-08-15T23:00", origin: null, destination: "Denver" }), segment({ id: 62, trip_id: 61, kind: "hotel", start_local: "2026-08-12T15:00", end_local: "2026-08-15T23:00", origin: null, destination: "Boise" })], { id: 61, name: "Just ended", start_date: "2026-08-10", end_date: "2026-08-15" });
@@ -1261,7 +1274,7 @@ describe("past trip cards", () => {
     vi.setSystemTime(new Date("2026-08-16T12:00:00Z"));
     ticks.forEach((tick) => tick());
     await screen.findByRole("link", { name: /^Just ended,/ });
-    await new Promise((r) => setTimeout(r, 300));
+    await quiet(300);
     expect(vi.mocked(api).mock.calls.filter(([path]) => String(path) === "/api/trips/61/places" || ((String(path).startsWith("/api/map-snapshots") || String(path).startsWith("/api/driving-routes")) && askedIds(path).includes(61)))).toHaveLength(0);
     vi.restoreAllMocks();
   });
@@ -1277,6 +1290,7 @@ describe("past trip cards", () => {
   });
 
   it("asks for no more map images than there are cards without photos on a 60-card list", async () => {
+    fakeTimeouts();
     Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 358 });
     Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 168 });
     app.state = state({ mapkit: true });
@@ -1304,11 +1318,11 @@ describe("past trip cards", () => {
     vi.mocked(api).mockImplementation((path, opts) => (path === "/api/photos/trip-covers" ? new Promise((r) => { release = r; }) : served(path, opts)) as never);
     const { container } = render(Trips);
     await screen.findByText("Card 0");
-    await new Promise((r) => setTimeout(r, 300));
+    await quiet(300);
     expect(vi.mocked(api).mock.calls.filter(([path]) => String(path).endsWith("/places") || String(path).startsWith("/api/map-snapshots"))).toHaveLength(0);
     release({ trips: many.map((t) => (t.id % 2 === 0 ? { trip_id: t.id, count: 4, covers: [t.id] } : { trip_id: t.id, count: 0, covers: [] })) });
-    await waitFor(() => expect(container.querySelectorAll("img[src^='https://maps.example/snapshot']").length).toBeGreaterThan(0));
-    await new Promise((r) => setTimeout(r, 400));
+    await vi.waitFor(() => expect(container.querySelectorAll("img[src^='https://maps.example/snapshot']").length).toBeGreaterThan(0));
+    await quiet(400);
     const withoutPhotos = many.filter((t) => t.id % 2 === 1).map((t) => t.id);
     expect(container.querySelectorAll("img[src^='/api/photos/']").length).toBeGreaterThan(0);
     expect(container.querySelectorAll("img[src^='https://maps.example/snapshot']").length).toBeLessThanOrEqual(withoutPhotos.length);
@@ -1372,6 +1386,7 @@ describe("a past trip never opens the side pane", () => {
   });
 
   it("ignores a past trip in the address and picks from the trips still to come", async () => {
+    fakeTimeouts();
     panes.two = true;
     location.hash = "#trips?trip=42";
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -1380,7 +1395,7 @@ describe("a past trip never opens the side pane", () => {
     render(Trips);
     const pane = await screen.findByRole("region", { name: "Selected trip" });
     expect(await within(pane).findByRole("heading", { level: 1, name: "Next up" })).toBeInTheDocument();
-    await new Promise((r) => setTimeout(r, 300));
+    await quiet(300);
     expect(pane).toHaveTextContent("Next up");
     expect(pane).not.toHaveTextContent("Long ago");
   });
