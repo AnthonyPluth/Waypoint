@@ -1,6 +1,7 @@
 <script lang="ts">
   import { act, errMsg } from "$lib/act";
   import { app, refreshState } from "$lib/app.svelte";
+  import { tickNow } from "$lib/clock";
   import { apiCall } from "$lib/contract";
   import type { MailboxList, Person, Segment, Trip } from "$lib/api-types";
   import { Alert, AlertDescription } from "$lib/components/ui/alert";
@@ -88,8 +89,7 @@
   }
   $effect(() => {
     void load();
-    const tick = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(tick);
+    return tickNow((t) => (now = t));
   });
   followFlightStatus(() => (trips ?? []).flatMap((t) => t.segments), () => app.sessionExpired);
   $effect(() => {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { boot, route } from "$lib/app.svelte";
+  import { tickNow } from "$lib/clock";
   import * as Card from "$lib/components/ui/card";
   import { Button } from "$lib/components/ui/button";
   import ArrivalCard from "$lib/components/ArrivalCard.svelte";
@@ -19,10 +20,7 @@
 
   let copies = $state<SavedCopy[]>([]);
   let now = $state(Date.now());
-  $effect(() => {
-    const tick = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(tick);
-  });
+  $effect(() => tickNow((t) => (now = t)));
   let chosen = $state<number | null>(null);
   const shell = inShell();
   let loading = $state(shell);
