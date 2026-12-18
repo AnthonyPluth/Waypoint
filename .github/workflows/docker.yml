@@ -233,7 +233,7 @@ jobs:
       - name: Combine, report and check the floors
         if: inputs.timings != true
         run: |
-          python3 -m coverage combine --rcfile pyproject.toml coverage-data
+          python3 -m coverage combine --rcfile pyproject.toml coverage-data/shard-*
           python3 -m coverage report --rcfile pyproject.toml --format=markdown >> "$GITHUB_STEP_SUMMARY"
           python3 -m coverage xml --rcfile pyproject.toml -q -o coverage.xml
           python3 -m coverage json --rcfile pyproject.toml -q -o coverage.json
