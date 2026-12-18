@@ -50,10 +50,15 @@ struct TripAnswerService {
 enum IntentRuntime {
     static var service = TripAnswerService.live
     static var pages = PendingPage.shared
+    static var arrivals = PendingArrival.shared
     /// Tells a running shell to open the page now held. The shell otherwise looks only when the app comes to the foreground or a page
     /// loads, so an app already in front would say "opening" and stay where it was. The page stays held until the shell applies it.
     static var openHeldPage: @Sendable () async -> Void = {
         await MainActor.run { NotificationCenter.default.post(name: .openSavedPage, object: nil) }
+    }
+    /// Tells a running shell to ask for the booking now held, as it does for a tap on an arrival notification.
+    static var openHeldArrival: @Sendable () async -> Void = {
+        await MainActor.run { NotificationCenter.default.post(name: .openArrival, object: nil) }
     }
 }
 
@@ -131,8 +136,23 @@ struct OpenTripIntent: AppIntent {
     }
 }
 
+/// What the parking intent and the Home Screen quick action both do once they have the answer: hold the trip's page and the booking's
+/// two ids (the hand-over a tap on an arrival notification uses, so the web app opens the booking's code, and raises the screen to full
+/// brightness through the bridge as it shows it), then tell a running shell. Reads no file and makes no request.
+enum ParkingOpener {
+    static func open(_ answer: Answer) async {
+        IntentRuntime.pages.hold(answer.page)
+        guard answer.page != nil else { return }
+        if let target = answer.arrival {
+            IntentRuntime.arrivals.hold(segmentId: target.segmentId, tripId: target.tripId)
+        }
+        await IntentRuntime.openHeldPage()
+        if answer.arrival != nil { await IntentRuntime.openHeldArrival() }
+    }
+}
+
 /// Opens the app at the trip of the current or next parking booking and says only the lot. The parking code is never spoken, shown
-/// or saved here: the web app's booking shows it from the server once the app is open.
+/// or saved here: the web app's booking shows it (from the server, or the picture saved with the trips when offline) once the app is open.
 struct OpenParkingIntent: AppIntent {
     static var title: LocalizedStringResource = "Parking code"
     static var description = IntentDescription("Opens your parking booking in Waypoint, where its QR code is.")
@@ -143,8 +163,7 @@ struct OpenParkingIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let answer = await IntentRuntime.service.answer(.parking)
-        IntentRuntime.pages.hold(answer.page)
-        if answer.page != nil { await IntentRuntime.openHeldPage() }
+        await ParkingOpener.open(answer)
         return .result(dialog: "\(answer.spoken)")
     }
 }

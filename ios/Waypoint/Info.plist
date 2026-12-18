@@ -48,6 +48,17 @@
 	<string>Waypoint uses your location on this device to tell you when you arrive at a parking lot, rental pickup or hotel on a saved trip, even when Waypoint is closed. Your location never leaves your phone and is not recorded. For a flight, Waypoint tells your Waypoint server only that you have arrived, so an early landing shows right away.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Waypoint uses your location on this device to bring up a booking’s code when you arrive at its parking lot, rental pickup or hotel. Your location never leaves your phone and is not recorded. For a flight, Waypoint tells your Waypoint server only that you have arrived, so an early landing shows right away. Booking addresses are looked up with Apple Maps.</string>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>ParkingCode</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Parking code</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>parkingsign</string>
+		</dict>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

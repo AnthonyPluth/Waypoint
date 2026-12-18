@@ -3,6 +3,7 @@ import UIKit
 
 @main
 struct WaypointApp: App {
+    @UIApplicationDelegateAdaptor(WaypointAppDelegate.self) private var appDelegate
     @State private var phase: Phase = .starting
     @State private var launch = LaunchGate()
     @Environment(\.scenePhase) private var scenePhase

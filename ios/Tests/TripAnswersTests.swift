@@ -593,6 +593,7 @@ final class TripAnswersTests: XCTestCase {
         XCTAssertEqual(answer.kind, .parking)
         XCTAssertEqual(answer.spoken, "Opening your parking at Lot Example.")
         XCTAssertEqual(answer.page, "#trip/1")
+        XCTAssertEqual(answer.arrival, PendingArrival.Target(segmentId: 40, tripId: 1), "the booking and its trip, as two ids")
         XCTAssertNil(answer.card)
     }
 
@@ -892,6 +893,88 @@ final class TripAnswersTests: XCTestCase {
         _ = try await OpenParkingIntent().perform()
         XCTAssertNil(held.take(), "no parking opens no page")
         XCTAssertEqual(asked.pages.count, 1, "no page, no request to the shell")
+    }
+
+    // MARK: The quick action
+
+    private func swapRuntime() -> () -> Void {
+        let (service, pages, arrivals) = (IntentRuntime.service, IntentRuntime.pages, IntentRuntime.arrivals)
+        let (openPage, openArrival) = (IntentRuntime.openHeldPage, IntentRuntime.openHeldArrival)
+        return {
+            IntentRuntime.service = service
+            IntentRuntime.pages = pages
+            IntentRuntime.arrivals = arrivals
+            IntentRuntime.openHeldPage = openPage
+            IntentRuntime.openHeldArrival = openArrival
+            URLProtocol.unregisterClass(FailingProtocol.self)
+        }
+    }
+
+    func testTheParkingIntentHoldsTheBookingsTwoIdsAndTellsTheShell() async throws {
+        let restore = swapRuntime()
+        defer { restore() }
+        let arrivals = PendingArrival()
+        let told = OpenCalls()
+        IntentRuntime.pages = PendingPage()
+        IntentRuntime.arrivals = arrivals
+        IntentRuntime.openHeldPage = {}
+        IntentRuntime.openHeldArrival = { [arrivals] in told.record(arrivals.isWaiting() ? "waiting" : nil) }
+        try save([AnswerFixtures.trip(7, "Grand Junction", denverGJ + [lotExample])])
+        IntentRuntime.service = service(server: home)
+        _ = try await OpenParkingIntent().perform()
+        XCTAssertEqual(told.pages, ["waiting"])
+        XCTAssertEqual(arrivals.take(), PendingArrival.Target(segmentId: 40, tripId: 7))
+    }
+
+    func testTheQuickActionOpensTheSameBookingAsTheIntentWithNoRequest() async throws {
+        let restore = swapRuntime()
+        defer { restore() }
+        let arrivals = PendingArrival()
+        let pages = PendingPage()
+        IntentRuntime.pages = pages
+        IntentRuntime.arrivals = arrivals
+        IntentRuntime.openHeldPage = {}
+        IntentRuntime.openHeldArrival = {}
+        try save([AnswerFixtures.trip(7, "Grand Junction", denverGJ + [lotExample])])
+        FailingProtocol.reset()
+        URLProtocol.registerClass(FailingProtocol.self)
+        let handled = await ParkingQuickAction.handle(type: ParkingQuickAction.type, service: service(server: home))
+        XCTAssertTrue(handled)
+        XCTAssertEqual(pages.take(), "#trip/7")
+        XCTAssertEqual(arrivals.take(), PendingArrival.Target(segmentId: 40, tripId: 7))
+        XCTAssertEqual(FailingProtocol.requests, 0)
+    }
+
+    func testTheQuickActionHoldsNothingWhenLockedSignedOutOrWithNoParking() async throws {
+        let restore = swapRuntime()
+        defer { restore() }
+        let arrivals = PendingArrival()
+        let pages = PendingPage()
+        IntentRuntime.pages = pages
+        IntentRuntime.arrivals = arrivals
+        IntentRuntime.openHeldPage = {}
+        IntentRuntime.openHeldArrival = {}
+        try save([AnswerFixtures.trip(7, "Grand Junction", denverGJ + [lotExample])])
+        _ = await ParkingQuickAction.handle(type: ParkingQuickAction.type, service: service(server: home, unlocked: false))
+        _ = await ParkingQuickAction.handle(type: ParkingQuickAction.type, service: service(server: nil))
+        _ = await ParkingQuickAction.handle(type: ParkingQuickAction.type, service: service(server: home, saving: false))
+        try save([AnswerFixtures.trip(7, "Grand Junction", denverGJ)])
+        _ = await ParkingQuickAction.handle(type: ParkingQuickAction.type, service: service(server: home))
+        XCTAssertNil(pages.take())
+        XCTAssertFalse(arrivals.isWaiting())
+    }
+
+    func testTheQuickActionIgnoresAnyOtherType() async throws {
+        let handled = await ParkingQuickAction.handle(type: "SomethingElse", service: service(server: home))
+        XCTAssertFalse(handled)
+    }
+
+    func testTheQuickActionIsDeclaredInTheInfoPlist() throws {
+        let items = try XCTUnwrap(Bundle(for: WaypointAppDelegate.self).object(forInfoDictionaryKey: "UIApplicationShortcutItems") as? [[String: Any]])
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items.first?["UIApplicationShortcutItemType"] as? String, ParkingQuickAction.type)
+        XCTAssertEqual(items.first?["UIApplicationShortcutItemTitle"] as? String, "Parking code")
+        XCTAssertEqual(items.first?["UIApplicationShortcutItemIconSymbolName"] as? String, "parkingsign")
     }
 }
 
