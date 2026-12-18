@@ -7,7 +7,7 @@ name: Docker image
 #
 # The jobs a release waits for run side by side, to get from a push to a published image in under five minutes:
 #   test (6 shards)   the Python tests, each shard on a runner of its own (tools/shard_tests.py)
-#     -> coverage     first that the shards between them ran every test exactly once (each shard saves the ids it
+#     -> coverage     first that the shards between them chose every test exactly once (each shard saves the ids it
 #                     found and chose), then the shards' coverage combined, and the coverage floor
 #   lint              the dependency audit, ruff, mypy, import-linter, and that the shards run every test exactly once
 #   web               the web app's type-check, ESLint and build
@@ -108,7 +108,7 @@ jobs:
   # a runner of its own with a throwaway Postgres of its own and tools/test_jobs.sh worker processes. tools/shard_tests.py
   # splits the test classes between the shards by how long each took (tools/test_weights.json); `lint` proves that every
   # test runs in exactly one shard, and each shard saves the test ids it discovered and chose (`shard-ids-N`) so that
-  # `coverage` proves the same for what the runners really did. Each shard measures coverage and saves its data;
+  # `coverage` proves the same for what each runner found and chose. Each shard measures coverage and saves its data;
   # `coverage` combines them.
   test:
     needs: changes
@@ -160,9 +160,10 @@ jobs:
               echo "DATABASE_URL=postgresql://waypoint:waypoint@127.0.0.1:$port/waypoint" >> "$GITHUB_ENV"
               exit 0
             fi
+            if grep -q '^docker: ' "$RUNNER_TEMP/postgres-start.log" 2> /dev/null || [ "$(docker inspect -f '{{.State.Status}}' "$PG_NAME" 2> /dev/null || true)" = exited ]; then break; fi
             sleep 0.5
           done
-          echo "::error::Postgres never published its port or never became ready"
+          echo "::error::Postgres didn't start, never published its port or never became ready"
           cat "$RUNNER_TEMP/postgres-start.log"
           docker logs "$PG_NAME" || true
           exit 1
@@ -178,7 +179,7 @@ jobs:
           TIMINGS_DIR: timings
           PYTHONPATH: .            # so unittest-parallel finds tests/junit_result.py and tests/timing_result.py
           TMPDIR: /dev/shm         # the tests' scratch folders live in RAM
-          SHARD_IDS_DIR: shard-ids # the ids this shard found and chose, for `coverage`'s proof that every test ran once
+          SHARD_IDS_DIR: shard-ids # the ids this shard found and chose, for `coverage`'s proof that every test is in one shard
         run: |
           shard=(poetry run python tools/shard_tests.py run "$SHARD" "$SHARDS" -- -t . -s tests --level class -j "$TEST_JOBS")
           if [ "$TIMINGS" = true ]; then
@@ -227,7 +228,7 @@ jobs:
         if: always()
         run: docker rm -f "$PG_NAME" || true
 
-  # First the proof that the shards, which each discovered and planned on a runner of their own, between them ran every
+  # First the proof that the shards, which each discovered and planned on a runner of their own, between them chose every
   # test exactly once (tools/shard_tests.py covered, which reads the ids each saved; standard library only). Then the
   # shards' coverage, combined: the report in the run's summary, and the coverage floor (the floors are
   # [tool.fleet.coverage] in pyproject.toml; tools/fleet runs fleet at the version .fleet/version names). It installs
@@ -254,7 +255,7 @@ jobs:
           pattern: shard-ids-*
           merge-multiple: true
           path: shard-ids
-      - name: Check the shards ran every test exactly once
+      - name: Check the shards chose every test exactly once
         run: python3 tools/shard_tests.py covered shard-ids
       - name: Fetch the shards' coverage data
         if: inputs.timings != true

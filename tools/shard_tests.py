@@ -137,6 +137,9 @@ def covered(directory: Path) -> list[str]:
         except (OSError, ValueError, KeyError, TypeError) as error:
             problems.append(f"{path.name}: unreadable ({error!r})")
             continue
+        if path.stem != f"shard-{index}":
+            problems.append(f"{path.name}: says it is shard {index}")
+            continue
         if index in records:
             problems.append(f"{path.name}: a second file for shard {index}")
             continue
@@ -165,7 +168,7 @@ def covered(directory: Path) -> list[str]:
             selected.update(record["selected"])
         for name in sorted(set(reference) | set(selected)):
             if reference[name] != selected[name]:
-                problems.append(f"{name}: discovered {reference[name]} time(s), run {selected[name]} time(s) across the shards")
+                problems.append(f"{name}: discovered {reference[name]} time(s), chosen {selected[name]} time(s) across the shards")
     return problems
 
 
@@ -225,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         return write_weights(args.directory, args.to)
     if args.command == "covered":
         problems = covered(args.directory)
-        print("every shard found the same tests and every test ran in exactly one shard" if not problems else "FAILED")
+        print("every shard found the same tests and every test was chosen by exactly one shard" if not problems else "FAILED")
         for problem in problems[:20]:
             print(f"  {problem}")
         return 1 if problems else 0

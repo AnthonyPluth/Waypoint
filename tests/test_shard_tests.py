@@ -124,14 +124,14 @@ class CoveredTests(unittest.TestCase):
         write_all(self.directory)
         edit(self.directory, 1, lambda record: record["selected"].pop())
         problems = shard_tests.covered(self.directory)
-        self.assertTrue(any("discovered 1 time(s), run 0 time(s)" in problem for problem in problems), problems)
+        self.assertTrue(any("discovered 1 time(s), chosen 0 time(s)" in problem for problem in problems), problems)
 
     def test_a_test_two_shards_selected_fails(self):
         write_all(self.directory)
         extra = json.loads((self.directory / "shard-2.json").read_text())["selected"][0]
         edit(self.directory, 1, lambda record: record["selected"].append(extra))
         problems = shard_tests.covered(self.directory)
-        self.assertTrue(any(extra in problem and "run 2 time(s)" in problem for problem in problems), problems)
+        self.assertTrue(any(extra in problem and "chosen 2 time(s)" in problem for problem in problems), problems)
 
     def test_shards_that_discovered_different_tests_fail(self):
         write_all(self.directory)
@@ -144,6 +144,13 @@ class CoveredTests(unittest.TestCase):
         edit(self.directory, 2, lambda record: record.update(total=4))
         problems = shard_tests.covered(self.directory)
         self.assertTrue(any("disagree on the total" in problem for problem in problems), problems)
+
+    def test_a_file_named_for_another_shard_fails(self):
+        write_all(self.directory)
+        edit(self.directory, 2, lambda record: record.update(index=1))
+        problems = shard_tests.covered(self.directory)
+        self.assertTrue(any("shard-2.json: says it is shard 1" in problem for problem in problems), problems)
+        self.assertTrue(any("shard 2 of 3 wrote no file" in problem for problem in problems), problems)
 
     def test_an_unreadable_file_fails(self):
         write_all(self.directory)
