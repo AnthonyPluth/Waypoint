@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from .. import tls
 from .flightdata import (CANCELLED, DELAYED, DELAYED_AFTER_MINUTES, DEPARTED, DIVERTED, FLIGHT_NUMBER, LANDED, SCHEDULED, NotConfigured, RateLimited,
-                         Refused, Status, Unavailable)
+                         Refused, Status, Unavailable, short_text)
 
 HOST = "aeroapi.flightaware.com"
 TIMEOUT = 15
@@ -45,12 +45,8 @@ def _instant(value: Any) -> datetime | None:
         return None
 
 
-def _text(value: Any, limit: int = 20) -> str | None:
-    return value.strip()[:limit] or None if isinstance(value, str) else None
-
-
 def _zone(airport: Any) -> str | None:
-    name = _text(airport.get("timezone"), 64) if isinstance(airport, dict) else None
+    name = short_text(airport.get("timezone"), 64) if isinstance(airport, dict) else None
     try:
         return name if name and ZoneInfo(name) else None
     except (ValueError, OSError, KeyError):
@@ -95,13 +91,13 @@ def parse_flight(flight: Any) -> Status | None:
         state = DELAYED
     else:
         state = SCHEDULED
-    return Status(state=state, origin=_text(origin.get("code_iata"), 3) if isinstance(origin, dict) else None,
-                  destination=_text(destination.get("code_iata"), 3) if isinstance(destination, dict) else None,
+    return Status(state=state, origin=short_text(origin.get("code_iata"), 3) if isinstance(origin, dict) else None,
+                  destination=short_text(destination.get("code_iata"), 3) if isinstance(destination, dict) else None,
                   dep_scheduled=dep["scheduled"], dep_estimated=dep["estimated"], dep_actual=dep["actual"], dep_zone=dep_zone,
-                  dep_terminal=_text(flight.get("terminal_origin"), 10), dep_gate=_text(flight.get("gate_origin"), 10),
+                  dep_terminal=short_text(flight.get("terminal_origin"), 10), dep_gate=short_text(flight.get("gate_origin"), 10),
                   arr_scheduled=arr["scheduled"], arr_estimated=arr["estimated"], arr_actual=arr["actual"], arr_zone=arr_zone,
-                  arr_terminal=_text(flight.get("terminal_destination"), 10), arr_gate=_text(flight.get("gate_destination"), 10),
-                  aircraft=_text(flight.get("aircraft_type"), 60), arr_baggage=_text(flight.get("baggage_claim"), 10))
+                  arr_terminal=short_text(flight.get("terminal_destination"), 10), arr_gate=short_text(flight.get("gate_destination"), 10),
+                  aircraft=short_text(flight.get("aircraft_type"), 60), arr_baggage=short_text(flight.get("baggage_claim"), 10))
 
 
 def _distance(flight: Any, departs: datetime) -> timedelta:

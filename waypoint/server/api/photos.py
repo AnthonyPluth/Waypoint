@@ -12,7 +12,7 @@ from ...domain.photosources import Actor
 from ...domain.visibility import Viewer
 from ...providers import immich
 from .. import jobs
-from ..common import IMAGE_CSP, NO_IMAGE, ApiError, Response, _current, image_response, keep_blank, request_header, row_id
+from ..common import IMAGE_CSP, NO_IMAGE, ApiError, Response, _current, body_text, image_response, keep_blank, request_header, row_id
 from ..contract import (Ok, PhotoBody, PhotoExclusionsBody, PhotoGrants, PhotoPrefs, PhotoPrefsBody, PhotoReview, PhotoSharing, PhotoSharingBody, PhotoSource,
                         PhotoSourceBody, PhotoSourceEdit, PhotoSourceNewTestBody, PhotoSourceResume, PhotoSources, PhotoSourceTest, PhotoSourceTestBody, PhotoUndoBody, SyncStarted, TripCovers, TripPhoto,
                         TripPhotos)
@@ -327,15 +327,8 @@ def actor(conn) -> Actor:
     return Actor(str(sub), viewer(conn).person_id)
 
 
-def _text(body: Any, key: str, label: str, limit: int, required: bool = False) -> str | None:
-    value = body.get(key)
-    if value is not None and not isinstance(value, str):
-        raise ApiError(f'Send "{key}" as text')
-    return _v.text(value, label, limit, required)
-
-
 def _url(body: Any, required: bool) -> str | None:
-    text = _text(body, "url", "Immich address", immich.MAX_URL, required)
+    text = body_text(body, "url", "Immich address", immich.MAX_URL, required)
     if text is None:
         return None
     cleaned = immich.clean_url(text)
@@ -345,7 +338,7 @@ def _url(body: Any, required: bool) -> str | None:
 
 
 def _key(body: Any, required: bool) -> str | None:
-    text = _text(body, "key", "API key", KEY_LIMIT, required)
+    text = body_text(body, "key", "API key", KEY_LIMIT, required)
     if text is None:
         return None
     if not immich.KEY.fullmatch(text):
@@ -381,7 +374,7 @@ def api_photo_source_add(conn, _q, body: PhotoSourceBody) -> PhotoSource:
         raise ApiError(photosources.NO_PERSON, 404)
     url, key = _url(body, True), _key(body, True)
     assert url is not None and key is not None
-    label = _text(body, "label", "label", LABEL_LIMIT)
+    label = body_text(body, "label", "label", LABEL_LIMIT)
     return PhotoSource(**_ask(lambda: photosources.connect(conn, me, person, url, key, label)))
 
 
@@ -404,7 +397,7 @@ def api_photo_source_edit(conn, _q, body: PhotoSourceEdit, source_id) -> PhotoSo
     paused = body.get("paused")
     if paused is not None and not isinstance(paused, bool):
         raise ApiError('Send "paused" as true or false')
-    label = _text(body, "label", "label", LABEL_LIMIT)
+    label = body_text(body, "label", "label", LABEL_LIMIT)
     if key is None and paused is None and "label" not in body:
         raise ApiError(NOTHING_TO_CHANGE)
     snapshot = body.get("snapshot")

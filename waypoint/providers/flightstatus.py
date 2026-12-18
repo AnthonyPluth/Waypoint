@@ -18,6 +18,7 @@ from .flightdata import (
     FLIGHT_NUMBER as FLIGHT_NUMBER,
     LANDED as LANDED,
     SCHEDULED as SCHEDULED,
+    short_text as short_text,
     STATES as STATES,
     UNKNOWN as UNKNOWN,
     FlightStatusError as FlightStatusError,
@@ -53,10 +54,6 @@ class Hosts:
 HOSTS = Hosts()
 
 
-def _text(value: Any, limit: int = 20) -> str | None:
-    return value.strip()[:limit] or None if isinstance(value, str) else None
-
-
 def _local(block: Any, name: str) -> str | None:
     t = block.get(name) if isinstance(block, dict) else None
     m = LOCAL.match(t.get("local") or "") if isinstance(t, dict) and isinstance(t.get("local"), str) else None
@@ -66,10 +63,10 @@ def _local(block: Any, name: str) -> str | None:
 def _side(block: Any) -> dict[str, str | None]:
     block = block if isinstance(block, dict) else {}
     airport = block.get("airport") if isinstance(block.get("airport"), dict) else {}
-    return {"airport": _text(airport.get("iata"), 3), "zone": _text(airport.get("timeZone"), 64),
+    return {"airport": short_text(airport.get("iata"), 3), "zone": short_text(airport.get("timeZone"), 64),
             "scheduled": _local(block, "scheduledTime"), "estimated": _local(block, "revisedTime") or _local(block, "predictedTime"),
-            "actual": _local(block, "runwayTime"), "terminal": _text(block.get("terminal"), 10), "gate": _text(block.get("gate"), 10),
-            "baggage": _text(block.get("baggageBelt"), 10), "check_in": _text(block.get("checkInDesk"), 20)}
+            "actual": _local(block, "runwayTime"), "terminal": short_text(block.get("terminal"), 10), "gate": short_text(block.get("gate"), 10),
+            "baggage": short_text(block.get("baggageBelt"), 10), "check_in": short_text(block.get("checkInDesk"), 20)}
 
 
 def _happened(side: dict[str, str | None], trusted: bool) -> dict[str, str | None]:
@@ -98,7 +95,7 @@ def parse_flight(flight: Any) -> Status | None:
                   dep_scheduled=dep["scheduled"], dep_estimated=dep["estimated"], dep_actual=dep["actual"], dep_zone=dep["zone"],
                   dep_terminal=dep["terminal"], dep_gate=dep["gate"],
                   arr_scheduled=arr["scheduled"], arr_estimated=arr["estimated"], arr_actual=arr["actual"], arr_zone=arr["zone"],
-                  arr_terminal=arr["terminal"], arr_gate=arr["gate"], aircraft=_text(aircraft.get("model"), 60),
+                  arr_terminal=arr["terminal"], arr_gate=arr["gate"], aircraft=short_text(aircraft.get("model"), 60),
                   arr_baggage=arr["baggage"], dep_check_in=dep["check_in"])
 
 
