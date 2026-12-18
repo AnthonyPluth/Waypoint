@@ -199,6 +199,15 @@ def _shared_file(body: Mapping[str, Any]) -> tuple[str | None, bytes | None]:
     return _shared_text(body, "name", 255), data
 
 
+def _shared_id(body: Mapping[str, Any]) -> str | None:
+    value = body.get("id")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not 8 <= len(value) <= 64 or not value.isascii() or not value.replace("-", "").isalnum():
+        raise ApiError('Send "id" as the item’s identifier (8 to 64 letters, digits and hyphens)')
+    return value
+
+
 def api_review_share(conn, _q, body: ShareToReviewBody) -> SharedToReview:
     kind = body.get("kind")
     if kind not in shared.KINDS:
@@ -214,5 +223,8 @@ def api_review_share(conn, _q, body: ShareToReviewBody) -> SharedToReview:
         raise ApiError(str(e)) from None
     except shared.NoMailbox:
         raise ApiError(NO_MAILBOX, 409) from None
-    done = shared.file_into(mailbox_id, viewer(conn), raw, now)
+    try:
+        done = shared.file_into(mailbox_id, raw, now, _shared_id(body))
+    except shared.NoPerson:
+        raise ApiError(scan.NO_PERSON, 409) from None
     return {"ok": True, "bookings": done.bookings, "review": done.review, "attached": done.attached}

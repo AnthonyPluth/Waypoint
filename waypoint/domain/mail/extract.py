@@ -841,6 +841,10 @@ def own_sender(message: Mapping[str, Any]) -> str | None:
     return sender
 
 
+def envelope(raw: bytes, now: float) -> dict[str, Any]:
+    return {"raw": base64.urlsafe_b64encode(raw).decode().rstrip("="), "internalDate": str(int(now * 1000))}
+
+
 def decode_upload(encoded: str) -> bytes | None:
     """The bytes of a file the app shared, sent as base64 text; None if it isn't valid base64."""
     try:

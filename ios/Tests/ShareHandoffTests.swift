@@ -110,14 +110,14 @@ final class ShareRequestTests: XCTestCase {
         let item = SharedItem(id: "1", kind: .text, text: "hello", url: nil, name: nil, created: when)
         let body = try XCTUnwrap(ShareRequest.body(item, file: nil))
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
-        XCTAssertEqual(fields, ["kind": "text", "text": "hello"])
+        XCTAssertEqual(fields, ["kind": "text", "text": "hello", "id": "1"])
     }
 
     func testAFileItemCarriesItsNameAndBase64Bytes() throws {
         let item = SharedItem(id: "1", kind: .file, text: nil, url: nil, name: "a.eml", created: when)
         let body = try XCTUnwrap(ShareRequest.body(item, file: Data("abc".utf8)))
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
-        XCTAssertEqual(fields, ["kind": "file", "name": "a.eml", "file": "YWJj"])
+        XCTAssertEqual(fields, ["kind": "file", "name": "a.eml", "file": "YWJj", "id": "1"])
         XCTAssertNil(ShareRequest.body(item, file: nil))
     }
 
@@ -136,6 +136,13 @@ final class ShareRequestTests: XCTestCase {
         for status in [401, 403] { XCTAssertEqual(ShareRequest.answer(status: status), .signedOut) }
         for status in [409, 500, 502, 503] { XCTAssertEqual(ShareRequest.answer(status: status), .later) }
     }
+}
+
+final class ToldLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [String] = []
+    var messages: [String] { lock.lock(); defer { lock.unlock() }; return all }
+    func add(_ message: String) { lock.lock(); all.append(message); lock.unlock() }
 }
 
 private final class FakeSending: ShareSending, @unchecked Sendable {
@@ -166,9 +173,10 @@ final class ShareDeliveryTests: XCTestCase {
         super.tearDown()
     }
 
-    private func delivery(_ sending: ShareSending, server: URL? = URL(string: "https://waypoint.example.com"), bearer: String? = "wpa_t") -> ShareDelivery {
-        let box = ShareInbox(directory: root)
-        return ShareDelivery(inbox: { box }, server: { server }, bearer: { bearer }, sending: sending)
+    private func delivery(_ sending: ShareSending, server: URL? = URL(string: "https://waypoint.example.com"), bearer: String? = "wpa_t",
+                          told: ToldLog = ToldLog(), now: @escaping () -> Date = { Date() }) -> ShareDelivery {
+        let box = ShareInbox(directory: root, now: now)
+        return ShareDelivery(inbox: { box }, server: { server }, bearer: { bearer }, sending: sending, telling: { told.add($0) })
     }
 
     func testAnAcceptedItemIsSentOnceWithTheAppsBearerAndThenGone() async throws {
@@ -231,5 +239,51 @@ final class ShareDeliveryTests: XCTestCase {
         _ = try box.add(kind: .text, text: "hello")
         await delivery(FakeSending([])).discard()
         XCTAssertEqual(box.pending(), [])
+    }
+
+    func testARefusedItemIsRemovedAndThePersonIsToldOnce() async throws {
+        let box = ShareInbox(directory: root)
+        _ = try box.add(kind: .text, text: "one")
+        _ = try box.add(kind: .text, text: "two")
+        let told = ToldLog()
+        _ = await delivery(FakeSending([413, 400]), told: told).deliver()
+        XCTAssertEqual(box.pending(), [])
+        XCTAssertEqual(told.messages, ["Waypoint couldn’t use 2 things you shared, so they were removed."])
+    }
+
+    func testAnItemThatWasNeverAcceptedInAWeekIsRemovedAndThePersonIsTold() async throws {
+        var clock = Date(timeIntervalSince1970: 1_790_000_000)
+        let box = ShareInbox(directory: root, now: { clock })
+        _ = try box.add(kind: .text, text: "old")
+        clock.addTimeInterval(ShareLimits.keptFor + 1)
+        let told = ToldLog()
+        let later = clock
+        _ = await delivery(FakeSending([]), told: told, now: { later }).deliver()
+        XCTAssertEqual(box.pending(), [])
+        XCTAssertEqual(told.messages, ["Something you shared couldn’t be sent for a week, so it was removed."])
+    }
+
+    func testAMissingMailboxIsToldOncePerItemAndTheItemWaits() async throws {
+        let box = ShareInbox(directory: root)
+        _ = try box.add(kind: .text, text: "hello")
+        let told = ToldLog()
+        let run = delivery(FakeSending([409, 409]), told: told)
+        _ = await run.deliver()
+        _ = await run.deliver()
+        XCTAssertEqual(told.messages, ["Connect a Gmail mailbox in Waypoint to add what you shared."])
+        XCTAssertEqual(box.pending().count, 1)
+    }
+
+    func testNothingIsSaidWhenEverythingWasAccepted() async throws {
+        _ = try ShareInbox(directory: root).add(kind: .text, text: "hello")
+        let told = ToldLog()
+        _ = await delivery(FakeSending([200]), told: told).deliver()
+        XCTAssertEqual(told.messages, [])
+    }
+
+    func testTheItemsIdTravelsWithItSoASecondSendIsTheSameItem() throws {
+        let item = SharedItem(id: "11111111-2222-3333-4444-555555555555", kind: .text, text: "hi", url: nil, name: nil, created: Date())
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(ShareRequest.body(item, file: nil))) as? [String: String])
+        XCTAssertEqual(fields["id"], item.id)
     }
 }

@@ -5,12 +5,14 @@ from sqlalchemy import delete, insert, select
 
 from tests.privacy import no_leaks
 from tests.shared import ServerCase
-from tests.test_mail_scan import CANARIES, eml
+from tests.test_mail_ai import ScanAiCase
+from tests.test_mail_followup import follow
+from tests.test_mail_scan import CANARIES, NOW, ScanCase, eml
+from waypoint.domain import trips
 from waypoint.domain.mail import review, shared
 from waypoint.storage import db, stored_mail
-from waypoint.storage.models import Mailbox, ReviewItem, Segment, StoredMessage
+from waypoint.storage.models import Mailbox, ReviewItem, Segment, SegmentRecipient, StoredMessage
 
-NOW = 1_790_000_000.0
 CANARY_TEXT = "CANARY-SHARED-TEXT-6Y2K"
 CANARY_URL = "CANARY-SHARED-URL-4P8V"
 SHARE = "/api/review/share"
@@ -45,7 +47,7 @@ class BuildTests(unittest.TestCase):
         with self.assertRaises(shared.Unreadable):
             shared.build("file", None, None, "a.eml", b"just some words", NOW)
         undated = shared.build("file", None, None, "a.eml", b"Subject: Hi\r\n\r\nbody", NOW)
-        self.assertTrue(undated.startswith(b"Date: "))
+        self.assertNotIn(b"Date:", undated)
 
     def test_a_calendar_file_is_wrapped_as_a_calendar_part(self):
         raw = shared.build("file", None, None, "invite.ics", b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", NOW)
@@ -138,6 +140,88 @@ class ShareRouteTests(ServerCase):
         with no_leaks(self, CANARY_TEXT, CANARY_URL, *CANARIES[:2]):
             self.req("POST", SHARE, {"kind": "text", "text": f"{CANARY_TEXT} flight", "url": f"https://example.com/{CANARY_URL}"})
             self.req("POST", SHARE, {"kind": "file", "name": "a.eml", "file": encoded(eml("flight_jsonld"))})
+
+
+class SharedItemsStayOffGmail(ScanAiCase):
+    def share(self, text, item=None):
+        return shared.file_into(self.mailbox, shared.build("text", text, None, None, None, NOW), NOW, item)
+
+    def test_a_shared_item_is_never_queued_for_the_ai_and_no_scan_asks_gmail_for_it(self):
+        self.turn_on()
+        done = self.share("Reservation at a hotel, details to follow")
+        self.assertEqual((done.bookings, done.review), (0, 1))
+        waiting = self.read(lambda conn: list(conn.execute(select(ReviewItem.auto_state)).scalars()))
+        self.assertEqual(waiting, [None])
+        self.put("flight_jsonld")
+        for later in (60, 120):
+            self.assertEqual(self.scan(now=NOW + later).state, "done")
+        self.scan(now=NOW + 180, again=True)
+        asked = [*self.google.fetched, *self.google.heads]
+        self.assertTrue(asked)
+        self.assertEqual([m for m in asked if m.startswith("shared-")], [])
+        [kept] = [i for i in self.items() if i["reason"] == "no_markup"]
+        self.assertEqual(kept["suggestion_error"], None)
+
+    def test_the_same_item_sent_twice_is_one_review_item(self):
+        first = self.share("A booking to look at", "11111111-2222-3333-4444-555555555555")
+        again = self.share("A booking to look at", "11111111-2222-3333-4444-555555555555")
+        self.assertEqual((first.review, again.review), (1, 0))
+        self.assertEqual(len(self.items()), 1)
+        self.share("A booking to look at", "99999999-2222-3333-4444-555555555555")
+        self.assertEqual(len(self.items()), 2)
+
+
+class SharedWithoutADate(ScanCase):
+    def test_an_undated_shared_email_only_fills_gaps_and_never_overwrites_a_booking(self):
+        self.put("flight_jsonld")
+        self.scan()
+        [before] = self.segments()
+        newer = eml("flight_jsonld").replace(b"2026-11-20T19:00:00-05:00", b"2026-11-20T21:30:00-05:00")
+        self.assertNotEqual(newer, eml("flight_jsonld"))
+        undated = b"\n".join(line for line in newer.split(b"\n") if not line.startswith(b"Date:"))
+        self.assertNotIn(b"Date:", undated)
+        shared.file_into(self.mailbox, shared.build("file", None, None, "a.eml", undated, NOW), NOW + 60)
+        [after] = self.segments()
+        self.assertEqual((after["start_local"], after["email_update"]), (before["start_local"], None))
+
+
+class SharedByTheTakenOff(ScanCase):
+    def test_a_shared_confirmation_from_someone_taken_off_the_trip_waits_in_their_review_and_reveals_nothing(self):
+        jid, sid = self.jane.person_id, self.sam.person_id
+        self.put("flight_jsonld")
+        self.scan()
+        [original] = self.segments()
+        trip_id = original["trip_id"]
+        self.read(lambda conn: trips.edit_trip(conn, self.jane, trip_id, {"people": [jid, sid]}, True))
+        self.read(lambda conn: trips.edit_trip(conn, self.jane, trip_id, {"people": [jid]}))
+        sam_box = self.connect("u-sam", "sam@gmail.example", "refresh-sam-1")
+        copy = eml("flight_jsonld").replace(b"fx-flight-jsonld", b"fx-sam")
+        raw = shared.build("file", None, None, "copy.eml", copy, NOW)
+        done = shared.file_into(sam_box, raw, NOW)
+        self.assertEqual((done.bookings, done.attached), (0, False))
+        self.assertEqual(self.segments(self.sam), [])
+        self.assertEqual(self.read(lambda conn: conn.execute(select(Segment.id)).fetchall().__len__()), 1)
+        self.assertEqual(self.read(lambda conn: conn.execute(select(SegmentRecipient.segment_id)).fetchall()), [])
+        self.assertIsNone(self.read(lambda conn: trips.get(conn, self.sam, trip_id)))
+        [match] = self.read(lambda conn: review.matches(conn, "u-sam", self.sam))
+        self.assertEqual(match["candidates"], [])
+
+    def test_a_code_that_fits_only_a_booking_they_cannot_see_is_not_attached_or_revealed(self):
+        jid, sid = self.jane.person_id, self.sam.person_id
+        self.put("flight_jsonld")
+        self.scan()
+        [original] = self.segments()
+        trip_id = original["trip_id"]
+        self.read(lambda conn: trips.edit_trip(conn, self.jane, trip_id, {"people": [jid, sid]}, True))
+        self.read(lambda conn: trips.edit_trip(conn, self.jane, trip_id, {"people": [jid]}))
+        sam_box = self.connect("u-sam", "sam@gmail.example", "refresh-sam-2")
+        note = follow("Your receipt", "Thanks. Your reservation QX7M2K is paid. CANARY-SHARED-RECEIPT-3M8Z", "example-air.example")
+        with no_leaks(self, "CANARY-SHARED-RECEIPT-3M8Z"):
+            done = shared.file_into(sam_box, shared.build("file", None, None, "receipt.eml", note, NOW), NOW)
+        self.assertEqual((done.bookings, done.attached), (0, False))
+        self.assertEqual(self.read(lambda conn: conn.execute(select(SegmentRecipient.segment_id)).fetchall()), [])
+        self.assertEqual(self.read(lambda conn: trips.emails_of(conn, self.sam, original["id"])), None)
+        self.assertEqual(len(self.read(lambda conn: review.listing(conn, "u-sam"))), 1)
 
 
 if __name__ == "__main__":

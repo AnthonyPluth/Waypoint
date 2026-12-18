@@ -281,7 +281,7 @@ def _file(conn: db.Connection, mailbox_id: int, viewer: Viewer, message_id: str,
           ignored: list[str], now: float, why: Counter[str] | None = None, again: bool = False,
           backfill: bool = False, strong: bool = True, follow: list[followup.Followed] | None = None,
           joined: list[int] | None = None, gaps: list[str] | None = None,
-          refreshed: list[Refreshed] | None = None) -> tuple[int, int, list[int] | None, str | None]:
+          refreshed: list[Refreshed] | None = None, ask: bool = True) -> tuple[int, int, list[int] | None, str | None]:
     why = Counter() if why is None else why
     if again:
         conn.execute(delete(ScannedMessage).where(ScannedMessage.mailbox_id == mailbox_id, ScannedMessage.message_id == message_id))
@@ -331,7 +331,7 @@ def _file(conn: db.Connection, mailbox_id: int, viewer: Viewer, message_id: str,
                    parking=_parking_in(message.bookings))
         if read:
             review.set_read_suggestions(conn, mailbox_id, message_id, read)
-        if not usable and (strong or message.markup or message.bookings) and autoask.active(conn):
+        if ask and not usable and (strong or message.markup or message.bookings) and autoask.active(conn):
             autoask.wait(conn, mailbox_id, message_id)
         queued = 1
     elif held:
@@ -801,10 +801,16 @@ class SharedResult(NamedTuple):
     attached: bool
 
 
-def file_shared(mailbox_id: int, viewer: Viewer, message_id: str, raw: dict[str, Any], message: extract.Message, now: float) -> SharedResult:
+def file_shared(mailbox_id: int, message_id: str, raw: dict[str, Any], message: extract.Message, now: float) -> SharedResult | None:
     followed: list[followup.Followed] = []
     with _filing, db.session() as conn:
-        made, queued, wanted, _outcome = _file(conn, mailbox_id, viewer, message_id, message, [], now, follow=followed)
+        owner = conn.execute(select(Mailbox.owner_sub).where(Mailbox.id == mailbox_id)).scalar()
+        viewer = None if owner is None else _viewer(owner, conn)
+        if viewer is None:
+            return None
+        if conn.execute(select(ReviewItem.id).where(ReviewItem.mailbox_id == mailbox_id, ReviewItem.message_id == message_id)).scalar() is not None:
+            return SharedResult(0, 0, False)
+        made, queued, wanted, _outcome = _file(conn, mailbox_id, viewer, message_id, message, [], now, follow=followed, ask=False)
     if wanted is not None:
         keep_message(mailbox_id, message_id, raw, wanted, now)
     if followed:

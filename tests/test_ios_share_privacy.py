@@ -62,6 +62,18 @@ class ShareExtensionTests(unittest.TestCase):
         taken = set(re.search(r"fileTypes: Set<String> = \[([^\]]+)\]", swift)[1].replace('"', "").replace(" ", "").split(","))
         self.assertEqual(taken, {s.lstrip(".") for s in shared.FILE_TYPES})
 
+    def test_every_extension_has_a_profile_in_the_testflight_workflow(self):
+        project = (IOS / "project.yml").read_text()
+        extensions = re.findall(r"^  (\w+):\n    type: app-extension\n(?:.*\n)*?        PRODUCT_BUNDLE_IDENTIFIER: \$\(WAYPOINT_BUNDLE_ID\)(\.\w+)", project, re.M)
+        self.assertGreaterEqual(len(extensions), 2)
+        workflow = (IOS.parent / ".github" / "workflows" / "ios-testflight.yml").read_text()
+        for target, suffix in extensions:
+            with self.subTest(target=target):
+                self.assertIn(f'os.environ["WAYPOINT_BUNDLE_ID"] + "{suffix}"', workflow)
+                variable = re.search(rf"^  {target}:\n(?:.*\n)*?        PROVISIONING_PROFILE_SPECIFIER: \$\((\w+)\)", project, re.M)
+                self.assertIsNotNone(variable, f"{target} names no profile")
+                self.assertIn(f'{variable[1]}="$', workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

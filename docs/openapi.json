@@ -9918,6 +9918,9 @@
               "file"
             ]
           },
+          "id": {
+            "type": "string"
+          },
           "text": {
             "type": "string"
           },

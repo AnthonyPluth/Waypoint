@@ -109,6 +109,20 @@ struct ShareInbox {
         return found.sorted { ($0.created, $0.id) < ($1.created, $1.id) }
     }
 
+    /// Deletes the items kept past `ShareLimits.keptFor` and says how many, so the person can be told they were never sent.
+    func removeExpired() -> Int {
+        guard let names = try? fileManager.contentsOfDirectory(atPath: directory.path) else { return 0 }
+        var gone = 0
+        for name in names where name.hasSuffix(".json") {
+            let id = String(name.dropLast(5))
+            guard let data = try? Data(contentsOf: json(id)), let item = try? JSONDecoder().decode(SharedItem.self, from: data),
+                  now().timeIntervalSince(item.created) > ShareLimits.keptFor else { continue }
+            remove(id)
+            gone += 1
+        }
+        return gone
+    }
+
     func file(for item: SharedItem) -> Data? {
         try? Data(contentsOf: bytes(item.id))
     }

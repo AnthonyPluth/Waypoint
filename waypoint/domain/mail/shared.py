@@ -1,20 +1,17 @@
 from __future__ import annotations
 
-import base64
+import hashlib
 import email.message
 import email.parser
 import email.policy
 import email.utils
 import secrets
 import time
-from typing import Any
-
 from sqlalchemy import select
 
 from ...providers import gmail
 from ...storage import db
 from ...storage.models import Mailbox
-from ..visibility import Viewer
 from . import extract, scan
 
 MAX_TEXT = 200_000
@@ -30,6 +27,10 @@ class Unreadable(ValueError):
 
 
 class NoMailbox(LookupError):
+    pass
+
+
+class NoPerson(LookupError):
     pass
 
 
@@ -61,8 +62,6 @@ def build(kind: str, text: str | None, url: str | None, name: str | None, data: 
         parsed = email.parser.BytesParser(policy=email.policy.default).parsebytes(data, headersonly=True)
         if not parsed.keys():
             raise Unreadable("That file doesn’t look like an email.")
-        if parsed.get("Date") is None:
-            data = b"Date: " + email.utils.formatdate(now, usegmt=True).encode() + b"\r\n" + data
         return data
     body = data.decode("utf-8", "replace")
     if found == ICS:
@@ -82,8 +81,11 @@ def mailbox_for(conn: db.Connection, owner: str) -> int:
     return int(found)
 
 
-def file_into(mailbox_id: int, viewer: Viewer, raw: bytes, now: float | None = None) -> scan.SharedResult:
+def file_into(mailbox_id: int, raw: bytes, now: float | None = None, item: str | None = None) -> scan.SharedResult:
     now = time.time() if now is None else now
-    envelope: dict[str, Any] = {"raw": base64.urlsafe_b64encode(raw).decode().rstrip("="), "internalDate": str(int(now * 1000))}
-    message = extract.read(envelope)
-    return scan.file_shared(mailbox_id, viewer, f"shared-{secrets.token_hex(12)}", envelope, message, now)
+    envelope = extract.envelope(raw, now)
+    message_id = f"shared-{hashlib.sha256(item.encode()).hexdigest()[:24]}" if item else f"shared-{secrets.token_hex(12)}"
+    done = scan.file_shared(mailbox_id, message_id, envelope, extract.read(envelope), now)
+    if done is None:
+        raise NoPerson
+    return done

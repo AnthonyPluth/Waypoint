@@ -40,6 +40,8 @@ One-time setup:
    | `IOS_DIST_CERT_P12_BASE64` | the distribution certificate `.p12`, base64 |
    | `IOS_DIST_CERT_PASSWORD` | the `.p12` password |
    | `IOS_PROVISIONING_PROFILE_BASE64` | the `.mobileprovision`, base64 |
+   | `IOS_SHARE_PROFILE_BASE64` | the App Store profile for `<bundle id>.share` (App Groups on), base64 |
+   | `IOS_WIDGETS_PROFILE_BASE64` | the App Store profile for `<bundle id>.widgets` (App Groups on), base64 |
    | `APP_STORE_CONNECT_KEY_ID` | the API key ID |
    | `APP_STORE_CONNECT_ISSUER_ID` | the API issuer ID |
    | `APP_STORE_CONNECT_KEY_P8_BASE64` | the API key `.p8`, base64 |
@@ -188,7 +190,7 @@ Not run: no Swift toolchain was available where this was written, so it has not 
 - Arrival codes (#819): the places are found (`ArrivalPlaces`, #848) and watched, with the permission asks and the notification (`ArrivalWatch`, #849); opening the code from the notification and the card on Upcoming (`ArrivalTap`, `ArrivalHere`, #850) is built. A person already inside a circle when its window opens gets no notification until they leave and enter again (no state check is requested). The airport fallback for a car pickup reads the saved trips' `airports` list (#861). Nothing of it has run on a phone.
 - Local reminders, and a Face ID lock on the app or the saved trips (the saved trips open with the phone's own lock only).
 - Share extension, on a device: nothing of it has run on a phone. Not checked: what Mail, Safari and Files actually offer the extension (an attached message as a file, a selection as text, a page as a web address; Mail's own message links are not read), the system alert for a thing it cannot take, and a send after the app is opened. A PDF is not read. What the extension should look like (it has no screen of its own, only the system share sheet and its alert, and nothing tells the person when the app has sent the item or the server refused it) is a design for the owner to sign off.
-- The TestFlight workflow signs one target with one provisioning profile (`PROVISIONING_PROFILE_SPECIFIER` and `exportOptions`): the extension needs its own App Store profile for `<bundle id>.share` and both need the App Groups capability, so the release workflow has to be changed before the next TestFlight build.
+- The extensions' App IDs (`<bundle id>.share`, `<bundle id>.widgets`) and their App Store profiles, with the App Groups capability, exist in the developer account and are saved as `IOS_SHARE_PROFILE_BASE64` and `IOS_WIDGETS_PROFILE_BASE64`; the TestFlight workflow now signs all three targets, but has not run since.
 - Push notifications and the relay.
 - A sign-out button in Settings or the web UI. `ServerSession.signOut` is called by the error screen's **Use another Waypoint**, when the server says the sign-in is no longer valid and when the web view reports a 401 in the foreground; each then shows the signed-out screen.
 - Servers behind a forward-auth proxy, and self-signed certificates (App Transport Security only relaxes local-network addresses).

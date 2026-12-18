@@ -1219,6 +1219,7 @@ export interface ShareBody {
 
 export interface ShareToReviewBody {
   kind: "text" | "url" | "file";
+  id?: string;
   text?: string;
   url?: string;
   name?: string;

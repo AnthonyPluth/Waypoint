@@ -369,6 +369,7 @@ class WhoBody(TypedDict):
 
 class ShareToReviewBody(TypedDict):
     kind: Literal["text", "url", "file"]
+    id: NotRequired[str]
     text: NotRequired[str]
     url: NotRequired[str]
     name: NotRequired[str]
