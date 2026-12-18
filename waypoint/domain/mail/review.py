@@ -64,16 +64,6 @@ def raise_parking(conn: db.Connection, mailbox_id: int, message_id: str, parking
                                               or_(ReviewItem.parking.is_(None), ReviewItem.parking < parking)).values(parking=parking))
 
 
-def is_match(conn: db.Connection, mailbox_id: int, message_id: str) -> bool:
-    reason = conn.execute(select(ReviewItem.reason).where(ReviewItem.mailbox_id == mailbox_id, ReviewItem.message_id == message_id)).scalar()
-    return bool(reason == "match")
-
-
-def is_generic(conn: db.Connection, mailbox_id: int, message_id: str) -> bool:
-    reason = conn.execute(select(ReviewItem.reason).where(ReviewItem.mailbox_id == mailbox_id, ReviewItem.message_id == message_id)).scalar()
-    return bool(reason == "generic")
-
-
 def set_suggestions(conn: db.Connection, mailbox_id: int, message_id: str, suggestions: list[ai.Suggestion],
                     error: str | None, auto: bool | None = None) -> None:
     kept = {} if auto is None else {"auto_state": "read" if auto and suggestions else None, "auto_tries": 0}
@@ -221,12 +211,6 @@ def _seen_message(conn: db.Connection, owner: str, item_id: int) -> tuple[int, s
     row = conn.execute(select(ReviewItem.mailbox_id, ReviewItem.message_id).join(Mailbox, Mailbox.id == ReviewItem.mailbox_id)
                        .where(ReviewItem.id == item_id, _seen_by(owner))).fetchone()
     return None if row is None else (int(row["mailbox_id"]), str(row["message_id"]))
-
-
-def seen_message(conn: db.Connection, owner: str, item_id: int) -> tuple[int, str, bool] | None:
-    row = conn.execute(select(ReviewItem.mailbox_id, ReviewItem.message_id, Mailbox.owner_sub).join(Mailbox, Mailbox.id == ReviewItem.mailbox_id)
-                       .where(ReviewItem.id == item_id, _seen_by(owner))).fetchone()
-    return None if row is None else (int(row["mailbox_id"]), str(row["message_id"]), row["owner_sub"] == owner)
 
 
 def stored_email(conn: db.Connection, owner: str, item_id: int) -> tuple[bool, stored_mail.Content | None]:

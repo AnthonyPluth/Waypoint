@@ -340,7 +340,6 @@ def _file(conn: db.Connection, mailbox_id: int, viewer: Viewer, message_id: str,
     return made, queued, list(dict.fromkeys(touched)) if queued or touched else None, BOOKING if usable else UNREADABLE
 
 
-UNREAD_WITH_SUGGESTION = "Something else in this email couldn’t be read. Add it by hand if you need it."
 SUGGESTION_FAILED = ai.ASK_FAILED
 
 

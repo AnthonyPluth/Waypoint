@@ -86,7 +86,6 @@ _GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
 SUB_BRANDS: tuple[tuple[str, str], ...] = tuple((start, brand) for _, brands in _GROUPS for start, brand in brands)
 _SUB_BRANDS = sorted(SUB_BRANDS, key=lambda b: -len(b[0]))
 GROUP_OF: dict[str, str] = {key(brand): group for group, brands in _GROUPS for _, brand in brands}
-SUB_KEYS = frozenset(GROUP_OF)
 
 
 def _plain(text: str | None) -> str:
