@@ -166,19 +166,17 @@ class AlreadyKnownTests(NothingNewCase):
         self.assertEqual([a["message_id"] for a in self.read(lambda conn: stored_mail.attached(conn, held["id"]))], ["reminder"])
 
 
-class MustStayInReviewTests(NothingNewCase):
+class MustStayInReviewTestsBase(NothingNewCase):
     def stays(self, body: str, reply: dict, **kwargs) -> None:
         result = self.read_mail(body, reply, **kwargs)
         self.assertEqual(result.state, "done")
         self.assertEqual(len(self.kept()), 1)
         self.assertEqual(self.counted(), (0, 0))
 
+
+class MustStayInReviewTests(MustStayInReviewTestsBase):
     def test_the_models_own_nothing_new_verdict_never_dismisses_when_a_field_differs(self):
         self.stays(REMINDER, {**SAME, "start_local": "2026-11-20T19:30", "nothing_new": True, "not_a_booking": "promotion"})
-
-    def test_the_models_nothing_new_verdict_is_not_what_dismisses_an_identical_one_either(self):
-        self.read_mail(REMINDER, {**SAME, "nothing_new": False})
-        self.assertEqual((self.kept(), self.counted()), ([], (1, 0)))
 
     def test_any_one_field_that_differs_or_is_new_keeps_it(self):
         text = (f"{REMINDER} Also LGW, EX 102, Other Air, Business, Mia Rose Doe 14B, Jane Doe 22A, 1 Quay Road, total USD 120.00.")
@@ -200,6 +198,52 @@ class MustStayInReviewTests(NothingNewCase):
                     conn.execute(ReviewItem.__table__.delete())
                 self.stays(text, reply, name=f"m-{what.replace(' ', '-')}")
 
+    def test_a_change_stated_only_in_the_subject_keeps_an_identical_body_in_review(self):
+        for n, subject in enumerate(CHANGED_SUBJECTS):
+            with self.subTest(subject=subject):
+                with db.session() as conn:
+                    conn.execute(ReviewItem.__table__.delete())
+                self.stays(CHECK_IN, SAME, name=f"subj-{n}", subject=subject)
+
+    def test_a_harmless_subject_still_dismisses(self):
+        self.read_mail(CHECK_IN, SAME, subject="Your upcoming flight: online check-in is open")
+        self.assertEqual((self.kept(), self.counted()), ([], (1, 0)))
+
+    def test_a_named_passenger_already_on_the_booking_still_dismisses(self):
+        self.read_mail(f"{CHECK_IN}\nPassenger: Jane Doe", SAME)
+        self.assertEqual((self.kept(), self.counted()), ([], (1, 0)))
+
+    def test_a_flight_nobody_can_see_is_not_known(self):
+        self.add_flight(self.sam, "EX 777", "SM7777")
+        self.stays("Your flight EX 777 from JFK to LHR departs on 20 November.", {**SAME, "flight_number": "EX 777"})
+
+    def test_two_visible_bookings_that_fit_make_the_match_unsure(self):
+        self.add_flight(self.jane, "EX 101", "AB1C2D")
+        self.stays(REMINDER, SAME)
+
+    def test_a_flight_on_another_day_or_between_other_airports_is_not_a_match(self):
+        self.stays(REMINDER, {**SAME, "start_local": "2026-11-27T19:00", "end_local": "2026-11-28T07:10"}, name="day")
+        with db.session() as conn:
+            conn.execute(ReviewItem.__table__.delete())
+        self.stays("Your flight EX 101 from BOS to DEN departs on 20 November.", {**SAME, "origin": "BOS", "destination": "DEN"}, name="airports")
+
+    def test_a_reading_that_lost_a_booking_or_has_two_unknown_ones_stays(self):
+        self.stays(REMINDER, {"bookings": [SAME, {**SAME, "flight_number": "EX 202", "origin": "LHR", "destination": "JFK"}]})
+
+    def test_a_mailbox_whose_ai_reading_is_off_never_dismisses_and_never_asks(self):
+        self.turn_off()
+        self.add_mail("off", mail(REMINDER, ident="off"))
+        self.fake.content = json.dumps(SAME)
+        with no_leaks(self, *CANARIES, database=self.path):
+            result = self.scan(now=NOW + 60)
+        self.assertEqual((result.review, len(self.kept()), self.fake.requests, self.counted()), (1, 1, [], (0, 0)))
+
+
+class MustStayInReviewTestsPart2(MustStayInReviewTestsBase):
+    def test_the_models_nothing_new_verdict_is_not_what_dismisses_an_identical_one_either(self):
+        self.read_mail(REMINDER, {**SAME, "nothing_new": False})
+        self.assertEqual((self.kept(), self.counted()), ([], (1, 0)))
+
     def test_a_cancellation_a_change_or_a_refund_never_dismisses_even_with_the_same_fields(self):
         for what, line in (("cancelled", "Your flight EX 101 from JFK to LHR has been cancelled."),
                            ("change", "Schedule change: your flight EX 101 from JFK to LHR now departs later."),
@@ -213,20 +257,9 @@ class MustStayInReviewTests(NothingNewCase):
                     conn.execute(ReviewItem.__table__.delete())
                 self.stays(line, SAME, name=f"c-{what}")
 
-    def test_a_change_stated_only_in_the_subject_keeps_an_identical_body_in_review(self):
-        for n, subject in enumerate(CHANGED_SUBJECTS):
-            with self.subTest(subject=subject):
-                with db.session() as conn:
-                    conn.execute(ReviewItem.__table__.delete())
-                self.stays(CHECK_IN, SAME, name=f"subj-{n}", subject=subject)
-
     def test_the_parsers_revision_signal_alone_keeps_it_in_review(self):
         with mock.patch.object(scan.extract, "guard", return_value=("", True)):
             self.stays(CHECK_IN, SAME, name="revises")
-
-    def test_a_harmless_subject_still_dismisses(self):
-        self.read_mail(CHECK_IN, SAME, subject="Your upcoming flight: online check-in is open")
-        self.assertEqual((self.kept(), self.counted()), ([], (1, 0)))
 
     def test_a_named_passenger_without_a_seat_who_is_not_on_the_booking_keeps_it_in_review(self):
         for n, who in enumerate(("Mia Rose Doe", "Alex Stranger", "Jane Doe and Alex Stranger")):
@@ -235,24 +268,12 @@ class MustStayInReviewTests(NothingNewCase):
                     conn.execute(ReviewItem.__table__.delete())
                 self.stays(f"{CHECK_IN}\nPassenger: {who}", SAME, name=f"pax-{n}")
 
-    def test_a_named_passenger_already_on_the_booking_still_dismisses(self):
-        self.read_mail(f"{CHECK_IN}\nPassenger: Jane Doe", SAME)
-        self.assertEqual((self.kept(), self.counted()), ([], (1, 0)))
-
     def test_a_flight_another_household_booking_also_holds_is_not_known_even_when_only_one_is_visible(self):
         self.add_flight(self.sam, "EX 101", "SM7777")
         self.stays(REMINDER, SAME)
 
-    def test_a_flight_nobody_can_see_is_not_known(self):
-        self.add_flight(self.sam, "EX 777", "SM7777")
-        self.stays("Your flight EX 777 from JFK to LHR departs on 20 November.", {**SAME, "flight_number": "EX 777"})
-
     def test_a_flight_no_booking_holds_is_not_known(self):
         self.stays("Your flight EX 555 from JFK to LHR departs on 20 November.", {**SAME, "flight_number": "EX 555"})
-
-    def test_two_visible_bookings_that_fit_make_the_match_unsure(self):
-        self.add_flight(self.jane, "EX 101", "AB1C2D")
-        self.stays(REMINDER, SAME)
 
     def test_a_booking_that_is_not_confirmed_is_not_a_match(self):
         for status in ("cancelled", "changed"):
@@ -261,12 +282,6 @@ class MustStayInReviewTests(NothingNewCase):
                     conn.execute(ReviewItem.__table__.delete())
                     conn.execute(Segment.__table__.update().values(status=status))
                 self.stays(REMINDER, SAME, name=f"s-{status}")
-
-    def test_a_flight_on_another_day_or_between_other_airports_is_not_a_match(self):
-        self.stays(REMINDER, {**SAME, "start_local": "2026-11-27T19:00", "end_local": "2026-11-28T07:10"}, name="day")
-        with db.session() as conn:
-            conn.execute(ReviewItem.__table__.delete())
-        self.stays("Your flight EX 101 from BOS to DEN departs on 20 November.", {**SAME, "origin": "BOS", "destination": "DEN"}, name="airports")
 
     def test_a_hotel_with_a_field_that_differs_is_filed_as_before_and_not_counted(self):
         stay = {"kind": "hotel", "provider": "Example Stays", "confirmation": "HT5K9P", "origin": "Harbour Hotel", "start_local": "2026-12-01T15:00",
@@ -277,9 +292,6 @@ class MustStayInReviewTests(NothingNewCase):
         self.read_mail("Your stay at Harbour Hotel runs to 5 December. Example Stays HT5K9P", reply, subject="Your hotel stay: check-in details")
         self.assertEqual(self.counted(), (0, 0))
         self.assertEqual((self.scanned()["reminder"], self.segments()[-1]["status"], self.segments()[-1]["end_local"]), ("booking", "changed", "2026-12-05T11:00"))
-
-    def test_a_reading_that_lost_a_booking_or_has_two_unknown_ones_stays(self):
-        self.stays(REMINDER, {"bookings": [SAME, {**SAME, "flight_number": "EX 202", "origin": "LHR", "destination": "JFK"}]})
 
     def test_a_service_that_cannot_be_reached_or_answers_badly_never_dismisses(self):
         real = tls.urlopen
@@ -302,14 +314,6 @@ class MustStayInReviewTests(NothingNewCase):
                     self.scan(now=NOW + 120 + status)
                 self.assertEqual(len(self.kept()), 1)
         self.assertEqual(self.counted(), (0, 0))
-
-    def test_a_mailbox_whose_ai_reading_is_off_never_dismisses_and_never_asks(self):
-        self.turn_off()
-        self.add_mail("off", mail(REMINDER, ident="off"))
-        self.fake.content = json.dumps(SAME)
-        with no_leaks(self, *CANARIES, database=self.path):
-            result = self.scan(now=NOW + 60)
-        self.assertEqual((result.review, len(self.kept()), self.fake.requests, self.counted()), (1, 1, [], (0, 0)))
 
     def test_a_review_item_that_holds_matches_to_settle_is_left_alone(self):
         with db.session() as conn:
@@ -379,8 +383,7 @@ class OlderCopyTests(NothingNewCase):
         self.assertEqual(self.counted(), (0, 0))
 
 
-class VerdictStaysTests(NothingNewCase):
-    CATEGORIES = ("promotion", "statement", "newsletter", "receipt", "notification")
+class VerdictStaysBase(NothingNewCase):
     BODIES = {
         "plain marketing": "Thank you for being a customer. Save on your next purchase this week.",
         "time": "Sale ends at 11:59 pm tonight.",
@@ -408,12 +411,8 @@ class VerdictStaysTests(NothingNewCase):
         self.assertEqual(self.counted(), (0, 0))
         self.assertEqual(self.scanned()[name], "unreadable")
 
-    def test_every_verdict_on_every_kind_of_text_leaves_the_email_stored_and_in_review(self):
-        for what, line in self.BODIES.items():
-            for category in self.CATEGORIES:
-                with self.subTest(what=what, category=category):
-                    self.stays(line, category, f"v-{what}-{category}".replace(" ", "-"))
 
+class VerdictStaysTests(VerdictStaysBase):
     def test_a_verdict_on_an_email_whose_subject_states_a_change_stays(self):
         for n, subject in enumerate(CHANGED_TRIP_SUBJECTS):
             with self.subTest(subject=subject):
@@ -433,6 +432,34 @@ class VerdictStaysTests(NothingNewCase):
     def test_an_answer_with_a_booking_beside_the_verdict_is_not_a_verdict(self):
         result = self.read_mail(REMINDER, {"bookings": [SAME], "not_a_booking": "promotion"}, name="booked")
         self.assertEqual((result.state, self.counted()), ("done", (1, 0)))
+
+
+class EveryVerdictOnEveryText:
+    def test_every_verdict_on_every_kind_of_text_leaves_the_email_stored_and_in_review(self):
+        for what, line in self.BODIES.items():
+            for category in self.CATEGORIES:
+                with self.subTest(what=what, category=category):
+                    self.stays(line, category, f"v-{what}-{category}".replace(" ", "-"))
+
+
+class PromotionVerdictStaysTests(EveryVerdictOnEveryText, VerdictStaysBase):
+    CATEGORIES = ("promotion",)
+
+
+class StatementVerdictStaysTests(EveryVerdictOnEveryText, VerdictStaysBase):
+    CATEGORIES = ("statement",)
+
+
+class NewsletterVerdictStaysTests(EveryVerdictOnEveryText, VerdictStaysBase):
+    CATEGORIES = ("newsletter",)
+
+
+class ReceiptVerdictStaysTests(EveryVerdictOnEveryText, VerdictStaysBase):
+    CATEGORIES = ("receipt",)
+
+
+class NotificationVerdictStaysTests(EveryVerdictOnEveryText, VerdictStaysBase):
+    CATEGORIES = ("notification",)
 
 
 class ComparisonTests(NothingNewCase):
@@ -554,7 +581,11 @@ class OlderCopyComparisonTests(NothingNewCase):
         self.assertIsNone(self.assess(SAME, sign=sign("Your ticket is 0161234567890")))
 
 
-class UnextractedDetailTests(NothingNewCase):
+class UnextractedDetailTestsBase(NothingNewCase):
+    pass
+
+
+class UnextractedDetailTests(UnextractedDetailTestsBase):
     def test_details_the_model_never_extracts_keep_an_identical_reminder_in_review(self):
         lines = {"ticket": "Ticket number 0161234567890.", "loyalty": "Frequent flyer number ZZ12345.", "baggage": "Baggage: 2 checked bags.",
                  "link": "Manage it at https://example-air.example/trip/abc.", "total": "Total paid USD 120.00.", "meal": "Your meal choice is vegetarian.",
@@ -566,20 +597,9 @@ class UnextractedDetailTests(NothingNewCase):
                 result = self.read_mail(f"{CHECK_IN}\n{line}", SAME, name=f"u-{what}")
                 self.assertEqual((result.state, len(self.kept()), self.counted()), ("done", 1, (0, 0)))
 
-    def test_a_second_flight_in_the_text_the_model_did_not_return_keeps_it(self):
-        result = self.read_mail(f"{CHECK_IN} Return flight EX 102 from LHR to JFK departs on 27 November.", SAME, name="return")
-        self.assertEqual((result.state, len(self.kept()), self.counted()), ("done", 1, (0, 0)))
-
     def test_a_confirmation_code_that_is_not_the_matched_bookings_keeps_it(self):
         self.read_mail(f"{CHECK_IN} Confirmation code: ZZ9Y8X", SAME, name="code")
         self.assertEqual((len(self.kept()), self.counted()), (1, (0, 0)))
-
-    def test_covers_compares_the_flight_numbers_in_the_text_with_those_returned(self):
-        both = [SAME, {**SAME, "flight_number": "EX 102"}]
-        self.assertTrue(nothing_new.covers(nothing_new.signals("Flight EX 101 and EX 102 on 20 NOV"), both))
-        self.assertFalse(nothing_new.covers(nothing_new.signals("Flight EX 101 and EX 102"), [SAME]))
-        self.assertTrue(nothing_new.covers(nothing_new.signals("Nothing here"), [SAME]))
-
 
     def test_a_leg_the_reading_left_out_keeps_it_however_its_number_is_written(self):
         for n, leg in enumerate(("EX-102", "ex 102", "ex-102", "EX0102", "Flight No.: ex 102", "| EX102 |")):
@@ -589,15 +609,6 @@ class UnextractedDetailTests(NothingNewCase):
                 result = self.read_mail(f"{CHECK_IN} Return flight {leg} from LHR to JFK on 27 November.", SAME, name=f"leg-{n}")
                 self.assertEqual((result.state, len(self.kept()), self.counted()), ("done", 1, (0, 0)))
 
-    def test_a_total_in_any_currency_keeps_an_identical_reminder(self):
-        for n, line in enumerate(("Total JPY 12,000.", "Paid CHF 120.00.", "₹ 5,000 for seats.", "120.00 SEK")):
-            with self.subTest(line=line):
-                with db.session() as conn:
-                    conn.execute(ReviewItem.__table__.delete())
-                self.read_mail(f"{CHECK_IN} {line}", SAME, name=f"cur-{n}")
-                self.assertEqual((len(self.kept()), self.counted()), (1, (0, 0)))
-
-
     def test_the_same_flight_listed_on_another_day_keeps_it_when_only_one_day_was_returned(self):
         for n, other in enumerate(("27 November", "Nov 27", "2026-11-27", "27/11", "11月27日")):
             with self.subTest(other=other):
@@ -605,13 +616,6 @@ class UnextractedDetailTests(NothingNewCase):
                     conn.execute(ReviewItem.__table__.delete())
                 result = self.read_mail(f"{CHECK_IN} Flight EX 101 from JFK to LHR also on {other}.", SAME, name=f"day-{n}")
                 self.assertEqual((result.state, len(self.kept()), self.counted()), ("done", 1, (0, 0)))
-
-    def test_every_day_the_text_names_must_be_a_day_the_reading_returned(self):
-        self.assertTrue(nothing_new.covers(nothing_new.signals("EX 101 on 20 November, landing 21 Nov"), [SAME]))
-        self.assertFalse(nothing_new.covers(nothing_new.signals("EX 101 on 20 November and 27 November"), [SAME]))
-        self.assertTrue(nothing_new.covers(nothing_new.signals("EX 101 on 20/11"), [SAME]))
-        self.assertTrue(nothing_new.covers(nothing_new.signals("EX 101 on 11/20/2026"), [SAME]))
-
 
     def test_a_printed_seat_the_booking_does_not_hold_keeps_it_in_any_layout(self):
         for n, line in enumerate(("Passenger: Jane Doe 22A", "Jane Doe | 22A", "Jane Doe — 22a", "Row 22, 22A")):
@@ -621,10 +625,6 @@ class UnextractedDetailTests(NothingNewCase):
                 result = self.read_mail(f"{CHECK_IN}\n{line}", SAME, name=f"seat-{n}")
                 self.assertEqual((result.state, len(self.kept()), self.counted()), ("done", 1, (0, 0)))
 
-    def test_a_printed_seat_the_booking_holds_still_dismisses(self):
-        self.read_mail(f"{CHECK_IN}\nPassenger: Jane Doe 21C", SAME)
-        self.assertEqual((self.kept(), self.counted()), ([], (1, 0)))
-
     def test_a_time_of_day_the_booking_does_not_hold_keeps_it(self):
         for n, line in enumerate(("Check-in closes at 17:30.", "Check-in closes 5:30 pm.", "Check-in closes 17h30.")):
             with self.subTest(line=line):
@@ -632,6 +632,43 @@ class UnextractedDetailTests(NothingNewCase):
                     conn.execute(ReviewItem.__table__.delete())
                 result = self.read_mail(f"{CHECK_IN} {line}", SAME, name=f"clock-{n}")
                 self.assertEqual((result.state, len(self.kept()), self.counted()), ("done", 1, (0, 0)))
+
+    def test_the_booking_s_own_time_written_as_an_hour_alone_still_dismisses(self):
+        self.read_mail(f"{CHECK_IN} Departs 7 pm.", SAME)
+        self.assertEqual((self.kept(), self.counted()), ([], (1, 0)))
+        for text in ("Departs 7 p.m.", "Departs 7pm", "Départ 19h", "Departs 19時"):
+            with self.subTest(text=text):
+                self.assertEqual(nothing_new.signals(text).clocks, frozenset({(19, 0)}))
+
+
+class UnextractedDetailTestsPart2(UnextractedDetailTestsBase):
+    def test_a_second_flight_in_the_text_the_model_did_not_return_keeps_it(self):
+        result = self.read_mail(f"{CHECK_IN} Return flight EX 102 from LHR to JFK departs on 27 November.", SAME, name="return")
+        self.assertEqual((result.state, len(self.kept()), self.counted()), ("done", 1, (0, 0)))
+
+    def test_covers_compares_the_flight_numbers_in_the_text_with_those_returned(self):
+        both = [SAME, {**SAME, "flight_number": "EX 102"}]
+        self.assertTrue(nothing_new.covers(nothing_new.signals("Flight EX 101 and EX 102 on 20 NOV"), both))
+        self.assertFalse(nothing_new.covers(nothing_new.signals("Flight EX 101 and EX 102"), [SAME]))
+        self.assertTrue(nothing_new.covers(nothing_new.signals("Nothing here"), [SAME]))
+
+    def test_a_total_in_any_currency_keeps_an_identical_reminder(self):
+        for n, line in enumerate(("Total JPY 12,000.", "Paid CHF 120.00.", "₹ 5,000 for seats.", "120.00 SEK")):
+            with self.subTest(line=line):
+                with db.session() as conn:
+                    conn.execute(ReviewItem.__table__.delete())
+                self.read_mail(f"{CHECK_IN} {line}", SAME, name=f"cur-{n}")
+                self.assertEqual((len(self.kept()), self.counted()), (1, (0, 0)))
+
+    def test_every_day_the_text_names_must_be_a_day_the_reading_returned(self):
+        self.assertTrue(nothing_new.covers(nothing_new.signals("EX 101 on 20 November, landing 21 Nov"), [SAME]))
+        self.assertFalse(nothing_new.covers(nothing_new.signals("EX 101 on 20 November and 27 November"), [SAME]))
+        self.assertTrue(nothing_new.covers(nothing_new.signals("EX 101 on 20/11"), [SAME]))
+        self.assertTrue(nothing_new.covers(nothing_new.signals("EX 101 on 11/20/2026"), [SAME]))
+
+    def test_a_printed_seat_the_booking_holds_still_dismisses(self):
+        self.read_mail(f"{CHECK_IN}\nPassenger: Jane Doe 21C", SAME)
+        self.assertEqual((self.kept(), self.counted()), ([], (1, 0)))
 
     def test_a_time_written_as_an_hour_alone_that_the_booking_does_not_hold_keeps_it(self):
         for n, line in enumerate(("Check-in closes at 5 pm.", "Check-in closes 5pm.", "Check-in closes 5 p.m.", "Check-in closes 5PM.",
@@ -641,13 +678,6 @@ class UnextractedDetailTests(NothingNewCase):
                     conn.execute(ReviewItem.__table__.delete())
                 result = self.read_mail(f"{CHECK_IN} {line}", SAME, name=f"hour-{n}")
                 self.assertEqual((result.state, len(self.kept()), self.counted()), ("done", 1, (0, 0)))
-
-    def test_the_booking_s_own_time_written_as_an_hour_alone_still_dismisses(self):
-        self.read_mail(f"{CHECK_IN} Departs 7 pm.", SAME)
-        self.assertEqual((self.kept(), self.counted()), ([], (1, 0)))
-        for text in ("Departs 7 p.m.", "Departs 7pm", "Départ 19h", "Departs 19時"):
-            with self.subTest(text=text):
-                self.assertEqual(nothing_new.signals(text).clocks, frozenset({(19, 0)}))
 
     def test_the_booking_s_own_times_may_be_printed(self):
         self.read_mail(f"{CHECK_IN} Departs 7:00 pm, lands 07:10.", SAME)

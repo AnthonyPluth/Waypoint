@@ -61,6 +61,8 @@ class SchemaPool:
         self.template = None
         self.tables: list[str] = []
         self.emptied: list[str] = []
+        self.cleaner = None
+        self.sequence_tables: dict[str, str] = {}
         self.signatures: dict[str, tuple] = {}
 
     def connect(self):
@@ -93,6 +95,10 @@ class SchemaPool:
         db.TEST_SCHEMAS.pop("template", None)
         with self.connect() as conn:
             self.tables = [r[0] for r in conn.execute(sql.SQL("SELECT tablename FROM pg_tables WHERE schemaname = %s ORDER BY 1"), [self.template])]
+            self.sequence_tables = {seq: table for seq, table in conn.execute(sql.SQL(
+                "SELECT q.relname::text, t.relname::text FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace "
+                "JOIN pg_depend d ON d.refobjid = t.oid AND d.deptype IN ('a', 'i') JOIN pg_class q ON q.oid = d.objid AND q.relkind = 'S' "
+                "WHERE n.nspname = %s"), [self.template])}
         self.emptied = [t for t in self.tables if t != "alembic_version" and t not in KEPT_BETWEEN_TESTS]
 
     def acquire(self, path) -> None:
@@ -114,12 +120,9 @@ class SchemaPool:
         from psycopg import sql
         written = sql.SQL(" UNION ALL ").join(sql.SQL("SELECT {}::text WHERE EXISTS (SELECT 1 FROM {})").format(sql.Literal(t), sql.Identifier(name, t))
                                               for t in self.emptied)
-        moved = sql.SQL("SELECT t.relname::text FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace "
-                        "JOIN pg_depend d ON d.refobjid = t.oid AND d.deptype IN ('a', 'i') "
-                        "JOIN pg_class q ON q.oid = d.objid AND q.relkind = 'S' "
-                        "WHERE n.nspname = {} AND t.relname = ANY({}) AND CASE WHEN q.relkind = 'S' THEN pg_sequence_last_value(q.oid) END IS NOT NULL"
-                        ).format(sql.Literal(name), sql.Literal(self.emptied))
-        return sorted({r[0] for r in conn.execute(written + sql.SQL(" UNION ALL ") + moved).fetchall()})
+        moved = sql.SQL("SELECT sequencename::text FROM pg_sequences WHERE schemaname = {} AND last_value IS NOT NULL").format(sql.Literal(name))
+        found = {r[0] for r in conn.execute(written + sql.SQL(" UNION ALL ") + moved).fetchall()}
+        return sorted(t for t in {self.sequence_tables.get(f, f) for f in found} if t in self.emptied)
 
     def clean(self, conn, name) -> None:
         from psycopg import sql
@@ -137,8 +140,10 @@ class SchemaPool:
     def release(self, path) -> None:
         from waypoint.storage import db
         name = db.TEST_SCHEMAS.pop(path)
-        with self.connect() as conn:
-            _with_holders_ended(conn, name, lambda: self.clean(conn, name))
+        if self.cleaner is None or self.cleaner.closed:
+            self.cleaner = self.connect()
+        conn = self.cleaner
+        _with_holders_ended(conn, name, lambda: self.clean(conn, name))
         self.free.append(name)
 
 

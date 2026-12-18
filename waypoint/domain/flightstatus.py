@@ -236,7 +236,8 @@ def _month(now: datetime) -> str:
 def _calls_of(month: str, stored_month: str | None, stored_calls: str | None) -> int:
     if stored_month != month:
         return 0
-    return int(stored_calls) if (stored_calls or "").isdigit() else 0
+    text = stored_calls or ""
+    return int(text) if text.isdigit() else 0
 
 
 def _calls(conn: db.Connection, month: str, source: SourceName = "aerodatabox") -> int:

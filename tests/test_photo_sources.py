@@ -68,7 +68,7 @@ def photo(source_id, trip_id, number, match="place"):
                  trip_id=trip_id, segment_id=None, match=match, distance_km=None, decided_by=None, seen=1.0)
 
 
-class SourceRoutes(RouteCase):
+class SourceRoutesBase(RouteCase):
     def setUp(self):
         super().setUp()
         self.guest = self.ok("ana", "POST", "/api/people", {"display_name": "Mia Doe"})["id"]
@@ -94,6 +94,46 @@ class SourceRoutes(RouteCase):
     def listing(self, who):
         return self.ok(who, "GET", "/api/photo-sources")
 
+    def steward(self, person_id):
+        with db.session() as conn:
+            row = conn.orm.get(PhotoSharingPrefs, person_id)
+            return None if row is None else (row.steward_sub, row.default_scope, row.share_all)
+
+    def meanwhile(self, source_id, status):
+        def change(_source):
+            with db.session() as conn:
+                photo_sources.mark(conn, source_id, status, None)
+            return ACCOUNT
+        return mock.patch.object(immich, "ping", side_effect=change)
+
+    def shared(self, who, scope="trip", revoked=None, segment=None):
+        trip = self.book(who, segment or OUT, travelers=[{"person_id": self.person[who]}])["trip_id"]
+        with db.session() as conn:
+            conn.orm.add(PhotoGrant(person_id=self.person[who], trip_id=trip, scope=scope, revoked=revoked, changed=1.0, granted_by=f"sub-{who}"))
+            conn.orm.flush()
+        return trip
+
+    def resume(self, source_id, seen, who="ana"):
+        return self.call(who, "POST", f"/api/photo-sources/{source_id}", {"paused": False, "snapshot": seen["snapshot"]})
+
+    def check(self, source_id, *pages, who="ana"):
+        patched = library(*pages)
+        with patched:
+            got = self.call(who, "GET", f"/api/photo-sources/{source_id}/resume")
+        self.asked = patched.asked
+        return got
+
+    def paused_with_stored(self, *stored):
+        made = self.connect()
+        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        trip = self.shared("ana")
+        quiet = self.shared("ana", scope="only_me", segment=LATER)
+        with db.session() as conn:
+            conn.orm.add_all([photo(made["id"], {"trip": trip, "quiet": quiet, None: None}[where], number, match) for where, number, match in stored])
+        return made, trip
+
+
+class SourceRoutes(SourceRoutesBase):
     def test_a_member_connects_their_own_library_and_the_key_is_sealed_at_rest(self):
         got = self.connect(label="Ana’s library")
         self.assertEqual(got, {"id": got["id"], "person_id": self.person["ana"], "url": URL, "label": "Ana’s library", "status": "ok", "mine": True,
@@ -107,36 +147,6 @@ class SourceRoutes(RouteCase):
         listed = self.listing("ana")
         self.assertEqual(listed, {"sources": [got], "permissions": ["asset.read", "asset.view", "user.read", "map.read", "asset.download"]})
 
-    def test_a_library_on_the_home_network_may_use_http_and_one_elsewhere_may_not(self):
-        got = self.connect(url=LAN)
-        self.assertEqual(self.pinged.call_args.args[0], immich.Source(url=LAN, key=KEY, allow_http=True))
-        self.assertEqual(got["url"], LAN)
-        with ping() as pong:
-            status, got = self.call("ana", "POST", "/api/photo-sources", {"url": "http://immich-canary.example", "key": KEY})
-        self.assertEqual((status, got), (400, {"error": photosources.HTTPS_ONLY}))
-        pong.assert_not_called()
-
-    def test_connecting_refuses_a_bad_address_a_bad_key_a_missing_person_and_a_duplicate(self):
-        with ping() as pong:
-            for body, status, error in (({"url": "ftp://immich.example", "key": KEY}, 400, None), ({"url": "https://immich.example/path", "key": KEY}, 400, None),
-                                        ({"url": "https://user:pw@immich.example", "key": KEY}, 400, None), ({"url": "", "key": KEY}, 400, None),
-                                        ({"url": URL, "key": ""}, 400, None), ({"url": URL, "key": "has space"}, 400, None), ({"url": URL, "key": 7}, 400, None),
-                                        ({"url": URL, "key": KEY, "person_id": 99999}, 404, photosources.NO_PERSON),
-                                        ({"url": URL, "key": KEY, "person_id": "x"}, 400, None), ({"url": URL, "key": KEY, "person_id": True}, 400, None),
-                                        ({"url": URL, "key": KEY, "label": "x" * 101}, 400, None)):
-                with self.subTest(body=body):
-                    got = self.call("ana", "POST", "/api/photo-sources", body)
-                    self.assertEqual(got[0], status, got)
-                    if error:
-                        self.assertEqual(got[1], {"error": error})
-            pong.assert_not_called()
-        self.connect()
-        with ping() as pong:
-            status, got = self.call("ana", "POST", "/api/photo-sources", {"url": URL + "/", "key": NEW_KEY})
-        self.assertEqual((status, got), (409, {"error": photosources.ALREADY}))
-        self.assertEqual(pong.call_args.args[0], immich.Source(url=URL, key=NEW_KEY, allow_http=False))
-        self.assertEqual(len(self.listing("ana")["sources"]), 1)
-
     def test_the_same_server_holds_one_library_per_immich_account(self):
         first = self.connect()
         with ping(OTHER):
@@ -146,26 +156,6 @@ class SourceRoutes(RouteCase):
         with ping(OTHER):
             self.assertEqual(self.call("ana", "POST", "/api/photo-sources", {"url": URL, "key": KEY})[0], 409)
 
-    def test_an_address_with_its_default_port_is_the_same_library(self):
-        first = self.connect(url="https://immich-canary.example")
-        self.assertEqual(first["url"], "https://immich-canary.example")
-        with ping():
-            self.assertEqual(self.call("ana", "POST", "/api/photo-sources", {"url": "https://immich-canary.example:443", "key": NEW_KEY}),
-                             (409, {"error": photosources.ALREADY}))
-        lan = self.connect(url="http://immich.local:80/")
-        self.assertEqual(lan["url"], "http://immich.local")
-        with ping():
-            self.assertEqual(self.call("ana", "POST", "/api/photo-sources", {"url": "http://immich.local", "key": NEW_KEY})[0], 409)
-        self.assertEqual(len(self.listing("ana")["sources"]), 2)
-
-    def test_a_library_saved_with_its_default_port_before_is_still_found_as_a_duplicate(self):
-        with db.session() as conn:
-            photo_sources.save(conn, self.person["ana"], "sub-ana", "https://immich-canary.example:443", ACCOUNT.user_id, KEY, None, 1.0)
-        with ping():
-            self.assertEqual(self.call("ana", "POST", "/api/photo-sources", {"url": "https://immich-canary.example", "key": NEW_KEY}),
-                             (409, {"error": photosources.ALREADY}))
-        self.assertEqual(len(self.listing("ana")["sources"]), 1)
-
     def test_what_immich_answers_decides_whether_the_library_is_saved(self):
         for error, status in ((immich.Refused(immich.REFUSED), 400), (immich.Unavailable(immich.UNREACHABLE), 502),
                               (immich.Unavailable(immich.UNREADABLE), 502), (immich.RateLimited(immich.RATE_LIMITED, 30.0), 503),
@@ -174,33 +164,6 @@ class SourceRoutes(RouteCase):
                 got = self.call("ana", "POST", "/api/photo-sources", {"url": URL, "key": KEY})
                 self.assertEqual(got, (status, {"error": str(error)}))
                 self.assertEqual(self.listing("ana")["sources"], [])
-
-    def test_a_member_who_signs_in_connects_only_their_own_libraries(self):
-        with ping() as pong:
-            status, got = self.call("ana", "POST", "/api/photo-sources", {"url": URL, "key": KEY, "person_id": self.person["ben"]})
-        self.assertEqual((status, got), (403, {"error": photosources.NOT_YOURS}))
-        pong.assert_not_called()
-        self.assertEqual(self.listing("ben")["sources"], [])
-        mine = self.connect(person_id=self.person["ana"])
-        self.assertEqual((mine["person_id"], mine["mine"]), (self.person["ana"], True))
-
-    def test_a_person_without_a_sign_in_has_one_steward(self):
-        first = self.connect(person_id=self.guest)
-        self.assertEqual((first["person_id"], first["mine"]), (self.guest, True))
-        with ping() as pong:
-            status, got = self.call("ben", "POST", "/api/photo-sources", {"url": LAN, "key": KEY, "person_id": self.guest})
-        self.assertEqual((status, got), (403, {"error": photosources.OTHER_STEWARD}))
-        pong.assert_not_called()
-        second = self.connect(url=LAN, person_id=self.guest)
-        self.assertEqual([s["id"] for s in self.listing("ana")["sources"]], [first["id"], second["id"]])
-        for route, body in (("POST", {"label": "Mia’s"}), ("DELETE", None)):
-            self.assertEqual(self.call("ben", route, f"/api/photo-sources/{first['id']}", body), (404, {"error": photosources.NO_SOURCE}))
-        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{first['id']}", {"label": "Mia’s"})["label"], "Mia’s")
-
-    def steward(self, person_id):
-        with db.session() as conn:
-            row = conn.orm.get(PhotoSharingPrefs, person_id)
-            return None if row is None else (row.steward_sub, row.default_scope, row.share_all)
 
     def test_connecting_a_childs_first_library_records_their_steward(self):
         mine = self.connect()
@@ -215,37 +178,6 @@ class SourceRoutes(RouteCase):
             self.assertEqual(photos.persons_of(conn, Viewer(self.person["ben"])), [self.person["ben"]])
         self.assertEqual([s["mine"] for s in self.listing("ana")["sources"]], [True, True, True])
         self.assertEqual((mine["person_id"], first["person_id"]), (self.person["ana"], self.guest))
-
-    def test_the_steward_is_kept_after_the_last_library_is_removed(self):
-        first = self.connect(person_id=self.guest)
-        self.assertEqual(self.ok("ana", "DELETE", f"/api/photo-sources/{first['id']}"), {"ok": True})
-        self.assertEqual(self.steward(self.guest), ("sub-ana", "only_me", False))
-        with ping() as pong:
-            status, got = self.call("ben", "POST", "/api/photo-sources", {"url": LAN, "key": KEY, "person_id": self.guest})
-        self.assertEqual((status, got), (403, {"error": photosources.OTHER_STEWARD}))
-        pong.assert_not_called()
-        self.assertEqual(self.steward(self.guest), ("sub-ana", "only_me", False))
-        again = self.connect(url=LAN, person_id=self.guest)
-        self.assertEqual((again["person_id"], again["mine"]), (self.guest, True))
-        self.assertEqual(self.steward(self.guest), ("sub-ana", "only_me", False))
-
-    def test_counts_and_errors_show_only_to_those_acting_for_the_person(self):
-        trip = self.book("ana", travelers=[{"person_id": self.person["ana"]}])["trip_id"]
-        mine = self.connect(label="Ana’s")
-        theirs = self.connect(who="ben", url=LAN, label="Ben’s private name")
-        with db.session() as conn:
-            conn.orm.add_all([photo(mine["id"], trip, 1), photo(mine["id"], trip, 2, "time"), photo(mine["id"], trip, 3, "far"), photo(mine["id"], None, 4, "ambiguous"),
-                              photo(mine["id"], trip, 5, "home"), photo(theirs["id"], trip, 6)])
-            conn.orm.flush()
-            photo_sources.mark(conn, theirs["id"], "unreachable", immich.UNREACHABLE, 1_700_000_000.0)
-        got = {s["id"]: s for s in self.listing("ana")["sources"]}
-        self.assertEqual(got[mine["id"]], {**mine, "photos": 3, "trips": 1})
-        self.assertEqual(got[theirs["id"]], {"id": theirs["id"], "person_id": self.person["ben"], "url": LAN, "label": None, "status": "unreachable", "mine": False,
-                                             "last_sync": None, "last_error": None, "photos": None, "trips": None})
-        got = {s["id"]: s for s in self.listing("ben")["sources"]}
-        self.assertEqual(got[theirs["id"]], {**theirs, "status": "unreachable", "last_error": immich.UNREACHABLE, "last_sync": "2023-11-14T22:13:20+00:00",
-                                             "photos": 1, "trips": 1})
-        self.assertEqual((got[mine["id"]]["photos"], got[mine["id"]]["trips"], got[mine["id"]]["last_sync"], got[mine["id"]]["mine"]), (None, None, None, False))
 
     def test_a_photo_removed_from_its_only_trip_leaves_the_librarys_counts_at_once(self):
         trip = self.book("ana", travelers=[{"person_id": self.person["ana"]}])["trip_id"]
@@ -268,6 +200,247 @@ class SourceRoutes(RouteCase):
             conn.execute(delete(PhotoExclusion).where(PhotoExclusion.person_id == self.person["ana"]))
         self.assertEqual(counts(), (3, 2))
 
+    def test_pausing_turns_the_library_off_until_it_is_resumed(self):
+        made = self.connect()
+        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {}), (400, {"error": "Send \"key\", \"label\" or \"paused\""}))
+        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": "yes"})[0], 400)
+        off = self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        self.assertEqual(off["status"], "off")
+        with ping():
+            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/test", {})["name"], "Ana Example")
+            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})["status"], "off")
+        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True, "label": "Mine"})["status"], "off")
+        back = self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": False})
+        self.assertEqual((back["status"], back["label"], back["last_error"]), ("ok", "Mine", None))
+        self.assertIsNone(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"label": None})["label"])
+
+    def test_a_new_key_and_a_resume_in_one_request_take_the_person_before_writing_the_library(self):
+        made = self.connect()
+        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})["status"], "off")
+        order = []
+        person, keyed, marked = photo_sources.lock_person, photo_sources.set_key, photo_sources.mark
+        with mock.patch.object(photo_sources, "lock_person", side_effect=lambda conn, person_id: order.append("person") or person(conn, person_id)), \
+                mock.patch.object(photo_sources, "set_key", side_effect=lambda *a, **k: order.append("write") or keyed(*a, **k)), \
+                mock.patch.object(photo_sources, "mark", side_effect=lambda *a, **k: order.append("write") or marked(*a, **k)), ping():
+            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY, "paused": False})["status"], "ok")
+        self.assertEqual(order[0], "person")
+        self.assertIn("write", order)
+        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
+
+    def test_a_library_whose_key_was_lost_stays_off_through_a_pause_until_the_key_is_entered_again(self):
+        made = self.connect()
+        with db.session() as conn:
+            conn.execute(update(PhotoSource).where(PhotoSource.id == made["id"]).values(api_key="enc:v1:not-a-token"))
+        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}/test", {}), (400, {"error": photosources.KEY_LOST}))
+        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})["last_error"], photosources.KEY_LOST)
+        self.assertEqual(self.raw(made["id"])[1:3], ("off", photosources.KEY_LOST))
+        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": False, "label": "Back"}), (400, {"error": photosources.KEY_LOST}))
+        self.assertEqual(self.raw(made["id"])[1:3], ("off", photosources.KEY_LOST))
+        self.assertIsNone(self.listing("ana")["sources"][0]["label"])
+        with ping():
+            self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})
+        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": False})["status"], "ok")
+        self.assertEqual(self.raw(made["id"])[1:3], ("ok", None))
+        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
+
+    def test_a_resume_made_while_a_test_waits_on_immich_survives_the_test(self):
+        made = self.connect()
+        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})["status"], "off")
+
+        def resumed_then_refused(_source):
+            with db.session() as conn:
+                photo_sources.mark(conn, made["id"], "ok", None)
+            raise immich.Refused(immich.REFUSED)
+        with mock.patch.object(immich, "ping", side_effect=resumed_then_refused):
+            self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}/test", {})[0], 400)
+        self.assertEqual(self.raw(made["id"])[1:3], ("refused", immich.REFUSED))
+        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})["status"], "off")
+        with self.meanwhile(made["id"], "ok"):
+            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/test", {})["name"], "Ana Example")
+        self.assertEqual(self.raw(made["id"])[1:3], ("ok", None))
+
+    def test_a_library_that_synced_before_it_was_paused_counts_only_the_photos_a_resume_would_add(self):
+        made, trip = self.paused_with_stored(("trip", 1, "place"), ("trip", 2, "time"), ("trip", 3, "far"), ("quiet", 4, "place"), (None, 5, "ambiguous"), (None, 6, "home"))
+        status, seen = self.check(made["id"], [item(n, ident=f"asset-{n}") for n in range(1, 9)])
+        self.assertEqual((status, seen["asks"], seen["count"], [g["trip_id"] for g in seen["grants"]]), (200, True, 5, [trip]))
+        self.assertEqual(self.resume(made["id"], seen)[1]["status"], "ok")
+
+    def test_a_photo_stored_on_one_shared_trip_that_now_matches_another_is_counted(self):
+        made = self.connect()
+        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        first = self.shared("ana")
+        second = self.shared("ana", segment=LATER)
+        with db.session() as conn:
+            conn.orm.add_all([photo(made["id"], first, 1), photo(made["id"], second, 2)])
+        status, seen = self.check(made["id"], [item(1, ident="asset-1"), item(2, ident="asset-2")])
+        self.assertEqual((status, seen["count"]), (200, 1))
+
+    def test_shown_assets_returns_an_owner_pin_on_any_trip_but_ordinary_rows_only_on_the_counted_trips(self):
+        made = self.connect()
+        trip = self.shared("ana")
+        quiet = self.shared("ana", scope="only_me", segment=LATER)
+        with db.session() as conn:
+            pinned = photo(made["id"], quiet, 1)
+            pinned.decided_by = "owner"
+            far = photo(made["id"], quiet, 2, "far")
+            far.decided_by = "owner"
+            none = photo(made["id"], quiet, 3, "none")
+            none.decided_by = "owner"
+            conn.orm.add_all([pinned, far, none, photo(made["id"], quiet, 4), photo(made["id"], trip, 5)])
+            conn.orm.add(PhotoExclusion(person_id=self.person["ana"], asset_id="asset-2", trip_id=quiet, created=2.0, was_trip_id=None))
+            conn.orm.flush()
+            self.assertEqual(photo_sources.shown_assets(conn, made["id"], {trip}), {"asset-1": (quiet, True), "asset-5": (trip, False)})
+
+    def test_a_connection_under_a_trip_grant_asks_even_when_it_would_add_no_photos(self):
+        trip = self.shared("ana")
+        made = self.connect()
+        self.assertEqual(made["status"], "off")
+        status, seen = self.check(made["id"], [])
+        self.assertEqual((status, seen["asks"], seen["count"], [g["trip_id"] for g in seen["grants"]]), (200, True, 0, [trip]))
+        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": False}), (400, {"error": photosources.NEEDS_RESUME_SNAPSHOT}))
+        self.assertEqual(self.resume(made["id"], seen)[1]["status"], "ok")
+
+    def test_a_page_that_returns_past_the_count_deadline_fails_the_count_but_a_fast_one_near_it_succeeds(self):
+        made = self.connect()
+        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        self.shared("ana")
+        clock = [100.0]
+        budgets = []
+
+        def timed(spent):
+            def search(source, taken_after, taken_before, *, updated_after=None, page=1, seconds=None):
+                budgets.append(seconds)
+                clock[0] += spent
+                return immich.parse_page({"assets": {"items": [item(1)], "nextPage": None}}, page, source.user_id)
+            return search
+        with mock.patch.object(photosources.time, "monotonic", side_effect=lambda: clock[0]):
+            with mock.patch.object(immich, "search", side_effect=timed(29.0)):
+                status, seen = self.call("ana", "GET", f"/api/photo-sources/{made['id']}/resume")
+            self.assertEqual((status, seen["count"]), (200, 1))
+            self.assertEqual(len(budgets), 1)
+            self.assertAlmostEqual(budgets[0], photosources.COUNT_SECONDS)
+            clock[0] = 100.0
+            with mock.patch.object(immich, "search", side_effect=timed(31.0)):
+                self.assertEqual(self.call("ana", "GET", f"/api/photo-sources/{made['id']}/resume"), (502, {"error": photosources.TOO_DENSE}))
+        self.assertEqual(self.raw(made["id"])[1:3], ("off", photosources.TOO_DENSE))
+
+    def test_a_point_only_change_to_a_booking_makes_the_snapshot_stale(self):
+        made = self.connect()
+        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        trip = self.shared("ana")
+        with db.session() as conn:
+            flight = conn.execute(select(Segment.id).where(Segment.trip_id == trip)).scalar()
+        seen = self.check(made["id"], [item(1)])[1]
+        self.ok("ana", "POST", f"/api/segments/{flight}", {"origin": "EWR"})
+        after = self.check(made["id"], [item(1)])[1]
+        self.assertEqual(after["grants"], seen["grants"])
+        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
+        self.assertEqual(self.resume(made["id"], after)[1]["status"], "ok")
+
+    def test_a_count_steps_past_a_dense_instant_made_up_of_a_partners_photos(self):
+        made = self.connect()
+        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        self.shared("ana")
+        same = "2026-06-02T09:00:00.000Z"
+        partners = [item(n, same, owner="partner-canary") for n in (1, 2)]
+        status, seen = self.check(made["id"], partners, partners, [item(3, same), item(4, "2026-06-02T10:00:00.000Z")])
+        self.assertEqual((status, seen["count"]), (200, 2))
+        self.assertEqual([a[3] for a in self.asked], [1, 2, 3])
+        self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
+
+    def test_only_the_libraries_owner_asks_for_its_count(self):
+        made = self.connect(person_id=self.guest)
+        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        for who in ("ben", "cy"):
+            with self.subTest(who=who):
+                self.assertEqual(self.check(made["id"], [item(1)], who=who), (404, {"error": photosources.NO_SOURCE}))
+                self.assertEqual(self.asked, [])
+        self.assertEqual(self.check(99999, [item(1)]), (404, {"error": photosources.NO_SOURCE}))
+        self.assertEqual(self.check(made["id"], [item(1)])[0], 200)
+
+    def test_a_key_that_can_no_longer_be_unlocked_asks_to_be_entered_again(self):
+        made = self.connect()
+        with db.session() as conn:
+            conn.execute(update(PhotoSource).where(PhotoSource.id == made["id"]).values(api_key="enc:v1:not-a-token"))
+        with ping() as pong:
+            self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}/test", {}), (400, {"error": photosources.KEY_LOST}))
+        pong.assert_not_called()
+        self.assertEqual(self.raw(made["id"])[1:3], ("refused", photosources.KEY_LOST))
+        with ping():
+            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})["status"], "ok")
+        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
+
+    def test_the_key_never_reaches_a_reply_a_log_line_or_the_database_in_the_clear(self):
+        with no_leaks(self, KEY, NEW_KEY, database=self.path):
+            made = self.connect()
+            replies = [made, self.listing("ana"), self.listing("ben")]
+            with failing(immich.Refused(immich.REFUSED)):
+                replies.append(self.call("ana", "POST", f"/api/photo-sources/{made['id']}/test", {})[1])
+                replies.append(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})[1])
+            with failing(RuntimeError(f"boom {NEW_KEY}")):
+                replies.append(self.call("ana", "POST", f"/api/photo-sources/{made['id']}/test", {"key": NEW_KEY})[1])
+            with ping():
+                replies.append(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY}))
+                replies.append(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/test", {}))
+            with mock.patch.dict(os.environ, {"OIDC_ALLOWED_EMAILS": "ben@example.com"}):
+                jobs.sweep_lapsed()
+            self.assertEqual(self.listing("ana")["sources"], [])
+        text_ = json.dumps(replies)
+        for canary in (KEY, NEW_KEY, "api_key", "immich_user_id", "owner_sub"):
+            self.assertNotIn(canary, text_, canary)
+
+    def test_assistants_never_reach_the_source_routes(self):
+        for pattern in PATTERNS:
+            self.assertTrue(mcp_access.blocked(pattern), pattern)
+            for method in ("GET", "POST", "DELETE"):
+                self.assertIsNone(mcp_http.needs(method, pattern), f"{method} {pattern}")
+        self.assertEqual({p for _m, p, *_ in ROUTES if p.startswith("/api/photo-sources")}, set(PATTERNS))
+
+
+class SourceRoutesPart2(SourceRoutesBase):
+    def test_a_library_on_the_home_network_may_use_http_and_one_elsewhere_may_not(self):
+        got = self.connect(url=LAN)
+        self.assertEqual(self.pinged.call_args.args[0], immich.Source(url=LAN, key=KEY, allow_http=True))
+        self.assertEqual(got["url"], LAN)
+        with ping() as pong:
+            status, got = self.call("ana", "POST", "/api/photo-sources", {"url": "http://immich-canary.example", "key": KEY})
+        self.assertEqual((status, got), (400, {"error": photosources.HTTPS_ONLY}))
+        pong.assert_not_called()
+
+    def test_an_address_with_its_default_port_is_the_same_library(self):
+        first = self.connect(url="https://immich-canary.example")
+        self.assertEqual(first["url"], "https://immich-canary.example")
+        with ping():
+            self.assertEqual(self.call("ana", "POST", "/api/photo-sources", {"url": "https://immich-canary.example:443", "key": NEW_KEY}),
+                             (409, {"error": photosources.ALREADY}))
+        lan = self.connect(url="http://immich.local:80/")
+        self.assertEqual(lan["url"], "http://immich.local")
+        with ping():
+            self.assertEqual(self.call("ana", "POST", "/api/photo-sources", {"url": "http://immich.local", "key": NEW_KEY})[0], 409)
+        self.assertEqual(len(self.listing("ana")["sources"]), 2)
+
+    def test_a_member_who_signs_in_connects_only_their_own_libraries(self):
+        with ping() as pong:
+            status, got = self.call("ana", "POST", "/api/photo-sources", {"url": URL, "key": KEY, "person_id": self.person["ben"]})
+        self.assertEqual((status, got), (403, {"error": photosources.NOT_YOURS}))
+        pong.assert_not_called()
+        self.assertEqual(self.listing("ben")["sources"], [])
+        mine = self.connect(person_id=self.person["ana"])
+        self.assertEqual((mine["person_id"], mine["mine"]), (self.person["ana"], True))
+
+    def test_the_steward_is_kept_after_the_last_library_is_removed(self):
+        first = self.connect(person_id=self.guest)
+        self.assertEqual(self.ok("ana", "DELETE", f"/api/photo-sources/{first['id']}"), {"ok": True})
+        self.assertEqual(self.steward(self.guest), ("sub-ana", "only_me", False))
+        with ping() as pong:
+            status, got = self.call("ben", "POST", "/api/photo-sources", {"url": LAN, "key": KEY, "person_id": self.guest})
+        self.assertEqual((status, got), (403, {"error": photosources.OTHER_STEWARD}))
+        pong.assert_not_called()
+        self.assertEqual(self.steward(self.guest), ("sub-ana", "only_me", False))
+        again = self.connect(url=LAN, person_id=self.guest)
+        self.assertEqual((again["person_id"], again["mine"]), (self.guest, True))
+        self.assertEqual(self.steward(self.guest), ("sub-ana", "only_me", False))
+
     def test_only_the_owner_edits_tests_removes_and_syncs_a_library(self):
         made = self.connect()
         calls = [("POST", f"/api/photo-sources/{made['id']}", {"label": "Stolen"}), ("DELETE", f"/api/photo-sources/{made['id']}", None),
@@ -287,38 +460,6 @@ class SourceRoutes(RouteCase):
                 self.assertEqual(self.call("ana", method, path.replace(str(made["id"]), "x"), body), (404, {"error": photosources.NO_SOURCE}))
         self.assertEqual(self.ok("ana", "DELETE", f"/api/photo-sources/{made['id']}"), {"ok": True})
         self.assertEqual(self.call("ana", "DELETE", f"/api/photo-sources/{made['id']}"), (404, {"error": photosources.NO_SOURCE}))
-
-    def test_a_new_key_must_belong_to_the_same_immich_account(self):
-        made = self.connect()
-        with ping(OTHER):
-            status, got = self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})
-        self.assertEqual((status, got), (400, {"error": photosources.OTHER_ACCOUNT}))
-        self.assertEqual(self.unlocked(made["id"]), KEY)
-        with db.session() as conn:
-            photo_sources.mark(conn, made["id"], "refused", immich.REFUSED)
-        with ping() as pong:
-            got = self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})
-        self.assertEqual(pong.call_args.args[0], immich.Source(url=URL, key=NEW_KEY, allow_http=False))
-        self.assertEqual((got["status"], got["last_error"]), ("ok", None))
-        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
-        self.assertEqual(self.raw(made["id"])[3], ACCOUNT.user_id)
-        with failing(immich.Refused(immich.REFUSED)):
-            self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": KEY}), (400, {"error": immich.REFUSED}))
-        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
-
-    def test_pausing_turns_the_library_off_until_it_is_resumed(self):
-        made = self.connect()
-        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {}), (400, {"error": "Send \"key\", \"label\" or \"paused\""}))
-        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": "yes"})[0], 400)
-        off = self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        self.assertEqual(off["status"], "off")
-        with ping():
-            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/test", {})["name"], "Ana Example")
-            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})["status"], "off")
-        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True, "label": "Mine"})["status"], "off")
-        back = self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": False})
-        self.assertEqual((back["status"], back["label"], back["last_error"]), ("ok", "Mine", None))
-        self.assertIsNone(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"label": None})["label"])
 
     def test_testing_with_the_saved_key_records_the_outcome_and_a_typed_key_saves_nothing(self):
         made = self.connect()
@@ -346,6 +487,259 @@ class SourceRoutes(RouteCase):
         self.assertEqual(pong.call_args.args[0], immich.Source(url=LAN, key=NEW_KEY, allow_http=True))
         self.assertEqual(len(self.listing("ana")["sources"]), 1)
 
+    def test_a_new_key_and_a_pause_in_one_request_take_home_the_person_and_the_library_before_writing(self):
+        made = self.connect()
+        order = []
+        home, person, row, keyed, marked = photogrants.lock_home, photo_sources.lock_person, photo_sources.lock, photo_sources.set_key, photo_sources.mark
+        with mock.patch.object(photogrants, "lock_home", side_effect=lambda conn: order.append("home") or home(conn)), \
+                mock.patch.object(photo_sources, "lock_person", side_effect=lambda conn, person_id: order.append("person") or person(conn, person_id)), \
+                mock.patch.object(photo_sources, "lock", side_effect=lambda conn, source_id: order.append("source") or row(conn, source_id)), \
+                mock.patch.object(photo_sources, "set_key", side_effect=lambda *a, **k: order.append("write") or keyed(*a, **k)), \
+                mock.patch.object(photo_sources, "mark", side_effect=lambda *a, **k: order.append("write") or marked(*a, **k)), ping():
+            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY, "paused": True})["status"], "off")
+        self.assertEqual(order[:4], ["home", "person", "source", "write"])
+        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
+
+    def test_a_former_steward_whose_request_is_in_flight_changes_nothing(self):
+        made = self.connect(person_id=self.guest)
+
+        def handed_over(_source):
+            with db.session() as conn:
+                photogrants.claim(conn, self.guest, self.person["ben"], "sub-ben")
+            return ACCOUNT
+        with mock.patch.object(immich, "ping", side_effect=handed_over):
+            self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY}), (404, {"error": photosources.NO_SOURCE}))
+        self.assertEqual(self.unlocked(made["id"]), KEY)
+        self.assertEqual(self.raw(made["id"])[1:3], ("ok", None))
+        self.assertEqual(self.ok("ben", "POST", f"/api/photo-sources/{made['id']}", {"label": "Mine now"})["label"], "Mine now")
+
+    def test_a_library_connected_under_an_active_trip_grant_starts_paused(self):
+        self.shared("ana")
+        self.shared("ben", scope="only_me")
+        self.shared("cy", revoked=2.0)
+        made = self.connect()
+        self.assertEqual((made["status"], self.raw(made["id"])[1:3]), ("off", ("off", None)))
+        self.assertEqual(self.connect(who="ben")["status"], "ok")
+        self.assertEqual(self.connect(who="cy")["status"], "ok")
+        self.assertEqual(self.connect(url=LAN, person_id=self.guest)["status"], "ok")
+        with ping():
+            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/test", {})["name"], "Ana Example")
+        self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
+
+    def test_a_library_with_every_matching_photo_already_stored_counts_none_and_still_asks(self):
+        made, _ = self.paused_with_stored(("trip", 1, "place"), ("trip", 2, "place"))
+        status, seen = self.check(made["id"], [item(1, ident="asset-1"), item(2, ident="asset-2")])
+        self.assertEqual((status, seen["asks"], seen["count"]), (200, True, 0))
+
+    def test_a_photo_the_owner_pinned_to_one_shared_trip_is_not_counted_for_another(self):
+        made = self.connect()
+        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        first = self.shared("ana")
+        second = self.shared("ana", segment=LATER)
+        with db.session() as conn:
+            pinned = photo(made["id"], second, 2)
+            pinned.decided_by = "owner"
+            conn.orm.add_all([photo(made["id"], first, 1), pinned, photo(made["id"], second, 3)])
+        status, seen = self.check(made["id"], [item(n, ident=f"asset-{n}") for n in (1, 2, 3, 4)])
+        self.assertEqual((status, seen["count"]), (200, 2))
+
+    def test_a_photo_stored_for_another_library_does_not_lower_this_librarys_count(self):
+        made, trip = self.paused_with_stored(("trip", 1, "place"))
+        theirs = self.connect(who="ben")
+        with db.session() as conn:
+            conn.orm.add(photo(theirs["id"], trip, 2))
+        status, seen = self.check(made["id"], [item(1, ident="asset-1"), item(2, ident="asset-2")])
+        self.assertEqual((status, seen["count"]), (200, 1))
+
+    def test_a_count_is_walked_page_by_page_and_a_page_on_one_instant_fails_it(self):
+        made = self.connect()
+        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        self.shared("ana")
+        status, seen = self.check(made["id"], [item(1, "2026-06-02T08:00:00.000Z"), item(2, "2026-06-02T09:00:00.000Z")],
+                                  [item(2, "2026-06-02T09:00:00.000Z"), item(3, "2026-06-02T10:00:00.000Z")])
+        self.assertEqual((status, seen["count"]), (200, 3))
+        self.assertEqual([(a[1].isoformat(), a[3]) for a in self.asked][1], ("2026-06-02T09:00:00+00:00", 1))
+        status, got = self.check(made["id"], [item(1), item(2)], [item(3)])
+        self.assertEqual((status, got), (502, {"error": photosources.TOO_DENSE}))
+        self.assertEqual(self.raw(made["id"])[1:3], ("off", photosources.TOO_DENSE))
+        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": False}), (400, {"error": photosources.NEEDS_RESUME_SNAPSHOT}))
+
+    def test_a_snapshot_taken_before_the_trip_grants_or_libraries_changed_is_refused(self):
+        made = self.connect()
+        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        trip = self.shared("ana")
+        fresh = lambda: self.check(made["id"], [item(1)])[1]
+        seen = fresh()
+        other = self.shared("ana", segment=LATER)
+        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
+        with db.session() as conn:
+            conn.execute(delete(PhotoGrant).where(PhotoGrant.trip_id == other))
+        self.assertEqual(self.resume(made["id"], {"snapshot": "0" * 64}), (409, {"error": photosources.STALE_GRANTS}))
+        with db.session() as conn:
+            conn.execute(update(PhotoGrant).where(PhotoGrant.trip_id == trip).values(changed=5.0))
+        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
+        seen = fresh()
+        self.book("ana", BACK, trip_id=trip, travelers=[{"person_id": self.person["ana"]}])
+        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
+        seen = fresh()
+        with ping(OTHER):
+            self.ok("ana", "POST", "/api/photo-sources", {"url": LAN, "key": NEW_KEY})
+        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
+        seen = fresh()
+        with db.session() as conn:
+            conn.orm.add(PhotoExclusion(person_id=self.person["ana"], asset_id=item(1)["id"], trip_id=trip, created=2.0, was_trip_id=None))
+            conn.orm.flush()
+        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
+        self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
+        self.assertEqual(self.resume(made["id"], fresh())[1]["status"], "ok")
+
+    def test_a_snapshot_counted_for_one_library_cannot_resume_another(self):
+        first = self.connect()
+        with ping(OTHER):
+            second = self.ok("ana", "POST", "/api/photo-sources", {"url": LAN, "key": NEW_KEY})
+        self.ok("ana", "POST", f"/api/photo-sources/{first['id']}", {"paused": True})
+        self.ok("ana", "POST", f"/api/photo-sources/{second['id']}", {"paused": True})
+        self.shared("ana")
+        seen = self.check(first["id"], [])[1]
+        self.assertEqual(seen["count"], 0)
+        self.assertEqual(self.resume(second["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
+        self.assertEqual(self.raw(second["id"])[1:3], ("off", None))
+        self.assertEqual(self.resume(second["id"], self.check(second["id"], [item(1)])[1])[1]["status"], "ok")
+        self.assertEqual(self.resume(first["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
+
+    def test_a_count_shown_before_home_moved_or_was_cleared_is_refused(self):
+        made = self.connect()
+        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        self.shared("ana")
+        fresh = lambda: self.check(made["id"], [item(1, gps=(40.7128, -74.006))])[1]
+        seen = fresh()
+        self.ok("ana", "POST", "/api/home", {"city": "Springfield", "state": "IL", "zip": "62701", "country": "US"})
+        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
+        seen = fresh()
+        self.ok("ana", "POST", "/api/home", {"city": "Portland", "state": "OR", "zip": "97201", "country": "US"})
+        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
+        seen = fresh()
+        self.ok("ana", "DELETE", "/api/home")
+        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
+        self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
+        seen = fresh()
+        self.ok("ana", "POST", "/api/home", {"city": "Portland", "state": "OR", "zip": "97201", "country": "US"})
+        seen = fresh()
+        self.ok("ana", "POST", "/api/home", {"city": "Portland", "state": "OR", "zip": "97201", "country": "US"})
+        self.assertEqual(self.resume(made["id"], seen)[1]["status"], "ok")
+
+    def test_a_demo_library_is_counted_without_asking_immich(self):
+        made = self.connect()
+        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
+        self.shared("ana")
+        with db.session() as conn:
+            conn.execute(update(PhotoSource).where(PhotoSource.id == made["id"]).values(url=photosources.photoqueue.DEMO))
+        status, seen = self.check(made["id"], [item(1)])
+        self.assertEqual((status, seen["asks"], seen["count"], self.asked), (200, True, 0, []))
+        self.assertEqual(self.resume(made["id"], seen)[1]["status"], "ok")
+
+    def test_sync_now_answers_whether_a_run_started(self):
+        made = self.connect()
+        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/sync"), {"started": False})
+        with mock.patch.object(jobs, "sync_photos_now", return_value=True) as started:
+            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/sync"), {"started": True})
+        started.assert_called_once_with(made["id"])
+
+    def test_the_sweep_ends_the_libraries_of_a_member_who_can_no_longer_sign_in(self):
+        trip = self.book("ana", travelers=[{"person_id": self.person["ana"]}])["trip_id"]
+        gone, kept, stewarded = self.connect(who="ben"), self.connect(), self.connect(who="ben", url=LAN, person_id=self.guest)
+        with db.session() as conn:
+            conn.orm.add_all([photo(gone["id"], trip, 1), photo(kept["id"], trip, 2), photo(stewarded["id"], trip, 3)])
+            conn.orm.flush()
+        with mock.patch.dict(os.environ, {"OIDC_ALLOWED_EMAILS": "ana@example.com,cy@example.com"}):
+            with db.session() as conn:
+                self.assertEqual(photosources.end_lapsed(conn), 2)
+            with db.session() as conn:
+                self.assertEqual(photosources.end_lapsed(conn), 0)
+        with db.session() as conn:
+            self.assertEqual([s["id"] for s in photo_sources.list_all(conn)], [kept["id"]])
+            self.assertEqual(sorted(conn.execute(select(Photo.source_id)).scalars()), [kept["id"]])
+
+
+class SourceRoutesPart3(SourceRoutesBase):
+    def test_connecting_refuses_a_bad_address_a_bad_key_a_missing_person_and_a_duplicate(self):
+        with ping() as pong:
+            for body, status, error in (({"url": "ftp://immich.example", "key": KEY}, 400, None), ({"url": "https://immich.example/path", "key": KEY}, 400, None),
+                                        ({"url": "https://user:pw@immich.example", "key": KEY}, 400, None), ({"url": "", "key": KEY}, 400, None),
+                                        ({"url": URL, "key": ""}, 400, None), ({"url": URL, "key": "has space"}, 400, None), ({"url": URL, "key": 7}, 400, None),
+                                        ({"url": URL, "key": KEY, "person_id": 99999}, 404, photosources.NO_PERSON),
+                                        ({"url": URL, "key": KEY, "person_id": "x"}, 400, None), ({"url": URL, "key": KEY, "person_id": True}, 400, None),
+                                        ({"url": URL, "key": KEY, "label": "x" * 101}, 400, None)):
+                with self.subTest(body=body):
+                    got = self.call("ana", "POST", "/api/photo-sources", body)
+                    self.assertEqual(got[0], status, got)
+                    if error:
+                        self.assertEqual(got[1], {"error": error})
+            pong.assert_not_called()
+        self.connect()
+        with ping() as pong:
+            status, got = self.call("ana", "POST", "/api/photo-sources", {"url": URL + "/", "key": NEW_KEY})
+        self.assertEqual((status, got), (409, {"error": photosources.ALREADY}))
+        self.assertEqual(pong.call_args.args[0], immich.Source(url=URL, key=NEW_KEY, allow_http=False))
+        self.assertEqual(len(self.listing("ana")["sources"]), 1)
+
+    def test_a_library_saved_with_its_default_port_before_is_still_found_as_a_duplicate(self):
+        with db.session() as conn:
+            photo_sources.save(conn, self.person["ana"], "sub-ana", "https://immich-canary.example:443", ACCOUNT.user_id, KEY, None, 1.0)
+        with ping():
+            self.assertEqual(self.call("ana", "POST", "/api/photo-sources", {"url": "https://immich-canary.example", "key": NEW_KEY}),
+                             (409, {"error": photosources.ALREADY}))
+        self.assertEqual(len(self.listing("ana")["sources"]), 1)
+
+    def test_a_person_without_a_sign_in_has_one_steward(self):
+        first = self.connect(person_id=self.guest)
+        self.assertEqual((first["person_id"], first["mine"]), (self.guest, True))
+        with ping() as pong:
+            status, got = self.call("ben", "POST", "/api/photo-sources", {"url": LAN, "key": KEY, "person_id": self.guest})
+        self.assertEqual((status, got), (403, {"error": photosources.OTHER_STEWARD}))
+        pong.assert_not_called()
+        second = self.connect(url=LAN, person_id=self.guest)
+        self.assertEqual([s["id"] for s in self.listing("ana")["sources"]], [first["id"], second["id"]])
+        for route, body in (("POST", {"label": "Mia’s"}), ("DELETE", None)):
+            self.assertEqual(self.call("ben", route, f"/api/photo-sources/{first['id']}", body), (404, {"error": photosources.NO_SOURCE}))
+        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{first['id']}", {"label": "Mia’s"})["label"], "Mia’s")
+
+    def test_counts_and_errors_show_only_to_those_acting_for_the_person(self):
+        trip = self.book("ana", travelers=[{"person_id": self.person["ana"]}])["trip_id"]
+        mine = self.connect(label="Ana’s")
+        theirs = self.connect(who="ben", url=LAN, label="Ben’s private name")
+        with db.session() as conn:
+            conn.orm.add_all([photo(mine["id"], trip, 1), photo(mine["id"], trip, 2, "time"), photo(mine["id"], trip, 3, "far"), photo(mine["id"], None, 4, "ambiguous"),
+                              photo(mine["id"], trip, 5, "home"), photo(theirs["id"], trip, 6)])
+            conn.orm.flush()
+            photo_sources.mark(conn, theirs["id"], "unreachable", immich.UNREACHABLE, 1_700_000_000.0)
+        got = {s["id"]: s for s in self.listing("ana")["sources"]}
+        self.assertEqual(got[mine["id"]], {**mine, "photos": 3, "trips": 1})
+        self.assertEqual(got[theirs["id"]], {"id": theirs["id"], "person_id": self.person["ben"], "url": LAN, "label": None, "status": "unreachable", "mine": False,
+                                             "last_sync": None, "last_error": None, "photos": None, "trips": None})
+        got = {s["id"]: s for s in self.listing("ben")["sources"]}
+        self.assertEqual(got[theirs["id"]], {**theirs, "status": "unreachable", "last_error": immich.UNREACHABLE, "last_sync": "2023-11-14T22:13:20+00:00",
+                                             "photos": 1, "trips": 1})
+        self.assertEqual((got[mine["id"]]["photos"], got[mine["id"]]["trips"], got[mine["id"]]["last_sync"], got[mine["id"]]["mine"]), (None, None, None, False))
+
+    def test_a_new_key_must_belong_to_the_same_immich_account(self):
+        made = self.connect()
+        with ping(OTHER):
+            status, got = self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})
+        self.assertEqual((status, got), (400, {"error": photosources.OTHER_ACCOUNT}))
+        self.assertEqual(self.unlocked(made["id"]), KEY)
+        with db.session() as conn:
+            photo_sources.mark(conn, made["id"], "refused", immich.REFUSED)
+        with ping() as pong:
+            got = self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})
+        self.assertEqual(pong.call_args.args[0], immich.Source(url=URL, key=NEW_KEY, allow_http=False))
+        self.assertEqual((got["status"], got["last_error"]), ("ok", None))
+        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
+        self.assertEqual(self.raw(made["id"])[3], ACCOUNT.user_id)
+        with failing(immich.Refused(immich.REFUSED)):
+            self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": KEY}), (400, {"error": immich.REFUSED}))
+        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
+
     def test_testing_a_paused_library_records_the_outcome_without_resuming_it(self):
         made = self.connect()
         self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})["status"], "off")
@@ -365,32 +759,6 @@ class SourceRoutes(RouteCase):
             self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})["status"], "off")
         self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
         self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": False})["status"], "ok")
-
-    def test_a_new_key_and_a_resume_in_one_request_take_the_person_before_writing_the_library(self):
-        made = self.connect()
-        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})["status"], "off")
-        order = []
-        person, keyed, marked = photo_sources.lock_person, photo_sources.set_key, photo_sources.mark
-        with mock.patch.object(photo_sources, "lock_person", side_effect=lambda conn, person_id: order.append("person") or person(conn, person_id)), \
-                mock.patch.object(photo_sources, "set_key", side_effect=lambda *a, **k: order.append("write") or keyed(*a, **k)), \
-                mock.patch.object(photo_sources, "mark", side_effect=lambda *a, **k: order.append("write") or marked(*a, **k)), ping():
-            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY, "paused": False})["status"], "ok")
-        self.assertEqual(order[0], "person")
-        self.assertIn("write", order)
-        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
-
-    def test_a_new_key_and_a_pause_in_one_request_take_home_the_person_and_the_library_before_writing(self):
-        made = self.connect()
-        order = []
-        home, person, row, keyed, marked = photogrants.lock_home, photo_sources.lock_person, photo_sources.lock, photo_sources.set_key, photo_sources.mark
-        with mock.patch.object(photogrants, "lock_home", side_effect=lambda conn: order.append("home") or home(conn)), \
-                mock.patch.object(photo_sources, "lock_person", side_effect=lambda conn, person_id: order.append("person") or person(conn, person_id)), \
-                mock.patch.object(photo_sources, "lock", side_effect=lambda conn, source_id: order.append("source") or row(conn, source_id)), \
-                mock.patch.object(photo_sources, "set_key", side_effect=lambda *a, **k: order.append("write") or keyed(*a, **k)), \
-                mock.patch.object(photo_sources, "mark", side_effect=lambda *a, **k: order.append("write") or marked(*a, **k)), ping():
-            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY, "paused": True})["status"], "off")
-        self.assertEqual(order[:4], ["home", "person", "source", "write"])
-        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
 
     def test_a_new_key_and_a_pause_wait_for_a_sync_holding_home_without_holding_the_library(self):
         made = self.connect()
@@ -412,42 +780,6 @@ class SourceRoutes(RouteCase):
         self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
         self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
 
-    def test_a_library_whose_key_was_lost_stays_off_through_a_pause_until_the_key_is_entered_again(self):
-        made = self.connect()
-        with db.session() as conn:
-            conn.execute(update(PhotoSource).where(PhotoSource.id == made["id"]).values(api_key="enc:v1:not-a-token"))
-        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}/test", {}), (400, {"error": photosources.KEY_LOST}))
-        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})["last_error"], photosources.KEY_LOST)
-        self.assertEqual(self.raw(made["id"])[1:3], ("off", photosources.KEY_LOST))
-        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": False, "label": "Back"}), (400, {"error": photosources.KEY_LOST}))
-        self.assertEqual(self.raw(made["id"])[1:3], ("off", photosources.KEY_LOST))
-        self.assertIsNone(self.listing("ana")["sources"][0]["label"])
-        with ping():
-            self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})
-        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": False})["status"], "ok")
-        self.assertEqual(self.raw(made["id"])[1:3], ("ok", None))
-        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
-
-    def test_a_former_steward_whose_request_is_in_flight_changes_nothing(self):
-        made = self.connect(person_id=self.guest)
-
-        def handed_over(_source):
-            with db.session() as conn:
-                photogrants.claim(conn, self.guest, self.person["ben"], "sub-ben")
-            return ACCOUNT
-        with mock.patch.object(immich, "ping", side_effect=handed_over):
-            self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY}), (404, {"error": photosources.NO_SOURCE}))
-        self.assertEqual(self.unlocked(made["id"]), KEY)
-        self.assertEqual(self.raw(made["id"])[1:3], ("ok", None))
-        self.assertEqual(self.ok("ben", "POST", f"/api/photo-sources/{made['id']}", {"label": "Mine now"})["label"], "Mine now")
-
-    def meanwhile(self, source_id, status):
-        def change(_source):
-            with db.session() as conn:
-                photo_sources.mark(conn, source_id, status, None)
-            return ACCOUNT
-        return mock.patch.object(immich, "ping", side_effect=change)
-
     def test_a_pause_made_while_a_test_waits_on_immich_survives_the_test(self):
         made = self.connect()
         with self.meanwhile(made["id"], "off"):
@@ -458,52 +790,6 @@ class SourceRoutes(RouteCase):
             self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})["status"], "off")
         self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
         self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
-
-    def test_a_resume_made_while_a_test_waits_on_immich_survives_the_test(self):
-        made = self.connect()
-        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})["status"], "off")
-
-        def resumed_then_refused(_source):
-            with db.session() as conn:
-                photo_sources.mark(conn, made["id"], "ok", None)
-            raise immich.Refused(immich.REFUSED)
-        with mock.patch.object(immich, "ping", side_effect=resumed_then_refused):
-            self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}/test", {})[0], 400)
-        self.assertEqual(self.raw(made["id"])[1:3], ("refused", immich.REFUSED))
-        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})["status"], "off")
-        with self.meanwhile(made["id"], "ok"):
-            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/test", {})["name"], "Ana Example")
-        self.assertEqual(self.raw(made["id"])[1:3], ("ok", None))
-
-    def shared(self, who, scope="trip", revoked=None, segment=None):
-        trip = self.book(who, segment or OUT, travelers=[{"person_id": self.person[who]}])["trip_id"]
-        with db.session() as conn:
-            conn.orm.add(PhotoGrant(person_id=self.person[who], trip_id=trip, scope=scope, revoked=revoked, changed=1.0, granted_by=f"sub-{who}"))
-            conn.orm.flush()
-        return trip
-
-    def test_a_library_connected_under_an_active_trip_grant_starts_paused(self):
-        self.shared("ana")
-        self.shared("ben", scope="only_me")
-        self.shared("cy", revoked=2.0)
-        made = self.connect()
-        self.assertEqual((made["status"], self.raw(made["id"])[1:3]), ("off", ("off", None)))
-        self.assertEqual(self.connect(who="ben")["status"], "ok")
-        self.assertEqual(self.connect(who="cy")["status"], "ok")
-        self.assertEqual(self.connect(url=LAN, person_id=self.guest)["status"], "ok")
-        with ping():
-            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/test", {})["name"], "Ana Example")
-        self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
-
-    def resume(self, source_id, seen, who="ana"):
-        return self.call(who, "POST", f"/api/photo-sources/{source_id}", {"paused": False, "snapshot": seen["snapshot"]})
-
-    def check(self, source_id, *pages, who="ana"):
-        patched = library(*pages)
-        with patched:
-            got = self.call(who, "GET", f"/api/photo-sources/{source_id}/resume")
-        self.asked = patched.asked
-        return got
 
     def test_resuming_under_an_active_trip_grant_shows_the_count_and_needs_the_snapshot(self):
         made = self.connect()
@@ -541,52 +827,10 @@ class SourceRoutes(RouteCase):
         self.assertEqual((status, got["asks"], got["count"], got["grants"]), (200, False, 0, []))
         self.assertEqual(self.ok("ben", "POST", f"/api/photo-sources/{theirs['id']}", {"paused": False})["status"], "ok")
 
-    def paused_with_stored(self, *stored):
-        made = self.connect()
-        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        trip = self.shared("ana")
-        quiet = self.shared("ana", scope="only_me", segment=LATER)
-        with db.session() as conn:
-            conn.orm.add_all([photo(made["id"], {"trip": trip, "quiet": quiet, None: None}[where], number, match) for where, number, match in stored])
-        return made, trip
-
-    def test_a_library_that_synced_before_it_was_paused_counts_only_the_photos_a_resume_would_add(self):
-        made, trip = self.paused_with_stored(("trip", 1, "place"), ("trip", 2, "time"), ("trip", 3, "far"), ("quiet", 4, "place"), (None, 5, "ambiguous"), (None, 6, "home"))
-        status, seen = self.check(made["id"], [item(n, ident=f"asset-{n}") for n in range(1, 9)])
-        self.assertEqual((status, seen["asks"], seen["count"], [g["trip_id"] for g in seen["grants"]]), (200, True, 5, [trip]))
-        self.assertEqual(self.resume(made["id"], seen)[1]["status"], "ok")
-
-    def test_a_library_with_every_matching_photo_already_stored_counts_none_and_still_asks(self):
-        made, _ = self.paused_with_stored(("trip", 1, "place"), ("trip", 2, "place"))
-        status, seen = self.check(made["id"], [item(1, ident="asset-1"), item(2, ident="asset-2")])
-        self.assertEqual((status, seen["asks"], seen["count"]), (200, True, 0))
-
     def test_a_library_with_nothing_stored_counts_every_matching_photo(self):
         made, _ = self.paused_with_stored()
         status, seen = self.check(made["id"], [item(n, ident=f"asset-{n}") for n in range(1, 4)])
         self.assertEqual((status, seen["count"]), (200, 3))
-
-    def test_a_photo_stored_on_one_shared_trip_that_now_matches_another_is_counted(self):
-        made = self.connect()
-        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        first = self.shared("ana")
-        second = self.shared("ana", segment=LATER)
-        with db.session() as conn:
-            conn.orm.add_all([photo(made["id"], first, 1), photo(made["id"], second, 2)])
-        status, seen = self.check(made["id"], [item(1, ident="asset-1"), item(2, ident="asset-2")])
-        self.assertEqual((status, seen["count"]), (200, 1))
-
-    def test_a_photo_the_owner_pinned_to_one_shared_trip_is_not_counted_for_another(self):
-        made = self.connect()
-        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        first = self.shared("ana")
-        second = self.shared("ana", segment=LATER)
-        with db.session() as conn:
-            pinned = photo(made["id"], second, 2)
-            pinned.decided_by = "owner"
-            conn.orm.add_all([photo(made["id"], first, 1), pinned, photo(made["id"], second, 3)])
-        status, seen = self.check(made["id"], [item(n, ident=f"asset-{n}") for n in (1, 2, 3, 4)])
-        self.assertEqual((status, seen["count"]), (200, 2))
 
     def test_a_photo_the_owner_pinned_to_an_only_me_trip_is_not_counted_for_a_shared_trip_it_now_matches(self):
         made = self.connect()
@@ -600,30 +844,6 @@ class SourceRoutes(RouteCase):
         status, seen = self.check(made["id"], [item(1, ident="asset-1"), item(2, ident="asset-2"), item(3, ident="asset-3")])
         self.assertEqual((status, seen["asks"], seen["count"], [g["trip_id"] for g in seen["grants"]]), (200, True, 2, [trip]))
 
-    def test_shown_assets_returns_an_owner_pin_on_any_trip_but_ordinary_rows_only_on_the_counted_trips(self):
-        made = self.connect()
-        trip = self.shared("ana")
-        quiet = self.shared("ana", scope="only_me", segment=LATER)
-        with db.session() as conn:
-            pinned = photo(made["id"], quiet, 1)
-            pinned.decided_by = "owner"
-            far = photo(made["id"], quiet, 2, "far")
-            far.decided_by = "owner"
-            none = photo(made["id"], quiet, 3, "none")
-            none.decided_by = "owner"
-            conn.orm.add_all([pinned, far, none, photo(made["id"], quiet, 4), photo(made["id"], trip, 5)])
-            conn.orm.add(PhotoExclusion(person_id=self.person["ana"], asset_id="asset-2", trip_id=quiet, created=2.0, was_trip_id=None))
-            conn.orm.flush()
-            self.assertEqual(photo_sources.shown_assets(conn, made["id"], {trip}), {"asset-1": (quiet, True), "asset-5": (trip, False)})
-
-    def test_a_photo_stored_for_another_library_does_not_lower_this_librarys_count(self):
-        made, trip = self.paused_with_stored(("trip", 1, "place"))
-        theirs = self.connect(who="ben")
-        with db.session() as conn:
-            conn.orm.add(photo(theirs["id"], trip, 2))
-        status, seen = self.check(made["id"], [item(1, ident="asset-1"), item(2, ident="asset-2")])
-        self.assertEqual((status, seen["count"]), (200, 1))
-
     def test_the_stored_photos_a_count_leaves_out_are_those_shown_on_the_trips_it_counts(self):
         made, trip = self.paused_with_stored(("trip", 1, "place"), ("trip", 2, "time"), ("trip", 3, "far"), ("trip", 4, "place"), ("quiet", 5, "place"),
                                              (None, 6, "ambiguous"), (None, 7, "home"), ("trip", 8, "none"))
@@ -633,28 +853,6 @@ class SourceRoutes(RouteCase):
             self.assertEqual(photo_sources.shown_assets(conn, made["id"], {trip}), {"asset-1": (trip, False), "asset-2": (trip, False), "asset-3": (trip, False)})
             self.assertEqual(photo_sources.shown_assets(conn, made["id"], set()), {})
             self.assertEqual(photo_sources.shown_assets(conn, made["id"] + 1000, {trip}), {})
-
-    def test_a_connection_under_a_trip_grant_asks_even_when_it_would_add_no_photos(self):
-        trip = self.shared("ana")
-        made = self.connect()
-        self.assertEqual(made["status"], "off")
-        status, seen = self.check(made["id"], [])
-        self.assertEqual((status, seen["asks"], seen["count"], [g["trip_id"] for g in seen["grants"]]), (200, True, 0, [trip]))
-        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": False}), (400, {"error": photosources.NEEDS_RESUME_SNAPSHOT}))
-        self.assertEqual(self.resume(made["id"], seen)[1]["status"], "ok")
-
-    def test_a_count_is_walked_page_by_page_and_a_page_on_one_instant_fails_it(self):
-        made = self.connect()
-        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        self.shared("ana")
-        status, seen = self.check(made["id"], [item(1, "2026-06-02T08:00:00.000Z"), item(2, "2026-06-02T09:00:00.000Z")],
-                                  [item(2, "2026-06-02T09:00:00.000Z"), item(3, "2026-06-02T10:00:00.000Z")])
-        self.assertEqual((status, seen["count"]), (200, 3))
-        self.assertEqual([(a[1].isoformat(), a[3]) for a in self.asked][1], ("2026-06-02T09:00:00+00:00", 1))
-        status, got = self.check(made["id"], [item(1), item(2)], [item(3)])
-        self.assertEqual((status, got), (502, {"error": photosources.TOO_DENSE}))
-        self.assertEqual(self.raw(made["id"])[1:3], ("off", photosources.TOO_DENSE))
-        self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": False}), (400, {"error": photosources.NEEDS_RESUME_SNAPSHOT}))
 
     def test_a_count_immich_refuses_or_runs_out_of_time_shows_no_number(self):
         made = self.connect()
@@ -670,59 +868,6 @@ class SourceRoutes(RouteCase):
             conn.execute(update(PhotoSource).where(PhotoSource.id == made["id"]).values(api_key="enc:v1:not-a-token"))
         self.assertEqual(self.check(made["id"], [item(1)]), (400, {"error": photosources.KEY_LOST}))
         self.assertEqual(self.raw(made["id"])[1:3], ("off", photosources.KEY_LOST))
-
-    def test_a_page_that_returns_past_the_count_deadline_fails_the_count_but_a_fast_one_near_it_succeeds(self):
-        made = self.connect()
-        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        self.shared("ana")
-        clock = [100.0]
-        budgets = []
-
-        def timed(spent):
-            def search(source, taken_after, taken_before, *, updated_after=None, page=1, seconds=None):
-                budgets.append(seconds)
-                clock[0] += spent
-                return immich.parse_page({"assets": {"items": [item(1)], "nextPage": None}}, page, source.user_id)
-            return search
-        with mock.patch.object(photosources.time, "monotonic", side_effect=lambda: clock[0]):
-            with mock.patch.object(immich, "search", side_effect=timed(29.0)):
-                status, seen = self.call("ana", "GET", f"/api/photo-sources/{made['id']}/resume")
-            self.assertEqual((status, seen["count"]), (200, 1))
-            self.assertEqual(len(budgets), 1)
-            self.assertAlmostEqual(budgets[0], photosources.COUNT_SECONDS)
-            clock[0] = 100.0
-            with mock.patch.object(immich, "search", side_effect=timed(31.0)):
-                self.assertEqual(self.call("ana", "GET", f"/api/photo-sources/{made['id']}/resume"), (502, {"error": photosources.TOO_DENSE}))
-        self.assertEqual(self.raw(made["id"])[1:3], ("off", photosources.TOO_DENSE))
-
-    def test_a_snapshot_taken_before_the_trip_grants_or_libraries_changed_is_refused(self):
-        made = self.connect()
-        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        trip = self.shared("ana")
-        fresh = lambda: self.check(made["id"], [item(1)])[1]
-        seen = fresh()
-        other = self.shared("ana", segment=LATER)
-        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
-        with db.session() as conn:
-            conn.execute(delete(PhotoGrant).where(PhotoGrant.trip_id == other))
-        self.assertEqual(self.resume(made["id"], {"snapshot": "0" * 64}), (409, {"error": photosources.STALE_GRANTS}))
-        with db.session() as conn:
-            conn.execute(update(PhotoGrant).where(PhotoGrant.trip_id == trip).values(changed=5.0))
-        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
-        seen = fresh()
-        self.book("ana", BACK, trip_id=trip, travelers=[{"person_id": self.person["ana"]}])
-        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
-        seen = fresh()
-        with ping(OTHER):
-            self.ok("ana", "POST", "/api/photo-sources", {"url": LAN, "key": NEW_KEY})
-        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
-        seen = fresh()
-        with db.session() as conn:
-            conn.orm.add(PhotoExclusion(person_id=self.person["ana"], asset_id=item(1)["id"], trip_id=trip, created=2.0, was_trip_id=None))
-            conn.orm.flush()
-        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
-        self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
-        self.assertEqual(self.resume(made["id"], fresh())[1]["status"], "ok")
 
     def test_the_snapshot_carries_the_home_the_count_used_even_when_home_moves_meanwhile(self):
         made = self.connect()
@@ -740,33 +885,6 @@ class SourceRoutes(RouteCase):
         self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
         seen = self.check(made["id"], [item(1, gps=(40.7128, -74.006))])[1]
         self.assertEqual((seen["count"], self.resume(made["id"], seen)[1]["status"]), (1, "ok"))
-
-    def test_a_point_only_change_to_a_booking_makes_the_snapshot_stale(self):
-        made = self.connect()
-        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        trip = self.shared("ana")
-        with db.session() as conn:
-            flight = conn.execute(select(Segment.id).where(Segment.trip_id == trip)).scalar()
-        seen = self.check(made["id"], [item(1)])[1]
-        self.ok("ana", "POST", f"/api/segments/{flight}", {"origin": "EWR"})
-        after = self.check(made["id"], [item(1)])[1]
-        self.assertEqual(after["grants"], seen["grants"])
-        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
-        self.assertEqual(self.resume(made["id"], after)[1]["status"], "ok")
-
-    def test_a_snapshot_counted_for_one_library_cannot_resume_another(self):
-        first = self.connect()
-        with ping(OTHER):
-            second = self.ok("ana", "POST", "/api/photo-sources", {"url": LAN, "key": NEW_KEY})
-        self.ok("ana", "POST", f"/api/photo-sources/{first['id']}", {"paused": True})
-        self.ok("ana", "POST", f"/api/photo-sources/{second['id']}", {"paused": True})
-        self.shared("ana")
-        seen = self.check(first["id"], [])[1]
-        self.assertEqual(seen["count"], 0)
-        self.assertEqual(self.resume(second["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
-        self.assertEqual(self.raw(second["id"])[1:3], ("off", None))
-        self.assertEqual(self.resume(second["id"], self.check(second["id"], [item(1)])[1])[1]["status"], "ok")
-        self.assertEqual(self.resume(first["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
 
     def test_the_count_keeps_only_asset_ids_across_pages(self):
         made = self.connect()
@@ -789,38 +907,6 @@ class SourceRoutes(RouteCase):
         self.assertEqual((status, seen["count"], len(asked)), (200, 8, 4))
         self.assertLessEqual(max(peaks), 2)
 
-    def test_a_count_steps_past_a_dense_instant_made_up_of_a_partners_photos(self):
-        made = self.connect()
-        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        self.shared("ana")
-        same = "2026-06-02T09:00:00.000Z"
-        partners = [item(n, same, owner="partner-canary") for n in (1, 2)]
-        status, seen = self.check(made["id"], partners, partners, [item(3, same), item(4, "2026-06-02T10:00:00.000Z")])
-        self.assertEqual((status, seen["count"]), (200, 2))
-        self.assertEqual([a[3] for a in self.asked], [1, 2, 3])
-        self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
-
-    def test_a_count_shown_before_home_moved_or_was_cleared_is_refused(self):
-        made = self.connect()
-        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        self.shared("ana")
-        fresh = lambda: self.check(made["id"], [item(1, gps=(40.7128, -74.006))])[1]
-        seen = fresh()
-        self.ok("ana", "POST", "/api/home", {"city": "Springfield", "state": "IL", "zip": "62701", "country": "US"})
-        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
-        seen = fresh()
-        self.ok("ana", "POST", "/api/home", {"city": "Portland", "state": "OR", "zip": "97201", "country": "US"})
-        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
-        seen = fresh()
-        self.ok("ana", "DELETE", "/api/home")
-        self.assertEqual(self.resume(made["id"], seen), (409, {"error": photosources.STALE_GRANTS}))
-        self.assertEqual(self.raw(made["id"])[1:3], ("off", None))
-        seen = fresh()
-        self.ok("ana", "POST", "/api/home", {"city": "Portland", "state": "OR", "zip": "97201", "country": "US"})
-        seen = fresh()
-        self.ok("ana", "POST", "/api/home", {"city": "Portland", "state": "OR", "zip": "97201", "country": "US"})
-        self.assertEqual(self.resume(made["id"], seen)[1]["status"], "ok")
-
     def test_a_page_with_an_asset_immich_described_unusably_fails_the_count(self):
         made = self.connect()
         self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
@@ -832,26 +918,6 @@ class SourceRoutes(RouteCase):
                 self.assertEqual(self.check(made["id"], *pages), (502, {"error": photosources.TOO_DENSE}))
                 self.assertEqual(len(self.asked), 1)
                 self.assertEqual(self.raw(made["id"])[1:3], ("off", photosources.TOO_DENSE))
-
-    def test_only_the_libraries_owner_asks_for_its_count(self):
-        made = self.connect(person_id=self.guest)
-        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        for who in ("ben", "cy"):
-            with self.subTest(who=who):
-                self.assertEqual(self.check(made["id"], [item(1)], who=who), (404, {"error": photosources.NO_SOURCE}))
-                self.assertEqual(self.asked, [])
-        self.assertEqual(self.check(99999, [item(1)]), (404, {"error": photosources.NO_SOURCE}))
-        self.assertEqual(self.check(made["id"], [item(1)])[0], 200)
-
-    def test_a_demo_library_is_counted_without_asking_immich(self):
-        made = self.connect()
-        self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"paused": True})
-        self.shared("ana")
-        with db.session() as conn:
-            conn.execute(update(PhotoSource).where(PhotoSource.id == made["id"]).values(url=photosources.photoqueue.DEMO))
-        status, seen = self.check(made["id"], [item(1)])
-        self.assertEqual((status, seen["asks"], seen["count"], self.asked), (200, True, 0, []))
-        self.assertEqual(self.resume(made["id"], seen)[1]["status"], "ok")
 
     def test_the_count_says_nothing_of_the_key_or_the_photos(self):
         made = self.connect()
@@ -865,25 +931,6 @@ class SourceRoutes(RouteCase):
             self.assertEqual(self.resume(made["id"], seen)[1]["status"], "ok")
         self.assertNotIn(CANARY_ASSET, json.dumps(seen))
 
-    def test_a_key_that_can_no_longer_be_unlocked_asks_to_be_entered_again(self):
-        made = self.connect()
-        with db.session() as conn:
-            conn.execute(update(PhotoSource).where(PhotoSource.id == made["id"]).values(api_key="enc:v1:not-a-token"))
-        with ping() as pong:
-            self.assertEqual(self.call("ana", "POST", f"/api/photo-sources/{made['id']}/test", {}), (400, {"error": photosources.KEY_LOST}))
-        pong.assert_not_called()
-        self.assertEqual(self.raw(made["id"])[1:3], ("refused", photosources.KEY_LOST))
-        with ping():
-            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})["status"], "ok")
-        self.assertEqual(self.unlocked(made["id"]), NEW_KEY)
-
-    def test_sync_now_answers_whether_a_run_started(self):
-        made = self.connect()
-        self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/sync"), {"started": False})
-        with mock.patch.object(jobs, "sync_photos_now", return_value=True) as started:
-            self.assertEqual(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/sync"), {"started": True})
-        started.assert_called_once_with(made["id"])
-
     def test_removing_a_library_takes_its_photos_with_it(self):
         trip = self.book("ana", travelers=[{"person_id": self.person["ana"]}])["trip_id"]
         made, kept = self.connect(), self.connect(url=LAN)
@@ -895,40 +942,6 @@ class SourceRoutes(RouteCase):
             self.assertEqual(sorted(conn.execute(select(Photo.source_id)).scalars()), [kept["id"]])
         self.assertEqual([s["id"] for s in self.listing("ana")["sources"]], [kept["id"]])
 
-    def test_the_key_never_reaches_a_reply_a_log_line_or_the_database_in_the_clear(self):
-        with no_leaks(self, KEY, NEW_KEY, database=self.path):
-            made = self.connect()
-            replies = [made, self.listing("ana"), self.listing("ben")]
-            with failing(immich.Refused(immich.REFUSED)):
-                replies.append(self.call("ana", "POST", f"/api/photo-sources/{made['id']}/test", {})[1])
-                replies.append(self.call("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY})[1])
-            with failing(RuntimeError(f"boom {NEW_KEY}")):
-                replies.append(self.call("ana", "POST", f"/api/photo-sources/{made['id']}/test", {"key": NEW_KEY})[1])
-            with ping():
-                replies.append(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}", {"key": NEW_KEY}))
-                replies.append(self.ok("ana", "POST", f"/api/photo-sources/{made['id']}/test", {}))
-            with mock.patch.dict(os.environ, {"OIDC_ALLOWED_EMAILS": "ben@example.com"}):
-                jobs.sweep_lapsed()
-            self.assertEqual(self.listing("ana")["sources"], [])
-        text_ = json.dumps(replies)
-        for canary in (KEY, NEW_KEY, "api_key", "immich_user_id", "owner_sub"):
-            self.assertNotIn(canary, text_, canary)
-
-    def test_the_sweep_ends_the_libraries_of_a_member_who_can_no_longer_sign_in(self):
-        trip = self.book("ana", travelers=[{"person_id": self.person["ana"]}])["trip_id"]
-        gone, kept, stewarded = self.connect(who="ben"), self.connect(), self.connect(who="ben", url=LAN, person_id=self.guest)
-        with db.session() as conn:
-            conn.orm.add_all([photo(gone["id"], trip, 1), photo(kept["id"], trip, 2), photo(stewarded["id"], trip, 3)])
-            conn.orm.flush()
-        with mock.patch.dict(os.environ, {"OIDC_ALLOWED_EMAILS": "ana@example.com,cy@example.com"}):
-            with db.session() as conn:
-                self.assertEqual(photosources.end_lapsed(conn), 2)
-            with db.session() as conn:
-                self.assertEqual(photosources.end_lapsed(conn), 0)
-        with db.session() as conn:
-            self.assertEqual([s["id"] for s in photo_sources.list_all(conn)], [kept["id"]])
-            self.assertEqual(sorted(conn.execute(select(Photo.source_id)).scalars()), [kept["id"]])
-
     def test_the_hourly_job_runs_the_sweep_logs_a_count_and_survives_a_failure(self):
         self.connect(who="ben")
         out = io.StringIO()
@@ -938,13 +951,6 @@ class SourceRoutes(RouteCase):
         self.assertEqual(self.listing("ana")["sources"], [])
         with mock.patch.object(photosources, "end_lapsed", side_effect=RuntimeError("boom")), contextlib.redirect_stderr(io.StringIO()):
             jobs.sweep_lapsed()
-
-    def test_assistants_never_reach_the_source_routes(self):
-        for pattern in PATTERNS:
-            self.assertTrue(mcp_access.blocked(pattern), pattern)
-            for method in ("GET", "POST", "DELETE"):
-                self.assertIsNone(mcp_http.needs(method, pattern), f"{method} {pattern}")
-        self.assertEqual({p for _m, p, *_ in ROUTES if p.startswith("/api/photo-sources")}, set(PATTERNS))
 
 
 class SnapshotRoutes(RouteCase):

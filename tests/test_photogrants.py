@@ -65,7 +65,11 @@ class GrantCase(Household):
         return [p["id"] for p in got["photos"]] if got else None
 
 
-class GrantTests(GrantCase):
+class GrantTestsBase(GrantCase):
+    pass
+
+
+class GrantTests(GrantTestsBase):
     def test_a_grant_needs_the_person_on_the_trip_and_records_who_made_it(self):
         booked = self.add(self.jane, {**OUT, "start_local": "2026-09-01T19:00", "end_local": "2026-09-02T07:10"}, None, self.on(self.sid))["trip_id"]
         self.assertIsNone(photogrants.grant(self.c, self.jane, self.jid, booked, "trip"))
@@ -84,15 +88,6 @@ class GrantTests(GrantCase):
         self.assertEqual(photogrants.state_of(self.c, self.jane, self.jid, self.a)["state"], "shared")
         self.assertIsNone(photogrants.state_of(self.c, self.sam, self.jid, self.a))
         self.assertIsNone(photogrants.state_of(self.c, self.jane, self.jid, self.b + 1000))
-
-    def test_two_requests_that_both_find_no_row_write_one_grant(self):
-        self.share(self.jid, self.a, "only_me", revoked=3.0, by="u-sam")
-        with mock.patch.object(photogrants, "lock", return_value={}):
-            self.assertEqual(photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 10.0)["scope"], "trip")
-            self.assertEqual(self.grant(self.jid, self.a), ("trip", None, "u-jane"))
-            photogrants.stop(self.c, self.jane, self.jid, self.a, 11.0)
-            self.assertEqual(self.grant(self.jid, self.a), ("trip", 11.0, "u-jane"))
-        self.assertEqual(self.c.execute(select(PhotoGrant.trip_id)).fetchall(), [(self.a,)])
 
     def test_a_stewards_share_that_races_with_the_steward_leaving_the_trip_writes_nothing(self):
         self.steward(self.mia, "u-jane")
@@ -121,33 +116,6 @@ class GrantTests(GrantCase):
             self.assertFalse(photogrants.joined(self.c, self.mia, theirs, 16.0))
         self.assertEqual(self.grant(self.mia, theirs)[1], 1.0)
 
-    def test_a_stop_that_races_with_the_viewer_losing_the_trip_answers_nothing_and_discloses_nothing(self):
-        self.steward(self.mia, "u-jane")
-        flight = self.add(self.sam, {**OUT, "start_local": "2027-03-01T19:00", "end_local": "2027-03-02T07:10"}, None, self.on(self.sid, self.jid, self.mia))
-        theirs = flight["trip_id"]
-        trips.edit_segment(self.c, self.sam, flight["id"], {"travelers": self.on(self.sid, self.mia)})
-        self.share(self.mia, theirs, by="u-jane")
-        real, gone = photogrants._lock_trip, []
-
-        def steward_leaves_first(conn, trip_id):
-            if not gone:
-                gone.append(True)
-                trips.edit_trip(self.c, self.sam, theirs, {"people": [self.sid, self.mia]}, confirmed=True)
-            return real(conn, trip_id)
-        with mock.patch.object(photogrants, "_lock_trip", side_effect=steward_leaves_first):
-            self.assertIsNone(photogrants.stop(self.c, self.jane, self.mia, theirs, 19.0))
-        self.assertIsNone(self.grant(self.mia, theirs))
-        self.assertIsNone(visibility.visible_trip(self.c, self.jane, theirs))
-        self.share(self.mia, theirs, by="u-sam")
-        trips.edit_trip(self.c, self.sam, theirs, {"people": [self.sid, self.jid, self.mia]}, confirmed=True)
-        self.assertEqual(self.grant(self.mia, theirs), ("only_me", None, "u-sam"))
-        self.assertTrue(self.c.orm.get(PhotoGrant, (self.mia, theirs)).ask_again)
-        gone.clear()
-        with mock.patch.object(photogrants, "_lock_trip", side_effect=steward_leaves_first):
-            self.assertIsNone(photogrants.decline(self.c, self.jane, self.mia, theirs, 20.0))
-        self.assertEqual(self.grant(self.mia, theirs), ("only_me", None, "u-sam"))
-        self.assertTrue(self.c.orm.get(PhotoGrant, (self.mia, theirs)).ask_again)
-
     def test_a_share_for_a_guest_that_races_with_their_claim_writes_nothing_under_the_guest(self):
         self.steward(self.mia, "u-jane")
         trips.edit_trip(self.c, self.jane, self.b, {"people": [self.jid, self.mia]}, confirmed=True)
@@ -163,15 +131,6 @@ class GrantTests(GrantCase):
         self.assertEqual(self.c.execute(select(PhotoGrant.person_id).where(PhotoGrant.person_id == self.mia)).fetchall(), [])
         self.assertIsNone(self.c.orm.get(Person, self.mia))
 
-    def test_a_claim_locks_the_guest_and_their_trips_before_moving_anything(self):
-        trips.edit_trip(self.c, self.jane, self.b, {"people": [self.jid, self.mia]}, confirmed=True)
-        order: list[tuple[str, int]] = []
-        real_person, real_trip = people.lock, photogrants._lock_trip
-        with mock.patch.object(people, "lock", side_effect=lambda conn, p: order.append(("person", p)) or real_person(conn, p)), \
-                mock.patch.object(photogrants, "_lock_trip", side_effect=lambda conn, t: order.append(("trip", t)) or real_trip(conn, t)):
-            people.claim_guest(self.c, self.jid, self.mia, "2026-10-05")
-        self.assertEqual(order[:4], [("person", p) for p in sorted((self.jid, self.mia))] + [("trip", self.a), ("trip", self.b)])
-
     def test_a_first_share_that_races_with_leaving_the_trip_writes_nothing(self):
         real, removed = photogrants._lock_trip, []
 
@@ -186,15 +145,6 @@ class GrantTests(GrantCase):
         self.assertIsNone(self.grant(self.jid, self.a))
         self.assertEqual(self.c.execute(select(PhotoGrant.trip_id)).fetchall(), [])
 
-    def test_not_now_takes_the_trip_lock_before_the_grant_lock(self):
-        self.share(self.jid, self.a)
-        order: list[str] = []
-        real_trip, real_grant = photogrants._lock_trip, photos.lock_grants
-        with mock.patch.object(photogrants, "_lock_trip", side_effect=lambda conn, t: order.append("trip") or real_trip(conn, t)), \
-                mock.patch.object(photos, "lock_grants", side_effect=lambda conn, p, t: order.append("grant") or real_grant(conn, p, t)):
-            photogrants.decline(self.c, self.jane, self.jid, self.a, 17.0)
-        self.assertEqual(order[:2], ["trip", "grant"])
-
     def test_sharing_a_new_overlapping_trip_re_matches_the_automatic_rows_its_window_holds(self):
         self.share(self.jid, self.a)
         stay = self.c.orm.scalars(select(Segment.id).where(Segment.trip_id == self.b)).one()
@@ -204,17 +154,6 @@ class GrantTests(GrantCase):
         self.c.orm.flush()
         photogrants.grant(self.c, self.jane, self.jid, self.b, "trip", 36.0)
         self.assertEqual((self.row(row.id).trip_id, self.row(row.id).match, self.row(row.id).decided_by), (self.b, "place", "auto"))
-
-    def test_stopping_keeps_a_hand_placement_hidden_until_the_trip_is_shared_again(self):
-        self.share(self.jid, self.a)
-        self.share(self.jid, self.b)
-        placed = self.photo(self.b, decided="owner")
-        photogrants.stop(self.c, self.jane, self.jid, self.b, 30.0)
-        self.assertEqual((self.row(placed.id).trip_id, self.row(placed.id).decided_by), (self.b, "owner"))
-        self.assertEqual((self.seen(self.jane, self.b), self.seen(self.jane, self.a)), ([], []))
-        photogrants.grant(self.c, self.jane, self.jid, self.b, "trip", 31.0)
-        self.assertEqual((self.row(placed.id).trip_id, self.row(placed.id).decided_by), (self.b, "owner"))
-        self.assertEqual(self.seen(self.jane, self.b), [placed.id])
 
     def test_a_first_confirmation_bound_to_the_audience_seen_refuses_when_someone_joined_meanwhile(self):
         seen = photogrants.audience_of(self.c, self.a)
@@ -229,18 +168,6 @@ class GrantTests(GrantCase):
         fresh = photogrants.audience_of(self.c, self.a)
         self.assertEqual(fresh, sorted((self.jid, self.sid, self.mia)))
         self.assertEqual(photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 28.0, window=window, audience=fresh)["scope"], "trip")
-
-    def test_a_confirmation_bound_to_the_count_token_refuses_when_a_candidate_grant_window_changed(self):
-        self.share(self.jid, self.b, "only_me")
-        token = photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"]
-        self.add(self.jane, {**HOTEL, "start_local": "2026-06-06T15:00", "end_local": "2026-06-09T10:00"}, self.b)
-        self.assertNotEqual(photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"], token)
-        with self.assertRaises(photogrants.Stale) as refused:
-            photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 27.0, token=token)
-        self.assertEqual(str(refused.exception), photogrants.STALE_COUNT)
-        self.assertIsNone(self.grant(self.jid, self.a))
-        fresh = photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"]
-        self.assertEqual(photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 28.0, token=fresh)["scope"], "trip")
 
     def test_a_confirmation_bound_to_the_count_token_refuses_when_an_exclusion_was_added_or_replaced_or_removed(self):
         self.share(self.jid, self.b, "only_me")
@@ -260,13 +187,6 @@ class GrantTests(GrantCase):
         self.assertIsNone(self.grant(self.jid, self.a))
         self.assertEqual(photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 30.0, token=token)["scope"], "trip")
 
-    def test_a_count_token_ignores_exclusions_on_trips_that_are_not_candidates_and_other_peoples(self):
-        token = photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"]
-        self.c.execute(insert(PhotoExclusion).values(person_id=self.jid, asset_id="asset-1", trip_id=self.b, created=5.0))
-        self.c.execute(insert(PhotoExclusion).values(person_id=self.sid, asset_id="asset-2", trip_id=self.a, created=5.0))
-        self.assertEqual(photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"], token)
-        self.assertEqual(photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 27.0, token=token)["scope"], "trip")
-
     def test_a_confirmation_bound_to_the_count_token_refuses_when_an_overlapping_grants_booking_moved_inside_the_same_dates(self):
         self.share(self.jid, self.b, "only_me")
         token = photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"]
@@ -282,23 +202,6 @@ class GrantTests(GrantCase):
         fresh = photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"]
         self.assertEqual(photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 28.0, token=fresh)["scope"], "trip")
 
-    def test_a_count_whose_inputs_changed_while_it_ran_is_not_shown_with_a_token_that_includes_the_change(self):
-        self.share(self.jid, self.a, revoked=5.0)
-        self.c.execute(insert(PhotoExclusion).values(person_id=self.jid, asset_id="asset-1", trip_id=self.a, created=5.0))
-
-        def quiet(_conn, _person, ids):
-            return dict.fromkeys(ids, 4)
-
-        def racing(conn, _person, ids):
-            conn.execute(delete(PhotoExclusion))
-            return dict.fromkeys(ids, 4)
-        calm = photogrants.state_of(self.c, self.jane, self.jid, self.a, quiet)
-        self.assertEqual(calm["count"], 4)
-        raced = photogrants.state_of(self.c, self.jane, self.jid, self.a, racing)
-        self.assertIsNone(raced["count"])
-        self.assertNotEqual(raced["count_token"], calm["count_token"])
-        self.assertEqual(photogrants.state_of(self.c, self.jane, self.jid, self.a, quiet)["count"], 4)
-
     def test_the_grants_list_drops_counts_and_keeps_the_trips_when_a_count_ran_across_a_change(self):
         self.share(self.jid, self.a, revoked=5.0)
         self.c.execute(insert(PhotoExclusion).values(person_id=self.jid, asset_id="asset-1", trip_id=self.a, created=5.0))
@@ -311,20 +214,6 @@ class GrantTests(GrantCase):
         self.assertNotEqual(raced["count_token"], before["count_token"])
         self.assertEqual({t["trip_id"]: t["count"] for t in raced["trips"]}, {self.a: None, self.b: None})
 
-    def test_the_grants_list_offers_every_eligible_trip_with_its_window_and_people_even_when_it_has_no_photos(self):
-        theirs = self.add(self.sam, {**OUT, "start_local": "2026-09-01T19:00", "end_local": "2026-09-02T07:10"}, None, self.on(self.sid))["trip_id"]
-
-        def empty(_conn, _person, ids):
-            return dict.fromkeys(ids, 0)
-        mine = next(p for p in photogrants.grants(self.c, self.jane, empty)["people"] if p["person_id"] == self.jid)
-        self.assertEqual(mine["trips"], [])
-        self.assertEqual([t["trip_id"] for t in mine["eligible"]], [self.a, self.b])
-        for offered in mine["eligible"]:
-            self.assertEqual(offered["window"], photos.window_out(photos.trip_window(self.c, offered["trip_id"])))
-            self.assertEqual(offered["audience"], sorted(trippeople.of(self.c, [offered["trip_id"]])[offered["trip_id"]]))
-        self.assertNotIn(theirs, [t["trip_id"] for t in mine["eligible"]])
-        self.assertEqual(mine["sources"], [{"id": self.janes, "status": "ok"}])
-
     def test_the_eligible_trips_leave_out_what_is_shared_and_what_the_viewer_cannot_see(self):
         self.share(self.jid, self.a)
         mine = next(p for p in photogrants.grants(self.c, self.jane)["people"] if p["person_id"] == self.jid)
@@ -334,27 +223,12 @@ class GrantTests(GrantCase):
         self.assertEqual([t["trip_id"] for t in sams[0]["eligible"]], [self.a])
         self.assertEqual(sams[0]["sources"], [])
 
-    def test_share_on_all_succeeds_from_the_listed_snapshot_when_an_eligible_trip_has_no_photos(self):
-        def empty(_conn, _person, ids):
-            return dict.fromkeys(ids, 0)
-        mine = next(p for p in photogrants.grants(self.c, self.jane, empty)["people"] if p["person_id"] == self.jid)
-        got = photogrants.set_prefs(self.c, self.jane, self.jid, "trip", True, 50.0, windows={str(t["trip_id"]): t["window"] for t in mine["eligible"]},
-                                    audiences={str(t["trip_id"]): t["audience"] for t in mine["eligible"]}, sources=mine["sources"], strict=True, token=mine["count_token"])
-        self.assertEqual(got, {"default_scope": "trip", "share_all": True})
-        self.assertEqual((self.grant(self.jid, self.a), self.grant(self.jid, self.b)), (("trip", None, "u-jane"), ("trip", None, "u-jane")))
-
     def test_a_non_ascii_count_token_is_refused_as_stale_not_as_a_crash(self):
         for bad in ("é", "é" * 32):
             with self.assertRaises(photogrants.Stale):
                 photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 27.0, token=bad)
         with self.assertRaises(photogrants.Stale):
             photogrants.set_prefs(self.c, self.jane, self.jid, "trip", True, 28.0, token="é")
-        self.assertIsNone(self.grant(self.jid, self.a))
-
-    def test_a_malformed_count_token_is_refused_as_stale(self):
-        for bad in ("", "nope", "0" * 32):
-            with self.assertRaises(photogrants.Stale):
-                photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 27.0, token=bad)
         self.assertIsNone(self.grant(self.jid, self.a))
 
     def test_a_widening_bound_to_the_libraries_seen_refuses_when_one_was_connected_or_resumed(self):
@@ -383,26 +257,6 @@ class GrantTests(GrantCase):
         self.assertEqual(self.grant(self.jid, self.b), ("trip", None, "u-jane"))
         self.assertEqual(photogrants.grant(self.c, self.jane, self.jid, self.a, "only_me", 26.0)["scope"], "only_me")
 
-    def test_a_widening_bound_to_a_window_or_a_grant_version_refuses_when_either_changed(self):
-        self.share(self.jid, self.a, "only_me")
-        state = photogrants.state_of(self.c, self.jane, self.jid, self.a)
-        self.assertIsNotNone(state["window"])
-        with self.assertRaises(photogrants.Stale):
-            photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 20.0, window={"start": state["window"]["start"], "end": "2030-01-01T00:00:00+00:00"})
-        with self.assertRaises(photogrants.Stale):
-            photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 20.0, expected_changed=state["changed"] + 1)
-        self.assertEqual(self.grant(self.jid, self.a), ("only_me", None, "u-jane"))
-        got = photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 21.0, window=state["window"], expected_changed=state["changed"])
-        self.assertEqual((got["scope"], got["changed"]), ("trip", 21.0))
-        photogrants._ask_again(self.c, self.a, 22.0)
-        with self.assertRaises(photogrants.Stale):
-            photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 23.0, expected_changed=21.0)
-        self.assertEqual(self.grant(self.jid, self.a), ("only_me", None, "u-jane"))
-        photogrants.stop(self.c, self.jane, self.jid, self.a, 24.0)
-        with self.assertRaises(photogrants.Stale):
-            photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 25.0, expected_changed=22.0)
-        self.assertEqual(self.grant(self.jid, self.a), ("only_me", 24.0, "u-jane"))
-
     def test_share_on_all_bound_to_windows_refuses_when_a_trip_changed(self):
         state = photogrants.state_of(self.c, self.jane, self.jid, self.a)
         with self.assertRaises(photogrants.Stale):
@@ -412,12 +266,6 @@ class GrantTests(GrantCase):
         other = photogrants.state_of(self.c, self.jane, self.jid, self.b)
         photogrants.set_prefs(self.c, self.jane, self.jid, "trip", True, 31.0, windows={str(self.a): state["window"], str(self.b): other["window"]})
         self.assertEqual((self.grant(self.jid, self.a), self.grant(self.jid, self.b)), (("trip", None, "u-jane"), ("trip", None, "u-jane")))
-
-    def test_not_now_needs_the_person_on_the_trip_but_stopping_an_old_grant_does_not(self):
-        booked = self.add(self.jane, {**OUT, "start_local": "2026-09-01T19:00", "end_local": "2026-09-02T07:10"}, None, self.on(self.sid))["trip_id"]
-        self.assertIsNone(photogrants.stop(self.c, self.jane, self.jid, booked, 5.0))
-        self.share(self.jid, booked)
-        self.assertEqual(photogrants.stop(self.c, self.jane, self.jid, booked, 5.0)["state"], "declined")
 
     def test_stopping_re_places_the_rows_on_another_shared_trip_and_deletes_the_rest(self):
         self.share(self.jid, self.a)
@@ -440,6 +288,251 @@ class GrantTests(GrantCase):
         for gone in (both, only_a, torn):
             self.assertIsNone(self.row(gone.id), gone.id)
 
+    def test_re_placing_a_persons_rows_computes_their_windows_once(self):
+        self.share(self.jid, self.a)
+        self.share(self.jid, self.b)
+        rows = [self.photo(self.b, INSIDE_B) for _ in range(3)]
+        with mock.patch.object(photos, "candidate_windows", wraps=photos.candidate_windows) as windows:
+            photogrants.stop(self.c, self.jane, self.jid, self.b, 90.0)
+        self.assertLessEqual(windows.call_count, 3)
+        self.assertEqual([self.row(r.id).trip_id for r in rows], [self.a] * 3)
+
+    def test_an_undated_trip_without_bookings_cannot_be_shared_and_share_on_all_skips_it(self):
+        bare = trips.create_trip(self.c, self.jane, {"name": "Someday", "people": [self.jid]})["id"]
+        self.assertIsNone(photos.trip_window(self.c, bare))
+        with self.assertRaises(trips.Invalid) as refused:
+            photogrants.grant(self.c, self.jane, self.jid, bare, "trip", 50.0)
+        self.assertEqual(str(refused.exception), photogrants.NO_WINDOW)
+        self.assertIsNone(self.grant(self.jid, bare))
+        photogrants.set_prefs(self.c, self.jane, self.jid, "trip", True, 51.0)
+        self.assertIsNone(self.grant(self.jid, bare))
+        self.assertEqual(self.grant(self.jid, self.a), ("trip", None, "u-jane"))
+        self.assertFalse(photogrants.joined(self.c, self.jid, bare, 52.0))
+        self.add(self.jane, {**OUT, "start_local": "2026-09-01T19:00", "end_local": "2026-09-02T07:10"}, bare)
+        self.assertIsNotNone(photos.trip_window(self.c, bare))
+        self.assertEqual(self.grant(self.jid, bare), ("trip", None, "u-jane"))
+
+    def test_removing_sees_a_hand_placement_made_meanwhile_and_writes_nothing(self):
+        self.share(self.jid, self.a)
+        self.share(self.jid, self.b)
+        both = self.photo(self.b)
+        real, moved = photos.lock_grants, []
+
+        def move_first(conn, person, trip_ids):
+            if not moved:
+                moved.append(True)
+                photos.decide(self.c, self.jane, both.id, self.a, None)
+            return real(conn, person, trip_ids)
+        with mock.patch.object(photos, "lock_grants", side_effect=move_first):
+            self.assertIsNone(photogrants.exclude(self.c, self.jane, self.b, [both.id], 40.0))
+        self.assertEqual((self.row(both.id).trip_id, self.row(both.id).decided_by), (self.a, "owner"))
+        self.assertEqual(self.c.execute(select(PhotoExclusion.asset_id)).fetchall(), [])
+
+    def test_put_back_sees_a_hand_placement_made_meanwhile_and_leaves_it(self):
+        self.share(self.jid, self.a)
+        self.share(self.jid, self.b)
+        both = self.photo(self.b)
+        photogrants.exclude(self.c, self.jane, self.b, [both.id], 53.0)
+        self.assertEqual(self.row(both.id).trip_id, self.a)
+        real, moved = photos.lock_grants, []
+
+        def place_first(conn, person, trip_ids):
+            if not moved:
+                moved.append(True)
+                photos.decide(self.c, self.jane, both.id, self.a, None)
+            return real(conn, person, trip_ids)
+        with mock.patch.object(photos, "lock_grants", side_effect=place_first) as lock:
+            got = photogrants.put_back(self.c, self.jane, self.b, both.id)
+        self.assertEqual(lock.call_args_list[0].args[1:], (self.jid, [self.a, self.b]))
+        self.assertEqual((got["removed_count"], self.row(both.id).trip_id, self.row(both.id).decided_by), (0, self.a, "owner"))
+
+    def test_the_removed_list_keeps_only_photos_the_trips_current_window_holds(self):
+        self.share(self.jid, self.a)
+        only_a = self.photo(self.a, ONLY_A)
+        photogrants.exclude(self.c, self.jane, self.a, [only_a.id], 54.0)
+        self.assertEqual([p.id for p, _ in photos.removed(self.c, self.jane, self.a)], [only_a.id])
+        stay = self.c.orm.scalars(select(Segment.id).where(Segment.trip_id == self.a, Segment.kind == "hotel")).one()
+        trips.edit_segment(self.c, self.jane, stay, {"status": "cancelled"})
+        self.assertEqual(photos.removed(self.c, self.jane, self.a), [])
+        self.assertIsNone(photogrants.put_back(self.c, self.jane, self.a, only_a.id))
+        self.assertEqual(photogrants.state_of(self.c, self.jane, self.jid, self.a)["removed_count"], 0)
+
+    def test_put_back_returns_the_photo_unless_its_person_placed_it_elsewhere_by_hand(self):
+        self.share(self.jid, self.a)
+        self.share(self.jid, self.b)
+        both = self.photo(self.b)
+        photogrants.exclude(self.c, self.jane, self.b, [both.id])
+        self.assertEqual(self.row(both.id).trip_id, self.a)
+        self.assertIsNone(photogrants.put_back(self.c, self.sam, self.b, both.id))
+        self.assertIsNone(photogrants.put_back(self.c, self.jane, self.a, both.id))
+        got = photogrants.put_back(self.c, self.jane, self.b, both.id)
+        self.assertEqual((got["count"], got["removed_count"]), (1, 0))
+        self.assertEqual(self.row(both.id).trip_id, self.b)
+        self.assertEqual(self.c.execute(select(PhotoExclusion.asset_id)).fetchall(), [])
+        photogrants.exclude(self.c, self.jane, self.b, [both.id])
+        self.c.execute(update(Photo).where(Photo.id == both.id).values(decided_by="owner", trip_id=self.a))
+        photogrants.put_back(self.c, self.jane, self.b, both.id)
+        self.assertEqual((self.row(both.id).trip_id, self.row(both.id).decided_by), (self.a, "owner"))
+        self.assertEqual(self.c.execute(select(PhotoExclusion.asset_id)).fetchall(), [])
+
+
+class GrantTestsPart2(GrantTestsBase):
+    def test_two_requests_that_both_find_no_row_write_one_grant(self):
+        self.share(self.jid, self.a, "only_me", revoked=3.0, by="u-sam")
+        with mock.patch.object(photogrants, "lock", return_value={}):
+            self.assertEqual(photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 10.0)["scope"], "trip")
+            self.assertEqual(self.grant(self.jid, self.a), ("trip", None, "u-jane"))
+            photogrants.stop(self.c, self.jane, self.jid, self.a, 11.0)
+            self.assertEqual(self.grant(self.jid, self.a), ("trip", 11.0, "u-jane"))
+        self.assertEqual(self.c.execute(select(PhotoGrant.trip_id)).fetchall(), [(self.a,)])
+
+    def test_a_stop_that_races_with_the_viewer_losing_the_trip_answers_nothing_and_discloses_nothing(self):
+        self.steward(self.mia, "u-jane")
+        flight = self.add(self.sam, {**OUT, "start_local": "2027-03-01T19:00", "end_local": "2027-03-02T07:10"}, None, self.on(self.sid, self.jid, self.mia))
+        theirs = flight["trip_id"]
+        trips.edit_segment(self.c, self.sam, flight["id"], {"travelers": self.on(self.sid, self.mia)})
+        self.share(self.mia, theirs, by="u-jane")
+        real, gone = photogrants._lock_trip, []
+
+        def steward_leaves_first(conn, trip_id):
+            if not gone:
+                gone.append(True)
+                trips.edit_trip(self.c, self.sam, theirs, {"people": [self.sid, self.mia]}, confirmed=True)
+            return real(conn, trip_id)
+        with mock.patch.object(photogrants, "_lock_trip", side_effect=steward_leaves_first):
+            self.assertIsNone(photogrants.stop(self.c, self.jane, self.mia, theirs, 19.0))
+        self.assertIsNone(self.grant(self.mia, theirs))
+        self.assertIsNone(visibility.visible_trip(self.c, self.jane, theirs))
+        self.share(self.mia, theirs, by="u-sam")
+        trips.edit_trip(self.c, self.sam, theirs, {"people": [self.sid, self.jid, self.mia]}, confirmed=True)
+        self.assertEqual(self.grant(self.mia, theirs), ("only_me", None, "u-sam"))
+        self.assertTrue(self.c.orm.get(PhotoGrant, (self.mia, theirs)).ask_again)
+        gone.clear()
+        with mock.patch.object(photogrants, "_lock_trip", side_effect=steward_leaves_first):
+            self.assertIsNone(photogrants.decline(self.c, self.jane, self.mia, theirs, 20.0))
+        self.assertEqual(self.grant(self.mia, theirs), ("only_me", None, "u-sam"))
+        self.assertTrue(self.c.orm.get(PhotoGrant, (self.mia, theirs)).ask_again)
+
+    def test_a_claim_locks_the_guest_and_their_trips_before_moving_anything(self):
+        trips.edit_trip(self.c, self.jane, self.b, {"people": [self.jid, self.mia]}, confirmed=True)
+        order: list[tuple[str, int]] = []
+        real_person, real_trip = people.lock, photogrants._lock_trip
+        with mock.patch.object(people, "lock", side_effect=lambda conn, p: order.append(("person", p)) or real_person(conn, p)), \
+                mock.patch.object(photogrants, "_lock_trip", side_effect=lambda conn, t: order.append(("trip", t)) or real_trip(conn, t)):
+            people.claim_guest(self.c, self.jid, self.mia, "2026-10-05")
+        self.assertEqual(order[:4], [("person", p) for p in sorted((self.jid, self.mia))] + [("trip", self.a), ("trip", self.b)])
+
+    def test_not_now_takes_the_trip_lock_before_the_grant_lock(self):
+        self.share(self.jid, self.a)
+        order: list[str] = []
+        real_trip, real_grant = photogrants._lock_trip, photos.lock_grants
+        with mock.patch.object(photogrants, "_lock_trip", side_effect=lambda conn, t: order.append("trip") or real_trip(conn, t)), \
+                mock.patch.object(photos, "lock_grants", side_effect=lambda conn, p, t: order.append("grant") or real_grant(conn, p, t)):
+            photogrants.decline(self.c, self.jane, self.jid, self.a, 17.0)
+        self.assertEqual(order[:2], ["trip", "grant"])
+
+    def test_stopping_keeps_a_hand_placement_hidden_until_the_trip_is_shared_again(self):
+        self.share(self.jid, self.a)
+        self.share(self.jid, self.b)
+        placed = self.photo(self.b, decided="owner")
+        photogrants.stop(self.c, self.jane, self.jid, self.b, 30.0)
+        self.assertEqual((self.row(placed.id).trip_id, self.row(placed.id).decided_by), (self.b, "owner"))
+        self.assertEqual((self.seen(self.jane, self.b), self.seen(self.jane, self.a)), ([], []))
+        photogrants.grant(self.c, self.jane, self.jid, self.b, "trip", 31.0)
+        self.assertEqual((self.row(placed.id).trip_id, self.row(placed.id).decided_by), (self.b, "owner"))
+        self.assertEqual(self.seen(self.jane, self.b), [placed.id])
+
+    def test_a_confirmation_bound_to_the_count_token_refuses_when_a_candidate_grant_window_changed(self):
+        self.share(self.jid, self.b, "only_me")
+        token = photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"]
+        self.add(self.jane, {**HOTEL, "start_local": "2026-06-06T15:00", "end_local": "2026-06-09T10:00"}, self.b)
+        self.assertNotEqual(photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"], token)
+        with self.assertRaises(photogrants.Stale) as refused:
+            photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 27.0, token=token)
+        self.assertEqual(str(refused.exception), photogrants.STALE_COUNT)
+        self.assertIsNone(self.grant(self.jid, self.a))
+        fresh = photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"]
+        self.assertEqual(photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 28.0, token=fresh)["scope"], "trip")
+
+    def test_a_count_token_ignores_exclusions_on_trips_that_are_not_candidates_and_other_peoples(self):
+        token = photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"]
+        self.c.execute(insert(PhotoExclusion).values(person_id=self.jid, asset_id="asset-1", trip_id=self.b, created=5.0))
+        self.c.execute(insert(PhotoExclusion).values(person_id=self.sid, asset_id="asset-2", trip_id=self.a, created=5.0))
+        self.assertEqual(photogrants.state_of(self.c, self.jane, self.jid, self.a)["count_token"], token)
+        self.assertEqual(photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 27.0, token=token)["scope"], "trip")
+
+    def test_a_count_whose_inputs_changed_while_it_ran_is_not_shown_with_a_token_that_includes_the_change(self):
+        self.share(self.jid, self.a, revoked=5.0)
+        self.c.execute(insert(PhotoExclusion).values(person_id=self.jid, asset_id="asset-1", trip_id=self.a, created=5.0))
+
+        def quiet(_conn, _person, ids):
+            return dict.fromkeys(ids, 4)
+
+        def racing(conn, _person, ids):
+            conn.execute(delete(PhotoExclusion))
+            return dict.fromkeys(ids, 4)
+        calm = photogrants.state_of(self.c, self.jane, self.jid, self.a, quiet)
+        self.assertEqual(calm["count"], 4)
+        raced = photogrants.state_of(self.c, self.jane, self.jid, self.a, racing)
+        self.assertIsNone(raced["count"])
+        self.assertNotEqual(raced["count_token"], calm["count_token"])
+        self.assertEqual(photogrants.state_of(self.c, self.jane, self.jid, self.a, quiet)["count"], 4)
+
+    def test_the_grants_list_offers_every_eligible_trip_with_its_window_and_people_even_when_it_has_no_photos(self):
+        theirs = self.add(self.sam, {**OUT, "start_local": "2026-09-01T19:00", "end_local": "2026-09-02T07:10"}, None, self.on(self.sid))["trip_id"]
+
+        def empty(_conn, _person, ids):
+            return dict.fromkeys(ids, 0)
+        mine = next(p for p in photogrants.grants(self.c, self.jane, empty)["people"] if p["person_id"] == self.jid)
+        self.assertEqual(mine["trips"], [])
+        self.assertEqual([t["trip_id"] for t in mine["eligible"]], [self.a, self.b])
+        for offered in mine["eligible"]:
+            self.assertEqual(offered["window"], photos.window_out(photos.trip_window(self.c, offered["trip_id"])))
+            self.assertEqual(offered["audience"], sorted(trippeople.of(self.c, [offered["trip_id"]])[offered["trip_id"]]))
+        self.assertNotIn(theirs, [t["trip_id"] for t in mine["eligible"]])
+        self.assertEqual(mine["sources"], [{"id": self.janes, "status": "ok"}])
+
+    def test_share_on_all_succeeds_from_the_listed_snapshot_when_an_eligible_trip_has_no_photos(self):
+        def empty(_conn, _person, ids):
+            return dict.fromkeys(ids, 0)
+        mine = next(p for p in photogrants.grants(self.c, self.jane, empty)["people"] if p["person_id"] == self.jid)
+        got = photogrants.set_prefs(self.c, self.jane, self.jid, "trip", True, 50.0, windows={str(t["trip_id"]): t["window"] for t in mine["eligible"]},
+                                    audiences={str(t["trip_id"]): t["audience"] for t in mine["eligible"]}, sources=mine["sources"], strict=True, token=mine["count_token"])
+        self.assertEqual(got, {"default_scope": "trip", "share_all": True})
+        self.assertEqual((self.grant(self.jid, self.a), self.grant(self.jid, self.b)), (("trip", None, "u-jane"), ("trip", None, "u-jane")))
+
+    def test_a_malformed_count_token_is_refused_as_stale(self):
+        for bad in ("", "nope", "0" * 32):
+            with self.assertRaises(photogrants.Stale):
+                photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 27.0, token=bad)
+        self.assertIsNone(self.grant(self.jid, self.a))
+
+    def test_a_widening_bound_to_a_window_or_a_grant_version_refuses_when_either_changed(self):
+        self.share(self.jid, self.a, "only_me")
+        state = photogrants.state_of(self.c, self.jane, self.jid, self.a)
+        self.assertIsNotNone(state["window"])
+        with self.assertRaises(photogrants.Stale):
+            photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 20.0, window={"start": state["window"]["start"], "end": "2030-01-01T00:00:00+00:00"})
+        with self.assertRaises(photogrants.Stale):
+            photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 20.0, expected_changed=state["changed"] + 1)
+        self.assertEqual(self.grant(self.jid, self.a), ("only_me", None, "u-jane"))
+        got = photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 21.0, window=state["window"], expected_changed=state["changed"])
+        self.assertEqual((got["scope"], got["changed"]), ("trip", 21.0))
+        photogrants._ask_again(self.c, self.a, 22.0)
+        with self.assertRaises(photogrants.Stale):
+            photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 23.0, expected_changed=21.0)
+        self.assertEqual(self.grant(self.jid, self.a), ("only_me", None, "u-jane"))
+        photogrants.stop(self.c, self.jane, self.jid, self.a, 24.0)
+        with self.assertRaises(photogrants.Stale):
+            photogrants.grant(self.c, self.jane, self.jid, self.a, "trip", 25.0, expected_changed=22.0)
+        self.assertEqual(self.grant(self.jid, self.a), ("only_me", 24.0, "u-jane"))
+
+    def test_not_now_needs_the_person_on_the_trip_but_stopping_an_old_grant_does_not(self):
+        booked = self.add(self.jane, {**OUT, "start_local": "2026-09-01T19:00", "end_local": "2026-09-02T07:10"}, None, self.on(self.sid))["trip_id"]
+        self.assertIsNone(photogrants.stop(self.c, self.jane, self.jid, booked, 5.0))
+        self.share(self.jid, booked)
+        self.assertEqual(photogrants.stop(self.c, self.jane, self.jid, booked, 5.0)["state"], "declined")
+
     def test_removing_from_one_of_two_overlapping_trips_moves_the_photo_to_the_other(self):
         self.share(self.jid, self.a)
         self.share(self.jid, self.b)
@@ -458,15 +551,6 @@ class GrantTests(GrantCase):
         self.assertEqual(self.seen(self.jane, self.a), [both.id])
         self.assertEqual([p.id for p, _ in photos.removed(self.c, self.jane, self.a)], [only_a.id])
         self.assertEqual(self.c.execute(select(PhotoExclusion.created).order_by(PhotoExclusion.created)).scalars(), [30.0, 31.0])
-
-    def test_re_placing_a_persons_rows_computes_their_windows_once(self):
-        self.share(self.jid, self.a)
-        self.share(self.jid, self.b)
-        rows = [self.photo(self.b, INSIDE_B) for _ in range(3)]
-        with mock.patch.object(photos, "candidate_windows", wraps=photos.candidate_windows) as windows:
-            photogrants.stop(self.c, self.jane, self.jid, self.b, 90.0)
-        self.assertLessEqual(windows.call_count, 3)
-        self.assertEqual([self.row(r.id).trip_id for r in rows], [self.a] * 3)
 
     def test_removing_that_races_with_a_claim_of_the_photos_person_writes_nothing(self):
         self.steward(self.mia, "u-jane")
@@ -487,21 +571,6 @@ class GrantTests(GrantCase):
             self.assertIsNone(photogrants.exclude(self.c, self.jane, self.b, [hers.id], 42.0))
         self.assertEqual(self.c.execute(select(PhotoExclusion.asset_id)).fetchall(), [])
         self.assertEqual(self.row(hers.id).trip_id, self.b)
-
-    def test_an_undated_trip_without_bookings_cannot_be_shared_and_share_on_all_skips_it(self):
-        bare = trips.create_trip(self.c, self.jane, {"name": "Someday", "people": [self.jid]})["id"]
-        self.assertIsNone(photos.trip_window(self.c, bare))
-        with self.assertRaises(trips.Invalid) as refused:
-            photogrants.grant(self.c, self.jane, self.jid, bare, "trip", 50.0)
-        self.assertEqual(str(refused.exception), photogrants.NO_WINDOW)
-        self.assertIsNone(self.grant(self.jid, bare))
-        photogrants.set_prefs(self.c, self.jane, self.jid, "trip", True, 51.0)
-        self.assertIsNone(self.grant(self.jid, bare))
-        self.assertEqual(self.grant(self.jid, self.a), ("trip", None, "u-jane"))
-        self.assertFalse(photogrants.joined(self.c, self.jid, bare, 52.0))
-        self.add(self.jane, {**OUT, "start_local": "2026-09-01T19:00", "end_local": "2026-09-02T07:10"}, bare)
-        self.assertIsNotNone(photos.trip_window(self.c, bare))
-        self.assertEqual(self.grant(self.jid, bare), ("trip", None, "u-jane"))
 
     def test_removing_rechecks_who_acts_for_the_person_under_the_locks(self):
         self.steward(self.mia, "u-jane")
@@ -526,22 +595,6 @@ class GrantTests(GrantCase):
         self.assertEqual(self.c.execute(select(PhotoExclusion.asset_id)).fetchall(), [])
         self.assertEqual(self.row(hers.id).trip_id, self.b)
 
-    def test_removing_sees_a_hand_placement_made_meanwhile_and_writes_nothing(self):
-        self.share(self.jid, self.a)
-        self.share(self.jid, self.b)
-        both = self.photo(self.b)
-        real, moved = photos.lock_grants, []
-
-        def move_first(conn, person, trip_ids):
-            if not moved:
-                moved.append(True)
-                photos.decide(self.c, self.jane, both.id, self.a, None)
-            return real(conn, person, trip_ids)
-        with mock.patch.object(photos, "lock_grants", side_effect=move_first):
-            self.assertIsNone(photogrants.exclude(self.c, self.jane, self.b, [both.id], 40.0))
-        self.assertEqual((self.row(both.id).trip_id, self.row(both.id).decided_by), (self.a, "owner"))
-        self.assertEqual(self.c.execute(select(PhotoExclusion.asset_id)).fetchall(), [])
-
     def test_put_back_restores_a_hand_placement_on_every_row_of_the_asset_while_the_trip_still_holds_it(self):
         self.share(self.jid, self.a)
         self.share(self.jid, self.b)
@@ -564,24 +617,6 @@ class GrantTests(GrantCase):
         photogrants.put_back(self.c, self.jane, self.a, first.id)
         self.assertEqual((self.row(first.id).trip_id, self.row(first.id).decided_by), (self.a, "auto"))
 
-    def test_put_back_sees_a_hand_placement_made_meanwhile_and_leaves_it(self):
-        self.share(self.jid, self.a)
-        self.share(self.jid, self.b)
-        both = self.photo(self.b)
-        photogrants.exclude(self.c, self.jane, self.b, [both.id], 53.0)
-        self.assertEqual(self.row(both.id).trip_id, self.a)
-        real, moved = photos.lock_grants, []
-
-        def place_first(conn, person, trip_ids):
-            if not moved:
-                moved.append(True)
-                photos.decide(self.c, self.jane, both.id, self.a, None)
-            return real(conn, person, trip_ids)
-        with mock.patch.object(photos, "lock_grants", side_effect=place_first) as lock:
-            got = photogrants.put_back(self.c, self.jane, self.b, both.id)
-        self.assertEqual(lock.call_args_list[0].args[1:], (self.jid, [self.a, self.b]))
-        self.assertEqual((got["removed_count"], self.row(both.id).trip_id, self.row(both.id).decided_by), (0, self.a, "owner"))
-
     def test_a_removed_asset_that_stays_on_another_trip_leaves_the_removed_list_once_sharing_stops(self):
         self.share(self.jid, self.a)
         self.share(self.jid, self.b)
@@ -598,17 +633,6 @@ class GrantTests(GrantCase):
         self.assertEqual(self.row(both.id).trip_id, self.a)
         self.assertEqual([p.id for p, _ in photos.removed(self.c, self.jane, self.b)], [both.id])
 
-    def test_the_removed_list_keeps_only_photos_the_trips_current_window_holds(self):
-        self.share(self.jid, self.a)
-        only_a = self.photo(self.a, ONLY_A)
-        photogrants.exclude(self.c, self.jane, self.a, [only_a.id], 54.0)
-        self.assertEqual([p.id for p, _ in photos.removed(self.c, self.jane, self.a)], [only_a.id])
-        stay = self.c.orm.scalars(select(Segment.id).where(Segment.trip_id == self.a, Segment.kind == "hotel")).one()
-        trips.edit_segment(self.c, self.jane, stay, {"status": "cancelled"})
-        self.assertEqual(photos.removed(self.c, self.jane, self.a), [])
-        self.assertIsNone(photogrants.put_back(self.c, self.jane, self.a, only_a.id))
-        self.assertEqual(photogrants.state_of(self.c, self.jane, self.jid, self.a)["removed_count"], 0)
-
     def test_put_back_bound_to_the_removals_stamp_refuses_a_stale_one(self):
         self.share(self.jid, self.a)
         only_a = self.photo(self.a, ONLY_A)
@@ -617,24 +641,6 @@ class GrantTests(GrantCase):
             photogrants.put_back(self.c, self.jane, self.a, only_a.id, created=54.0)
         self.assertEqual([p.id for p, _ in photos.removed(self.c, self.jane, self.a)], [only_a.id])
         self.assertEqual(photogrants.put_back(self.c, self.jane, self.a, only_a.id, created=55.0)["removed_count"], 0)
-
-    def test_put_back_returns_the_photo_unless_its_person_placed_it_elsewhere_by_hand(self):
-        self.share(self.jid, self.a)
-        self.share(self.jid, self.b)
-        both = self.photo(self.b)
-        photogrants.exclude(self.c, self.jane, self.b, [both.id])
-        self.assertEqual(self.row(both.id).trip_id, self.a)
-        self.assertIsNone(photogrants.put_back(self.c, self.sam, self.b, both.id))
-        self.assertIsNone(photogrants.put_back(self.c, self.jane, self.a, both.id))
-        got = photogrants.put_back(self.c, self.jane, self.b, both.id)
-        self.assertEqual((got["count"], got["removed_count"]), (1, 0))
-        self.assertEqual(self.row(both.id).trip_id, self.b)
-        self.assertEqual(self.c.execute(select(PhotoExclusion.asset_id)).fetchall(), [])
-        photogrants.exclude(self.c, self.jane, self.b, [both.id])
-        self.c.execute(update(Photo).where(Photo.id == both.id).values(decided_by="owner", trip_id=self.a))
-        photogrants.put_back(self.c, self.jane, self.b, both.id)
-        self.assertEqual((self.row(both.id).trip_id, self.row(both.id).decided_by), (self.a, "owner"))
-        self.assertEqual(self.c.execute(select(PhotoExclusion.asset_id)).fetchall(), [])
 
     def test_a_photo_removed_from_its_only_trip_stays_as_a_removed_row_and_one_removed_everywhere_is_deleted_on_stop(self):
         self.share(self.jid, self.a)

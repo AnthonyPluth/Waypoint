@@ -2425,7 +2425,7 @@ class PrivacyTests(ScanCase):
         self.assertTrue(all(u.startswith(self.google.hosts().api) or u.startswith(self.google.hosts().token) for u in sent), sent)
 
 
-class MailScanApiTests(GoogleCase):
+class MailScanApiTestsBase(GoogleCase):
     fake = FakeGmail
 
     def setUp(self):
@@ -2470,6 +2470,28 @@ class MailScanApiTests(GoogleCase):
             time.sleep(0.1)
         self.fail("the scan didn't finish")
 
+    def held_for_ana(self) -> dict:
+        stay = {"kind": "hotel", "origin": "Harbour Hotel", "start_local": "2026-11-21T15:00", "end_local": "2026-11-27T10:00",
+                "start_zone": "Europe/London", "end_zone": "Europe/London"}
+        for _ in range(2):
+            self.assertEqual(self.call("ana", "POST", "/api/segments", stay)[0], 200)
+        self.put("hotel_jsonld")
+        self.scan_now()
+        [held] = self.call("ana", "GET", "/api/review")[1]["matches"]
+        return held
+
+    def share(self, who="ana", box=None, on=True):
+        return self.call(who, "POST", f"/api/mailboxes/{box or self.ana_box}/share", {"share": on})
+
+    def pictures_mail(self, name):
+        self.google.mail[f"m-{name}"] = with_pictures(name)
+        self.google.matches.append(f"m-{name}")
+
+    def image(self, who, path):
+        return fetch(self.base, "GET", path, None, self.who[who] if who else {})
+
+
+class MailScanApiTests(MailScanApiTestsBase):
     def test_the_ignored_senders_are_domains_for_the_mailboxs_owner_alone(self):
         self.put("no_markup", "incomplete")
         self.scan_now()
@@ -2483,25 +2505,6 @@ class MailScanApiTests(GoogleCase):
         with db.session() as conn:
             conn.execute(insert(IgnoredSender).values(mailbox_id=self.ana_box, domain=""))
         self.assertEqual(self.call("ana", "GET", f"/api/mailboxes/{self.ana_box}/ignored")[1], {"domains": ["example-air.example"]})
-
-    def test_review_at_a_glance_is_counts_and_domains_for_the_mailboxs_owner_alone(self):
-        self.put("no_markup", "incomplete")
-        self.scan_now()
-        with no_leaks(self, *CANARIES):
-            status, body = self.call("ana", "GET", f"/api/mailboxes/{self.ana_box}/review-glance")
-            self.assertEqual(status, 200, body)
-            self.assertEqual(self.call("ben", "GET", f"/api/mailboxes/{self.ana_box}/review-glance"), (404, {"error": "Not found"}))
-            self.assertEqual(self.call("ana", "GET", "/api/mailboxes/abc/review-glance")[0], 404)
-            self.assertEqual(self.call("ana", "GET", "/api/mailboxes/9999/review-glance")[0], 404)
-        self.assertEqual((body["waiting"], body["days"]), (2, 30))
-        self.assertEqual({r["reason"]: r["waiting"] for r in body["reasons"]}, {"no_markup": 1, "incomplete": 1})
-        self.assertEqual(body["gaps"], [{"label": "no place", "count": 1}])
-        [domain] = body["domains"]
-        self.assertEqual((domain["domain"], domain["count"], domain["known_sender"]), ("example-air.example", 2, False))
-        self.assertEqual([s["added"] for s in body["scans"]], [2])
-        self.assertNotIn("CANARY", json.dumps(body))
-        self.assertEqual(self.call("ana", "POST", f"/api/review/{domain['item_id']}/ignore", {})[0], 200)
-        self.assertEqual(self.call("ana", "GET", f"/api/mailboxes/{self.ana_box}/review-glance")[1]["domains"], [])
 
     def test_stopping_an_ignored_sender_starts_a_scan_that_reads_its_mail_again(self):
         self.put("no_markup", "incomplete")
@@ -2525,11 +2528,6 @@ class MailScanApiTests(GoogleCase):
         self.assertEqual(self.call("ana", "GET", f"/api/mailboxes/{self.ana_box}/ignored")[1], {"domains": []})
         self.assertIsNone(self.mailboxes()[0]["reading_again"])
 
-    def test_stopping_a_sender_that_is_not_ignored_does_nothing_and_starts_no_scan(self):
-        for body in ({"domain": "never.example"}, {"domain": "example-air.example"}):
-            self.assertEqual(self.call("ana", "POST", f"/api/mailboxes/{self.ana_box}/unignore", body), (200, {"started": False}))
-        self.assertEqual(self.google.queries, [])
-
     def test_stopping_needs_a_domain_and_belongs_to_the_mailboxs_owner(self):
         for body in ({}, {"domain": 5}, {"domain": ""}, {"domain": "x" * 300}):
             self.assertEqual(self.call("ana", "POST", f"/api/mailboxes/{self.ana_box}/unignore", body)[0], 400, body)
@@ -2544,25 +2542,9 @@ class MailScanApiTests(GoogleCase):
         self.assertEqual(self.call("ana", "GET", f"/api/mailboxes/{self.ana_box}/ignored")[1], {"domains": ["example-air.example"]})
         self.assertEqual(self.google.queries, [])
 
-    def test_scan_now_runs_a_scan_and_the_mailbox_says_how_it_went(self):
-        self.put("flight_jsonld", "no_markup")
-        self.assertEqual(self.mailboxes()[0]["scanning"], False)
-        m = self.scan_now()
-        self.assertEqual((m["scan_error"], m["scanning"]), (None, False))
-        self.assertTrue(m["last_scan"].endswith("+00:00"))
-        status, state = self.call("ana", "GET", "/api/state")
-        self.assertEqual((status, state["review_count"]), (200, 2))
-        self.assertEqual(self.call("ben", "GET", "/api/state")[1]["review_count"], 0)
-
     def test_connecting_again_forgets_why_a_scan_couldnt_start(self):
         scan._notices[self.ana_box] = "Something."
         self.connect("ana", "ana@gmail.example", "refresh-ana-2")
-        self.assertIsNone(scan.notice(self.ana_box))
-
-    def test_disconnecting_forgets_why_a_scan_couldnt_start(self):
-        scan._notices[self.ana_box] = "Something."
-        with mock.patch.object(gmail, "_post", return_value={}):
-            self.assertEqual(self.call("ana", "DELETE", f"/api/mailboxes/{self.ana_box}")[0], 200)
         self.assertIsNone(scan.notice(self.ana_box))
 
     def test_a_failed_scan_is_in_the_mailbox_list(self):
@@ -2577,51 +2559,17 @@ class MailScanApiTests(GoogleCase):
                 time.sleep(0.1)
         self.assertEqual((m["scan_error"], m["last_scan"]), ("Google refused a request while reading the mailbox.", None))
 
-    def test_read_bookings_again_corrects_the_mailboxes_stored_times(self):
-        self.put("utc_marked_local_in_text")
-        self.scan_now()
-        with db.session() as conn:
-            conn.execute(update(Segment).values(start_local="2026-12-04T03:00", end_local="2026-12-04T04:10"))
-        status, body = self.call("ana", "POST", f"/api/mailboxes/{self.ana_box}/reread", {})
-        self.assertEqual((status, body), (200, {"started": True}))
-        for _ in range(100):
-            [m] = self.mailboxes()
-            with db.session() as conn:
-                start = conn.execute(select(Segment.start_local)).scalar()
-            if start == "2026-12-04T09:00" and not m["scanning"]:
-                break
-            time.sleep(0.1)
-        self.assertEqual(start, "2026-12-04T09:00")
-
     def test_nobody_reads_another_members_mailbox_again(self):
         status, body = self.call("ben", "POST", f"/api/mailboxes/{self.ana_box}/reread", {})
         self.assertEqual((status, body["error"]), (404, "Not found"))
         self.assertEqual(self.call("ben", "POST", "/api/mailboxes/abc/reread", {})[0], 404)
         self.assertEqual(self.google.fetched, [])
 
-    def test_a_member_looks_back_through_their_own_mailbox(self):
-        self.put("flight_jsonld", "no_markup")
-        with no_leaks(self, *CANARIES):
-            status, body = self.call("ana", "POST", f"/api/mailboxes/{self.ana_box}/backfill", {})
-            self.assertEqual((status, body), (200, {"started": True}))
-            for _ in range(100):
-                [m] = self.mailboxes()
-                if not m["scanning"] and self.google.queries:
-                    break
-                time.sleep(0.1)
-        self.assertEqual(len(self.google.queries), 1)
-
     def test_nobody_looks_back_through_another_members_mailbox(self):
         with no_leaks(self, *CANARIES):
             status, body = self.call("ben", "POST", f"/api/mailboxes/{self.ana_box}/backfill", {})
             self.assertEqual((status, body["error"]), (404, "Not found"))
             self.assertEqual(self.call("ben", "POST", "/api/mailboxes/abc/backfill", {})[0], 404)
-        self.assertEqual(self.google.queries, [])
-
-    def test_nobody_scans_or_sees_another_members_mailbox(self):
-        status, body = self.call("ben", "POST", f"/api/mailboxes/{self.ana_box}/scan", {})
-        self.assertEqual((status, body["error"]), (404, "Not found"))
-        self.assertEqual(self.call("ben", "POST", "/api/mailboxes/abc/scan", {})[0], 404)
         self.assertEqual(self.google.queries, [])
 
     def test_the_review_queue_is_its_owners_alone(self):
@@ -2638,59 +2586,10 @@ class MailScanApiTests(GoogleCase):
             self.assertEqual((status, body["error"]), (404, "No such item"), path)
         self.assertEqual(len(self.call("ana", "GET", "/api/review")[1]["items"]), 2)
 
-    def held_for_ana(self) -> dict:
-        stay = {"kind": "hotel", "origin": "Harbour Hotel", "start_local": "2026-11-21T15:00", "end_local": "2026-11-27T10:00",
-                "start_zone": "Europe/London", "end_zone": "Europe/London"}
-        for _ in range(2):
-            self.assertEqual(self.call("ana", "POST", "/api/segments", stay)[0], 200)
-        self.put("hotel_jsonld")
-        self.scan_now()
-        [held] = self.call("ana", "GET", "/api/review")[1]["matches"]
-        return held
-
-    def test_the_match_route_refuses_what_it_cannot_do_and_only_its_owner_settles_it(self):
-        held = self.held_for_ana()
-        path = f"/api/review/{held['item_id']}/match"
-        for body, status, error in (({"entry": "1", "segment_id": None}, 400, 'Send "entry" as a whole number'),
-                                    ({"entry": True, "segment_id": None}, 400, 'Send "entry" as a whole number'),
-                                    ({"entry": 1, "segment_id": "x"}, 400, "No such booking"),
-                                    ({"entry": 9, "segment_id": None}, 404, "No such item"),
-                                    ({"entry": 1, "segment_id": 99999}, 400, "That isn’t one of the bookings it could be")):
-            self.assertEqual(self.call("ana", "POST", path, body)[0:2], (status, {"error": error}), body)
-        self.assertEqual(self.call("ben", "POST", path, {"entry": 1, "segment_id": None})[0:2], (404, {"error": "No such item"}))
-        self.assertEqual(self.call("ana", "POST", "/api/review/99999/match", {"entry": 1, "segment_id": None})[0], 404)
-        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{held['item_id']}?entry=9")[0:2], (404, {"error": "No such item"}))
-        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{held['item_id']}?entry=x")[0], 400)
-        self.assertEqual(self.call("ben", "DELETE", f"/api/review/{held['item_id']}?entry=1")[0], 404)
-        self.assertEqual(len(self.call("ana", "GET", "/api/review")[1]["matches"]), 1)
-        self.assertEqual(self.call("ana", "POST", path, {"entry": 1, "segment_id": None})[0:2], (200, {"ok": True}))
-        self.assertEqual(self.call("ana", "GET", "/api/review")[1]["matches"], [])
-
     def test_dismissing_one_held_booking_leaves_the_item_until_none_is_left(self):
         held = self.held_for_ana()
         self.assertEqual(self.call("ana", "DELETE", f"/api/review/{held['item_id']}?entry={held['entry']}")[0:2], (200, {"ok": True}))
         self.assertEqual(self.call("ana", "GET", "/api/review")[1]["matches"], [])
-
-    def share(self, who="ana", box=None, on=True):
-        return self.call(who, "POST", f"/api/mailboxes/{box or self.ana_box}/share", {"share": on})
-
-    def test_a_mailbox_shares_its_queue_with_the_household_only_when_its_owner_says_so(self):
-        self.put("no_markup", "incomplete")
-        self.scan_now()
-        self.assertFalse(self.mailboxes()[0]["share_review"])
-        self.assertEqual(self.call("ben", "GET", "/api/review")[1]["items"], [])
-        self.assertEqual(self.call("ben", "GET", "/api/state")[1]["review_count"], 0)
-        self.assertEqual(self.share(), (200, {"ok": True}))
-        self.assertTrue(self.mailboxes()[0]["share_review"])
-        seen = self.call("ben", "GET", "/api/review")[1]["items"]
-        self.assertEqual(sorted(i["reason"] for i in seen), ["incomplete", "no_markup"])
-        self.assertEqual({(i["address"], i["owner"], i["mine"]) for i in seen}, {("ana@gmail.example", "Ana", False)})
-        self.assertTrue(all(i["mine"] and "gmail_url" not in i for i in self.call("ana", "GET", "/api/review")[1]["items"]))
-        self.assertNotIn("mail.google", repr(self.call("ben", "GET", "/api/review")[1]))
-        self.assertEqual(self.call("ben", "GET", "/api/state")[1]["review_count"], 2)
-        self.assertEqual(self.share(on=False)[0], 200)
-        self.assertEqual(self.call("ben", "GET", "/api/review")[1]["items"], [])
-        self.assertEqual(self.call("ben", "GET", "/api/state")[1]["review_count"], 0)
 
     def test_only_a_mailboxs_owner_changes_whether_it_is_shared(self):
         self.assertEqual(self.share("ben")[0], 404)
@@ -2703,20 +2602,6 @@ class MailScanApiTests(GoogleCase):
         self.assertEqual(self.call("ben", "POST", f"/api/mailboxes/{self.ana_box}/share", {"share": "false"}), (404, {"error": "Not found"}))
         self.assertEqual(self.call("ana", "POST", f"/api/mailboxes/{self.ana_box}/share", {"share": "false"})[0], 200)
         self.assertFalse(self.mailboxes()[0]["share_review"])
-
-    def test_the_household_can_dismiss_a_shared_item_but_not_ignore_its_sender_or_read_the_owners_gmail(self):
-        self.put("no_markup", "incomplete")
-        self.scan_now()
-        first, second = self.call("ana", "GET", "/api/review")[1]["items"]
-        self.assertEqual(self.call("ben", "DELETE", f"/api/review/{first['id']}")[0], 404)
-        self.share()
-        fetched = len(self.google.fetched)
-        self.assertEqual(self.call("ben", "GET", f"/api/review/{first['id']}/preview")[0], 200)
-        self.assertEqual(self.call("ben", "POST", f"/api/review/{first['id']}/ignore", {})[0], 404)
-        self.assertEqual(len(self.google.fetched), fetched)
-        self.assertEqual(self.call("ben", "DELETE", f"/api/review/{first['id']}"), (200, {"ok": True}))
-        self.assertEqual([i["id"] for i in self.call("ana", "GET", "/api/review")[1]["items"]], [second["id"]])
-        self.assertEqual(self.call("ben", "DELETE", f"/api/review/{first['id']}")[0], 404)
 
     def test_the_household_sees_a_shared_items_subject_and_can_read_it_but_never_its_gmail_id(self):
         self.put("no_markup", "incomplete")
@@ -2737,15 +2622,6 @@ class MailScanApiTests(GoogleCase):
         self.share(on=False)
         self.assertEqual(self.call("ben", "GET", f"/api/review/{shown['id']}/preview")[0], 404)
 
-    def test_a_member_who_loses_access_takes_what_their_mailbox_shared_with_them(self):
-        self.put("no_markup")
-        self.scan_now()
-        self.share()
-        self.assertEqual(len(self.call("ben", "GET", "/api/review")[1]["items"]), 1)
-        with mock.patch.dict(os.environ, {"OIDC_ALLOWED_EMAILS": "ben@example.com"}), mock.patch.object(gmail, "_post", return_value={}):
-            self.assertEqual(self.call("ben", "GET", "/api/review")[1]["items"], [])
-        self.assertEqual(self.mailboxes("ben"), [])
-
     def test_the_messages_a_booking_was_made_from_are_read_by_whoever_can_see_the_booking_alone(self):
         self.put("flight_jsonld")
         self.scan_now()
@@ -2761,20 +2637,6 @@ class MailScanApiTests(GoogleCase):
         self.assertEqual(self.call("ana", "GET", "/api/segments/99999/emails"), (404, {"error": "No such segment"}))
         self.assertTrue(all("emails" not in t for t in self.call("ben", "GET", "/api/trips")[1]["trips"]))
 
-    def test_dismissing_with_the_booking_it_became_keeps_the_message_and_with_none_deletes_it(self):
-        self.put("no_markup", "incomplete")
-        self.scan_now()
-        first, second = sorted(self.call("ana", "GET", "/api/review")[1]["items"], key=lambda i: i["reason"], reverse=True)
-        booked = self.call("ana", "POST", "/api/segments", {"kind": "flight", "origin": "JFK", "destination": "SFO",
-                                                            "start_local": "2026-12-08T08:00", "end_local": "2026-12-08T11:20"})[1]
-        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{first['id']}?segment={booked['id']}"), (200, {"ok": True}))
-        [email] = self.call("ana", "GET", f"/api/segments/{booked['id']}/emails")[1]["emails"]
-        self.assertEqual(email["subject"], "Your itinerary: CANARY-SUBJECT-NOMARKUP-8B3F")
-        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{second['id']}"), (200, {"ok": True}))
-        with db.session() as conn:
-            self.assertEqual(len(conn.execute(__import__("sqlalchemy").select(StoredMessage.id)).fetchall()), 1)
-        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{second['id']}?segment=zz")[0], 400)
-
     def test_a_complete_round_trip_is_added_automatically_and_both_legs_keep_the_message(self):
         self.put("flight_round_trip_card_site")
         with no_leaks(self, "CANARY-BODY-ROUND-TRIP-3H8N"):
@@ -2787,18 +2649,6 @@ class MailScanApiTests(GoogleCase):
         for segment in made:
             self.assertEqual(len(self.call("ana", "GET", f"/api/segments/{segment['id']}/emails")[1]["emails"]), 1)
 
-    def test_a_booking_that_isnt_the_askers_is_never_given_the_message(self):
-        self.put("no_markup")
-        self.scan_now()
-        [item] = self.call("ana", "GET", "/api/review")[1]["items"]
-        bens = self.call("ben", "POST", "/api/segments", {"kind": "flight", "origin": "JFK", "destination": "SFO",
-                                                          "start_local": "2026-12-09T08:00", "end_local": "2026-12-09T11:20"})[1]
-        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{item['id']}?segment={bens['id']}"), (200, {"ok": True}))
-        self.assertEqual(self.call("ben", "GET", f"/api/segments/{bens['id']}/emails")[1], {"emails": []})
-        with db.session() as conn:
-            self.assertEqual(conn.execute(__import__("sqlalchemy").select(StoredMessage.id)).fetchall(), [])
-        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{item['id']}?segment=abc")[0], 400)
-
     def test_a_mailbox_that_goes_takes_the_messages_kept_from_it(self):
         self.put("no_markup", "flight_jsonld")
         self.scan_now()
@@ -2809,15 +2659,6 @@ class MailScanApiTests(GoogleCase):
         with db.session() as conn:
             self.assertEqual(conn.execute(__import__("sqlalchemy").select(StoredMessage.id)).fetchall(), [])
             self.assertEqual(conn.execute(__import__("sqlalchemy").select(SegmentMessage.segment_id)).fetchall(), [])
-
-    def test_a_mailbox_that_goes_takes_what_it_shared_with_it(self):
-        self.put("no_markup")
-        self.scan_now()
-        self.share()
-        self.assertEqual(len(self.call("ben", "GET", "/api/review")[1]["items"]), 1)
-        with mock.patch.object(gmail, "_post", return_value={}):
-            self.assertEqual(self.call("ana", "DELETE", f"/api/mailboxes/{self.ana_box}")[0], 200)
-        self.assertEqual(self.call("ben", "GET", "/api/review")[1]["items"], [])
 
     def test_dismissing_and_ignoring(self):
         self.put("no_markup", "incomplete")
@@ -2833,8 +2674,223 @@ class MailScanApiTests(GoogleCase):
         self.assertEqual(self.call("ana", "DELETE", "/api/review/x")[0], 404)
         self.assertEqual(self.call("ana", "POST", "/api/review/x/ignore", {})[0], 404)
 
+    def test_a_kept_message_is_read_without_gmail_and_only_by_those_who_see_the_item(self):
+        self.put("no_markup")
+        self.scan_now()
+        [item] = self.call("ana", "GET", "/api/review")[1]["items"]
+        fetched = len(self.google.fetched)
+        status, body = self.call("ana", "GET", f"/api/review/{item['id']}/preview")
+        self.assertEqual(status, 200)
+        self.assertIn("CANARY-BODY-NOMARKUP-6H9C", body["text"])
+        self.assertIn("CANARY-BODY-NOMARKUP-6H9C", body["html"])
+        self.assertFalse(body["truncated"])
+        self.assertEqual(self.call("ben", "GET", f"/api/review/{item['id']}/preview")[0], 404)
+        self.assertEqual(self.call("ana", "GET", "/api/review/9999/preview")[0], 404)
+        del self.google.mail["m-no_markup"]
+        self.assertEqual(self.call("ana", "GET", f"/api/review/{item['id']}/preview")[0], 200)
+        self.assertEqual(len(self.google.fetched), fetched)
+
+    def test_the_pictures_of_a_booking_email_are_served_to_whoever_can_see_the_booking_alone(self):
+        self.pictures_mail("flight_jsonld")
+        with remote_pictures():
+            self.scan_now()
+        [trip] = self.call("ana", "GET", "/api/trips")[1]["trips"]
+        [seg] = trip["segments"]
+        status, body = self.call("ana", "GET", f"/api/segments/{seg['id']}/emails")
+        [shown] = body["emails"]
+        self.assertEqual((status, shown["images"], shown["original"]), (200, 2, True))
+        self.assertNotIn("src=", shown["html"])
+        status, headers, raw = self.image("ana", f"/api/segments/{seg['id']}/emails/0/images/1")
+        self.assertEqual((status, raw, headers["Content-Type"]), (200, REMOTE, "image/gif"))
+        for path in (f"/api/segments/{seg['id']}/emails/1/images/0", f"/api/segments/{seg['id']}/emails/0/images/2",
+                     f"/api/segments/{seg['id']}/emails/x/images/0", "/api/segments/9999/emails/0/images/0"):
+            status, _, raw = self.image("ana", path)
+            self.assertEqual((status, json.loads(raw)), (404, {"error": "No such image"}), path)
+        self.assertEqual(self.image("ben", f"/api/segments/{seg['id']}/emails/0/images/0")[0], 404)
+        self.assertEqual(self.image(None, f"/api/segments/{seg['id']}/emails/0/images/0")[0], 401)
+
+    def test_who_is_this_can_add_a_guest(self):
+        self.put("flight_microdata")
+        self.scan_now()
+        [who] = self.call("ana", "GET", "/api/review")[1]["who"]
+        status, body = self.call("ana", "POST", f"/api/review/who/{who['id']}", {"new_guest": "  Mia Rose Doe  "})
+        self.assertEqual((status, body["matched"]), (200, 1))
+        names = [p["display_name"] for p in self.call("ana", "GET", "/api/people")[1]["people"]]
+        self.assertIn("Mia Rose Doe", names)
+
+
+class MailScanApiTestsPart2(MailScanApiTestsBase):
+    def test_review_at_a_glance_is_counts_and_domains_for_the_mailboxs_owner_alone(self):
+        self.put("no_markup", "incomplete")
+        self.scan_now()
+        with no_leaks(self, *CANARIES):
+            status, body = self.call("ana", "GET", f"/api/mailboxes/{self.ana_box}/review-glance")
+            self.assertEqual(status, 200, body)
+            self.assertEqual(self.call("ben", "GET", f"/api/mailboxes/{self.ana_box}/review-glance"), (404, {"error": "Not found"}))
+            self.assertEqual(self.call("ana", "GET", "/api/mailboxes/abc/review-glance")[0], 404)
+            self.assertEqual(self.call("ana", "GET", "/api/mailboxes/9999/review-glance")[0], 404)
+        self.assertEqual((body["waiting"], body["days"]), (2, 30))
+        self.assertEqual({r["reason"]: r["waiting"] for r in body["reasons"]}, {"no_markup": 1, "incomplete": 1})
+        self.assertEqual(body["gaps"], [{"label": "no place", "count": 1}])
+        [domain] = body["domains"]
+        self.assertEqual((domain["domain"], domain["count"], domain["known_sender"]), ("example-air.example", 2, False))
+        self.assertEqual([s["added"] for s in body["scans"]], [2])
+        self.assertNotIn("CANARY", json.dumps(body))
+        self.assertEqual(self.call("ana", "POST", f"/api/review/{domain['item_id']}/ignore", {})[0], 200)
+        self.assertEqual(self.call("ana", "GET", f"/api/mailboxes/{self.ana_box}/review-glance")[1]["domains"], [])
+
+    def test_stopping_a_sender_that_is_not_ignored_does_nothing_and_starts_no_scan(self):
+        for body in ({"domain": "never.example"}, {"domain": "example-air.example"}):
+            self.assertEqual(self.call("ana", "POST", f"/api/mailboxes/{self.ana_box}/unignore", body), (200, {"started": False}))
+        self.assertEqual(self.google.queries, [])
+
+    def test_scan_now_runs_a_scan_and_the_mailbox_says_how_it_went(self):
+        self.put("flight_jsonld", "no_markup")
+        self.assertEqual(self.mailboxes()[0]["scanning"], False)
+        m = self.scan_now()
+        self.assertEqual((m["scan_error"], m["scanning"]), (None, False))
+        self.assertTrue(m["last_scan"].endswith("+00:00"))
+        status, state = self.call("ana", "GET", "/api/state")
+        self.assertEqual((status, state["review_count"]), (200, 2))
+        self.assertEqual(self.call("ben", "GET", "/api/state")[1]["review_count"], 0)
+
+    def test_disconnecting_forgets_why_a_scan_couldnt_start(self):
+        scan._notices[self.ana_box] = "Something."
+        with mock.patch.object(gmail, "_post", return_value={}):
+            self.assertEqual(self.call("ana", "DELETE", f"/api/mailboxes/{self.ana_box}")[0], 200)
+        self.assertIsNone(scan.notice(self.ana_box))
+
+    def test_read_bookings_again_corrects_the_mailboxes_stored_times(self):
+        self.put("utc_marked_local_in_text")
+        self.scan_now()
+        with db.session() as conn:
+            conn.execute(update(Segment).values(start_local="2026-12-04T03:00", end_local="2026-12-04T04:10"))
+        status, body = self.call("ana", "POST", f"/api/mailboxes/{self.ana_box}/reread", {})
+        self.assertEqual((status, body), (200, {"started": True}))
+        for _ in range(100):
+            [m] = self.mailboxes()
+            with db.session() as conn:
+                start = conn.execute(select(Segment.start_local)).scalar()
+            if start == "2026-12-04T09:00" and not m["scanning"]:
+                break
+            time.sleep(0.1)
+        self.assertEqual(start, "2026-12-04T09:00")
+
+    def test_a_member_looks_back_through_their_own_mailbox(self):
+        self.put("flight_jsonld", "no_markup")
+        with no_leaks(self, *CANARIES):
+            status, body = self.call("ana", "POST", f"/api/mailboxes/{self.ana_box}/backfill", {})
+            self.assertEqual((status, body), (200, {"started": True}))
+            for _ in range(100):
+                [m] = self.mailboxes()
+                if not m["scanning"] and self.google.queries:
+                    break
+                time.sleep(0.1)
+        self.assertEqual(len(self.google.queries), 1)
+
+    def test_nobody_scans_or_sees_another_members_mailbox(self):
+        status, body = self.call("ben", "POST", f"/api/mailboxes/{self.ana_box}/scan", {})
+        self.assertEqual((status, body["error"]), (404, "Not found"))
+        self.assertEqual(self.call("ben", "POST", "/api/mailboxes/abc/scan", {})[0], 404)
+        self.assertEqual(self.google.queries, [])
+
+    def test_the_match_route_refuses_what_it_cannot_do_and_only_its_owner_settles_it(self):
+        held = self.held_for_ana()
+        path = f"/api/review/{held['item_id']}/match"
+        for body, status, error in (({"entry": "1", "segment_id": None}, 400, 'Send "entry" as a whole number'),
+                                    ({"entry": True, "segment_id": None}, 400, 'Send "entry" as a whole number'),
+                                    ({"entry": 1, "segment_id": "x"}, 400, "No such booking"),
+                                    ({"entry": 9, "segment_id": None}, 404, "No such item"),
+                                    ({"entry": 1, "segment_id": 99999}, 400, "That isn’t one of the bookings it could be")):
+            self.assertEqual(self.call("ana", "POST", path, body)[0:2], (status, {"error": error}), body)
+        self.assertEqual(self.call("ben", "POST", path, {"entry": 1, "segment_id": None})[0:2], (404, {"error": "No such item"}))
+        self.assertEqual(self.call("ana", "POST", "/api/review/99999/match", {"entry": 1, "segment_id": None})[0], 404)
+        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{held['item_id']}?entry=9")[0:2], (404, {"error": "No such item"}))
+        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{held['item_id']}?entry=x")[0], 400)
+        self.assertEqual(self.call("ben", "DELETE", f"/api/review/{held['item_id']}?entry=1")[0], 404)
+        self.assertEqual(len(self.call("ana", "GET", "/api/review")[1]["matches"]), 1)
+        self.assertEqual(self.call("ana", "POST", path, {"entry": 1, "segment_id": None})[0:2], (200, {"ok": True}))
+        self.assertEqual(self.call("ana", "GET", "/api/review")[1]["matches"], [])
+
+    def test_a_mailbox_shares_its_queue_with_the_household_only_when_its_owner_says_so(self):
+        self.put("no_markup", "incomplete")
+        self.scan_now()
+        self.assertFalse(self.mailboxes()[0]["share_review"])
+        self.assertEqual(self.call("ben", "GET", "/api/review")[1]["items"], [])
+        self.assertEqual(self.call("ben", "GET", "/api/state")[1]["review_count"], 0)
+        self.assertEqual(self.share(), (200, {"ok": True}))
+        self.assertTrue(self.mailboxes()[0]["share_review"])
+        seen = self.call("ben", "GET", "/api/review")[1]["items"]
+        self.assertEqual(sorted(i["reason"] for i in seen), ["incomplete", "no_markup"])
+        self.assertEqual({(i["address"], i["owner"], i["mine"]) for i in seen}, {("ana@gmail.example", "Ana", False)})
+        self.assertTrue(all(i["mine"] and "gmail_url" not in i for i in self.call("ana", "GET", "/api/review")[1]["items"]))
+        self.assertNotIn("mail.google", repr(self.call("ben", "GET", "/api/review")[1]))
+        self.assertEqual(self.call("ben", "GET", "/api/state")[1]["review_count"], 2)
+        self.assertEqual(self.share(on=False)[0], 200)
+        self.assertEqual(self.call("ben", "GET", "/api/review")[1]["items"], [])
+        self.assertEqual(self.call("ben", "GET", "/api/state")[1]["review_count"], 0)
+
+    def test_the_household_can_dismiss_a_shared_item_but_not_ignore_its_sender_or_read_the_owners_gmail(self):
+        self.put("no_markup", "incomplete")
+        self.scan_now()
+        first, second = self.call("ana", "GET", "/api/review")[1]["items"]
+        self.assertEqual(self.call("ben", "DELETE", f"/api/review/{first['id']}")[0], 404)
+        self.share()
+        fetched = len(self.google.fetched)
+        self.assertEqual(self.call("ben", "GET", f"/api/review/{first['id']}/preview")[0], 200)
+        self.assertEqual(self.call("ben", "POST", f"/api/review/{first['id']}/ignore", {})[0], 404)
+        self.assertEqual(len(self.google.fetched), fetched)
+        self.assertEqual(self.call("ben", "DELETE", f"/api/review/{first['id']}"), (200, {"ok": True}))
+        self.assertEqual([i["id"] for i in self.call("ana", "GET", "/api/review")[1]["items"]], [second["id"]])
+        self.assertEqual(self.call("ben", "DELETE", f"/api/review/{first['id']}")[0], 404)
+
+    def test_a_member_who_loses_access_takes_what_their_mailbox_shared_with_them(self):
+        self.put("no_markup")
+        self.scan_now()
+        self.share()
+        self.assertEqual(len(self.call("ben", "GET", "/api/review")[1]["items"]), 1)
+        with mock.patch.dict(os.environ, {"OIDC_ALLOWED_EMAILS": "ben@example.com"}), mock.patch.object(gmail, "_post", return_value={}):
+            self.assertEqual(self.call("ben", "GET", "/api/review")[1]["items"], [])
+        self.assertEqual(self.mailboxes("ben"), [])
+
+    def test_dismissing_with_the_booking_it_became_keeps_the_message_and_with_none_deletes_it(self):
+        self.put("no_markup", "incomplete")
+        self.scan_now()
+        first, second = sorted(self.call("ana", "GET", "/api/review")[1]["items"], key=lambda i: i["reason"], reverse=True)
+        booked = self.call("ana", "POST", "/api/segments", {"kind": "flight", "origin": "JFK", "destination": "SFO",
+                                                            "start_local": "2026-12-08T08:00", "end_local": "2026-12-08T11:20"})[1]
+        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{first['id']}?segment={booked['id']}"), (200, {"ok": True}))
+        [email] = self.call("ana", "GET", f"/api/segments/{booked['id']}/emails")[1]["emails"]
+        self.assertEqual(email["subject"], "Your itinerary: CANARY-SUBJECT-NOMARKUP-8B3F")
+        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{second['id']}"), (200, {"ok": True}))
+        with db.session() as conn:
+            self.assertEqual(len(conn.execute(__import__("sqlalchemy").select(StoredMessage.id)).fetchall()), 1)
+        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{second['id']}?segment=zz")[0], 400)
+
+    def test_a_booking_that_isnt_the_askers_is_never_given_the_message(self):
+        self.put("no_markup")
+        self.scan_now()
+        [item] = self.call("ana", "GET", "/api/review")[1]["items"]
+        bens = self.call("ben", "POST", "/api/segments", {"kind": "flight", "origin": "JFK", "destination": "SFO",
+                                                          "start_local": "2026-12-09T08:00", "end_local": "2026-12-09T11:20"})[1]
+        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{item['id']}?segment={bens['id']}"), (200, {"ok": True}))
+        self.assertEqual(self.call("ben", "GET", f"/api/segments/{bens['id']}/emails")[1], {"emails": []})
+        with db.session() as conn:
+            self.assertEqual(conn.execute(__import__("sqlalchemy").select(StoredMessage.id)).fetchall(), [])
+        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{item['id']}?segment=abc")[0], 400)
+
+    def test_a_mailbox_that_goes_takes_what_it_shared_with_it(self):
+        self.put("no_markup")
+        self.scan_now()
+        self.share()
+        self.assertEqual(len(self.call("ben", "GET", "/api/review")[1]["items"]), 1)
+        with mock.patch.object(gmail, "_post", return_value={}):
+            self.assertEqual(self.call("ana", "DELETE", f"/api/mailboxes/{self.ana_box}")[0], 200)
+        self.assertEqual(self.call("ben", "GET", "/api/review")[1]["items"], [])
+
     def test_who_is_this_lists_the_names_on_the_members_own_trips_and_matches_them(self):
         with db.session() as conn:
+            people.add_guest(conn, guest("Mia Rose Doe", "DOE/MIA MISS"))
             self.mia = people.add_guest(conn, guest("Mia Doe"))["id"]
         self.put("flight_microdata")
         self.scan_now()
@@ -2857,29 +2913,6 @@ class MailScanApiTests(GoogleCase):
         self.assertEqual(self.call("ana", "GET", "/api/review")[1]["who"], [])
         self.assertEqual(self.call("ana", "POST", f"/api/review/who/{who['id']}", {"person_id": self.mia})[0], 404)
         self.assertEqual(self.call("ana", "POST", "/api/review/who/zz", {"person_id": self.mia})[0], 404)
-
-    def test_a_kept_message_is_read_without_gmail_and_only_by_those_who_see_the_item(self):
-        self.put("no_markup")
-        self.scan_now()
-        [item] = self.call("ana", "GET", "/api/review")[1]["items"]
-        fetched = len(self.google.fetched)
-        status, body = self.call("ana", "GET", f"/api/review/{item['id']}/preview")
-        self.assertEqual(status, 200)
-        self.assertIn("CANARY-BODY-NOMARKUP-6H9C", body["text"])
-        self.assertIn("CANARY-BODY-NOMARKUP-6H9C", body["html"])
-        self.assertFalse(body["truncated"])
-        self.assertEqual(self.call("ben", "GET", f"/api/review/{item['id']}/preview")[0], 404)
-        self.assertEqual(self.call("ana", "GET", "/api/review/9999/preview")[0], 404)
-        del self.google.mail["m-no_markup"]
-        self.assertEqual(self.call("ana", "GET", f"/api/review/{item['id']}/preview")[0], 200)
-        self.assertEqual(len(self.google.fetched), fetched)
-
-    def pictures_mail(self, name):
-        self.google.mail[f"m-{name}"] = with_pictures(name)
-        self.google.matches.append(f"m-{name}")
-
-    def image(self, who, path):
-        return fetch(self.base, "GET", path, None, self.who[who] if who else {})
 
     def test_the_pictures_of_an_item_are_served_to_whoever_can_see_the_item_alone(self):
         self.pictures_mail("no_markup")
@@ -2907,25 +2940,6 @@ class MailScanApiTests(GoogleCase):
         self.share(on=False)
         self.assertEqual(self.image("ben", f"/api/review/{item['id']}/images/0")[0], 404)
 
-    def test_the_pictures_of_a_booking_email_are_served_to_whoever_can_see_the_booking_alone(self):
-        self.pictures_mail("flight_jsonld")
-        with remote_pictures():
-            self.scan_now()
-        [trip] = self.call("ana", "GET", "/api/trips")[1]["trips"]
-        [seg] = trip["segments"]
-        status, body = self.call("ana", "GET", f"/api/segments/{seg['id']}/emails")
-        [shown] = body["emails"]
-        self.assertEqual((status, shown["images"], shown["original"]), (200, 2, True))
-        self.assertNotIn("src=", shown["html"])
-        status, headers, raw = self.image("ana", f"/api/segments/{seg['id']}/emails/0/images/1")
-        self.assertEqual((status, raw, headers["Content-Type"]), (200, REMOTE, "image/gif"))
-        for path in (f"/api/segments/{seg['id']}/emails/1/images/0", f"/api/segments/{seg['id']}/emails/0/images/2",
-                     f"/api/segments/{seg['id']}/emails/x/images/0", "/api/segments/9999/emails/0/images/0"):
-            status, _, raw = self.image("ana", path)
-            self.assertEqual((status, json.loads(raw)), (404, {"error": "No such image"}), path)
-        self.assertEqual(self.image("ben", f"/api/segments/{seg['id']}/emails/0/images/0")[0], 404)
-        self.assertEqual(self.image(None, f"/api/segments/{seg['id']}/emails/0/images/0")[0], 401)
-
     def test_an_item_from_before_messages_were_kept_is_fetched_for_its_owner_alone_and_kept_from_then_on(self):
         self.put("no_markup")
         self.scan_now()
@@ -2946,15 +2960,6 @@ class MailScanApiTests(GoogleCase):
             conn.execute(StoredMessage.__table__.delete())
         status, body = self.call("ana", "GET", f"/api/review/{item['id']}/preview")
         self.assertEqual((status, body["error"]), (404, "That message is no longer in Gmail."))
-
-    def test_who_is_this_can_add_a_guest(self):
-        self.put("flight_microdata")
-        self.scan_now()
-        [who] = self.call("ana", "GET", "/api/review")[1]["who"]
-        status, body = self.call("ana", "POST", f"/api/review/who/{who['id']}", {"new_guest": "  Mia Rose Doe  "})
-        self.assertEqual((status, body["matched"]), (200, 1))
-        names = [p["display_name"] for p in self.call("ana", "GET", "/api/people")[1]["people"]]
-        self.assertIn("Mia Rose Doe", names)
 
 
 if __name__ == "__main__":

@@ -1346,8 +1346,10 @@ class TripPlacesRouteTests(RouteCase):
         address = {"address": "100 Pearl Street, Boulder, CO 80302"}
         first = self.book("ana", {**DENVER, "destination": "Boulder", "details": address})
         trip = first["trip_id"]
-        for n in range(111):
-            self.book("ana", {**SALT_LAKE, "origin": f"Inn {n}", "destination": "Boulder", "details": address}, trip_id=trip)
+        with db.session() as conn:
+            for n in range(111):
+                fields = api.segment_fields({**SALT_LAKE, "origin": f"Inn {n}", "destination": "Boulder", "details": address})
+                trips.add_segment(conn, Viewer(self.person["ana"]), fields, trip)
         started = time.perf_counter()
         got = self.ok("ana", "GET", f"/api/trips/{trip}/places")
         self.assertLess(time.perf_counter() - started, 1.0)
