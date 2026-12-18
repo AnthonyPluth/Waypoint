@@ -273,7 +273,7 @@ The fleet checks (`tools/fleet checks`, the workflow conventions) hold every job
 
 ## Releases
 
-Every push to `main` runs the tests and, at the same time, builds the image for `linux/amd64` and `linux/arm64` with the next version baked in, and checks that it starts. The Python tests run in six shards at the same time and the web app’s Vitest tests in three, and the checks (ruff, mypy, import-linter, the dependency audit) run beside them, so everything the release waits for takes about three and a half minutes. Nothing is published until the tests pass; then GitHub Actions:
+Every push to `main` runs the tests and, at the same time, builds the image for `linux/amd64` and `linux/arm64` with the next version baked in, and checks that it starts. The Python tests run in six shards at the same time and the web app’s Vitest tests in three, and the checks (ruff, mypy, import-linter, the dependency audit) run beside them, so the release waits for about three minutes of tests and checks instead of a dozen. Nothing is published until the tests pass; then GitHub Actions:
 
 1. pushes the image (already built, so this is quick) as `ghcr.io/anthonypluth/waypoint` tagged `latest`, `2.131.5` (and `v2.131.5`), `2.131` and `2`;
 2. tags the version and publishes a [GitHub Release](https://github.com/AnthonyPluth/Waypoint/releases) with notes;
