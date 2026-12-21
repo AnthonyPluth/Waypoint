@@ -9,6 +9,7 @@ import SheetHarness from "./SheetHarness.test.svelte";
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+  vi.spyOn(HTMLElement.prototype, "setPointerCapture").mockImplementation(() => {});
 });
 afterEach(() => { viewport.phone = false; vi.restoreAllMocks(); });
 
