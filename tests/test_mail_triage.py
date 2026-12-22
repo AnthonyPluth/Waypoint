@@ -147,6 +147,103 @@ class WordTests(unittest.TestCase):
         self.assertEqual(triage.decide(head("Your order was cancelled", "somewhere.example", "")), "skip")
 
 
+PROMOTIONS = frozenset({"INBOX", "CATEGORY_PROMOTIONS"})
+
+PROMOTIONAL = (
+    head("Earn 2,000 bonus points this winter", "news.marriott.com", "Members get more from every night at our hotels."),
+    head("Earn up to 5,000 miles", "offers.delta.com", "Terms apply to this limited promotion."),
+    head("Register to earn on every night", "mail.hilton.com", "Sign up before March."),
+    head("3 nights for only $299", "deals.hyatt.com", "Beach hotels and city breaks."),
+    head("Cruises for just $499", "email.royalcaribbean.com", "Seven nights at sea."),
+    head("Save up to 30 on winter getaways", "e.ihg.com", "Hotels in sunny places."),
+    head("Gift a night away", "news.marriott.com", "The perfect present for a traveller."),
+    head("Limited time: more points", "offers.united.com", "Flights to warm places."),
+    head("Last chance to double your points", "mail.accor.com", "Ends Sunday."),
+    head("Don't miss our spring fares", "news.southwest.com", "Flights from your city."),
+    head("Don’t wait, summer is filling up", "mail.ncl.com", "Cruise the islands."),
+    head("What’s new for members", "news.hilton.com", "Hotels, dining and more."),
+    head("What's new this month", "news.hyatt.com", "A look around."),
+    head("A members-only offer", "offers.hertz.com", "Rental cars for your weekends."),
+    head("Earn bonus points on your stay", "news.marriott.com", "All winter long."),
+    head("Sunshine is calling", "news.marriott.com", "Hotels and flights to dream about.", PROMOTIONS),
+)
+
+NOT_MARKETING = (
+    ("Your booking is confirmed", "Two nights, limited time offer inside."),
+    ("Booking confirmation", "Harbour Hotel."),
+    ("Your reservation: save up to 20 on dining", "See you soon."),
+    ("Your flight itinerary", "Special offer inside."),
+    ("Your e-ticket", "Earn bonus miles."),
+    ("Your boarding pass", "Last chance to choose a seat."),
+    ("Check-in is now open", "Don't wait."),
+    ("Time to check out", "Check-out time is 11."),
+    ("Your trip is almost here", "Offers for your visit."),
+    ("Schedule change", "Your flight now leaves later. Special offer inside."),
+    ("Flight delayed", "We are sorry. Earn bonus miles."),
+    ("Gate update", "Now gate 14."),
+    ("Flight 410 departs soon", "Special offer."),
+    ("DL410 update", "Special offer."),
+    ("DL 410 update", "Special offer."),
+    ("Your plans were rescheduled", "What's new inside."),
+    ("Your stay has been cancelled", "Offers for next time."),
+    ("Ihre Buchung wurde storniert", "Unsere Angebote."),
+    ("Annulation de votre séjour", "Offres."),
+    ("ご予約のキャンセル", "お得な情報。"),
+    ("Buchungsbestätigung", "Ihr Aufenthalt."),
+    ("Votre réservation", "Offres."),
+    ("Your receipt", "Save up to 20 next time."),
+    ("Your refund is on its way", "Limited time offer."),
+    ("Your invoice", "Offers inside."),
+    ("Your stay starts Friday", "We look forward to welcoming you."),
+    ("Before you arrive", "Your room will be ready at three."),
+    ("See you Friday", "Plan your visit to the harbour."),
+    ("Ready for your cruise?", "Pack light."),
+    ("Parking reservation details", "Special offer."),
+)
+
+
+class MarketingTests(unittest.TestCase):
+    def test_promotional_mail_from_a_known_senders_subdomain_is_marketing_and_not_strong(self):
+        for h in PROMOTIONAL:
+            with self.subTest(h.subject):
+                self.assertTrue(triage.marketing(h))
+                self.assertTrue(triage.dismissible(h))
+                self.assertFalse(triage.strong(h))
+                self.assertEqual(triage.decide(h), "read")
+
+    def test_mail_about_a_booking_is_never_marketing_even_under_promotions(self):
+        for subject, snippet in NOT_MARKETING:
+            with self.subTest(subject):
+                h = head(subject, "news.marriott.com", snippet, PROMOTIONS)
+                self.assertFalse(triage.marketing(h))
+                self.assertTrue(triage.strong(h))
+
+    def test_offer_wording_that_borrows_a_booking_word_is_still_marketing(self):
+        for snippet in ("Reserve now and save on hotels.", "Reserve your getaway with a refundable deposit.", "Free cancellation at hotels everywhere.",
+                        "See the changes to the program. Earn miles on flights."):
+            with self.subTest(snippet):
+                self.assertTrue(triage.marketing(head("Earn 2,000 bonus points", "news.marriott.com", snippet)))
+
+    def test_offer_wording_does_not_hide_a_booking_word_beside_it(self):
+        for snippet in ("Your refundable stay was cancelled.", "Free cancellation until Friday. Your reservation is held.", "Reserve now. Your flight changed.",
+                        "A refund is on its way for your refundable rate."):
+            with self.subTest(snippet):
+                self.assertFalse(triage.marketing(head("Earn 2,000 bonus points", "news.marriott.com", snippet, PROMOTIONS)))
+
+    def test_gmails_reservations_or_purchases_category_vetoes(self):
+        for labels in (PURCHASES, RESERVATIONS):
+            self.assertFalse(triage.marketing(head("Special offer", "news.marriott.com", "", labels | PROMOTIONS)))
+
+    def test_a_quiet_message_with_no_marketing_signal_is_not_marketing(self):
+        self.assertFalse(triage.marketing(head("Hello", "delta.com", "Nothing to see here.")))
+
+    def test_marketing_from_an_unknown_sender_keeps_its_strength(self):
+        h = head("Special offer", "somewhere.example", "Hotels and cruises.")
+        self.assertTrue(triage.marketing(h))
+        self.assertFalse(triage.dismissible(h))
+        self.assertTrue(triage.strong(h))
+
+
 class StrengthTests(unittest.TestCase):
     def test_two_travel_words_or_a_known_sender_is_strong(self):
         self.assertTrue(triage.strong(head("Your hotel", "somewhere.example", "Check-in at 3 pm.")))

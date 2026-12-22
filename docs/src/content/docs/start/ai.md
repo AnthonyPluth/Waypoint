@@ -25,7 +25,7 @@ Complete results are added to trips automatically; partial ones stay in Review. 
 
 With an Ollama address saved, a scan asks the AI about a message by itself only when all of these hold:
 
-- It passed Waypoint’s check for travel mail with a strong travel signal: it is from a travel sender Waypoint knows, is in a label you picked, carries structured booking data, or has two or more travel words in its subject and snippet. Shopping, codes, newsletters and replies are never sent.
+- It passed Waypoint’s check for travel mail with a strong travel signal: it is from a travel sender Waypoint knows, is in a label you picked, carries structured booking data, or has two or more travel words in its subject and snippet. Shopping, codes, newsletters and replies are never sent, and neither is [marketing from a travel company](/Waypoint/start/gmail/#which-messages-are-read) in which nothing looks like a booking.
 - No reader made a complete booking from it: either no reader made one, or what a reader found has a gap (such as a hotel name that was really a price, a missing confirmation code, address or time zone), so it waits in Review.
 - It isn’t a follow-up of a booking you can see (a receipt, check-in notice or reminder that Waypoint attaches to the booking).
 

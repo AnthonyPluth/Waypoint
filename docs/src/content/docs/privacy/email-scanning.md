@@ -11,7 +11,7 @@ Waypoint learns about bookings mainly by reading confirmation emails in a Gmail 
 
 - **Read-only.** Waypoint asks Google for read-only access. It can’t send, delete, label or change anything, and you can revoke the access in your Google account at any time.
 - **Your server only.** Your own Waypoint reads the mailbox, with an OAuth client you create. Nothing goes through a service run by the project.
-- **Triage first.** Waypoint asks Google for only each message’s subject, sender and a short snippet, and downloads only the messages those say are worth reading. One-time codes, newsletters, auto-replies, replies and shopping mail are never downloaded, and nothing of a skipped message is kept.
+- **Triage first.** Waypoint asks Google for only each message’s subject, sender and a short snippet, and downloads only the messages those say are worth reading. One-time codes, auto-replies, shopping mail, and newsletters and replies from senders Waypoint doesn’t know are never downloaded, and nothing of a skipped message is kept. Marketing from a travel company Waypoint knows is downloaded and read, and dropped with only its Gmail id kept when nothing in it looks like a booking ([which messages are read](/Waypoint/start/gmail/#which-messages-are-read)).
 - **Labels you pick.** Messages in Gmail labels you choose are read in full. Only you can see or change your picks, and no AI assistant can reach them.
 - **Forwards.** A forwarded message is read as the original. The original’s sender is whatever the forward’s header says, so anyone who can email you could write a forward claiming to be a sender you trust; that only ever files a booking into your own mailbox’s trips.
 - **Counts only.** Settings shows each scan’s counts and nothing else, which is also all that is logged: no subject, sender or text.
@@ -71,7 +71,7 @@ Waypoint tries the most reliable method first, and the first that yields a compl
 | Trains | Both stations, dates and times, in a message about a train and not a flight | Arrival after departure, within 96 hours. An outbound and a return give two bookings |
 | Cruises | The ship or the line, both ports and both dates | Disembarkation after embarkation, within 200 days. Without times it takes noon to embark and 8:00 to disembark. Ports of call aren’t read |
 
-Whatever no method understands goes to Review with the reason it couldn’t be read, except a message from an unknown sender with only a weak travel signal, which is skipped and nothing of it kept ([which messages are read](/Waypoint/start/gmail/#which-messages-are-read)). Nothing is guessed silently.
+Whatever no method understands goes to Review with the reason it couldn’t be read, except marketing from a travel company Waypoint knows and a message from an unknown sender with only a weak travel signal, which are skipped and nothing of them kept ([which messages are read](/Waypoint/start/gmail/#which-messages-are-read)). Nothing is guessed silently.
 
 ### Languages the generic readers understand
 
