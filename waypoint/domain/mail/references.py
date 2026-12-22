@@ -27,6 +27,7 @@ class Found:
     codes: frozenset[str] = frozenset()
     reference: str | None = None
     facts: frozenset[str] = frozenset()
+    named: bool = False
 
 
 def normal(code: str) -> str:
@@ -60,4 +61,4 @@ def read(subject: str, text: str) -> Found:
             break
         if any(c.isdigit() for c in match[0]) and len(n := normal(match[0])) >= MIN_LENGTH:
             tokens.add(n)
-    return Found(frozenset(tokens), next(iter(named)) if len(named) == 1 else None, facts_in(whole))
+    return Found(frozenset(tokens), next(iter(named)) if len(named) == 1 else None, facts_in(whole), bool(named))

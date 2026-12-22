@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from . import query
+from . import query, words
 
 Decision = Literal["read", "skip"]
 PARKING = re.compile(r"parking (?:confirmation|reservation|booking|pass)", re.IGNORECASE)
@@ -36,6 +36,23 @@ MAILING = re.compile(r"newsletter|weekly digest|monthly digest|\bdeals?\b|\bsale
 AUTO_REPLY = re.compile(r"(?:we(?:'ve| have)?|i(?:'ve| have)?) received your (?:message|request|inquiry|enquiry|email)|auto[- ]?reply|automatic reply|out of office|thank you for contacting|thanks for contacting", re.IGNORECASE)
 REPLY = re.compile(r"^\s*re\s*:", re.IGNORECASE)
 
+PROMOTIONAL = re.compile(
+    r"bonus (?:points|miles|nights?)|\bearn (?:up to )?(?:bonus|double|triple|\d)|(?:double|triple|\b\d+x) (?:points|miles)|register (?:now )?(?:to|and) earn"
+    r"|\b\d+ nights? (?:for )?(?:only )?[$€£¥] ?\d|\b(?:for only|for just|from just|from only|only|from) [$€£¥] ?\d|save up to|\bsavings\b|save [$€£¥]? ?\d"
+    r"|\bgift an? |limited[- ]time|last chance|don[’']?t (?:miss|wait)|what[’']s new|\boffers?\b", re.IGNORECASE)
+ABOUT_A_BOOKING = (
+    GENERIC, CHANGES, PARKING, RESERVATION_NUMBER, words.CANCEL,
+    re.compile(r"itinerar|e-?tickets?|boarding pass|check[- ]?(?:in|out)\b|チェックイン|チェックアウト|trip is|your trip", re.IGNORECASE),
+    re.compile(r"receipt|invoice|refund|\bdelay|cancel|\bgate\b|reschedul", re.IGNORECASE),
+    re.compile(r"réserv|reserva|buchung|reservierung|bestätig|geändert|verschoben|verspätet|rechnung|facture|factura|recibo|retard|retraso|cambio"
+               r"|変更|遅延|欠航|領収", re.IGNORECASE),
+    re.compile(r"(?i:\bflight ?(?:number|no\.?|#)? ?\d{1,4}\b)|\b(?:[A-Z]{2}|B6|F9|U2)\d{2,4}\b"
+               r"|\b(?:AA|DL|UA|WN|B6|AS|NK|F9|HA|AC|WS|BA|VS|LH|LX|AF|KL|IB|AY|FR|U2|TK|EK|QR|EY|SQ|CX|NH|JL|QF|NZ) \d{1,4}\b"),
+)
+ABOUT_A_VISIT = re.compile(
+    r"\b(?:your|upcoming)\b.{0,20}\b(?:stay|room|visit|flight|cruise|sailing|voyage|rental|car|vehicle|train|arrival|departure|ticket|order)"
+    r"|see you|before you (?:arrive|go|fly|sail)|you arrive|departs|departing|pick-?up|宿泊|séjour|aufenthalt|estancia", re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class Head:
@@ -64,7 +81,22 @@ def _categorised(head: Head) -> bool:
     return bool(head.labels & CATEGORY_SIGNALS) and bool(GENERIC.search(text)) and not RETAIL.search(text)
 
 
+def marketing(head: Head) -> bool:
+    text = f"{head.subject} {head.snippet}"
+    if head.labels & CATEGORY_SIGNALS or any(signal.search(text) for signal in ABOUT_A_BOOKING):
+        return False
+    if MAILING.search(head.subject) or PROMOTIONAL.search(head.subject):
+        return True
+    return "CATEGORY_PROMOTIONS" in head.labels and not ABOUT_A_VISIT.search(text)
+
+
+def dismissible(head: Head) -> bool:
+    return sender_in(head.sender_domain, query.SENDERS) and marketing(head)
+
+
 def strong(head: Head) -> bool:
+    if dismissible(head):
+        return False
     return bool(PARKING.search(f"{head.subject} {head.snippet}")) or sender_in(head.sender_domain, query.SENDERS) or travel_words(f"{head.subject} {head.snippet}") >= 2 or _categorised(head)
 
 

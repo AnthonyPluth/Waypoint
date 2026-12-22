@@ -62,7 +62,9 @@ Skipped, with nothing kept but the message’s Gmail id so it isn’t looked at 
 - from an unknown sender, newsletters, offers and replies (*Re:*), unless they say they change or cancel a booking;
 - bank mail (Chase, Capital One, American Express) unless its subject is about travel.
 
-A message that was read but can’t become a booking goes to Review when its sender is known, it is in a label you picked, it has booking markup or it has two or more travel words. With only one travel word from an unknown sender, it is dropped like a skipped one.
+Marketing from a travel company Waypoint knows (points offers, sales, “3 nights for $…”, what’s new, mail Gmail files under Promotions) is read like its other mail, and dropped with only its Gmail id kept when nothing in it looks like a booking: it never reaches Review and is never sent to the AI. It counts as marketing only when its subject and snippet have no sign of a booking (a confirmation or reservation word, check-in, your trip, a flight number, a receipt, a change, delay or cancellation and the like) and Gmail doesn’t file it under Purchases or Reservations. It goes to Review as before when the message itself shows a cancellation or change, names a confirmation code or can’t be opened, or is in a label you picked; booking markup, a booking a reader finds and a follow-up to a booking you have are filed as usual. Items already waiting in Review stay there.
+
+A message that was read but can’t become a booking goes to Review when its sender is known (apart from the marketing above), it is in a label you picked, it has booking markup or it has two or more travel words. With only one travel word from an unknown sender, it is dropped like a skipped one.
 
 ### Matching a parking, hotel or car booking to a trip
 

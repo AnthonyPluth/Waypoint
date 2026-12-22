@@ -277,11 +277,17 @@ def _file_booking(conn: db.Connection, viewer: Viewer, booking: extract.Booking,
     return outcome
 
 
+def _shows_a_booking(message: extract.Message) -> bool:
+    return message.broken or message.revises or message.found.named
+
+
 def _file(conn: db.Connection, mailbox_id: int, viewer: Viewer, message_id: str, message: extract.Message,
           ignored: list[str], now: float, why: Counter[str] | None = None, again: bool = False,
           backfill: bool = False, strong: bool = True, follow: list[followup.Followed] | None = None,
           joined: list[int] | None = None, gaps: list[str] | None = None,
-          refreshed: list[Refreshed] | None = None, ask: bool = True) -> tuple[int, int, list[int] | None, str | None]:
+          refreshed: list[Refreshed] | None = None, ask: bool = True, promotional: bool = False) -> tuple[int, int, list[int] | None, str | None]:
+    if promotional:
+        strong = _shows_a_booking(message)
     why = Counter() if why is None else why
     if again:
         conn.execute(delete(ScannedMessage).where(ScannedMessage.mailbox_id == mailbox_id, ScannedMessage.message_id == message_id))
@@ -536,7 +542,9 @@ def _would_send(token: Callable[[], str], message_id: str, reason: str, sure: bo
             if message.markup or message.bookings:
                 return True
         head = extract.head(gmail.fetch_head(token(), message_id))
-        return sure or triage.strong(head)
+        if sure or triage.strong(head):
+            return True
+        return triage.dismissible(head) and _shows_a_booking(extract.read(gmail.fetch(token(), message_id)))
     except gmail.MessageGone:
         return False
     except gmail.GmailError:
@@ -714,12 +722,12 @@ def _scan(mailbox_id: int, now: float, today: date, again: bool = False, backfil
                 capped = True
                 break
             token = current()
-            strong = True
+            strong, promotional = True, False
             if not again and message_id not in forced:
                 try:
                     head = extract.head(gmail.fetch_head(token, message_id))
                     verdict = triage.decide(head)
-                    strong = triage.strong(head)
+                    strong, promotional = triage.strong(head), triage.dismissible(head)
                 except gmail.MessageGone:
                     with db.session() as conn:
                         _record(conn, mailbox_id, message_id, IGNORED, now)
@@ -744,7 +752,7 @@ def _scan(mailbox_id: int, now: float, today: date, again: bool = False, backfil
             refreshed: list[Refreshed] = []
             try:
                 with _filing, db.session() as conn:
-                    a, b, wanted, outcome = _file(conn, mailbox_id, viewer, message_id, message, ignored, now, why, again, backfill, strong, followed, joined, gaps if filling else None, refreshed)
+                    a, b, wanted, outcome = _file(conn, mailbox_id, viewer, message_id, message, ignored, now, why, again, backfill, strong, followed, joined, gaps if filling else None, refreshed, promotional=promotional)
             except Exception as e:
                 if db.is_busy(e):
                     raise
