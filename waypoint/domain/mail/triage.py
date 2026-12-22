@@ -49,6 +49,9 @@ ABOUT_A_BOOKING = (
     re.compile(r"(?i:\bflight ?(?:number|no\.?|#)? ?\d{1,4}\b)|\b(?:[A-Z]{2}|B6|F9|U2)\d{2,4}\b"
                r"|\b(?:AA|DL|UA|WN|B6|AS|NK|F9|HA|AC|WS|BA|VS|LH|LX|AF|KL|IB|AY|FR|U2|TK|EK|QR|EY|SQ|CX|NH|JL|QF|NZ) \d{1,4}\b"),
 )
+OFFER_PHRASES = re.compile(
+    r"\breserve (?:now|today|by|early|your|a|an)\b|\b(?:non-?|fully )?refundable\b|\b(?:free|flexible) cancell?ations?\b"
+    r"|\bchang(?:es|ing) (?:to|in) (?:the|our|your) (?:\S+ )?(?:program(?:me)?|benefits|status|membership|rewards)\b", re.IGNORECASE)
 ABOUT_A_VISIT = re.compile(
     r"\b(?:your|upcoming)\b.{0,20}\b(?:stay|room|visit|flight|cruise|sailing|voyage|rental|car|vehicle|train|arrival|departure|ticket|order)"
     r"|see you|before you (?:arrive|go|fly|sail)|you arrive|departs|departing|pick-?up|宿泊|séjour|aufenthalt|estancia", re.IGNORECASE)
@@ -83,7 +86,7 @@ def _categorised(head: Head) -> bool:
 
 def marketing(head: Head) -> bool:
     text = f"{head.subject} {head.snippet}"
-    if head.labels & CATEGORY_SIGNALS or any(signal.search(text) for signal in ABOUT_A_BOOKING):
+    if head.labels & CATEGORY_SIGNALS or any(signal.search(OFFER_PHRASES.sub(" ", text)) for signal in ABOUT_A_BOOKING):
         return False
     if MAILING.search(head.subject) or PROMOTIONAL.search(head.subject):
         return True

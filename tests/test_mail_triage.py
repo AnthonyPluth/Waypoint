@@ -218,6 +218,18 @@ class MarketingTests(unittest.TestCase):
                 self.assertFalse(triage.marketing(h))
                 self.assertTrue(triage.strong(h))
 
+    def test_offer_wording_that_borrows_a_booking_word_is_still_marketing(self):
+        for snippet in ("Reserve now and save on hotels.", "Reserve your getaway with a refundable deposit.", "Free cancellation at hotels everywhere.",
+                        "See the changes to the program. Earn miles on flights."):
+            with self.subTest(snippet):
+                self.assertTrue(triage.marketing(head("Earn 2,000 bonus points", "news.marriott.com", snippet)))
+
+    def test_offer_wording_does_not_hide_a_booking_word_beside_it(self):
+        for snippet in ("Your refundable stay was cancelled.", "Free cancellation until Friday. Your reservation is held.", "Reserve now. Your flight changed.",
+                        "A refund is on its way for your refundable rate."):
+            with self.subTest(snippet):
+                self.assertFalse(triage.marketing(head("Earn 2,000 bonus points", "news.marriott.com", snippet, PROMOTIONS)))
+
     def test_gmails_reservations_or_purchases_category_vetoes(self):
         for labels in (PURCHASES, RESERVATIONS):
             self.assertFalse(triage.marketing(head("Special offer", "news.marriott.com", "", labels | PROMOTIONS)))
