@@ -17,6 +17,14 @@ CHANGED = re.compile(
     r"\b(?:has|have|had|was|were|is|are|been|being)\s+(?:been\s+)?(?:cancel(?:l)?ed|modified|amended|changed|rescheduled|rebooked)"
     r"|\bwe(?:'ve|’ve| have)\s+(?:cancel(?:l)?ed|modified|amended|changed|rescheduled)"
     r"|\byour (?:booking|reservation|stay|flight|trip|itinerary)\b.{0,40}\b(?:cancel(?:l)?ed|changed|modified|rescheduled)", re.IGNORECASE)
+BOOKED_THING = r"(?:booking|reservation|stay|flight|trip|itinerary|sailing|cruise|voyage|rental|train|room|departure)"
+NOTICE = re.compile(
+    rf"\b{BOOKED_THING}\s*(?:[:#-]\s*)?(?:[A-Z0-9]{{2,8}}\s*\d{{0,4}}\s+)?(?:cancell?ed|delayed|rescheduled|diverted|modified|amended|changed)\b"
+    rf"|\b(?:cancell?ed|delayed|rescheduled|changed|revised|updated) {BOOKED_THING}\b|\b(?:cancell?ation|schedule change) (?:confirmation|confirmed|notice|number)\b"
+    rf"|(?:had to|have to|\bwe are|\bwe[’']re) cancel(?:l?ing)? your\b"
+    r"|storniert|annullier|geändert|verschoben|verspätet|annulée?s?\b|modifiée?s?\b|retardée?s?\b|reportée?s?\b"
+    r"|\b(?:cancelad|anulad|modificad|retrasad|cambiad|reprogramad)[oa]s?\b|キャンセル(?:され|しま|いたし|が完了|となり)|取り?消し?(?:され|しま|いたし|となり)|欠航|遅延|変更(?:され|しま|いたし|となり)",
+    re.IGNORECASE)
 MIN_LENGTH = 5
 MAX_TOKENS = 4000
 FACT_DETAIL: dict[str, str | None] = {"seat": "seat", "terminal": "terminal", "gate": None, "address": "address"}
@@ -28,6 +36,7 @@ class Found:
     reference: str | None = None
     facts: frozenset[str] = frozenset()
     named: bool = False
+    notice: bool = False
 
 
 def normal(code: str) -> str:
@@ -61,4 +70,4 @@ def read(subject: str, text: str) -> Found:
             break
         if any(c.isdigit() for c in match[0]) and len(n := normal(match[0])) >= MIN_LENGTH:
             tokens.add(n)
-    return Found(frozenset(tokens), next(iter(named)) if len(named) == 1 else None, facts_in(whole), bool(named))
+    return Found(frozenset(tokens), next(iter(named)) if len(named) == 1 else None, facts_in(whole), bool(named), NOTICE.search(whole) is not None)

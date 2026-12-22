@@ -278,7 +278,7 @@ def _file_booking(conn: db.Connection, viewer: Viewer, booking: extract.Booking,
 
 
 def _shows_a_booking(message: extract.Message) -> bool:
-    return message.broken or message.revises or message.found.named
+    return message.broken or message.revises or message.found.named or message.found.notice
 
 
 def _file(conn: db.Connection, mailbox_id: int, viewer: Viewer, message_id: str, message: extract.Message,

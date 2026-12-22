@@ -74,6 +74,21 @@ class KeptTests(MarketingCase):
         self.add_mail("promo", mail("Earn bonus points", "Your booking has been cancelled."))
         self.assert_reviewed_and_asked(self.scan())
 
+    def test_a_cancellation_or_change_the_snippet_does_not_show_keeps_it_in_review(self):
+        texts = ("Flight cancelled. Please contact us for alternatives.", "We had to cancel your room.", "Ihre Buchung wurde storniert.",
+                 "Votre séjour a été annulé.", "Su vuelo ha sido cancelado.", "ご予約はキャンセルされました。")
+        for n, text in enumerate(texts):
+            self.add_mail(f"m{n}", mail(f"Earn bonus points {n}", f"{BODY}\n\n{text}"))
+            self.google.snippets[f"m{n}"] = "Hotels and cruises for members who like to roam."
+        result = self.scan()
+        self.assertEqual((result.review, result.skipped), (len(texts), 0))
+
+    def test_the_small_print_of_an_offer_is_not_a_cancellation(self):
+        self.add_mail("promo", mail(SUBJECT, f"{BODY}\n\nOffers may be cancelled or changed at any time without notice. Free cancellation. "
+                                             "Reservations must be cancelled 48 hours before arrival. Subject to change."))
+        self.google.snippets["promo"] = "Hotels and cruises for members who like to roam."
+        self.assert_dropped(self.scan())
+
     def test_booking_markup_is_still_filed(self):
         raw = eml("hotel_jsonld").replace(b"From:", b"X-Was:", 1).replace(b"Subject:", b"X-Old:", 1)
         self.add_mail("promo", b"From: " + SENDER.encode() + b"\nSubject: Earn bonus points\n" + raw)
