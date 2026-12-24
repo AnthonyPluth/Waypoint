@@ -1,6 +1,8 @@
 # Claude Code notes
 
-Repo conventions, commands and layout are in [AGENTS.md](AGENTS.md); read it first, especially "Waypoint's promises".
+Repo conventions, commands and layout are in [AGENTS.md](AGENTS.md), imported below; see especially "Waypoint's promises".
+
+@AGENTS.md
 
 ## Model routing
 
