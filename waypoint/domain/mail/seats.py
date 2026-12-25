@@ -28,7 +28,6 @@ CABIN_LIMIT = 50
 
 
 def strict_seat(text: str | None) -> str | None:
-    """A seat as a row and a letter ("14C"), or None: free text is never a seat."""
     kept = re.sub(r"\s+", "", SEAT_PREFIX.sub("", text or "")).upper()
     return kept if STRICT_SEAT.fullmatch(kept) else None
 

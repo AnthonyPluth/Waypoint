@@ -1099,8 +1099,8 @@ def edit_segment(conn: db.Connection, viewer: Viewer, segment_id: int, changes: 
     seat_by_hand = False
     if "travelers" not in changes and "details" in changes and len(old) == 1 and len(travelers) == 1 \
             and new_details.get("seat") != decode_details(seg.details).get("seat"):
-        shown = [cast(TravelerIn, {**travelers[0], "seat": new_details.get("seat")})]   # the card shows the traveller's seat first
-        seat_by_hand = not new_details.get("seat")   # a seat cleared by hand is remembered as "seat" in locked_fields, so no email refills it
+        shown = [cast(TravelerIn, {**travelers[0], "seat": new_details.get("seat")})]
+        seat_by_hand = not new_details.get("seat")
     kept_details = _stale_position(decode_details(seg.details), new_details,
                                    _seats(old, decode_details(seg.details)) != _seats(travelers, new_details))
     if kept_details != new_details:
@@ -1271,7 +1271,6 @@ def find_same_booking(conn: db.Connection, viewer: Viewer, fields: SegmentIn) ->
 
 def _reseated(old: Sequence[TravelerIn], mentioned: Sequence[TravelerIn], fill_only: bool, pinned: str | None = None,
               by_hand: bool = False) -> list[TravelerIn]:
-    """Seats an email gives the travellers already on a booking; `pinned` is a seat a person fixed by hand on a one-traveller booking."""
     said = {_who(t): t["seat"] for t in mentioned if t.get("seat") and not (by_hand and len(old) <= 1)
             and not (pinned and len(old) <= 1 and t["seat"] != pinned)}
     return [cast(TravelerIn, {**o, "seat": said[_who(o)]}) if _who(o) in said and o.get("seat") != said[_who(o)]
@@ -1279,7 +1278,6 @@ def _reseated(old: Sequence[TravelerIn], mentioned: Sequence[TravelerIn], fill_o
 
 
 def _new_seat(conn: db.Connection, seg: Segment, fields: SegmentIn) -> bool:
-    """An email that gives a seat other than the one saved, where a person hasn't fixed the seat by hand."""
     locked = decode_locked(seg.locked_fields)
     stored = decode_details(seg.details).get("seat")
     said = (fields.get("details") or {}).get("seat")

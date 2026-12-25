@@ -200,12 +200,16 @@ image-files = ["docs/src/assets/logo.png"]
 skills = ".claude/skills"
 feature-maps = ["tools/user_feature_map.py"]
 extra-checks = "tools.app_checks:CHECKS"
+# AGENTS.md's size today, so that it can't grow: lower it as the file shrinks, never raise it to let a change through
+# (fleet's docs/adopting.md, "The size of AGENTS.md"). Codex reads the first 32768 bytes.
+agents-md-max-bytes = 87076
 
 [tool.fleet.prepush]
 commands = [
   "poetry run ruff check .",
   "poetry run mypy",
   "poetry run lint-imports",
+  "tools/fleet no-comments",
   "cd frontend && npm run lint",
 ]
 

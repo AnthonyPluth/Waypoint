@@ -1,7 +1,9 @@
-# The checks to run before you push: `make check` runs ruff, mypy, import-linter, Waypoint's own Semgrep rules, the fleet
-# checks, the feature map's and the API contract's checks, the Python tests (in parallel, as CI does), the web app's
-# type-check, ESLint, Vitest tests and build, and the docs site's build, each once. The other targets run one part of it. The security scans (Semgrep's registry packs, Trivy, zizmor, pip-audit, npm audit, CodeQL)
-# run only in CI, on the pull requests they can affect.
+# `make check` runs every check once: ruff, mypy, import-linter, Waypoint's own Semgrep rules, the fleet checks, the
+# feature map's and the API contract's checks, the Python tests (in parallel, as CI does), the web app's type-check,
+# ESLint, Vitest tests and build, and the docs site's build. The other targets run one part of it. CI runs each on the
+# pull requests it can affect, so before a push the tests the change touches and `tools/fleet prepush` are enough. The
+# security scans (Semgrep's registry packs, Trivy, zizmor, pip-audit, npm audit, CodeQL) run only in CI, on the pull
+# requests they can affect.
 # Python commands go through Poetry, as in docs/src/content/docs/contributing/development.md.
 
 PYTHON ?= poetry run python
@@ -23,7 +25,7 @@ UNITTEST_PARALLEL ?= $(UNITTEST_PARALLEL_BASE) -j $(PG_JOBS)
 WITH_POSTGRES ?= tools/throwaway-postgres run --
 # Waypoint's own Semgrep rules (.semgrep/waypoint.yml), at the version the Security scans workflow runs them at (fleet's
 # reusable .github/workflows/security.yml, AnthonyPluth/fleet, at the commit .github/workflows/security.yml here pins:
-# 1.146.0 at v7.4.0). Nothing checks the two match without fetching fleet, so a fleet update that moves fleet's pin
+# 1.146.0 at v9.0.0). Nothing checks the two match without fetching fleet, so a fleet update that moves fleet's pin
 # moves this one in the same pull request. Semgrep isn't in the Poetry environment: it pins dependencies of its own and
 # doesn't run on Python 3.14, so it goes through pipx, on pipx's own Python.
 SEMGREP ?= pipx run semgrep==1.146.0
@@ -186,9 +188,10 @@ fleet-checks:
 	$(FLEET) checks --commits origin/main..HEAD
 	$(FLEET) drift
 
-# Brings fleet's content (the AGENTS.md blocks, .claude/skills/fleet-*, .claude/agents/fleet-reviewer.md,
-# .claude/agents/fleet-dev.md, .claude/hooks/fleet-session-start.sh, tools/fleet and .fleet/version) to the version the
-# workflow pins carry (`uses: AnthonyPluth/fleet/.github/workflows/<name>.yml@<sha>   # vX.Y.Z`), as
+# Brings fleet's content (the AGENTS.md and CLAUDE.md blocks, .claude/skills/fleet-*, .claude/agents/fleet-reviewer.md,
+# .claude/agents/fleet-dev.md, .claude/hooks/fleet-session-start.sh, the pull request and issue templates in .github/,
+# tools/fleet and .fleet/version) to the version the workflow pins carry
+# (`uses: AnthonyPluth/fleet/.github/workflows/<name>.yml@<sha>   # vX.Y.Z`), as
 # .github/workflows/fleet-sync.yml does after a pin bump (fleet's docs/adopting.md, "Content sync"). It doesn't go
 # through tools/fleet: that runs fleet at .fleet/version's commit, the content's current one, and `fleet sync --to
 # vX.Y.Z` refuses unless the running fleet is the commit the workflow pins carry at that version. So this runs fleet at
