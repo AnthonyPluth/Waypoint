@@ -1,8 +1,8 @@
 name: Sync fleet content
 
-# Keeps fleet's content in this repository (the AGENTS.md blocks, the vendored .claude/ files, tools/fleet,
-# .fleet/version) at the version the workflow pins carry. Dependabot bumps the pins (the `fleet` group in
-# .github/dependabot.yml), and the merge gate merges the bump and then starts this workflow (after-merge-workflows in
+# Keeps fleet's content in this repository (the AGENTS.md and CLAUDE.md blocks, the vendored .claude/ files, tools/fleet,
+# the pull request and issue templates, .fleet/version) at the version the workflow pins carry. Dependabot bumps the
+# pins (the `fleet` group in .github/dependabot.yml), and the merge gate merges the bump and then starts this workflow (after-merge-workflows in
 # merge-gate.yml; its merge starts no push workflow), as a push does for a bump merged by hand. Then fleet's reusable
 # workflow (AnthonyPluth/fleet, .github/workflows/sync.yml) reads every fleet pin here (they must agree), and when they
 # are newer than .fleet/version in the same major runs `fleet sync --to <pin>` and opens, or updates, the pull request
@@ -15,6 +15,10 @@ name: Sync fleet content
 # requests, used in one step and revoked when the job ends; the App has no Workflows permission, and the sync writes
 # nothing under .github/workflows/. The content's pull request doesn't merge by itself (the gate merges only
 # Dependabot's): the owner merges it once the merge gate passes. It always reads main.
+#
+# The gate waits for Codex, which answers a person and ignores both bots, so the sync comments `@codex review` on that
+# pull request with CODEX_TRIGGER_TOKEN: a fine-grained token of the owner's, for this repository alone, with pull
+# requests read and write. The secret is optional: unset, the sync prints a notice and the comment is made by hand.
 on:
   push:
     branches: [main]
@@ -51,3 +55,4 @@ jobs:
       dry-run: ${{ inputs.dry-run || false }}
     secrets:
       FLEET_BOT_PRIVATE_KEY: ${{ secrets.FLEET_BOT_PRIVATE_KEY }}
+      CODEX_TRIGGER_TOKEN: ${{ secrets.CODEX_TRIGGER_TOKEN }}

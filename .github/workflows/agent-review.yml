@@ -13,8 +13,11 @@ name: Agent review
 # This caller declares the triggers (a called workflow can't) and passes the two secrets by name (secrets: inherit
 # would hand over every secret). pull_request_target runs main's copy of this file and of fleet's workflow at the pin
 # below, so a pull request can't change how it is reviewed; the pull request's code is only read, never run. The job
-# grants what the called jobs ask for (a called workflow can't be given more than its caller has). The labelled and
-# unlabelled events start only the second review.
+# grants what the called jobs ask for (a called workflow can't be given more than its caller has). A label event starts
+# the job only for a trigger label (security or safety-critical; removing one, only when the repository owner does it)
+# or for removing keep-draft, which starts the merge gate again; any other label starts nothing. The concurrency group
+# is per pull request and per kind of event: a push cancels the review of the push before it, and a label's review is
+# never cancelled once it is running. Both keys are the caller's in fleet's docs/adopting.md, "Agent review".
 on:  # zizmor: ignore[dangerous-triggers] -- runs main's workflow; the pull request's code is only read, never run
   pull_request_target:
     branches: [main]
@@ -30,6 +33,14 @@ defaults:
 
 jobs:
   review:
+    if: >-
+      !contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
+      (github.event.action == 'unlabeled' && github.event.label.name == 'keep-draft') ||
+      (contains(fromJSON('["security", "safety-critical"]'), github.event.label.name) &&
+       (github.event.action == 'labeled' || github.event.sender.login == github.repository_owner))
+    concurrency:
+      group: agent-review-pr-${{ github.event.pull_request.number }}-${{ github.event.action == 'unlabeled' && github.event.label.name == 'keep-draft' && 'keep-draft' || contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && 'label' || 'push' }}
+      cancel-in-progress: ${{ !contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) }}
     permissions:
       contents: read           # main's instructions and the pull request's code
       pull-requests: write     # the comment (and the pull request's commits and comments)
