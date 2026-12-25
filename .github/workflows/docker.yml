@@ -348,8 +348,9 @@ jobs:
 
   # The checks of the Python code that need its dependencies but not a database: the dependency audit, ruff, mypy
   # (settings in pyproject.toml; it runs in the Poetry environment so it sees Waypoint's dependencies) and the backend's
-  # import boundaries (import-linter's contracts in pyproject.toml; AGENTS.md → Layout), and the proof that the test
-  # shards between them run every test exactly once (tools/shard_tests.py check). Each runs even when another failed.
+  # import boundaries (import-linter's contracts in pyproject.toml; AGENTS.md → Layout), no comments or docstrings in the
+  # code (tools/fleet no-comments, over [tool.fleet.no-comments]'s paths), and the proof that the test shards between them
+  # run every test exactly once (tools/shard_tests.py check). Each runs even when another failed.
   lint:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true') }}
@@ -373,6 +374,9 @@ jobs:
       - name: Check import boundaries (Python with import-linter)
         if: ${{ !cancelled() }}
         run: poetry run lint-imports
+      - name: No comments or docstrings (fleet no-comments)
+        if: ${{ !cancelled() }}
+        run: tools/fleet no-comments
       - name: Check every test runs in exactly one shard
         if: ${{ !cancelled() }}
         run: poetry run python tools/shard_tests.py check

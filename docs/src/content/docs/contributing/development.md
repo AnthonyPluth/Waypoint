@@ -42,9 +42,9 @@ The migration history up to revision `0034` is one baseline, `0034_baseline.py`,
 
 ### The checks
 
-`make check` runs every check there is to run locally, each tool once. CI runs them on the pull request, all but `tools/fleet no-comments` (part of `make lint`), so before a push it’s enough to run the tests your change touches and `tools/fleet prepush`. The checks are:
+`make check` runs every check there is to run locally, each tool once. CI runs them on the pull request, so before a push it’s enough to run the tests your change touches and `tools/fleet prepush`. The checks are:
 
-- ruff, mypy and import-linter, and Waypoint’s own Semgrep rules;
+- ruff, mypy, import-linter, `tools/fleet no-comments` and Waypoint’s own Semgrep rules;
 - the fleet checks (see [Merging](#merging)), the feature map and the API contract checks;
 - the Python tests, on Postgres and in parallel as CI runs them (`make test`), and `make shard-check`, which proves that CI’s test shards run every test exactly once;
 - the web app’s type-check, ESLint, Vitest tests and build, and the docs site’s build.

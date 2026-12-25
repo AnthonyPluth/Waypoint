@@ -319,7 +319,6 @@ def _ticket_seats(res: Mapping[str, Any]) -> list[tuple[str | None, tuple[str, s
 
 
 def _seated(who: tuple[Passenger, ...], res: Mapping[str, Any]) -> tuple[Passenger, ...]:
-    """Each passenger's own seat, only from a ticket that names that passenger and names no one else's seat twice."""
     named: dict[str, list[str]] = {}
     for name, (seat, _) in _ticket_seats(res):
         if name:

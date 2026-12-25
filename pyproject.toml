@@ -209,6 +209,7 @@ commands = [
   "poetry run ruff check .",
   "poetry run mypy",
   "poetry run lint-imports",
+  "tools/fleet no-comments",
   "cd frontend && npm run lint",
 ]
 
