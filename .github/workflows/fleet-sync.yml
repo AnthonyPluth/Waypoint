@@ -18,7 +18,9 @@ name: Sync fleet content
 #
 # The gate waits for Codex, which answers a person and ignores both bots, so the sync comments `@codex review` on that
 # pull request with CODEX_TRIGGER_TOKEN: a fine-grained token of the owner's, for this repository alone, with pull
-# requests read and write. The secret is optional: unset, the sync prints a notice and the comment is made by hand.
+# requests read and write and an expiry of 90 days at most. It is only for that comment and is passed to nothing else,
+# since whatever it does is done as the owner. The secret is optional: unset or expired, the sync still opens its pull
+# request and says that no review was asked for, and the comment is made by hand.
 on:
   push:
     branches: [main]
