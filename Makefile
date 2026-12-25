@@ -1,9 +1,9 @@
 # `make check` runs every check once: ruff, mypy, import-linter, Waypoint's own Semgrep rules, the fleet checks, the
 # feature map's and the API contract's checks, the Python tests (in parallel, as CI does), the web app's type-check,
-# ESLint, Vitest tests and build, and the docs site's build. The other targets run one part of it. CI runs them on the
-# pull request, so before a push the tests the change touches and `tools/fleet prepush` are enough. The security scans
-# (Semgrep's registry packs, Trivy, zizmor, pip-audit, npm audit, CodeQL) run only in CI, on the pull requests they can
-# affect.
+# ESLint, Vitest tests and build, and the docs site's build. The other targets run one part of it. CI runs each on the
+# pull requests it can affect, so before a push the tests the change touches and `tools/fleet prepush` are enough. The
+# security scans (Semgrep's registry packs, Trivy, zizmor, pip-audit, npm audit, CodeQL) run only in CI, on the pull
+# requests they can affect.
 # Python commands go through Poetry, as in docs/src/content/docs/contributing/development.md.
 
 PYTHON ?= poetry run python

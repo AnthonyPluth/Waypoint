@@ -348,9 +348,8 @@ jobs:
 
   # The checks of the Python code that need its dependencies but not a database: the dependency audit, ruff, mypy
   # (settings in pyproject.toml; it runs in the Poetry environment so it sees Waypoint's dependencies) and the backend's
-  # import boundaries (import-linter's contracts in pyproject.toml; AGENTS.md → Layout), no comments or docstrings in the
-  # code (tools/fleet no-comments, over [tool.fleet.no-comments]'s paths), and the proof that the test shards between them
-  # run every test exactly once (tools/shard_tests.py check). Each runs even when another failed.
+  # import boundaries (import-linter's contracts in pyproject.toml; AGENTS.md → Layout), and the proof that the test
+  # shards between them run every test exactly once (tools/shard_tests.py check). Each runs even when another failed.
   lint:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true') }}
@@ -374,9 +373,6 @@ jobs:
       - name: Check import boundaries (Python with import-linter)
         if: ${{ !cancelled() }}
         run: poetry run lint-imports
-      - name: No comments or docstrings (fleet no-comments)
-        if: ${{ !cancelled() }}
-        run: tools/fleet no-comments
       - name: Check every test runs in exactly one shard
         if: ${{ !cancelled() }}
         run: poetry run python tools/shard_tests.py check
@@ -384,7 +380,9 @@ jobs:
   # The feature map (docs/feature-map.json and its docs page) is generated from the routes, the web app, the tests and
   # the docs, so any of them can make it stale; it runs on every change. So does the API contract (docs/openapi.json and
   # the web app's lib/api-types.ts, from the routes and waypoint/server/contract.py), which a change to either side can
-  # make stale. Standard library only: no setup beyond Python.
+  # make stale. So does the check for comments and docstrings (tools/fleet no-comments), whose paths
+  # ([tool.fleet.no-comments] in pyproject.toml) are the backend's, the web app's and the docs' alike; it parses Waypoint's
+  # code, so it gets the Python Waypoint runs on. Standard library only: no setup beyond Python.
   feature-map:
     runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 5
@@ -397,6 +395,13 @@ jobs:
       - name: Check the API contract (docs/openapi.json, frontend/src/lib/api-types.ts) is up to date
         if: ${{ !cancelled() }}
         run: python3 tools/api_contract.py --check
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        if: ${{ !cancelled() }}
+        with:
+          python-version: "3.14"
+      - name: No comments or docstrings (fleet no-comments)
+        if: ${{ !cancelled() }}
+        run: tools/fleet no-comments
 
   # Checks that replaced instructions agents kept getting wrong, run by fleet's reusable workflow (AnthonyPluth/fleet,
   # .github/workflows/checks.yml) from fleet at the pin below, never from a ref the pull request names: `fleet checks`
