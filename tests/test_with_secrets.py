@@ -1,14 +1,26 @@
+import datetime
+import ipaddress
 import json
 import os
 import re
 import signal
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
+from urllib.parse import parse_qsl, urlsplit
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 import with_secrets
 from tests.privacy import no_leaks
@@ -22,49 +34,130 @@ DATABASE = "postgresql://waypoint:canary-password-3307@db:5432/waypoint"
 CREDENTIAL = f"INFISICAL_UNIVERSAL_AUTH_CLIENT_ID={CLIENT_ID}\nINFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET={LOGIN_CANARY}\n"
 CANARIES = (CLIENT_ID, LOGIN_CANARY, TOKEN, KEY, DATABASE, "canary-password-3307")
 
-FAKE_CLI = f"""#!{sys.executable}
-import json, os, sys, time
-here = os.path.dirname(os.path.abspath(__file__))
-kind = sys.argv[1]
-with open(os.path.join(here, "calls"), "a+") as calls:
-    calls.seek(0)
-    before = sum(json.loads(line)["argv"][0] == kind for line in calls)
-    calls.write(json.dumps({{"argv": sys.argv[1:], "env": dict(os.environ), "pid": os.getpid()}}) + "\\n")
-with open(os.path.join(here, "plan.json"), encoding="utf-8") as plan:
-    steps = json.load(plan)[kind]
-step = steps[min(before, len(steps) - 1)]
-sys.stdout.buffer.write(step.get("out", "").encode())
-sys.stdout.flush()
-sys.stderr.write(step.get("err", ""))
-sys.stderr.flush()
-time.sleep(step.get("sleep", 0))
-sys.exit(step.get("code", 0))
-"""
+SIGN_IN = "/api/v1/auth/universal-auth/login"
+SECRETS = "/api/v4/secrets"
 
 START = """
 import sys, with_secrets
+contacted = open(sys.argv[4], "a", buffering=1)
+def note(event, args):
+    if event == "socket.connect":
+        contacted.write(f"{args[1][0]}:{args[1][1]}\\n")
+    if event in ("socket.getaddrinfo", "socket.gethostbyname", "subprocess.Popen", "os.posix_spawn", "os.system"):
+        contacted.write(f"{args[0]}\\n")
+sys.addaudithook(note)
 with_secrets.CREDENTIAL_FILE = sys.argv[1]
 with_secrets.CALL_TIMEOUT = float(sys.argv[2])
 with_secrets.FIRST_WAIT = float(sys.argv[3])
-with_secrets.main(sys.argv[4:])
+with_secrets.main(sys.argv[5:])
 """
 APP = "import json, os, sys; print(json.dumps({'env': dict(os.environ), 'pid': os.getpid(), 'args': sys.argv[1:]}))"
 
-SIGNED_IN = {"out": TOKEN + "\n"}
-WRONG_CREDENTIAL = {"code": 1, "err": f'error: unable to authenticate [status-code=401] [message="Invalid credentials {LOGIN_CANARY}"]\n'}
-UNREACHABLE = {"code": 1, "err": f"error: Post http://infisical.example.com: connection refused {CLIENT_ID}\n"}
-NOT_FOUND = {"code": 1, "err": f"Request: GET http://infisical.example.com\nResponse Code: 404 Not Found\nMessage: {TOKEN}\n"}
+
+class Stub(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, case, port=0, certificate=None):
+        super().__init__(("127.0.0.1", port), Answer)
+        self.asked = []
+        self.steps = {SIGN_IN: [SIGNED_IN], SECRETS: [listed(*NEEDED)]}
+        self.ended = threading.Event()
+        self.scheme = "https" if certificate else "http"
+        if certificate:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(certificate)
+            self.socket = context.wrap_socket(self.socket, server_side=True)
+        self.address = f"{self.scheme}://127.0.0.1:{self.server_port}"
+        threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        for undo in (self.server_close, self.shutdown, self.ended.set):
+            case.addCleanup(undo)
+
+    def paths(self):
+        return [urlsplit(request["target"]).path for request in list(self.asked)]
+
+    def handle_error(self, request, client_address):
+        pass
+
+
+class Answer(BaseHTTPRequestHandler):
+    server: Stub
+
+    def log_message(self, *_):
+        pass
+
+    def answer(self):
+        path = urlsplit(self.path).path
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        before = self.server.paths().count(path)
+        self.server.asked.append({"method": self.command, "target": self.path, "headers": dict(self.headers.items()), "body": body})
+        steps = self.server.steps.get(path, [{"status": 404}])
+        step = steps[min(before, len(steps) - 1)]
+        self.server.ended.wait(step.get("hold", 0))
+        if step.get("hang_up"):
+            return
+        body = step.get("body", b"")
+        head = [f"HTTP/1.1 {step.get('status', 200)} Whatever", *(f"{name}: {value}" for name, value in step.get("headers", {}).items())]
+        if "length" in step or not step.get("endless"):
+            head.append(f"Content-Length: {step.get('length', len(body))}")
+        raw = step.get("raw") or ("\r\n".join([*head, "Connection: close"]) + "\r\n\r\n").encode() + body
+        self.close_connection = True
+        try:
+            if "trickle" in step:
+                for byte in raw:
+                    self.wfile.write(bytes([byte]))
+                    if self.server.ended.wait(step["trickle"]):
+                        return
+            else:
+                self.wfile.write(raw)
+            while step.get("endless") and not self.server.ended.is_set():
+                self.wfile.write(b" " * 65536)
+        except OSError:
+            pass
+
+    do_GET = answer
+    do_POST = answer
+
+
+def answered(body, status=200, **more):
+    return {"status": status, "body": body if isinstance(body, bytes) else json.dumps(body).encode(), "headers": {"Content-Type": "application/json"}} | more
 
 
 def entry(name, value, **more):
-    return {"key": name, "workspace": "p", "value": value, "type": "shared", "secretPath": "/", "secretValueHidden": False} | more
+    return {"id": "made-up", "workspace": "made-up-project", "environment": "prod", "version": 1, "type": "shared", "secretKey": name, "secretValue": value,
+            "secretComment": "", "secretPath": "/", "secretValueHidden": False} | more
 
 
-def exported(*entries):
-    return {"out": json.dumps(list(entries))}
+def folder(*entries, path="/shared"):
+    return {"secretPath": path, "environment": "prod", "folderId": "made-up", "secrets": list(entries)}
 
 
+def listed(*entries, imports=(), **more):
+    return answered({"secrets": list(entries), "imports": list(imports)}, **more)
+
+
+SIGNED_IN = answered({"accessToken": TOKEN, "expiresIn": 600, "accessTokenMaxTTL": 600, "tokenType": "Bearer"})
+WRONG_CREDENTIAL = answered({"statusCode": 401, "message": f"Invalid credentials {LOGIN_CANARY}", "error": "Unauthorized"}, 401)
+NOT_FOUND = answered({"statusCode": 404, "message": f"Folder not found {TOKEN}"}, 404)
+HANGS_UP = {"hang_up": True}
 NEEDED = (entry("DATABASE_URL", DATABASE), entry("WAYPOINT_SECRET_KEY", KEY))
+
+
+def free_port():
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        return taken.getsockname()[1]
+
+
+def certificate_for(address, path):
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "made-up authority")])
+    now = datetime.datetime.now(datetime.UTC)
+    made = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=1))
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(address))]), critical=False)
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True).sign(key, hashes.SHA256()))
+    path.write_bytes(made.public_bytes(serialization.Encoding.PEM) + key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    return path
 
 
 class Container(unittest.TestCase):
@@ -73,26 +166,19 @@ class Container(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.dir = Path(scratch.name)
         self.credential = self.dir / "credential"
+        self.contacted = self.dir / "contacted"
         self.data = self.dir / "data"
         self.data.mkdir()
-        self.bin = self.dir / "bin"
-        self.bin.mkdir()
-        cli = self.bin / "infisical"
-        cli.write_text(FAKE_CLI)
-        cli.chmod(0o755)
-        self.plan(login=[SIGNED_IN], export=[exported(*NEEDED)])
-        self.env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.dir), "LC_ALL": "C.UTF-8", "WAYPOINT_DATA": str(self.data),
-                    "INFISICAL_DOMAIN": "https://infisical.example.com", "INFISICAL_PROJECT_ID": "made-up-project"}
+        self.infisical = Stub(self)
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": str(self.dir), "LC_ALL": "C.UTF-8", "WAYPOINT_DATA": str(self.data),
+                    "INFISICAL_DOMAIN": self.infisical.address, "INFISICAL_PROJECT_ID": "made-up-project"}
 
-    def plan(self, **steps):
-        (self.bin / "plan.json").write_text(json.dumps(steps), encoding="utf-8")
-
-    def calls(self):
-        log = self.bin / "calls"
-        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    def plan(self, sign_in=(SIGNED_IN,), secrets=None):
+        self.infisical.asked.clear()
+        self.infisical.steps = {SIGN_IN: list(sign_in), SECRETS: list(secrets or [listed(*NEEDED)])}
 
     def begin(self, *command, timeout=30, wait=0.01, **env):
-        args = [sys.executable, "-c", START, str(self.credential), str(timeout), str(wait), *(command or (sys.executable, "-c", APP))]
+        args = [sys.executable, "-c", START, str(self.credential), str(timeout), str(wait), str(self.contacted), *(command or (sys.executable, "-c", APP))]
         started = subprocess.Popen(args, cwd=ROOT, env={k: v for k, v in (self.env | env).items() if v is not None},
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(started.communicate)
@@ -124,11 +210,19 @@ class WithoutCredentialFileTests(Container):
     def test_the_command_replaces_the_wrapper_with_the_environment_untouched(self):
         env = self.env | {"INFISICAL_TOKEN": "left-alone", "DATABASE_URL": "postgresql://own", "EMPTY": ""}
         seen, err = self.app(INFISICAL_TOKEN="left-alone", DATABASE_URL="postgresql://own", EMPTY="")
-        self.assertEqual((seen["env"], err, self.calls()), (env, "", []))
+        self.assertEqual((seen["env"], err, self.infisical.asked, self.contacted.read_text()), (env, "", [], ""))
 
     def test_nothing_is_required_of_the_environment(self):
         _, err = self.app(INFISICAL_DOMAIN=None, INFISICAL_PROJECT_ID=None)
         self.assertEqual(err, "")
+
+    def test_nothing_that_could_fail_or_take_time_is_imported_for_it(self):
+        look = ("import json, os, sys, with_secrets\nwith_secrets.CREDENTIAL_FILE = sys.argv[1]\n"
+                "os.execvpe = lambda *_: print(json.dumps(list(sys.modules)))\ntry: with_secrets.main(['x'])\nexcept Exception: pass")
+        done = subprocess.run([sys.executable, "-S", "-c", look, str(self.credential)], cwd=ROOT, env=self.env, capture_output=True, text=True, timeout=60)
+        imported = set(json.loads(done.stdout.splitlines()[0]))
+        self.assertIn("with_secrets", imported)
+        self.assertEqual({name for name in imported if name.split(".")[0] in ("waypoint", "httpx", "ssl", "socket", "http", "urllib")}, set())
 
     def test_the_commands_own_arguments_and_exit_status_come_through(self):
         done = self.run_to_the_end(sys.executable, "-c", "import sys; print(sys.argv[1:]); sys.exit(7)", "--yes", "a b")
@@ -154,7 +248,7 @@ class CredentialFileTests(Container):
             with self.subTest(name):
                 self.credential.write_text(text)
                 self.refused(says)
-        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.infisical.asked, [])
 
     def test_a_folder_that_docker_made_for_a_missing_host_file_is_named_as_such(self):
         self.credential.mkdir()
@@ -182,13 +276,31 @@ class CredentialFileTests(Container):
         self.refused("INFISICAL_DOMAIN must be set", INFISICAL_DOMAIN=None)
         self.refused("INFISICAL_DOMAIN must be set", INFISICAL_DOMAIN=" ")
         self.refused("INFISICAL_PROJECT_ID must be set", INFISICAL_PROJECT_ID="")
-        self.refused("INFISICAL_DOMAIN must be the full address", INFISICAL_DOMAIN="infisical.example.com")
-        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.infisical.asked, [])
 
-    def test_an_image_without_the_cli_says_so(self):
+    def test_an_address_that_cannot_be_right_is_refused_before_anything_is_sent(self):
         self.credential.write_text(CREDENTIAL)
-        (self.bin / "infisical").unlink()
-        self.refused("The Infisical CLI can't be run (No such file or directory).")
+        host = f"127.0.0.1:{self.infisical.server_port}"
+        self.refused("INFISICAL_DOMAIN must be the full address", INFISICAL_DOMAIN=host)
+        for address in ("", host, f"ftp://{host}", f"http://someone:word@{host}", f"http://{host}?a=b", f"http://{host}#a", f"http://{host}\\@x.example.com",
+                        "https:///api", "https://a b", "https://infisical.example.com:port", "https://infisical.example.com:99999", "https://[::1"):
+            with self.subTest(address):
+                self.assertIsNone(with_secrets.api_address(address))
+        self.assertEqual((self.infisical.asked, self.contacted.read_text()), ([], ""))
+
+    def test_the_address_with_or_without_a_slash_or_api(self):
+        for given, used in (
+            ("https://infisical.example.com", "https://infisical.example.com/api"),
+            ("https://infisical.example.com/", "https://infisical.example.com/api"),
+            ("https://infisical.example.com/api", "https://infisical.example.com/api"),
+            ("https://infisical.example.com/api/", "https://infisical.example.com/api"),
+            ("http://infisical:8080//", "http://infisical:8080/api"),
+            ("https://home.example.com/infisical/", "https://home.example.com/infisical/api"),
+            ("https://api", "https://api/api"),
+            ("http://[fd00::7]:8080", "http://[fd00::7]:8080/api"),
+        ):
+            with self.subTest(given):
+                self.assertEqual(with_secrets.api_address(given), used)
 
 
 class NormalStartTests(Container):
@@ -197,7 +309,7 @@ class NormalStartTests(Container):
         self.credential.write_text(CREDENTIAL)
 
     def test_the_app_gets_the_secrets_and_no_credential(self):
-        self.plan(login=[SIGNED_IN], export=[exported(*NEEDED, entry("OIDC_CLIENT_SECRET", "from Infisical"))])
+        self.plan(secrets=[listed(*NEEDED, entry("OIDC_CLIENT_SECRET", "from Infisical"))])
         seen, err = self.app(OIDC_CLIENT_SECRET="from the container", TZ="Europe/Paris", INFISICAL_TOKEN="canary-stray-token",
                              INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET="canary-stray-secret", INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN="canary-stray-access")
         self.assertEqual(seen["env"], self.env | {"TZ": "Europe/Paris", "OIDC_CLIENT_SECRET": "from Infisical", "DATABASE_URL": DATABASE,
@@ -206,35 +318,64 @@ class NormalStartTests(Container):
 
     def test_awkward_values_arrive_as_they_are(self):
         awkward = {"PEM": "-----BEGIN-----\nab+/=\n", "QUOTES": "it's \"$HOME\" `x` \\n", "UNICODE": "’é漢", "EMPTY": "", "SPACES": "  a b  "}
-        self.plan(login=[SIGNED_IN], export=[exported(*NEEDED, *(entry(*pair) for pair in awkward.items()))])
+        self.plan(secrets=[listed(*NEEDED, *(entry(*pair) for pair in awkward.items()))])
         seen, _ = self.app()
         self.assertEqual({name: seen["env"][name] for name in awkward}, awkward)
 
     def test_names_the_container_needs_cannot_come_from_infisical(self):
         kept = ("PATH", "HOME", "PYTHONPATH", "PYTHONSTARTUP", "LD_PRELOAD", "LD_LIBRARY_PATH", "INFISICAL_TOKEN", "INFISICAL_DOMAIN")
-        self.plan(login=[SIGNED_IN], export=[exported(*NEEDED, *(entry(name, "/hostile") for name in kept))])
+        self.plan(secrets=[listed(*NEEDED, *(entry(name, "/hostile") for name in kept))])
         seen, err = self.app()
         self.assertEqual(seen["env"], self.env | {"DATABASE_URL": DATABASE, "WAYPOINT_SECRET_KEY": KEY})
         self.assertIn("Ignored 8 more", err)
 
-    def test_what_the_cli_is_given(self):
-        self.app(DATABASE_URL="postgresql://not-for-the-cli", LOG_LEVEL="trace", INFISICAL_TOKEN="stray", HTTPS_PROXY="http://proxy.example.com")
-        login, export = self.calls()
-        self.assertEqual(login["argv"], ["login", "--method=universal-auth", "--plain", "--silent"])
-        self.assertEqual(export["argv"], ["export", "--format=json", "--projectId=made-up-project", "--env=prod", "--path=/", "--silent"])
-        both = {"PATH": self.env["PATH"], "HOME": self.env["HOME"], "HTTPS_PROXY": "http://proxy.example.com", "INFISICAL_DOMAIN": self.env["INFISICAL_DOMAIN"],
-                "INFISICAL_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1", "INFISICAL_DISABLE_UPDATE_CHECK": "1"}
-        for call in (login, export):
-            call["env"].pop("LC_CTYPE", None)
-        self.assertEqual(login["env"], both | {"INFISICAL_UNIVERSAL_AUTH_CLIENT_ID": CLIENT_ID, "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET": LOGIN_CANARY})
-        self.assertEqual(export["env"], both | {"INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN": TOKEN})
+    def test_exactly_two_requests_are_sent_and_only_to_infisical(self):
+        elsewhere = Stub(self)
+        self.app(DATABASE_URL="postgresql://canary-not-for-infisical", OIDC_CLIENT_SECRET="canary-not-for-infisical", INFISICAL_TOKEN="canary-stray-token",
+                 HTTPS_PROXY=elsewhere.address, ALL_PROXY=elsewhere.address, INFISICAL_API_URL=elsewhere.address)
+        always = {"Accept-Encoding": "identity", "Host": f"127.0.0.1:{self.infisical.server_port}", "Accept": "application/json", "User-Agent": "Waypoint",
+                  "Connection": "close"}
+        body = {"clientId": CLIENT_ID, "clientSecret": LOGIN_CANARY}
+        sign_in, secrets = self.infisical.asked
+        self.assertEqual(json.loads(sign_in.pop("body")), body)
+        self.assertEqual(sign_in, {"method": "POST", "target": "/api/v1/auth/universal-auth/login",
+                                   "headers": always | {"Content-Type": "application/json", "Content-Length": str(len(json.dumps(body)))}})
+        self.assertEqual(secrets, {"method": "GET", "headers": always | {"Authorization": f"Bearer {TOKEN}"}, "body": b"",
+                                   "target": "/api/v4/secrets?projectId=made-up-project&environment=prod&secretPath=%2F&includeImports=true&recursive=false"
+                                             "&expandSecretReferences=true&includePersonalOverrides=false"})
+        self.assertEqual(set(self.contacted.read_text().split()), {"127.0.0.1", f"127.0.0.1:{self.infisical.server_port}"})
+        self.assertEqual(elsewhere.asked, [])
 
     def test_another_environment_and_path(self):
-        self.app(INFISICAL_ENVIRONMENT="staging", INFISICAL_SECRET_PATH="/waypoint")
-        self.assertEqual(self.calls()[1]["argv"][3:5], ["--env=staging", "--path=/waypoint"])
+        self.app(INFISICAL_ENVIRONMENT="staging", INFISICAL_SECRET_PATH="/waypoint & more")
+        asked = dict(parse_qsl(urlsplit(self.infisical.asked[1]["target"]).query))
+        self.assertEqual((asked["environment"], asked["secretPath"]), ("staging", "/waypoint & more"))
+
+    def test_the_folders_own_secrets_win_then_the_last_import(self):
+        self.plan(secrets=[listed(*NEEDED, entry("OWN", "own"), imports=[
+            folder(entry("OWN", "first"), entry("BOTH", "first"), entry("FIRST", "first"), entry("WAYPOINT_SECRET_KEY", "first", secretValueHidden=True)),
+            folder(entry("OWN", "last"), entry("BOTH", "last"), entry("LAST", "last"))])])
+        seen, err = self.app()
+        self.assertEqual({name: seen["env"].get(name) for name in ("OWN", "BOTH", "FIRST", "LAST", "WAYPOINT_SECRET_KEY")},
+                         {"OWN": "own", "BOTH": "last", "FIRST": "first", "LAST": "last", "WAYPOINT_SECRET_KEY": KEY})
+        self.assertIn("Secrets read from Infisical: 6.", err)
+
+    def test_everything_can_come_from_an_import(self):
+        self.plan(secrets=[listed(imports=[folder(*NEEDED)])])
+        self.assertEqual(self.app()[0]["env"]["DATABASE_URL"], DATABASE)
+
+    def test_https_is_checked_against_the_authorities_the_container_trusts(self):
+        certificate = certificate_for("127.0.0.1", self.dir / "authority.pem")
+        secure = Stub(self, certificate=certificate)
+        started = self.begin(wait=60, INFISICAL_DOMAIN=secure.address)
+        started.stderr.readline()
+        self.assertIn("No usable answer from Infisical to the sign-in.", started.stderr.readline())
+        self.assertEqual(secure.asked, [])
+        seen, _ = self.app(INFISICAL_DOMAIN=secure.address, SSL_CERT_FILE=str(certificate))
+        self.assertEqual((seen["env"]["DATABASE_URL"], secure.paths()), (DATABASE, [SIGN_IN, SECRETS]))
 
     def test_the_wrapper_inside_the_wrapper_works(self):
-        again = [sys.executable, "-c", START, str(self.credential), "30", "0.01", sys.executable, "-c", APP]
+        again = [sys.executable, "-c", START, str(self.credential), "30", "0.01", str(self.contacted), sys.executable, "-c", APP]
         done = self.run_to_the_end(*again)
         self.assertEqual(done.returncode, 0, done.err)
         self.assertEqual(json.loads(done.out)["env"]["DATABASE_URL"], DATABASE)
@@ -244,7 +385,7 @@ class MissingSecretTests(Container):
     def setUp(self):
         super().setUp()
         self.credential.write_text(CREDENTIAL)
-        self.plan(login=[SIGNED_IN], export=[exported(NEEDED[0])])
+        self.plan(secrets=[listed(NEEDED[0])])
 
     def test_no_key_anywhere_stops_the_start_rather_than_making_a_new_one(self):
         self.refused("WAYPOINT_SECRET_KEY is in neither Infisical nor the container's environment")
@@ -252,17 +393,17 @@ class MissingSecretTests(Container):
         self.assertEqual(list(self.data.iterdir()), [])
 
     def test_a_missing_key_never_shows_where_the_data_folder_is(self):
-        folder = "/canary-private-folder-4416"
-        for export, container in (([NEEDED[0]], folder), ([NEEDED[0], entry("WAYPOINT_DATA", folder)], str(self.data))):
+        private = "/canary-private-folder-4416"
+        for entries, container in (([NEEDED[0]], private), ([NEEDED[0], entry("WAYPOINT_DATA", private)], str(self.data))):
             with self.subTest(container=container):
-                self.plan(login=[SIGNED_IN], export=[exported(*export)])
+                self.plan(secrets=[listed(*entries)])
                 done = self.run_to_the_end(WAYPOINT_DATA=container)
                 self.assertEqual(done.returncode, 1)
                 self.assertIn("there is no secret.key in the data folder", done.err)
-                self.assertNotIn(folder, done.err)
+                self.assertNotIn(private, done.err)
 
     def test_an_empty_key_in_infisical_does_not_hide_a_missing_one(self):
-        self.plan(login=[SIGNED_IN], export=[exported(NEEDED[0], entry("WAYPOINT_SECRET_KEY", ""))])
+        self.plan(secrets=[listed(NEEDED[0], entry("WAYPOINT_SECRET_KEY", ""))])
         self.refused("WAYPOINT_SECRET_KEY is in neither", WAYPOINT_SECRET_KEY=KEY)
 
     def test_a_key_in_the_containers_environment_is_enough(self):
@@ -275,7 +416,7 @@ class MissingSecretTests(Container):
         self.assertNotIn("WAYPOINT_SECRET_KEY", seen["env"])
 
     def test_the_database_address_must_be_somewhere(self):
-        self.plan(login=[SIGNED_IN], export=[exported(NEEDED[1])])
+        self.plan(secrets=[listed(NEEDED[1])])
         self.refused("DATABASE_URL is in neither Infisical nor the container's environment")
         seen, _ = self.app(DATABASE_URL="postgresql://own")
         self.assertEqual(seen["env"]["DATABASE_URL"], "postgresql://own")
@@ -290,43 +431,104 @@ class FailureTests(Container):
         self.addCleanup(environment.stop)
 
     def fetch_fails(self, says):
-        with mock.patch.object(with_secrets, "CREDENTIAL_FILE", str(self.credential)), no_leaks(self, *CANARIES), \
+        with mock.patch.object(with_secrets, "CREDENTIAL_FILE", str(self.credential)), no_leaks(self, *CANARIES, sent_ok=True), \
                 self.assertRaises(with_secrets.FetchFailed) as failed:
             with_secrets.fetch(with_secrets.read_credential(), with_secrets.read_settings())
         self.assertEqual(str(failed.exception), says)
+        self.assertTrue(failed.exception.__suppress_context__ or failed.exception.__context__ is None)
 
-    def test_every_failure_says_one_fixed_thing(self):
+    def test_every_failure_of_the_sign_in_says_one_fixed_thing(self):
+        silent = "No usable answer from Infisical to the sign-in. Is it running, and is INFISICAL_DOMAIN right?"
+        no_token = "Infisical answered the sign-in without a token."
+        for says, step in (
+            ("Infisical answered the sign-in with HTTP 401.", WRONG_CREDENTIAL),
+            ("Infisical answered the sign-in with HTTP 500.", answered(CLIENT_ID.encode(), 500)),
+            (silent, HANGS_UP),
+            (silent, {"raw": f"{CLIENT_ID} isn't HTTP\r\n\r\n".encode()}),
+            (no_token, answered(b"")),
+            (no_token, answered(b"null")),
+            (no_token, answered([TOKEN])),
+            (no_token, answered({"token": TOKEN})),
+            (no_token, answered({"accessToken": ""})),
+            (no_token, answered({"accessToken": 5})),
+            (no_token, answered({"accessToken": f"{TOKEN} {TOKEN}"})),
+            (no_token, answered({"accessToken": f"{TOKEN}\r\nX-More: 1"})),
+            (no_token, answered({"accessToken": f"{TOKEN}é"})),
+            (no_token, answered(f"<html>{CLIENT_ID}</html>".encode())),
+            (no_token, answered(b"[" * 200_000)),
+        ):
+            with self.subTest(says, step=str(step)[:120]):
+                self.plan(sign_in=[step])
+                self.fetch_fails(says)
+                self.assertEqual(self.infisical.paths(), [SIGN_IN])
+
+    def test_every_failure_of_the_list_says_one_fixed_thing(self):
+        silent = "No usable answer from Infisical to the request for secrets. Is it running, and is INFISICAL_DOMAIN right?"
         unreadable = "Infisical's list of secrets couldn't be read."
         nothing = "Infisical has no secrets to use in that project, environment and path."
-        for says, login, export in (
-            ("Infisical answered the sign-in with HTTP 401.", WRONG_CREDENTIAL, None),
-            ("No usable answer from Infisical to the sign-in. Is it running, and is INFISICAL_DOMAIN right?", UNREACHABLE, None),
-            ("Infisical answered the sign-in without a token.", {"out": "\n"}, None),
-            ("Infisical answered the sign-in without a token.", {"out": f"Welcome {TOKEN}\n"}, None),
-            ("Infisical answered the request for secrets with HTTP 404.", SIGNED_IN, NOT_FOUND),
-            ("No usable answer from Infisical to the request for secrets. Is it running, and is INFISICAL_DOMAIN right?", SIGNED_IN, UNREACHABLE),
-            (nothing, SIGNED_IN, exported()),
-            (nothing, SIGNED_IN, exported(entry("PATH", "/x"))),
-            (unreadable, SIGNED_IN, {"out": ""}),
-            (unreadable, SIGNED_IN, {"out": "null"}),
-            (unreadable, SIGNED_IN, {"out": f"[{KEY}"}),
-            (unreadable, SIGNED_IN, {"out": json.dumps({"DATABASE_URL": DATABASE})}),
-            (unreadable, SIGNED_IN, exported(entry("A=B", KEY))),
-            (unreadable, SIGNED_IN, exported(entry("", KEY))),
-            (unreadable, SIGNED_IN, exported(entry("NUL", f"{KEY}\0"))),
-            (unreadable, SIGNED_IN, exported(entry("NUMBER", 5))),
-            (unreadable, SIGNED_IN, exported(entry("HALF", "\ud800"))),
-            ("Infisical hides the secrets' values from this machine identity: it needs permission to read them.", SIGNED_IN,
-             exported(*NEEDED, entry("OIDC_CLIENT_SECRET", "<hidden-by-infisical>", secretValueHidden=True))),
+        hidden = "Infisical hides the secrets' values from this machine identity: it needs permission to read them."
+        for says, step in (
+            ("Infisical answered the request for secrets with HTTP 403.", answered(KEY.encode(), 403)),
+            ("Infisical answered the request for secrets with HTTP 404.", NOT_FOUND),
+            (silent, HANGS_UP),
+            (nothing, listed()),
+            (nothing, answered({"secrets": [], "imports": None})),
+            (nothing, listed(entry("PATH", "/x"))),
+            (unreadable, answered(b"")),
+            (unreadable, answered(b"null")),
+            (unreadable, answered(b"\xff\xfe" + KEY.encode())),
+            (unreadable, answered(f'{{"secrets": [{KEY}'.encode())),
+            (unreadable, answered(b'{"secrets":' + b"[" * 200_000)),
+            (unreadable, answered(listed(*NEEDED)["body"][:-1], length=len(listed(*NEEDED)["body"]))),
+            (unreadable, answered({"DATABASE_URL": DATABASE})),
+            (unreadable, answered({"secrets": [KEY]})),
+            (unreadable, answered({"secrets": [*NEEDED], "imports": [KEY]})),
+            (unreadable, answered({"secrets": [*NEEDED], "imports": {"secrets": []}})),
+            (unreadable, listed(*NEEDED, {"secretKey": "NO_VALUE"})),
+            (unreadable, listed(entry("A=B", KEY))),
+            (unreadable, listed(entry("", KEY))),
+            (unreadable, listed(entry("NUL", f"{KEY}\0"))),
+            (unreadable, listed(entry("NUMBER", 5))),
+            (unreadable, listed(entry("HALF", "\ud800"))),
+            (hidden, listed(*NEEDED, entry("OIDC_CLIENT_SECRET", "<hidden-by-infisical>", secretValueHidden=True))),
+            (hidden, listed(*NEEDED, imports=[folder(entry("OIDC_CLIENT_SECRET", "", secretValueHidden=True))])),
         ):
-            with self.subTest(says, export=export):
-                self.plan(login=[login], export=[export])
+            with self.subTest(says, step=str(step)[:120]):
+                self.plan(secrets=[step])
                 self.fetch_fails(says)
+                self.assertEqual(self.infisical.paths(), [SIGN_IN, SECRETS])
 
-    def test_a_call_that_hangs_is_given_up_on(self):
-        self.plan(login=[{"sleep": 60}])
-        with mock.patch.object(with_secrets, "CALL_TIMEOUT", 0.2):
-            self.fetch_fails("Infisical didn't answer the sign-in within 0.2 s.")
+    def test_a_redirect_is_never_followed(self):
+        elsewhere = Stub(self)
+        for status in (301, 302, 303, 307, 308):
+            for says, path, plan in (("the sign-in", SIGN_IN, "sign_in"), ("the request for secrets", SECRETS, "secrets")):
+                for to in (elsewhere.address + path, self.infisical.address + path + "/", "ftp://infisical.example.com/"):
+                    with self.subTest(status=status, path=path, to=to):
+                        self.plan(**{plan: [{"status": status, "headers": {"Location": to}}]})
+                        self.fetch_fails(f"Infisical answered {says} with a redirect (HTTP {status}), which is never followed. "
+                                         "INFISICAL_DOMAIN must be the address it leads to.")
+                        self.assertEqual(self.infisical.paths(), [SIGN_IN, SECRETS][:1 if path == SIGN_IN else 2])
+        self.assertEqual(elsewhere.asked, [])
+
+    def test_an_answer_that_is_too_large_is_given_up_on(self):
+        large = with_secrets.LARGEST_ANSWER + 1
+        for says, step in (("the sign-in", {"endless": True}), ("the sign-in", {"endless": True, "length": 10**12}), ("the sign-in", answered(b" " * large)),
+                           ("the request for secrets", {"endless": True})):
+            with self.subTest(says, step=str(step)[:60]):
+                self.plan(**{"sign_in" if says == "the sign-in" else "secrets": [step]})
+                self.fetch_fails(f"Infisical's answer to {says} is too large to be right.")
+        self.plan(secrets=[answered(listed(*NEEDED)["body"].ljust(with_secrets.LARGEST_ANSWER))])
+        self.assertEqual(self.app()[0]["env"]["DATABASE_URL"], DATABASE)
+
+    def test_a_slow_answer_is_given_up_on_even_while_it_trickles(self):
+        slow_body = b"HTTP/1.1 200 OK\r\nContent-Length: 200\r\n\r\n" + b" " * 200
+        for says, plan in (("the sign-in", "sign_in"), ("the request for secrets", "secrets")):
+            for step in ({"hold": 20}, {"trickle": 0.05, "headers": {"X-Pad": "y" * 200}}, {"trickle": 0.05, "raw": slow_body}):
+                with self.subTest(says, step=str(step)[:60]), mock.patch.object(with_secrets, "CALL_TIMEOUT", 0.6):
+                    self.plan(**{plan: [step]})
+                    asked = time.monotonic()
+                    self.fetch_fails(f"Infisical didn't answer {says} within 0.6 s.")
+                    self.assertLess(time.monotonic() - asked, 5)
 
     def test_it_waits_longer_each_time_up_to_a_minute(self):
         waits = []
@@ -337,13 +539,23 @@ class FailureTests(Container):
         self.assertEqual(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60])
 
     def test_the_app_starts_only_once_the_secrets_are_there(self):
-        self.plan(login=[UNREACHABLE, WRONG_CREDENTIAL, SIGNED_IN], export=[NOT_FOUND, exported(), exported(*NEEDED)])
+        self.plan(sign_in=[HANGS_UP, WRONG_CREDENTIAL, SIGNED_IN], secrets=[NOT_FOUND, listed(), listed(*NEEDED)])
         seen, err = self.app()
         self.assertEqual(seen["env"]["WAYPOINT_SECRET_KEY"], KEY)
-        self.assertEqual([call["argv"][0] for call in self.calls()], ["login", "login", "login", "export", "login", "export", "login", "export"])
+        self.assertEqual(self.infisical.paths(), [SIGN_IN, SIGN_IN, SIGN_IN, SECRETS, SIGN_IN, SECRETS, SIGN_IN, SECRETS])
         self.assertEqual(err.count("Waypoint starts once it has its secrets; trying again in"), 4)
-        for raw in ("Invalid credentials", "connection refused", "infisical.example.com"):
+        for raw in ("Invalid credentials", "Folder not found", "127.0.0.1", "made-up-project"):
             self.assertNotIn(raw, err)
+
+    def test_the_app_starts_once_an_infisical_that_was_down_is_up(self):
+        port = free_port()
+        started = self.begin(wait=0.1, INFISICAL_DOMAIN=f"http://127.0.0.1:{port}")
+        started.stderr.readline()
+        self.assertIn("No usable answer from Infisical to the sign-in.", started.stderr.readline())
+        self.assertIsNone(started.poll())
+        late = Stub(self, port=port)
+        out, _ = started.communicate(timeout=60)
+        self.assertEqual((json.loads(out)["env"]["DATABASE_URL"], late.paths()), (DATABASE, [SIGN_IN, SECRETS]))
 
 
 class StopTests(Container):
@@ -362,22 +574,24 @@ class StopTests(Container):
     def test_while_it_waits_to_try_again(self):
         for signum in (signal.SIGTERM, signal.SIGINT):
             with self.subTest(signum):
-                self.plan(login=[UNREACHABLE])
+                self.plan(sign_in=[HANGS_UP])
                 started = self.begin(wait=60)
                 self.assertIn("Getting Waypoint's secrets", started.stderr.readline())
                 self.assertIn("trying again in 60.0 s.", started.stderr.readline())
                 self.stopped(started, signum)
 
-    def test_during_a_call_to_the_cli(self):
-        self.plan(login=[{"sleep": 60}])
-        started = self.begin()
-        until = time.monotonic() + 30
-        while not self.calls() and time.monotonic() < until:
-            time.sleep(0.02)
-        cli = self.calls()[0]["pid"]
-        self.stopped(started)
-        with self.assertRaises(ProcessLookupError):
-            os.kill(cli, 0)
+    def test_while_a_request_is_in_flight(self):
+        trickles = {"trickle": 0.02, "headers": {"X-Pad": "y" * 5000}}
+        for name, plan, requests in (("sign-in held", {"sign_in": [{"hold": 60}]}, 1), ("sign-in trickling", {"sign_in": [trickles]}, 1),
+                                     ("secrets held", {"secrets": [{"hold": 60}]}, 2)):
+            with self.subTest(name):
+                self.plan(**plan)
+                started = self.begin()
+                until = time.monotonic() + 30
+                while len(self.infisical.asked) < requests and time.monotonic() < until:
+                    time.sleep(0.02)
+                self.assertEqual(len(self.infisical.asked), requests)
+                self.stopped(started)
 
 
 class ImageTests(unittest.TestCase):
@@ -388,9 +602,10 @@ class ImageTests(unittest.TestCase):
         self.assertIn('\nENTRYPOINT ["python", "/app/with_secrets.py"]\nCMD ["python", "run.py"]\n', self.dockerfile)
         self.assertRegex(self.dockerfile, r"(?m)^COPY .*\bwith_secrets\.py\b.* \./$")
 
-    def test_the_cli_comes_from_a_pinned_image(self):
-        self.assertRegex(self.dockerfile, r"(?m)^FROM infisical/cli:\d+\.\d+\.\d+@sha256:[0-9a-f]{64} AS infisical$")
-        self.assertRegex(self.dockerfile, r"(?m)^COPY --from=infisical /bin/infisical /usr/local/bin/infisical$")
+    def test_the_image_is_built_from_python_and_node_alone(self):
+        images = re.findall(r"(?m)^FROM (?:--platform=\S+ )?(\S+)", self.dockerfile)
+        self.assertEqual({re.sub(r":[\w.-]+@sha256:[0-9a-f]{64}$", "", image) for image in images}, {"python", "node"})
+        self.assertEqual(set(re.findall(r"--from=(\S+)", self.dockerfile)), {"deps", "web"})
 
     def test_the_secret_key_file_is_the_apps(self):
         from waypoint.storage import secretbox

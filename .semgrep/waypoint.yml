@@ -192,6 +192,18 @@ rules:
       include: ["/waypoint/", "/run.py"]
       exclude: ["/waypoint/providers/immich.py"]
 
+  - id: waypoint-infisical-hosts
+    message: >-
+      Only with_secrets.py, the Docker image's entry point, talks to Infisical, before Waypoint starts, so what it sends
+      (its credential, then the project, the environment and the path) and the secrets it gets stay in one place
+      (AGENTS.md, "Infisical gets its own credential and where to look, and nothing else"): read a setting from the
+      environment rather than asking Infisical for it elsewhere.
+    severity: ERROR
+    languages: [python]
+    pattern-regex: (?i)(infisical[_.]|/auth/universal-auth/|/v4/secrets\b)
+    paths:
+      include: ["/waypoint/", "/run.py"]
+
   - id: waypoint-mail-image-fetch
     message: >-
       Only waypoint/providers/mailimages.py downloads the images of a kept email, once, when the message is kept, with

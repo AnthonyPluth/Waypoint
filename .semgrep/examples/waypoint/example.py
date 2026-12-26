@@ -138,6 +138,15 @@ IMMICH_HEADERS = {"X-Api-Key": key}
 # ok: waypoint-immich-hosts
 found = immich.search(source, after, before)
 
+# ruleid: waypoint-infisical-hosts
+SIGN_IN = f"{address}/api/v1/auth/universal-auth/login"
+# ruleid: waypoint-infisical-hosts
+LISTED = f"{address}/api/v4/secrets?projectId=made-up"
+# ruleid: waypoint-infisical-hosts
+address = os.environ["INFISICAL_DOMAIN"]
+# ok: waypoint-infisical-hosts
+database = os.environ["DATABASE_URL"]
+
 # ruleid: waypoint-mail-image-fetch
 picture = tls.urlopen(request, 5, public_only=True)
 # ok: waypoint-mail-image-fetch
