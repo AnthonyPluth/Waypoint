@@ -99,11 +99,94 @@ Waypoint is built to be reachable from anywhere, set up like this:
 5. **Backups kept private.** They hold everything in your database, with saved secrets encrypted under your key.
 6. **Updates.** Pull new images regularly.
 
+## Secrets from Infisical
+
+Optional. Waypoint can fetch its secrets from your own [Infisical](https://infisical.com) each time the container starts, so they aren’t kept in `.env` or in the container’s settings. Without the credential file below nothing changes: the container starts as it always has and never contacts Infisical.
+
+Your Infisical must be v0.158.3 (February 2026) or newer. With an older one, secrets that a folder imports from another folder are left out without a word, or, before v0.150.0, the request for secrets is answered with HTTP 404.
+
+You need a machine identity in Infisical with Universal Auth, a client secret for it, and read access to the one project, environment and path that hold Waypoint’s secrets. Give it nothing else, and make one for each app.
+
+1. **Write the credential file** with a text editor, named `infisical`, beside `docker-compose.yml` and not in `./data`:
+
+   ```ini
+   INFISICAL_UNIVERSAL_AUTH_CLIENT_ID=the client id
+   INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET=the client secret
+   ```
+
+   The container runs as user 1000, so that user has to be able to read it, and nobody else should (if you set another `user:`, use that one):
+
+   ```bash
+   sudo chown 1000:1000 infisical && sudo chmod 0400 infisical
+   ```
+
+2. **Mount it** at `/run/secrets/infisical` and say where your Infisical is, in `docker-compose.yml`:
+
+   ```yaml
+   services:
+     waypoint:
+       environment:
+         INFISICAL_DOMAIN: https://infisical.example.com
+         INFISICAL_PROJECT_ID: the project's id
+       volumes:
+         - ./data:/data
+         - ./infisical:/run/secrets/infisical:ro
+   ```
+
+   The environment is `prod` and the path is `/` unless you set `INFISICAL_ENVIRONMENT` and `INFISICAL_SECRET_PATH` ([Configuration](/Waypoint/reference/configuration/#secrets-from-infisical)). Use an `https://` address: [why](#https-or-http).
+
+3. **Start it** with `docker compose up -d`. The log says how many secrets were read, never which or what.
+
+A secret in Infisical has the name of the [variable](/Waypoint/reference/configuration/) it sets and wins over a variable of the same name on the container. `PATH`, `HOME` and names starting with `PYTHON`, `LD_` or `INFISICAL_` are ignored. Keep `WAYPOINT_PORT` and `WAYPOINT_HOST` as ordinary variables: the container’s health check reads the port and doesn’t see what came from Infisical. A secret you change in Infisical takes effect at the next restart. Secrets a folder imports are read too: the folder’s own win, then those of the import listed last.
+
+### https or http
+
+At each start Waypoint sends your Infisical the client id and secret, and gets every secret back.
+
+- **`https://`**: all of it is encrypted, and Waypoint checks the certificate first. If your certificate comes from an authority of your own, mount that authority’s certificate and set `SSL_CERT_FILE` to its path in the container.
+- **`http://`**: none of it is encrypted. Anyone who can read the traffic between the two containers gets the credential and all of Waypoint’s secrets, the key to its saved data included. Use it only when both containers share a private Docker network on the same machine, never across your home network. Waypoint still starts, and logs a warning each time.
+
+Waypoint doesn’t follow a redirect, because it could take the credential somewhere else. If your proxy sends `http://` on to `https://`, set `INFISICAL_DOMAIN` to the `https://` address: with the other one the start fails, and the credential has already crossed the network unencrypted.
+
+### Moving an existing install
+
+The order matters: `WAYPOINT_SECRET_KEY` decrypts what Waypoint has saved, and a different one can’t read it.
+
+1. Download a backup (**Settings → Backup & import → Backup**).
+2. Copy the values you use now into Infisical under the same names, exactly as they are and without any quotes around them: `WAYPOINT_SECRET_KEY` and `DATABASE_URL` first, then the others, such as `OIDC_CLIENT_SECRET` and `GOOGLE_CLIENT_SECRET`. If you never set `WAYPOINT_SECRET_KEY`, your key is the file `./data/secret.key`: leave it there, and don’t add a key to Infisical.
+3. Mount the credential file and start Waypoint as above, with the old variables still in place. Check that the log says the secrets were read, and that your saved connections still work.
+4. Remove the old variables from `.env`, delete the `WAYPOINT_SECRET_KEY`, `DATABASE_URL` and `OIDC_CLIENT_SECRET` lines under `waypoint` in `docker-compose.yml`, and run `docker compose up -d` again. `POSTGRES_PASSWORD` stays in `.env` if you use the Compose file’s `db` service, which doesn’t read Infisical.
+
+To go back, put the variables and the lines back and remove the mount.
+
+### When Infisical can’t be reached
+
+Waypoint never starts without its secrets. It keeps trying, waiting up to a minute between tries, and starts by itself once Infisical answers. Until then nothing listens on its port, so after a few minutes Docker shows the container as unhealthy. A running Waypoint doesn’t need Infisical until its next restart.
+
+| The log says | Look at |
+|---|---|
+| No usable answer from Infisical, or it didn’t answer within 30 s | Whether Infisical is running, `INFISICAL_DOMAIN`, that the container can reach it, and that [its certificate is trusted](#https-or-http) |
+| answered with a redirect | `INFISICAL_DOMAIN`: it must be the address the redirect leads to, usually the `https://` one |
+| answered the sign-in with HTTP 401 or 403 | The client id and secret in the credential file. After changing it, run `docker compose up -d --force-recreate waypoint` |
+| answered the request for secrets with HTTP 403 or 404 | `INFISICAL_PROJECT_ID`, the environment, the path, what the machine identity may read, and that Infisical is v0.158.3 or newer |
+| has no secrets to use | The environment and the path |
+| Waypoint didn’t start | The rest of that line: a setting or a file to correct. Waypoint stops; if Docker starts it again, it says the same until you do |
+
+Waypoint also refuses to start when `DATABASE_URL` is in neither Infisical nor the container’s variables, or when `WAYPOINT_SECRET_KEY` is in neither and there is no `secret.key` in the data folder, because it would otherwise make a new key.
+
+### Running commands
+
+`docker compose run` fetches the secrets by itself. `docker compose exec` starts a command beside the running app, without them, so put `python with_secrets.py` in front:
+
+```bash
+docker compose exec waypoint python with_secrets.py python run.py backup /data/backup.json.gz
+```
+
 ## Everyday
 
 - **Update:** `docker compose pull && docker compose up -d`, or let Watchtower do it. If you pinned a version, change the tag first. Database changes apply when the new version starts; take a backup first if you like to be careful.
 - **Stop:** `docker compose down`. Data stays in the `postgres` volume and `./data` (`docker compose down -v` would delete the volume).
-- **Back up:** Settings → Backup & import → Backup → **Download a backup**, or `run.py backup` (with `DATABASE_URL` set).
+- **Back up:** Settings → Backup & import → Backup → **Download a backup**, or `run.py backup` (with `DATABASE_URL` set; [with Infisical](#running-commands), through `with_secrets.py`).
 - **Health check:** `<WAYPOINT_PUBLIC_URL>/healthz` answers without signing in.
 
 ## Errors and logs
