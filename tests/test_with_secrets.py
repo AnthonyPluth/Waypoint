@@ -15,12 +15,12 @@ from tests.privacy import no_leaks
 
 ROOT = Path(__file__).resolve().parent.parent
 CLIENT_ID = "canary-client-id-5581"
-CLIENT_SECRET = "canary-client-secret-7720"
+LOGIN_CANARY = "canary-client-secret-7720"
 TOKEN = "canary-access-token-9934"
 KEY = "canary-waypoint-secret-key-0123456789"
 DATABASE = "postgresql://waypoint:canary-password-3307@db:5432/waypoint"
-CREDENTIAL = f"INFISICAL_UNIVERSAL_AUTH_CLIENT_ID={CLIENT_ID}\nINFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET={CLIENT_SECRET}\n"
-CANARIES = (CLIENT_ID, CLIENT_SECRET, TOKEN, KEY, DATABASE, "canary-password-3307")
+CREDENTIAL = f"INFISICAL_UNIVERSAL_AUTH_CLIENT_ID={CLIENT_ID}\nINFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET={LOGIN_CANARY}\n"
+CANARIES = (CLIENT_ID, LOGIN_CANARY, TOKEN, KEY, DATABASE, "canary-password-3307")
 
 FAKE_CLI = f"""#!{sys.executable}
 import json, os, sys, time
@@ -51,7 +51,7 @@ with_secrets.main(sys.argv[4:])
 APP = "import json, os, sys; print(json.dumps({'env': dict(os.environ), 'pid': os.getpid(), 'args': sys.argv[1:]}))"
 
 SIGNED_IN = {"out": TOKEN + "\n"}
-WRONG_CREDENTIAL = {"code": 1, "err": f'error: unable to authenticate [status-code=401] [message="Invalid credentials {CLIENT_SECRET}"]\n'}
+WRONG_CREDENTIAL = {"code": 1, "err": f'error: unable to authenticate [status-code=401] [message="Invalid credentials {LOGIN_CANARY}"]\n'}
 UNREACHABLE = {"code": 1, "err": f"error: Post http://infisical.example.com: connection refused {CLIENT_ID}\n"}
 NOT_FOUND = {"code": 1, "err": f"Request: GET http://infisical.example.com\nResponse Code: 404 Not Found\nMessage: {TOKEN}\n"}
 
@@ -149,7 +149,7 @@ class CredentialFileTests(Container):
             ("empty", "", "doesn't hold a usable INFISICAL_UNIVERSAL_AUTH_CLIENT_ID"),
             ("no secret", f"INFISICAL_UNIVERSAL_AUTH_CLIENT_ID={CLIENT_ID}\n", "doesn't hold a usable INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET"),
             ("blank secret", CREDENTIAL + "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET=''\n", "doesn't hold a usable INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET"),
-            ("not NAME=value", CREDENTIAL + CLIENT_SECRET, "Line 3 of"),
+            ("not NAME=value", CREDENTIAL + LOGIN_CANARY, "Line 3 of"),
         ):
             with self.subTest(name):
                 self.credential.write_text(text)
@@ -172,10 +172,10 @@ class CredentialFileTests(Container):
 
     def test_the_dotenv_forms_people_write(self):
         self.credential.write_bytes(f"\ufeff# the machine identity\r\n\r\nexport INFISICAL_UNIVERSAL_AUTH_CLIENT_ID = '{CLIENT_ID}'\r\n"
-                                    f"INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET=\"{CLIENT_SECRET}=\"\r\nOTHER=x\r\n".encode())
+                                    f"INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET=\"{LOGIN_CANARY}=\"\r\nOTHER=x\r\n".encode())
         with mock.patch.object(with_secrets, "CREDENTIAL_FILE", str(self.credential)):
             self.assertEqual(with_secrets.read_credential(), {"INFISICAL_UNIVERSAL_AUTH_CLIENT_ID": CLIENT_ID,
-                                                              "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET": f"{CLIENT_SECRET}="})
+                                                              "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET": f"{LOGIN_CANARY}="})
 
     def test_the_address_and_the_project_are_required_with_it(self):
         self.credential.write_text(CREDENTIAL)
@@ -226,7 +226,7 @@ class NormalStartTests(Container):
                 "INFISICAL_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1", "INFISICAL_DISABLE_UPDATE_CHECK": "1"}
         for call in (login, export):
             call["env"].pop("LC_CTYPE", None)
-        self.assertEqual(login["env"], both | {"INFISICAL_UNIVERSAL_AUTH_CLIENT_ID": CLIENT_ID, "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET": CLIENT_SECRET})
+        self.assertEqual(login["env"], both | {"INFISICAL_UNIVERSAL_AUTH_CLIENT_ID": CLIENT_ID, "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET": LOGIN_CANARY})
         self.assertEqual(export["env"], both | {"INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN": TOKEN})
 
     def test_another_environment_and_path(self):
@@ -250,6 +250,16 @@ class MissingSecretTests(Container):
         self.refused("WAYPOINT_SECRET_KEY is in neither Infisical nor the container's environment")
         self.refused("WAYPOINT_SECRET_KEY is in neither Infisical nor the container's environment", WAYPOINT_SECRET_KEY="")
         self.assertEqual(list(self.data.iterdir()), [])
+
+    def test_a_missing_key_never_shows_where_the_data_folder_is(self):
+        folder = "/canary-private-folder-4416"
+        for export, container in (([NEEDED[0]], folder), ([NEEDED[0], entry("WAYPOINT_DATA", folder)], str(self.data))):
+            with self.subTest(container=container):
+                self.plan(login=[SIGNED_IN], export=[exported(*export)])
+                done = self.run_to_the_end(WAYPOINT_DATA=container)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn("there is no secret.key in the data folder", done.err)
+                self.assertNotIn(folder, done.err)
 
     def test_an_empty_key_in_infisical_does_not_hide_a_missing_one(self):
         self.plan(login=[SIGNED_IN], export=[exported(NEEDED[0], entry("WAYPOINT_SECRET_KEY", ""))])

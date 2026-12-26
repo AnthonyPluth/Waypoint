@@ -167,8 +167,8 @@ def check_nothing_is_missing(env: dict[str, str]) -> None:
     data = env.get(DATA_DIR) or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
     key_file = os.path.join(data, SECRET_KEY_FILE)
     if not env.get(SECRET_KEY) and not os.path.exists(key_file):
-        raise ConfigError(f"{SECRET_KEY} is in neither Infisical nor the container's environment, and there is no {key_file}. {APP} would make a "
-                          f"new key, and what was saved under the old one couldn't be read. Add {SECRET_KEY} to Infisical.")
+        raise ConfigError(f"{SECRET_KEY} is in neither Infisical nor the container's environment, and there is no {SECRET_KEY_FILE} in the data "
+                          f"folder. {APP} would make a new key, and what was saved under the old one couldn't be read. Add {SECRET_KEY} to Infisical.")
 
 
 def become(command: list[str], env: dict[str, str]) -> NoReturn:
