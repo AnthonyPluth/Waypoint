@@ -51,7 +51,7 @@ python-lint:
 # those (.semgrep/examples/), then the code. The ESLint rules' examples are frontend/src/lint-rules.test.ts.
 semgrep:
 	$(PYTHON) .semgrep/check_examples.py $(SEMGREP)
-	$(SEMGREP) scan --metrics=off --disable-version-check --error --config .semgrep/waypoint.yml waypoint run.py frontend/src frontend/index.html frontend/package.json pyproject.toml
+	$(SEMGREP) scan --metrics=off --disable-version-check --error --config .semgrep/waypoint.yml waypoint run.py with_secrets.py frontend/src frontend/index.html frontend/package.json pyproject.toml
 
 # The Python tests, on Postgres, across one process per CPU (4 to 16), measuring coverage, and the floor it must meet
 # (`fleet coverage-floor`, from [tool.fleet.coverage] in pyproject.toml): new code comes with the tests that run it. They run

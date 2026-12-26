@@ -41,9 +41,9 @@ jobs:
       id-token: write          # Scorecard publishes its results
     uses: AnthonyPluth/fleet/.github/workflows/security.yml@b21c2c53996ba07ed74fb243026413d991b03be4   # v9.0.0
     with:
-      # What `make semgrep` scans: the code, run.py, and the files waypoint-no-telemetry reads (.semgrep/waypoint.yml).
-      code-paths: ^((waypoint|frontend/src|\.semgrep)/|(run\.py|frontend/index\.html|frontend/package\.json|pyproject\.toml)$)
-      semgrep-paths: waypoint run.py frontend/src frontend/index.html frontend/package.json pyproject.toml
+      # What `make semgrep` scans: the code, run.py, with_secrets.py, and the files waypoint-no-telemetry reads (.semgrep/waypoint.yml).
+      code-paths: ^((waypoint|frontend/src|\.semgrep)/|(run\.py|with_secrets\.py|frontend/index\.html|frontend/package\.json|pyproject\.toml)$)
+      semgrep-paths: waypoint run.py with_secrets.py frontend/src frontend/index.html frontend/package.json pyproject.toml
       web-dirs: frontend
       image-paths: ^(Dockerfile|\.dockerignore|pyproject\.toml|poetry\.lock)$
       # The runner for every job but Scorecard's, as JSON: the repository's own runner (vars.RUNS_ON) for its own pull

@@ -202,6 +202,7 @@ Waypoint applies the migration on its next start. Queries, in the app and in the
 | Path | What |
 |---|---|
 | `run.py` | Starts the server; `backup`, `restore`, `demo` and `verify` commands |
+| `with_secrets.py` | The Docker image’s entry point: runs a command, first fetching its secrets when an [Infisical credential](/Waypoint/start/docker/#secrets-from-infisical) is mounted (standard library only) |
 | `waypoint/server/` | The web server: `handler.py` (who may reach what, security headers, request limits, reading bodies and sending answers, `serve()`), `routes.py` (the API’s route table: finding a request’s route and answering it), `api/` (the API, one module per area), `common.py` (shared handler helpers) and `contract.py` (the API contract’s types) |
 | `waypoint/domain/` | What Waypoint works out from your data: the trips, the mail parsers (`mail/`) and `demo.py`, the sample data. It doesn’t import the server |
 | `waypoint/providers/` | Each outside service Waypoint reads from or sends to. Providers don’t import each other; what two of them share sits in a module of its own |

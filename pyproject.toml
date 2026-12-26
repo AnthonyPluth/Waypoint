@@ -166,7 +166,7 @@ broken_contract_guidance = "Reach the database through waypoint.storage.db (db.s
 # checked inside (check_untyped_defs), but nothing is required to carry annotations. Database rows are loosely typed
 # for now (db.Row reads by name, db.rows() gives plain dicts), so most row access is Any.
 python_version = "3.14"
-files = ["waypoint", "run.py"]
+files = ["waypoint", "run.py", "with_secrets.py"]
 check_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
@@ -228,7 +228,7 @@ fix = "make verify-skill"
 # Every tracked Python, CSS and Svelte file that holds code (`tools/fleet no-comments`; .semgrep/examples/ is skipped by
 # default: its code is wrong on purpose).
 [tool.fleet.no-comments]
-paths = ["waypoint", "tests", "tools", "frontend/src", "frontend/demo", "docs/src", "run.py", ".semgrep"]
+paths = ["waypoint", "tests", "tools", "frontend/src", "frontend/demo", "docs/src", "run.py", "with_secrets.py", ".semgrep"]
 
 # The coverage floors `tools/fleet coverage-floor` holds the Python tests to (make test and CI).
 [tool.fleet.coverage]

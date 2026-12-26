@@ -40,6 +40,17 @@ Anything that belongs to the app, such as Gmail, AI suggestions, distances and b
 
 Waypoint has no error-reporting service: errors go to its own log ([Errors and logs](/Waypoint/start/docker/#errors-and-logs)). With no `OIDC_ISSUER`, a source checkout refuses to listen beyond `localhost` unless `WAYPOINT_ALLOW_NO_AUTH` is set. Compose sets it for the container’s internal listener and publishes the port only on localhost. See [Install with Docker](/Waypoint/start/docker/) and [SECURITY.md](https://github.com/AnthonyPluth/Waypoint/blob/main/SECURITY.md).
 
+## Secrets from Infisical
+
+The Docker image can fetch any of these variables from your own Infisical when it starts; see [Secrets from Infisical](/Waypoint/start/docker/#secrets-from-infisical). It does so only when a credential file is mounted at `/run/secrets/infisical`, holding `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID` and `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET` as `NAME=value` lines. These say where to look, and do nothing without that file:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `INFISICAL_DOMAIN` | | Your Infisical’s address, e.g. `https://infisical.example.com`. Required with the file. |
+| `INFISICAL_PROJECT_ID` | | The id of the project that holds Waypoint’s secrets. Required with the file. |
+| `INFISICAL_ENVIRONMENT` | `prod` | The environment’s slug. |
+| `INFISICAL_SECRET_PATH` | `/` | The folder in it. Folders below it aren’t read. |
+
 ## Advanced
 
 Rarely needed, so `.env.example` leaves them out. They work when set in `.env` (Docker passes everything in it to Waypoint) or in the environment.

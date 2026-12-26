@@ -23,7 +23,11 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-# 3. The image itself: Python, that virtualenv and Waypoint, without Poetry or pip.
+# 3. The Infisical CLI (one static program, about 120 MB), which with_secrets.py runs to fetch Waypoint's secrets when an
+#    Infisical credential is mounted. Without one it is never run.
+FROM infisical/cli:0.46.4@sha256:345abdf77117224805fea9e229ee503132921297c1b498d940f65f38c041ac02 AS infisical
+
+# 4. The image itself: Python, that virtualenv, Waypoint and the CLI, without Poetry or pip.
 FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 LABEL org.opencontainers.image.source="https://github.com/AnthonyPluth/waypoint" \
@@ -53,10 +57,12 @@ RUN apt-get update \
 RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin waypoint \
  && mkdir -p /data && chown waypoint:waypoint /data
 
+COPY --from=infisical /bin/infisical /usr/local/bin/infisical
+
 # The code stays owned by root, so it's read-only for the user it runs as; the app writes only to /data.
 WORKDIR /app
 COPY --from=deps /app/.venv ./.venv
-COPY run.py alembic.ini ./
+COPY run.py with_secrets.py alembic.ini ./
 COPY waypoint ./waypoint
 COPY --from=web /web/waypoint/static/app ./waypoint/static/app
 
@@ -67,4 +73,7 @@ EXPOSE 8765
 HEALTHCHECK --interval=60s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('WAYPOINT_PORT', '8765'), timeout=4)" || exit 1
 
+# Runs the command as it is, unless an Infisical credential is mounted at /run/secrets/infisical: then it fetches the secrets
+# first and becomes the command, with them in its environment (docs: Install with Docker, "Secrets from Infisical").
+ENTRYPOINT ["python", "/app/with_secrets.py"]
 CMD ["python", "run.py"]
