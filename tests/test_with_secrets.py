@@ -65,6 +65,7 @@ class Stub(ThreadingHTTPServer):
         self.scheme = "https" if certificate else "http"
         if certificate:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             context.load_cert_chain(certificate)
             self.socket = context.wrap_socket(self.socket, server_side=True)
         self.address = f"{self.scheme}://127.0.0.1:{self.server_port}"
