@@ -144,7 +144,7 @@ A secret in Infisical has the name of the [variable](/Waypoint/reference/configu
 At each start Waypoint sends your Infisical the client id and secret, and gets every secret back.
 
 - **`https://`**: all of it is encrypted, and Waypoint checks the certificate first. If your certificate comes from an authority of your own, mount that authority’s certificate and set `SSL_CERT_FILE` to its path in the container.
-- **`http://`**: none of it is encrypted. Anyone who can read the traffic between the two containers gets the credential and all of Waypoint’s secrets, the key to its saved data included. Use it only when both containers share a private Docker network on the same machine, never across your home network.
+- **`http://`**: none of it is encrypted. Anyone who can read the traffic between the two containers gets the credential and all of Waypoint’s secrets, the key to its saved data included. Use it only when both containers share a private Docker network on the same machine, never across your home network. Waypoint still starts, and logs a warning each time.
 
 Waypoint doesn’t follow a redirect, because it could take the credential somewhere else. If your proxy sends `http://` on to `https://`, set `INFISICAL_DOMAIN` to the `https://` address: with the other one the start fails, and the credential has already crossed the network unencrypted.
 

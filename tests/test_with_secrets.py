@@ -31,6 +31,7 @@ LOGIN_CANARY = "canary-client-secret-7720"
 TOKEN = "canary-access-token-9934"
 KEY = "canary-waypoint-secret-key-0123456789"
 DATABASE = "postgresql://waypoint:canary-password-3307@db:5432/waypoint"
+UNENCRYPTED = "Warning: INFISICAL_DOMAIN starts with http://, so the credential and every secret cross the network unencrypted.\n"
 CREDENTIAL = f"INFISICAL_UNIVERSAL_AUTH_CLIENT_ID={CLIENT_ID}\nINFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET={LOGIN_CANARY}\n"
 CANARIES = (CLIENT_ID, LOGIN_CANARY, TOKEN, KEY, DATABASE, "canary-password-3307")
 
@@ -315,7 +316,7 @@ class NormalStartTests(Container):
                              INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET="canary-stray-secret", INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN="canary-stray-access")
         self.assertEqual(seen["env"], self.env | {"TZ": "Europe/Paris", "OIDC_CLIENT_SECRET": "from Infisical", "DATABASE_URL": DATABASE,
                                                   "WAYPOINT_SECRET_KEY": KEY})
-        self.assertEqual(err, "Getting Waypoint's secrets from Infisical.\nSecrets read from Infisical: 3.\n")
+        self.assertEqual(err, f"Getting Waypoint's secrets from Infisical.\n{UNENCRYPTED}Secrets read from Infisical: 3.\n")
 
     def test_awkward_values_arrive_as_they_are(self):
         awkward = {"PEM": "-----BEGIN-----\nab+/=\n", "QUOTES": "it's \"$HOME\" `x` \\n", "UNICODE": "’é漢", "EMPTY": "", "SPACES": "  a b  "}
@@ -372,8 +373,9 @@ class NormalStartTests(Container):
         started.stderr.readline()
         self.assertIn("No usable answer from Infisical to the sign-in.", started.stderr.readline())
         self.assertEqual(secure.asked, [])
-        seen, _ = self.app(INFISICAL_DOMAIN=secure.address, SSL_CERT_FILE=str(certificate))
+        seen, err = self.app(INFISICAL_DOMAIN=secure.address, SSL_CERT_FILE=str(certificate))
         self.assertEqual((seen["env"]["DATABASE_URL"], secure.paths()), (DATABASE, [SIGN_IN, SECRETS]))
+        self.assertNotIn("Warning", err)
 
     def test_the_wrapper_inside_the_wrapper_works(self):
         again = [sys.executable, "-c", START, str(self.credential), "30", "0.01", str(self.contacted), sys.executable, "-c", APP]
@@ -536,7 +538,7 @@ class FailureTests(Container):
         answers = [with_secrets.FetchFailed("No.")] * 9 + [{"A": "b"}]
         with mock.patch.object(with_secrets, "fetch", side_effect=answers), mock.patch.object(with_secrets.time, "sleep", waits.append), \
                 no_leaks(self, *CANARIES):
-            self.assertEqual(with_secrets.fetch_until_it_works({}, {}), {"A": "b"})
+            self.assertEqual(with_secrets.fetch_until_it_works({}, {"INFISICAL_DOMAIN": "https://infisical.example.com/api"}), {"A": "b"})
         self.assertEqual(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60])
 
     def test_the_app_starts_only_once_the_secrets_are_there(self):
@@ -552,6 +554,7 @@ class FailureTests(Container):
         port = free_port()
         started = self.begin(wait=0.1, INFISICAL_DOMAIN=f"http://127.0.0.1:{port}")
         started.stderr.readline()
+        self.assertEqual(started.stderr.readline(), UNENCRYPTED)
         self.assertIn("No usable answer from Infisical to the sign-in.", started.stderr.readline())
         self.assertIsNone(started.poll())
         late = Stub(self, port=port)
@@ -578,6 +581,7 @@ class StopTests(Container):
                 self.plan(sign_in=[HANGS_UP])
                 started = self.begin(wait=60)
                 self.assertIn("Getting Waypoint's secrets", started.stderr.readline())
+                self.assertEqual(started.stderr.readline(), UNENCRYPTED)
                 self.assertIn("trying again in 60.0 s.", started.stderr.readline())
                 self.stopped(started, signum)
 

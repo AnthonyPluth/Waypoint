@@ -197,6 +197,8 @@ def read_secrets(answer: bytes) -> dict[str, str]:
 
 def fetch_until_it_works(credential: dict[str, str], settings: dict[str, str]) -> dict[str, str]:
     log(f"Getting {APP}'s secrets from Infisical.")
+    if settings[DOMAIN].startswith("http://"):
+        log(f"Warning: {DOMAIN} starts with http://, so the credential and every secret cross the network unencrypted.")
     wait = FIRST_WAIT
     while True:
         try:
