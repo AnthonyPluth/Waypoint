@@ -873,6 +873,31 @@ class MigrationTestsPart3(MigrationTestsBase):
             command.upgrade(db.alembic_config(c), "head")
         self.assertEqual(drift(self.path), [])
 
+    def test_0060_adds_the_ntfy_destinations_and_downgrading_drops_them_keeping_the_choices(self):
+        from alembic import command
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "0059")
+            c.execute(insert(schema.reminder_prefs).values(owner_sub="u-jane", check_in=False, day_of=True))
+        self.assertNotIn("ntfy_destinations", shape(self.path))
+        kept = rows_of(self.path, "reminder_prefs")
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+        self.assertEqual([col[0] for col in shape(self.path)["ntfy_destinations"]["columns"]], ["owner_sub", "server", "topic", "token", "details", "problem", "created"])
+        self.assertEqual(shape(self.path)["ntfy_destinations"]["pk"], ["owner_sub"])
+        with db.engine(self.path).begin() as c:
+            c.execute(insert(schema.ntfy_destinations).values(owner_sub="u-jane", server="https://ntfy.sh", topic="sealed", created=1.0))
+        self.assertEqual(rows_of(self.path, "ntfy_destinations"), [("u-jane", "https://ntfy.sh", "sealed", None, False, None, 1.0)])
+        with self.assertRaises(sa.exc.IntegrityError), db.engine(self.path).begin() as c:
+            c.execute(insert(schema.ntfy_destinations).values(owner_sub="u-jane", server="https://ntfy.sh", topic="another", created=2.0))
+        with db.engine(self.path).begin() as c:
+            command.downgrade(db.alembic_config(c), "0059")
+        self.assertNotIn("ntfy_destinations", shape(self.path))
+        self.assertEqual(rows_of(self.path, "reminder_prefs"), kept)
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+
 
 if __name__ == "__main__":
     unittest.main()

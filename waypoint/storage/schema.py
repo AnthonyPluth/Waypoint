@@ -455,6 +455,18 @@ app_devices = Table(
     info={'doc': "iPhones a member turned notifications on for in the app; each ends when its owner can no longer sign in, and doesn't travel in a backup"},
 )
 
+ntfy_destinations = Table(
+    'ntfy_destinations', metadata,
+    Column('owner_sub', Text, primary_key=True),
+    Column('server', Text, nullable=False, doc="the ntfy server's address (scheme, host, any port and path), with no sign-in in it"),
+    Column('topic', Text, nullable=False, doc='the topic alerts are published to, encrypted (waypoint/storage/secretbox.py): whoever knows it can usually read it'),
+    Column('token', Text, doc='an ntfy access token, encrypted (waypoint/storage/secretbox.py); empty when the server needs none'),
+    Column('details', Boolean, nullable=False, server_default=false(), doc='whether an alert carries its own words; off, it only says to open Waypoint'),
+    Column('problem', Text, doc='why the last alert failed: unreachable, refused, limited or failed, never text from ntfy; empty once one gets through'),
+    Column('created', Float, nullable=False),
+    info={'doc': "where a member gets their alerts through ntfy, at most one each; it ends when its owner can no longer sign in, and doesn't travel in a backup"},
+)
+
 reminder_prefs = Table(
     'reminder_prefs', metadata,
     Column('owner_sub', Text, primary_key=True),

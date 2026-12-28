@@ -4,13 +4,15 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from ...domain import app_push, reminders
+from ... import validate
+from ...domain import app_push, ntfy_push, reminders
 from ...providers import webpush
 from ..common import ApiError, row_id
-from ..contract import AppDeviceBody, AppPush, DeviceBody, FeedMade, Ok, ReminderDevice, Reminders, RemindersBody
+from ..contract import AppDeviceBody, AppPush, DeviceBody, FeedMade, NtfyBody, NtfyDestination, Ok, ReminderDevice, Reminders, RemindersBody
 from .mailboxes import owner, public_base
 
 NO_DEVICE = "No such device"
+_v = validate.Validator(ApiError)
 
 
 def _flag(body: Mapping[str, Any], key: str) -> bool:
@@ -23,8 +25,10 @@ def _flag(body: Mapping[str, Any], key: str) -> bool:
 def _view(conn) -> Reminders:
     me = owner()
     chosen = reminders.prefs(conn, me)
+    ntfy = ntfy_push.view(conn, me)
     return {"public_key": webpush.vapid_keys(conn)[1], "check_in": chosen["check_in"], "day_of": chosen["day_of"],
-            "review": chosen["review"], "lounge": reminders.lounge_on(conn, me), "devices": [ReminderDevice(**d) for d in reminders.devices(conn, me)], "feed": reminders.feed_on(conn, me)}
+            "review": chosen["review"], "lounge": reminders.lounge_on(conn, me), "devices": [ReminderDevice(**d) for d in reminders.devices(conn, me)],
+            "ntfy": NtfyDestination(**ntfy) if ntfy else None, "feed": reminders.feed_on(conn, me)}
 
 
 def api_reminders(conn, _q, _b) -> Reminders:
@@ -56,6 +60,24 @@ def api_device_add(conn, _q, body: DeviceBody) -> ReminderDevice:
 def api_device_remove(conn, _q, _b, device_id) -> Ok:
     if not reminders.remove_device(conn, owner(), row_id(device_id, NO_DEVICE)):
         raise ApiError(NO_DEVICE, 404)
+    return {"ok": True}
+
+
+def api_ntfy_save(conn, _q, body: NtfyBody) -> NtfyDestination:
+    for key in ("server", "topic", "token"):
+        if not isinstance(body.get(key, ""), str):
+            raise ApiError(f'Send "{key}" as text')
+    server = _v.text(body.get("server"), "server address", 200, required=True) or ""
+    topic = _v.text(body.get("topic"), "topic", 64, required=True) or ""
+    token = (_v.text(body["token"], "access token", 200) or "") if "token" in body else None
+    try:
+        return NtfyDestination(**ntfy_push.save(conn, owner(), server, topic, token, _flag(body, "details"), time.time()))
+    except ntfy_push.Invalid as e:
+        raise ApiError(str(e)) from None
+
+
+def api_ntfy_off(conn, _q, _b) -> Ok:
+    ntfy_push.remove(conn, owner())
     return {"ok": True}
 
 

@@ -165,6 +165,16 @@ URL = f"{address}/search?{urllib.parse.urlencode({'q': query_for(iata), 'format'
 found = searxng.search(address, query)
 # ruleid: waypoint-lounge-web-caller
 page = webpage.fetch(url)
+# ruleid: waypoint-ntfy-caller
+ntfy.send(ntfy.Destination(server, topic), title, text)
+# ruleid: waypoint-ntfy-caller
+from waypoint.providers import apns, ntfy
+# ruleid: waypoint-ntfy-caller
+from waypoint.providers.ntfy import send
+# ok: waypoint-ntfy-caller
+ntfy_push.deliver(conn, owner, message)
+# ok: waypoint-ntfy-caller
+from waypoint.domain import ntfy_push, reminders
 # ok: waypoint-lounge-search-host
 NAME = "a SearXNG address"
 # ruleid: waypoint-ai-suggest-caller

@@ -16,7 +16,7 @@ from .. import monitoring, oidc
 from ..providers import webpush
 from ..storage import db
 from ..storage.models import AppDevice, CalendarFeed, PushDevice, ReminderPrefs, ReminderSent, Segment, User
-from . import app_push, calendar, people, trips
+from . import app_push, calendar, ntfy_push, people, trips
 from .mail import review
 from .trips import SegmentOut, TripOut
 from .visibility import Viewer
@@ -72,6 +72,7 @@ def lapsed(conn: db.Connection, owner: str, now: float) -> bool:
 def _forget(conn: db.Connection, owner: str) -> None:
     conn.execute(delete(PushDevice).where(PushDevice.owner_sub == owner))
     app_push.forget(conn, owner)
+    ntfy_push.forget(conn, owner)
     conn.execute(delete(CalendarFeed).where(CalendarFeed.owner_sub == owner))
     conn.execute(delete(ReminderPrefs).where(ReminderPrefs.owner_sub == owner))
     conn.execute(delete(ReminderSent).where(ReminderSent.owner_sub == owner))
@@ -80,7 +81,7 @@ def _forget(conn: db.Connection, owner: str) -> None:
 def end_lapsed(conn: db.Connection, now: float | None = None) -> int:
     now = time.time() if now is None else now
     owners = (set(conn.execute(select(PushDevice.owner_sub)).scalars()) | set(conn.execute(select(CalendarFeed.owner_sub)).scalars())
-              | set(conn.execute(select(AppDevice.owner_sub)).scalars()))
+              | set(conn.execute(select(AppDevice.owner_sub)).scalars()) | ntfy_push.owners(conn))
     gone = [o for o in sorted(owners) if lapsed(conn, o, now)]
     for owner in gone:
         _forget(conn, owner)
@@ -252,7 +253,8 @@ def _deliver(conn: db.Connection, owner: str, message: dict[str, Any], send: Sen
         except Exception as e:
             monitoring.report(e, values=False)
     app_reached, app_tried = app_push.wake(conn, owner, str(message.get("tag", "")))
-    return reached + app_reached > 0 or tried + app_tried == 0
+    ntfy_reached, ntfy_tried = ntfy_push.deliver(conn, owner, message)
+    return reached + app_reached + ntfy_reached > 0 or tried + app_tried + ntfy_tried == 0
 
 
 def notify(conn: db.Connection, owner: str, message: dict[str, Any], send: Send) -> bool:
@@ -260,7 +262,7 @@ def notify(conn: db.Connection, owner: str, message: dict[str, Any], send: Send)
 
 
 def owners(conn: db.Connection) -> set[str]:
-    return set(conn.execute(select(PushDevice.owner_sub)).scalars()) | app_push.owners(conn)
+    return set(conn.execute(select(PushDevice.owner_sub)).scalars()) | app_push.owners(conn) | ntfy_push.owners(conn)
 
 
 def _record(conn: db.Connection, owner: str, kind: Kind, ref: str, now: float) -> None:

@@ -1764,6 +1764,7 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
+        "tests/test_ntfy.py",
         "tests/test_reminders.py"
       ],
       "docs": [
@@ -1810,6 +1811,36 @@
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_reminders.py"
+      ],
+      "docs": [
+        "start/reminders"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/reminders/ntfy",
+      "handler": "waypoint/server/api/reminders.py:api_ntfy_save",
+      "web": [
+        "frontend/src/lib/components/settings/NtfyRow.svelte"
+      ],
+      "tests": [
+        "tests/test_api_contract.py",
+        "tests/test_ntfy.py"
+      ],
+      "docs": [
+        "start/reminders"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/reminders/ntfy",
+      "handler": "waypoint/server/api/reminders.py:api_ntfy_off",
+      "web": [
+        "frontend/src/lib/components/settings/NtfyRow.svelte"
+      ],
+      "tests": [
+        "tests/test_api_contract.py",
+        "tests/test_ntfy.py"
       ],
       "docs": [
         "start/reminders"

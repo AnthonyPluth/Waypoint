@@ -12,7 +12,7 @@ import { toast } from "svelte-sonner";
 import { installShell } from "../../../test/fake-shell";
 import RemindersSection from "./RemindersSection.svelte";
 
-const view = (extra: Partial<Reminders> = {}): Reminders => ({ public_key: "BAUQ", check_in: true, day_of: true, review: true, lounge: true, devices: [], feed: false, ...extra });
+const view = (extra: Partial<Reminders> = {}): Reminders => ({ public_key: "BAUQ", check_in: true, day_of: true, review: true, lounge: true, devices: [], ntfy: null, feed: false, ...extra });
 const serve = (current: () => Reminders, others: (path: string, opts?: { method?: string; body?: unknown }) => unknown = () => ({})) =>
   vi.mocked(api).mockImplementation(async (path: string, opts?: { method?: string; body?: unknown }) =>
     (path === "/api/reminders" && !opts?.method ? current() : others(path, opts)) as never);

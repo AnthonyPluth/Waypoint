@@ -69,7 +69,7 @@ Whatever it was allowed, an assistant can never reach:
 - loyalty and Known Traveler numbers, not even their last four characters;
 - Gmail mailboxes and scanning, and Review’s queue of mail Waypoint couldn’t read;
 - the AI settings, backup and restore, sign-in, and these assistant settings;
-- the calendar feed, notification devices and the copies saved for [offline](/Waypoint/start/offline/) use;
+- the calendar feed, notification devices, ntfy settings and the copies saved for [offline](/Waypoint/start/offline/) use;
 - the gate code picture of a parking booking;
 - the flight-status refresh, which spends the monthly budget and uses the key;
 - the household’s Home place, and importing past flights from a file.

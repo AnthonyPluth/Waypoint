@@ -37,7 +37,7 @@ The key is kept on the server, encrypted with your `WAYPOINT_SECRET_KEY`, like t
 
 Checking on a schedule can’t know that a gate changed ten minutes ago or that a belt has just been assigned. For that, Waypoint can ask AeroDataBox to tell it, and then tells you.
 
-**What you get.** A push notification, on the devices that already get your [reminders](/Waypoint/start/reminders/) and for the people on the flight, when:
+**What you get.** A push notification, wherever you already get your [reminders](/Waypoint/start/reminders/) (your devices or [ntfy](/Waypoint/start/reminders/#through-ntfy)) and for the people on the flight, when:
 
 - a baggage claim is first assigned, or changes (“Baggage claim for AA 102: belt 7”);
 - the departure or arrival terminal or gate changes (“AA 102 gate changed: B14 → C3”);

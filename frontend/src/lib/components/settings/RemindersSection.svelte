@@ -7,6 +7,7 @@
   import { Input } from "$lib/components/ui/input";
   import { apiCall } from "$lib/contract";
   import { syncNativeCopy } from "$lib/offline.svelte";
+  import NtfyRow from "./NtfyRow.svelte";
   import { toast } from "svelte-sonner";
   import { onMount } from "svelte";
 
@@ -118,6 +119,7 @@
         </div>
         <Button disabled={busy || !canPush} onclick={registerDevice}>Register this device</Button>
       </div>
+      <NtfyRow saved={list.ntfy} onchange={(now) => { if (list) list.ntfy = now; }} />
 
       <div class="row" data-testid="calendar-feed">
         <div class="min-w-0">

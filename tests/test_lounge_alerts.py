@@ -15,8 +15,8 @@ from tests.test_lounges import lounge, turn_on
 from waypoint import tls
 from waypoint.server import jobs
 from waypoint.storage import db
-from waypoint.domain import app_push, flightstatus, loungealerts, lounges, loyalty, offline, reminders, trips
-from waypoint.providers import apns
+from waypoint.domain import app_push, flightstatus, loungealerts, lounges, loyalty, ntfy_push, offline, reminders, trips
+from waypoint.providers import apns, ntfy
 from waypoint.providers import flightstatus as service
 from waypoint.storage.models import AirportLounges, ReminderSent, Segment
 
@@ -73,6 +73,15 @@ class LandedTests(Alerts):
         self.assertEqual(len(self.pushes()), 1)
         sent = self.c.execute(select(ReminderSent.ref).where(ReminderSent.kind == "lounge")).scalars()
         self.assertEqual(list(sent), [str(self.next["id"])])
+
+    def test_a_lounge_alert_never_goes_through_ntfy(self):
+        with mock.patch.object(ntfy, "send") as sent:
+            ntfy_push.save(self.c, "u-jane", "https://ntfy.sh", "made-up-topic", None, True, 1.0)
+            sent.reset_mock()
+            self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 0)
+            self.phone()
+            self.assertEqual(loungealerts.landed(self.c, self.flight, LANDED, LANDED_AT), 1)
+        sent.assert_not_called()
 
     def test_only_a_landing_sends_one(self):
         self.phone()
