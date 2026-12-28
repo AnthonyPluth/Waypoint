@@ -323,7 +323,7 @@ jobs:
           merge-multiple: true
           path: junit
       - name: Upload test results to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5   # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32   # v7.2.0
         with:
           report_type: test_results
           files: junit/*.xml
@@ -338,7 +338,7 @@ jobs:
           name: coverage-xml
       - name: Upload coverage to Codecov
         if: needs.coverage.result == 'success'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5   # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32   # v7.2.0
         with:
           files: coverage.xml
           flags: backend
@@ -522,7 +522,7 @@ jobs:
       - name: Merge the shards' reports (and hold the coverage thresholds)
         run: npx vitest run --merge-reports=blob-reports --coverage --reporter=default --reporter=junit --outputFile.junit=junit.xml
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5   # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32   # v7.2.0
         with:
           files: frontend/coverage/lcov.info
           flags: frontend
@@ -531,7 +531,7 @@ jobs:
           fail_ci_if_error: false
       - name: Upload test results to Codecov
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5   # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32   # v7.2.0
         with:
           report_type: test_results
           files: frontend/junit.xml
