@@ -338,8 +338,9 @@ def times_due(conn: db.Connection, since: float, now: datetime, sender_for: Call
     waiting_any = conn.execute(select(ReminderSent.id).where(ReminderSent.kind == "times_retry")).fetchone() is not None
     if not changed and not waiting_any:
         return 0
-    send = sender_for()
     stamp = now.timestamp()
+    end_lapsed(conn, stamp)
+    send = sender_for()
     sent = 0
     for owner in sorted(owners(conn)):
         waiting = _times_waiting(conn, owner)

@@ -547,6 +547,16 @@ class LapseTests(NtfyCase):
         self.assertEqual(ntfy_push.owners(self.c), set())
 
 
+    def test_changed_flight_times_are_not_sent_to_a_lapsed_owner_by_ntfy_or_the_browser(self):
+        self.set_up("u-jane", details=True)
+        self.device("u-jane")
+        trips.note_email_news(self.c, self.out["id"], {"updated": ["start_local"], "disagreed": []}, CHECK_IN.timestamp())
+        with mock.patch.dict(os.environ, {**self.ALLOWED, "OIDC_ALLOWED_EMAILS": "u-sam@example.com"}):
+            self.assertEqual(reminders.times_due(self.c, CHECK_IN.timestamp() - 60, CHECK_IN + timedelta(minutes=1), lambda: self.send), 0)
+        self.assertEqual((self.ntfy.asked, self.sent), ([], []))
+        self.assertEqual(reminders.owners(self.c), set())
+
+
 class BackupTests(NtfyCase):
 
     def test_it_is_not_in_a_backup_and_a_restore_leaves_it_alone(self):
