@@ -80,7 +80,13 @@ With it, ntfy.sh gets only a message’s ID and a hash of the topic’s address,
 
 ### When an alert doesn’t get through
 
-Settings shows why the last alert failed until a later one gets through: the server couldn’t be reached, it refused the token or the topic, it was sent too many messages, or it didn’t accept the alert. If ntfy is the only place you get reminders, Waypoint tries again at its next check. If a device got the reminder, it isn’t sent again.
+Settings shows why the last alert failed until a later one gets through: the server couldn’t be reached (or didn’t answer within 5 seconds), it refused the token or the topic, it was sent too many messages, or it didn’t accept the alert.
+
+If a browser or iPhone got the alert, it isn’t sent again. If nothing did, what happens depends on the alert:
+
+- **Check-in opens** and the **day-of summary** are tried again every few minutes, until the flight leaves or the day ends.
+- **Flight times changed** and **Booking emails to review** are tried again only after a later mail scan, if the flight hasn’t left or the emails still wait in Review.
+- **Flight alerts** (a gate, a delay, a baggage claim) aren’t sent again. The flight’s page in Waypoint has the current status.
 
 **Edit** changes the settings, and **Turn off** deletes them.
 

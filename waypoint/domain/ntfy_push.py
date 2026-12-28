@@ -8,6 +8,8 @@ from ..storage import db, ntfy_destinations
 
 Problem = Literal["unreachable", "refused", "limited", "failed", "locked"]
 LOCKED: Problem = "locked"
+TEST_SECONDS = 15.0
+ALERT_SECONDS = 5.0
 TITLE = "Waypoint"
 PLAIN_TEXT = "Open Waypoint to see an update."
 TEST_TEXT = "This is a test. Your Waypoint alerts will arrive here."
@@ -71,7 +73,7 @@ def save(conn: db.Connection, owner: str, address: str, topic: str, token: str |
         raise Invalid(BAD_TOPIC)
     kept = _token_for(ntfy_destinations.get(conn, owner), server, token)
     try:
-        ntfy.send(ntfy.Destination(server, topic, kept), TITLE, TEST_TEXT)
+        ntfy.send(ntfy.Destination(server, topic, kept), TITLE, TEST_TEXT, within=TEST_SECONDS)
     except ntfy.NtfyError as e:
         raise Invalid(REFUSALS[e.kind]) from None
     ntfy_destinations.save(conn, owner, server, topic, kept, details, now)
@@ -105,7 +107,7 @@ def deliver(conn: db.Connection, owner: str, message: dict[str, Any]) -> tuple[i
         return 0, 1
     problem: ntfy.Kind | None = None
     try:
-        ntfy.send(ntfy.Destination(saved.server, saved.topic, saved.token), *_words(message, saved.details))
+        ntfy.send(ntfy.Destination(saved.server, saved.topic, saved.token), *_words(message, saved.details), within=ALERT_SECONDS)
     except Exception as e:
         monitoring.report(e, values=False)
         problem = e.kind if isinstance(e, ntfy.NtfyError) else "failed"

@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import socket
 import threading
 import time
 import unittest
@@ -77,6 +78,12 @@ class Answer(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = answer
 
 
+def stalled_address(case) -> str:
+    server = socket.create_server(("127.0.0.1", 0))
+    case.addCleanup(server.close)
+    return f"http://127.0.0.1:{server.getsockname()[1]}"
+
+
 def closed_address() -> str:
     server = ThreadingHTTPServer(("127.0.0.1", 0), Answer)
     server.server_close()
@@ -106,8 +113,8 @@ class RequestTests(unittest.TestCase):
     def setUp(self):
         self.ntfy = FakeNtfy(self)
 
-    def send(self, title="Waypoint", text="Hello", click=None, token=None, server=None):
-        ntfy.send(ntfy.Destination(server or self.ntfy.address, TOPIC, token), title, text, click)
+    def send(self, title="Waypoint", text="Hello", click=None, token=None, server=None, within=5.0):
+        ntfy.send(ntfy.Destination(server or self.ntfy.address, TOPIC, token), title, text, click, within=within)
 
     def kind(self, **given):
         with self.assertRaises(ntfy.NtfyError) as caught:
@@ -160,10 +167,8 @@ class RequestTests(unittest.TestCase):
 
     def test_a_server_that_does_not_answer_is_unreachable(self):
         self.assertEqual(self.kind(server=closed_address()), "unreachable")
-        self.ntfy.hold = 5
-        with mock.patch.object(ntfy, "DEADLINE", 0.2):
-            started = time.monotonic()
-            self.assertEqual(self.kind(), "unreachable")
+        started = time.monotonic()
+        self.assertEqual(self.kind(server=stalled_address(self), within=0.2), "unreachable")
         self.assertLess(time.monotonic() - started, 3)
 
     def test_a_redirect_is_never_followed(self):
@@ -181,7 +186,7 @@ class RequestTests(unittest.TestCase):
             self.assertEqual(self.kind(server="https://user:pw@ntfy.sh"), "failed")
             self.assertEqual(self.kind(token="two words"), "failed")
             with self.assertRaises(ntfy.NtfyError):
-                ntfy.send(ntfy.Destination(self.ntfy.address, "not a topic"), "Waypoint", "Hello")
+                ntfy.send(ntfy.Destination(self.ntfy.address, "not a topic"), "Waypoint", "Hello", within=5.0)
         opened.assert_not_called()
 
     def test_a_destination_never_shows_itself(self):
@@ -448,6 +453,26 @@ class FailureTests(NtfyCase):
             self.assertEqual(self.due(base.LATER, hour=8), 1)
         self.assertEqual([a["topic"] for a in self.ntfy.alerts], [TOPIC])
         self.assertEqual((self.sees("u-jane")["problem"], self.sees("u-sam")["problem"]), ("unreachable", None))
+
+    def test_a_server_that_never_answers_holds_nobody_for_long(self):
+        self.set_up("u-jane", topic="janes-stalled-topic")
+        self.c.execute(update(NtfyDestination).where(NtfyDestination.owner_sub == "u-jane").values(server=stalled_address(self)))
+        self.set_up("u-sam")
+        started = time.monotonic()
+        with mock.patch.object(monitoring, "report"), mock.patch.object(ntfy_push, "ALERT_SECONDS", 0.3):
+            self.assertEqual(self.due(base.LATER, hour=8), 1)
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual([a["topic"] for a in self.ntfy.alerts], [TOPIC])
+        self.assertEqual((self.sees("u-jane")["problem"], self.sees("u-sam")["problem"]), ("unreachable", None))
+
+    def test_an_alert_gets_5_seconds_and_the_test_alert_15(self):
+        with mock.patch.object(tls, "urlopen", wraps=tls.urlopen) as opened:
+            started = time.monotonic()
+            ntfy_push.save(self.c, "u-jane", self.ntfy.address, TOPIC, None, False, 1.0)
+            self.assertAlmostEqual(opened.call_args.kwargs["deadline"] - started, 15, delta=2)
+            started = time.monotonic()
+            self.assertEqual(self.check_in(), 1)
+            self.assertAlmostEqual(opened.call_args.kwargs["deadline"] - started, 5, delta=2)
 
     def test_why_the_last_alert_failed_is_remembered_until_one_gets_through(self):
         self.set_up()

@@ -13,7 +13,6 @@ from .. import tls
 from . import web
 
 TIMEOUT = 10
-DEADLINE = 15
 MAX_REPLY = 65_536
 TITLE_BYTES = 1024
 TEXT_BYTES = 4096
@@ -74,7 +73,7 @@ def _accepted(raw: bytes) -> bool:
     return isinstance(reply, dict) and reply.get("event") == "message" and isinstance(reply.get("id"), str)
 
 
-def send(to: Destination, title: str, text: str, click: str | None = None) -> None:
+def send(to: Destination, title: str, text: str, click: str | None = None, *, within: float) -> None:
     server = clean_server(to.server)
     if server is None or not TOPIC.fullmatch(to.topic) or (to.token is not None and not TOKEN.fullmatch(to.token)):
         raise NtfyError("failed")
@@ -85,7 +84,7 @@ def send(to: Destination, title: str, text: str, click: str | None = None) -> No
                **({"Authorization": f"Bearer {to.token}"} if to.token else {})}
     req = urllib.request.Request(f"{server}/", data=json.dumps(content, ensure_ascii=False).encode(), headers=headers, method="POST")
     try:
-        with tls.urlopen(req, TIMEOUT, allow_http=True, handlers=(tls.NoRedirects(),), deadline=time.monotonic() + DEADLINE) as resp:
+        with tls.urlopen(req, TIMEOUT, allow_http=True, handlers=(tls.NoRedirects(),), deadline=time.monotonic() + within) as resp:
             raw = resp.read(MAX_REPLY)
     except urllib.error.HTTPError as e:
         e.close()
