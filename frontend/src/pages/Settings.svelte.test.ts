@@ -141,11 +141,12 @@ describe("Settings account", () => {
     expect(screen.getByText("Postgres")).toBeInTheDocument();
   });
 
-  it("links to the privacy policy in a new tab, signed in or not", () => {
+  it("links to the privacy policy in a new tab, in a section of its own between Account and Advanced, signed in or not", () => {
     for (const user of [state().user, null]) {
       app.state = state({ user });
       const { unmount } = render(Settings);
-      const row = screen.getByText("Privacy policy").parentElement!;
+      expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent).slice(0, 3)).toEqual(["Account", "Privacy", "Advanced: for whoever runs Waypoint"]);
+      const row = within(screen.getByRole("region", { name: "Privacy" })).getByText("Privacy policy").parentElement!;
       const link = within(row).getByRole("link", { name: "Read the policy" });
       expect(link).toHaveAttribute("href", "https://anthonypluth.github.io/Waypoint/privacy/policy/");
       expect(link).toHaveAttribute("target", "_blank");

@@ -133,6 +133,16 @@
     </div>
   </section>
 
+  <section aria-labelledby="privacy-title" class="space-y-2">
+    <h2 id="privacy-title" class="eyebrow px-1">Privacy</h2>
+    <dl class="rows">
+      <div class="row">
+        <dt class="text-muted-foreground">Privacy policy</dt>
+        <dd class="font-medium"><a class="-my-1.5 flex min-h-11 items-center underline underline-offset-2" href="https://anthonypluth.github.io/Waypoint/privacy/policy/" target="_blank" rel="noopener noreferrer">Read the policy</a></dd>
+      </div>
+    </dl>
+  </section>
+
   <section aria-labelledby="about-title" class="space-y-2">
     <h2 id="about-title" class="eyebrow px-1">Advanced: for whoever runs Waypoint</h2>
     <dl class="rows">
@@ -144,10 +154,6 @@
           <dd class="font-medium">{flights.enabled ? usage(flights) : "Live flight status is off. See below for how to turn it on."}</dd>
         </div>
       {/if}
-      <div class="row">
-        <dt class="text-muted-foreground">Privacy policy</dt>
-        <dd class="font-medium"><a class="-my-1.5 flex min-h-11 items-center underline underline-offset-2" href="https://anthonypluth.github.io/Waypoint/privacy/policy/" target="_blank" rel="noopener noreferrer">Read the policy</a></dd>
-      </div>
     </dl>
   </section>
 
