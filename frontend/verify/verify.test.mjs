@@ -198,11 +198,14 @@ describe("flowProblems", () => {
 
   it("opens the trip page on the signed-in server, from the trips list", () => {
     expect(SIGNED_PAGES).toEqual(["trip"]);
-    expect(OPENED_PAGES.flightaware.from).toBe("settings");
+    expect(OPENED_PAGES.settings.from).toBe("settings");
+    expect(OPENED_PAGES.settings.tapIfPresent).toContain("settings-sections");
+    expect(OPENED_PAGES.settings.ready).toContain("#settings-sections >> visible=true");
+    expect(OPENED_PAGES.flightaware.from).toBe("settings/account");
     expect(OPENED_PAGES.flightaware.ready).toContain("#flightstatus-title");
-    expect(OPENED_PAGES.reminders.from).toBe("settings");
+    expect(OPENED_PAGES.reminders.from).toBe("settings/offline");
     expect(OPENED_PAGES.reminders.ready).toContain("[data-testid='ntfy']");
-    expect(OPENED_PAGES.lounges.from).toBe("settings");
+    expect(OPENED_PAGES.lounges.from).toBe("settings/travel");
     expect(OPENED_PAGES.lounges.ready).toContain("#lounges-title");
     expect(OPENED_PAGES.trip.from).toBe("trips");
     expect(OPENED_PAGES.trip.ready).toContain("[data-testid='trip-hero'] img");

@@ -5,10 +5,10 @@
   "steps": [
     { "expect_text": { "selector": "h1", "text": "Upcoming" } },
     { "click": "a[href='#settings'] >> visible=true" },
-    { "expect_text": { "selector": "h1", "text": "Settings" } },
-    { "screenshot": "settings-open" },
-    { "click": "a[href='#settings/account'] >> visible=true" },
     { "expect_text": { "selector": "h1", "text": "Account" } },
-    { "expect_text": { "selector": "main", "text": "Version" } }
+    { "expect_text": { "selector": "main", "text": "Version" } },
+    { "screenshot": "settings-open" },
+    { "click": "a[href='#settings/mail'] >> visible=true" },
+    { "expect_text": { "selector": "h1", "text": "Mail & review" } }
   ]
 }

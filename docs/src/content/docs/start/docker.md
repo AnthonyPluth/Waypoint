@@ -46,7 +46,7 @@ Everyone who can sign in belongs to one household: they share settings and loyal
 - Waypoint answers only to addresses that are yours: the host in `WAYPOINT_PUBLIC_URL`, local IPs, `*.local`, plain names like `nas` and Tailscale names. Add others with `WAYPOINT_ALLOWED_HOSTS` ([Configuration](/Waypoint/reference/configuration/#advanced)).
 - Use an `https://` address for `WAYPOINT_PUBLIC_URL`, so session cookies are marked Secure. On an internet address Waypoint requires it.
 
-**Settings** is grouped into cards: Account, Mail & review, Photos, Travel preferences, Offline & notifications, Connected assistants, and Backup & import. The rest of these pages name a control by its card.
+**Settings** has seven sections: Account, Mail & review, Photos, Travel preferences, Offline & notifications, Connected assistants, and Backup & import. It opens on Account. On a wide screen the sections are listed beside the page; on a phone or tablet, tap the button under the title, which names the section you’re in, to list them. The rest of these pages name a control by its section.
 
 ## Moving your data from another machine
 

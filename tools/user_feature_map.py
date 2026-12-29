@@ -52,10 +52,9 @@ def opened_pages(verify: str) -> dict[str, dict[str, str]]:
     return out
 
 
-def section_page(page: str, opened: dict[str, dict[str, str]] | None, signed: tuple[str, ...] = ()) -> str | None:
-    step = (opened or {}).get(page, {})
-    found = re.fullmatch(r"a\[href='#([^']+)'\].*", step.get("open", ""))
-    return found.group(1) if found and not step.get("tap") and page not in signed else None
+def section_page(page: str, opened: dict[str, dict[str, str]] | None) -> str | None:
+    source = (opened or {}).get(page, {}).get("from", "")
+    return source if "/" in source else None
 
 
 def reach(page: str, labels: dict[str, str], tabs: list[str], more: list[str], inside: dict[str, str], own: list[str], signed: tuple[str, ...] = (),
@@ -77,11 +76,10 @@ def reach(page: str, labels: dict[str, str], tabs: list[str], more: list[str], i
         source = step["from"].split("?")[0]
         return (f"{OPENED[page]}; open a past trip from `#{source}` (on a phone, tap its **Bookings** row); "
                 f"control `tools/control goto {source}`, then `click` the trip (on a phone, `click` **Bookings**)")
-    section = section_page(page, opened, signed)
+    section = section_page(page, opened)
     if section:
-        source = step["from"]
-        return (f"a section of {labels.get(source, source)}, not a route of its own: open `#{section}`; "
-                f"control `tools/control goto {source}`, then `click` the link to `#{section}`")
+        source = section.split("/")[0]
+        return f"a section of {labels.get(source, source)}, not a route of its own: open `#{section}`; control `tools/control goto '#{section}'`"
     if page in signed and page in inside:
         lit = labels.get(inside[page], inside[page])
         return (f"not in the navigation (it keeps {lit} lit); URL `#{page}/<id>`, opened by clicking an item on `#{inside[page]}`; "
@@ -222,7 +220,7 @@ def render(page_names: list[str], labels: dict[str, str], tabs: list[str], more:
                          f"`tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check "
                          f"`make verify PAGES=\"{page}\"` (it starts the signed-in demo server and opens the item `OPENED_PAGES` in "
                          f"frontend/verify/verify.mjs names).")
-        elif ((opened or {}).get(page, {}).get("tap") and page in FOLLOWED) or ((opened or {}).get(page, {}).get("still") and page in RESTED) or ((opened or {}).get(page, {}).get("tapIfPresent") and page in OPENED) or section_page(page, opened, signed):
+        elif ((opened or {}).get(page, {}).get("tap") and page in FOLLOWED) or ((opened or {}).get(page, {}).get("still") and page in RESTED) or ((opened or {}).get(page, {}).get("tapIfPresent") and page in OPENED) or section_page(page, opened):
             lines.append(f"- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; "
                          f"`tools/control viewport phone|desktop`; batch check `make verify PAGES=\"{page}\"`.")
         elif page not in own:

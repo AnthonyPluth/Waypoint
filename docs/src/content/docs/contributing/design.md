@@ -159,6 +159,11 @@ The phone tab bar is a frosted glass bar: the page background at 75% over a 28px
 
 The labels keep their contrast over bright content too (an expanded email preview is white, a primary button is bright): the `tab-bar-contrast` verify flow scrolls a primary button under the bar and fails if the audit finds a label below 4.5:1.
 
+Settings has no page above its sections: `#settings`, or a section it doesn’t have, shows Account. `Settings.svelte` lists the seven sections once.
+
+- **Below the `lg` breakpoint**, the list is behind a button under the title that names the current section. It is a disclosure like More, and the two share `frontend/src/lib/disclosure.svelte.ts`: it closes on Escape (focus returns to the button), on a tap elsewhere and when the section changes. The list opens in the page and pushes the section down instead of covering it, so it closes on the click, not as the finger goes down: what is tapped doesn’t move first.
+- **From `lg` up**, the list is always there, beside the section, and the button is gone.
+
 ## Sheet
 
 `ui/sheet/Sheet.svelte` is the one panel for detail and editing that sits over a page. It is built on bits-ui’s `Dialog`, the primitive `ConfirmDialog` uses, with its own layout: `ConfirmDialog` is a centred confirmation with a fixed form, so it could not be extended into a sheet and the two share only the primitive. Pass `title` (the dialog’s name), an optional `description` and bind `open`.

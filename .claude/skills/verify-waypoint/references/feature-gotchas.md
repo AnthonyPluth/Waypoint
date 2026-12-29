@@ -28,7 +28,7 @@ Hand-edited. `tools/user_feature_map.py` merges these into [feature-map.md](feat
 - Loyalty and Known Traveler numbers are masked until asked for. The flows stop at the form (`people-add-id`); put no real number in one, demo or not.
 
 ## settings
-- Sections are routes of their own (`#settings/offline`, `#settings/account`); `goto` the section rather than clicking down from `settings`.
+- `#settings` shows Account. Sections are routes of their own (`#settings/offline`, `#settings/account`); `goto` the section rather than clicking down from `settings`: below 1024 px the links are behind the button under the title (`button[aria-controls='settings-sections']`).
 - Photos: the demo's photos are generated placeholder pictures from `demo` libraries (one per member), so the road trip, the Lakeside Resort trip and the current trip show photos with no Immich server. A demo library's Test and Sync now do nothing real (Test answers with the person's name, Sync now answers `started: false`) and open no connection, so pressing them gives no 5xx and nothing in `console`. Connecting a new library needs the `fake_immich` flow step (PHOTOS-UI-SETTINGS).
 
 ## design

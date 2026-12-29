@@ -12,10 +12,21 @@
     { "wait_for": "#more-menu" },
     { "screenshot": "people-current" },
     { "click": "#more-menu a[href='#settings']" },
-    { "expect_text": { "selector": "h1", "text": "Settings" } },
-    { "screenshot": "settings" },
-    { "click": "a[href='#settings/account']" },
     { "expect_text": { "selector": "h1", "text": "Account" } },
-    { "expect_text": { "selector": "main", "text": "Version" } }
+    { "expect_text": { "selector": "main", "text": "Version" } },
+    { "screenshot": "settings" },
+    { "click": "button[aria-controls='settings-sections']" },
+    { "wait_for": "#settings-sections >> visible=true" },
+    { "screenshot": "settings-sections" },
+    { "press": { "selector": "a[href='#settings/photos']", "key": "Escape" } },
+    { "expect_absent": "#settings-sections >> visible=true" },
+    { "click": "button[aria-controls='settings-sections']" },
+    { "click": "main summary:has-text('What is sent')" },
+    { "expect_absent": "#settings-sections >> visible=true" },
+    { "wait_for": "main details[open] >> visible=true" },
+    { "click": "button[aria-controls='settings-sections']" },
+    { "click": "#settings-sections a[href='#settings/mail']" },
+    { "expect_text": { "selector": "h1", "text": "Mail & review" } },
+    { "expect_absent": "#settings-sections >> visible=true" }
   ]
 }

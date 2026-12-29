@@ -110,8 +110,8 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#upcoming`.
 - **Widths:** phone.
-- **Touches:** `More`.
-- **Expects to see:** `People`, `Settings`, `Account`, `Version`.
+- **Touches:** `More`, `What is sent`.
+- **Expects to see:** `People`, `Account`, `Version`, `Mail & review`.
 - **Drive it:** `tools/control flow more-menu`; or `poetry run python run.py verify --flow more-menu`.
 - **What usually breaks:**
   - Phone only: it opens the More menu of the tab bar. At desktop width (`flow more-menu --viewport desktop`) its first step fails, because there is no More button.
@@ -140,7 +140,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#upcoming`.
 - **Widths:** desktop.
-- **Expects to see:** `Upcoming`, `Settings`, `Account`, `Version`.
+- **Expects to see:** `Upcoming`, `Account`, `Version`, `Mail & review`.
 - **Drive it:** `tools/control flow open-settings`; or `poetry run python run.py verify --flow open-settings`.
 - **What usually breaks:**
   - Desktop only: it clicks the sidebar's Settings link, which isn't there on a phone.
@@ -888,7 +888,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Reach it:** desktop: the sidebar's Settings; phone: tab bar > More; URL `#settings`; control `tools/control goto settings`.
 - **Drive it:** `tools/control goto settings`, `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="settings"`.
 - **What usually breaks:**
-  - Sections are routes of their own (`#settings/offline`, `#settings/account`); `goto` the section rather than clicking down from `settings`.
+  - `#settings` shows Account. Sections are routes of their own (`#settings/offline`, `#settings/account`); `goto` the section rather than clicking down from `settings`: below 1024 px the links are behind the button under the title (`button[aria-controls='settings-sections']`).
   - Photos: the demo's photos are generated placeholder pictures from `demo` libraries (one per member), so the road trip, the Lakeside Resort trip and the current trip show photos with no Immich server. A demo library's Test and Sync now do nothing real (Test answers with the person's name, Sync now answers `started: false`) and open no connection, so pressing them gives no 5xx and nothing in `console`. Connecting a new library needs the `fake_immich` flow step (PHOTOS-UI-SETTINGS).
 
 ### Flows on Settings
@@ -967,7 +967,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 #### `offline-card-app`
 
-- **Starts at:** `#settings`.
+- **Starts at:** `#settings`; goes to: `#settings/offline`.
 - **Widths:** phone.
 - **Touches:** `Show all 10`.
 - **Expects to see:** `Saved 12 min ago: “Lisbon in June”, “Denver offsite”.`, `Saved just now: “Lisbon in June”.`, `and 7 more`, `Show fewer`, `Nothing is saved yet.`, `Saving your trips…`, `Couldn’t save the trips`, `Nothing is saved on this device yet.`, `The saved trips can’t be read`, `Off on this device`, `On for this device`, `REMINDERS AND CALENDAR`.
@@ -976,7 +976,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 #### `offline-settings`
 
-- **Starts at:** `#settings`.
+- **Starts at:** `#settings`; goes to: `#settings/offline`.
 - **Widths:** phone, desktop.
 - **Expects to see:** `isn’t available on this device`.
 - **Drive it:** `tools/control flow offline-settings`; or `poetry run python run.py verify --flow offline-settings`.
@@ -1049,8 +1049,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#settings`; goes to: `#settings/travel`, `#settings/offline`, `#settings/assistants`, `#settings/data`.
 - **Widths:** phone, desktop.
-- **Touches:** `All settings`.
-- **Expects to see:** `Settings`, `Offline & notifications`, `Account`, `Database`, `Mail & review`, `Travel preferences`, `Calendar feed`, `Connected assistants`, `Backup & import`, `IMPORT PAST FLIGHTS`.
+- **Expects to see:** `Account`, `Database`, `Mail & review`, `Travel preferences`, `Offline & notifications`, `Calendar feed`, `Connected assistants`, `Backup & import`, `IMPORT PAST FLIGHTS`.
 - **Drive it:** `tools/control flow settings-groups`; or `poetry run python run.py verify --flow settings-groups`.
 
 #### `share-mailbox`
@@ -1069,19 +1068,19 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 ## lounges (`lounges`)
 
 - **What exists:** The lounges at each airport on a trip, which ones your household can get into and which is nearest the gate. Off until you save an Ollama address and the address of your own SearXNG; only an airport’s code and a fixed list of lounge network names go to it, and no key or paid service is needed. Docs: [Airport lounges](../../../../docs/src/content/docs/start/lounges.md).
-- **Reach it:** a section of Settings, not a route of its own: open `#settings/travel`; control `tools/control goto settings`, then `click` the link to `#settings/travel`.
+- **Reach it:** a section of Settings, not a route of its own: open `#settings/travel`; control `tools/control goto '#settings/travel'`.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="lounges"`.
 
 ## flightaware (`flightaware`)
 
 - **What exists:** No docs page of its own.
-- **Reach it:** a section of Settings, not a route of its own: open `#settings/account`; control `tools/control goto settings`, then `click` the link to `#settings/account`.
+- **Reach it:** a section of Settings, not a route of its own: open `#settings/account`; control `tools/control goto '#settings/account'`.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="flightaware"`.
 
 ## reminders (`reminders`)
 
 - **What exists:** Notifications before a flight, on the day and when booking emails need review, in the browser, the iPhone app or ntfy, and a private calendar feed of your trips. Docs: [Reminders and calendar](../../../../docs/src/content/docs/start/reminders.md).
-- **Reach it:** a section of Settings, not a route of its own: open `#settings/offline`; control `tools/control goto settings`, then `click` the link to `#settings/offline`.
+- **Reach it:** a section of Settings, not a route of its own: open `#settings/offline`; control `tools/control goto '#settings/offline'`.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="reminders"`.
 
 ## layover (`layover`)

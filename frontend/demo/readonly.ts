@@ -3,8 +3,9 @@ const allowedInputs = (element: Element): boolean => (!element.closest('form[dat
 function restricted(element: HTMLElement): boolean {
   if (element instanceof HTMLAnchorElement) return !!element.getAttribute('href') && !element.getAttribute('href')!.startsWith('#');
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return !allowedInputs(element);
+  if (element.matches('nav button[aria-expanded]')) return false;
   const label = element.getAttribute('aria-label') || element.textContent?.trim() || '';
-  const settings = location.hash.startsWith('#settings/');
+  const settings = /^#settings(?:\/|$)/.test(location.hash);
   return mutations.test(label) || /^(?:It’s a new booking|This is me)/i.test(label) || !!element.closest('[data-testid="match-item"], [data-testid="who-item"]') || element.getAttribute('type') === 'submit' || (settings && !/^(?:back|close|cancel|show|hide|view|copy|open|read)/i.test(label));
 }
 export function protectDemo(): void {
