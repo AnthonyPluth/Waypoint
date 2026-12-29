@@ -48,7 +48,7 @@ def _take(conn: db.Connection, setting: str) -> str | None:
     if found.problem:
         what = "AI is" if setting in AI else "airport lounges are"
         kept = f" The {name} saved in Waypoint is kept but not used." if saved else ""
-        return f"Warning: {what} off: {variable} {found.problem}. Correct it on the server and restart.{kept}"
+        return f"Warning: {what} off: {variable} {found.rule}. Correct it on the server and restart.{kept}"
     if sk.supplied(setting) is not None:
         db.set_setting(conn, setting, None)
         return f"{variable} is set, so the {name} saved in Waypoint was deleted." if saved else None

@@ -27,29 +27,26 @@ const serve = (current: LoungeSettings, post: (b: Body) => LoungeSettings | Erro
   });
 
 describe("Settings → Airport lounges", () => {
-  it("says exactly what is sent, and has no address to type, save or remove", async () => {
-    for (const settings of [off, on]) {
+  it("holds only the heading, the status, the lookup and the networks", async () => {
+    for (const [settings, text] of [[on, "On."], [{ ...off, missing: ["WAYPOINT_SEARXNG_URL"] }, "Off. Set WAYPOINT_SEARXNG_URL on the server."]] as [LoungeSettings, string][]) {
       serve(settings);
       const { unmount } = render(LoungesSection);
       await screen.findByRole("status");
-      expect(screen.getByText(/The only thing sent to your SearXNG is an airport’s three-letter code, in eight fixed searches/)).toBeInTheDocument();
-      expect(screen.getByText(/downloads up to ten of the https pages those searches listed/)).toBeInTheDocument();
-      expect(screen.getByText(/No key or paid service is needed/)).toBeInTheDocument();
+      expect(screen.getByRole("region", { name: "Airport lounges" }).textContent?.replace(/\s+/g, " ").trim())
+        .toBe(`Airport lounges ${text} Look up lounges now Lounge networks your household belongs to ${known.join("")}`);
       expect(screen.queryByRole("textbox")).toBeNull();
-      expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Look up lounges now"]);
-      expect(document.body.textContent).not.toContain("ollama.com");
       unmount();
     }
   });
 
   it("says lounges are on, or which variables aren’t set, or what is wrong with one", async () => {
-    const where = "in the server’s environment, then restart Waypoint.";
     for (const [settings, text] of [
-      [on, "Lounges are on."],
-      [off, `Lounges are off. To turn them on, set WAYPOINT_OLLAMA_URL, WAYPOINT_OLLAMA_MODEL and WAYPOINT_SEARXNG_URL ${where}`],
-      [{ ...off, missing: ["WAYPOINT_SEARXNG_URL"] }, `Lounges are off. To turn them on, set WAYPOINT_SEARXNG_URL ${where}`],
-      [{ ...off, missing: [], invalid: [{ variable: "WAYPOINT_SEARXNG_URL", problem: "is too long (at most 200 characters)" }] },
-        `Lounges are off: WAYPOINT_SEARXNG_URL is too long (at most 200 characters). Correct it ${where}`],
+      [on, "On."],
+      [off, "Off. Set WAYPOINT_OLLAMA_URL, WAYPOINT_OLLAMA_MODEL and WAYPOINT_SEARXNG_URL on the server."],
+      [{ ...off, missing: ["WAYPOINT_SEARXNG_URL"] }, "Off. Set WAYPOINT_SEARXNG_URL on the server."],
+      [{ ...off, missing: [], invalid: [{ variable: "WAYPOINT_SEARXNG_URL", problem: "is too long" }] }, "Off. WAYPOINT_SEARXNG_URL is too long."],
+      [{ ...off, missing: ["WAYPOINT_OLLAMA_MODEL", "WAYPOINT_SEARXNG_URL"], invalid: [{ variable: "WAYPOINT_OLLAMA_URL", problem: "isn’t a usable web address" }] },
+        "Off. WAYPOINT_OLLAMA_URL isn’t a usable web address. WAYPOINT_OLLAMA_MODEL and WAYPOINT_SEARXNG_URL aren’t set."],
     ] as [LoungeSettings, string][]) {
       serve(settings);
       const { unmount } = render(LoungesSection);
@@ -144,6 +141,6 @@ describe("Settings → Airport lounges", () => {
     render(LoungesSection);
     expect(await screen.findByRole("status")).toHaveTextContent("down");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/Lounges are off/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Off\. Set/)).toBeInTheDocument();
   });
 });

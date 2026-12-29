@@ -5,10 +5,8 @@
     { "goto": "#settings/mail" },
     { "wait_for": "#ai-title" },
     { "scroll_to": "#ai-title" },
-    { "expect_text": { "selector": "section[aria-labelledby='ai-title']", "text": "AI is on, with the model demo-model." } },
+    { "expect_text": { "selector": "section[aria-labelledby='ai-title']", "text": "On, using demo-model." } },
     { "expect_absent": "section[aria-labelledby='ai-title'] input" },
-    { "click": "section[aria-labelledby='ai-title'] summary" },
-    { "expect_text": { "selector": "section[aria-labelledby='ai-title']", "text": "AI is used exactly when an Ollama address and a model are set on Waypoint’s server" } },
     { "screenshot": "on" }
   ]
 }

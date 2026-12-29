@@ -25,6 +25,7 @@ BAD_ADDRESSES = ("ollama-bad-97c6.example:11434", "ftp://ollama-bad-97c6.example
                  "http://ollama-bad-97c6 .example", "http://ollama-bad-97c6.example/a\tb", "http://ollama-bad-97c6.example/" + "a" * 200)
 BAD_MODELS = ("model-bad 97c6", '"model-bad-97c6"', "model-bad-97c6" + "x" * 100)
 BAD = {sk.AI_OLLAMA_URL: BAD_ADDRESSES, sk.AI_OLLAMA_MODEL: BAD_MODELS, sk.LOUNGES_SEARXNG_URL: BAD_ADDRESSES}
+SHORT = {sk.AI_OLLAMA_URL: "isn’t a usable web address", sk.AI_OLLAMA_MODEL: "isn’t a usable model name", sk.LOUNGES_SEARXNG_URL: "isn’t a usable web address"}
 CANARIES = (*SAVED.values(), *GIVEN.values(), "-saved-", "-given-", "ollama-bad", "model-bad", "hunter2-")
 
 
@@ -127,9 +128,7 @@ class Invalid(Servers):
                     self.assertEqual(found["missing"], [])
                     [one] = found["invalid"]
                     self.assertEqual(one["variable"], NAMES[setting])
-                    limit, _, rule = ai.RULES[setting]
-                    self.assertEqual(one["problem"], f"is too long (at most {limit} characters)" if len(value) > limit else rule)
-                    self.assertFalse([c for c in CANARIES if c in one["problem"]])
+                    self.assertEqual(one["problem"], "is too long" if len(value) > ai.RULES[setting][0] else SHORT[setting])
 
     def test_every_start_says_so_keeps_the_saved_copy_and_never_prints_a_value(self):
         self.save()
@@ -291,9 +290,9 @@ class SettingsRoutes(RouteCase):
                            (given(sk.AI_OLLAMA_MODEL), {"model": None, "missing": [URL_ENV], "invalid": []}),
                            (given(), {"model": GIVEN[sk.AI_OLLAMA_MODEL], "missing": [], "invalid": []}),
                            ({**given(), URL_ENV: BAD_ADDRESSES[4]},
-                            {"model": None, "missing": [], "invalid": [{"variable": URL_ENV, "problem": "must be a web address, such as http://ollama.local:11434, with no sign-in in it"}]}),
+                            {"model": None, "missing": [], "invalid": [{"variable": URL_ENV, "problem": "isn’t a usable web address"}]}),
                            ({**given(), MODEL_ENV: BAD_MODELS[0]},
-                            {"model": None, "missing": [], "invalid": [{"variable": MODEL_ENV, "problem": "must be a model’s name, such as llama3.1, with no spaces or quotes"}]})):
+                            {"model": None, "missing": [], "invalid": [{"variable": MODEL_ENV, "problem": "isn’t a usable model name"}]})):
             with self.subTest(env), environment(**env):
                 self.assertEqual(self.ok("ana", "GET", "/api/ai"), reply)
                 self.assertIs(self.ok("ana", "GET", "/api/state")["ai"], reply["model"] is not None)

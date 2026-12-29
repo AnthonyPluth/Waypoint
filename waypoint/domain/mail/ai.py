@@ -79,6 +79,7 @@ class Config:
 class OnServer:
     value: str | None = None
     problem: str | None = None
+    rule: str = ""
 
 
 def mail_config(conn: db.Connection) -> Config | None:
@@ -109,10 +110,12 @@ def clean_url(text: str) -> str | None:
     return text.rstrip("/")
 
 
+NOT_AN_ADDRESS = "isn’t a usable web address"
+
 RULES = {
-    sk.AI_OLLAMA_URL: (URL_LIMIT, clean_url, "must be a web address, such as http://ollama.local:11434, with no sign-in in it"),
-    sk.AI_OLLAMA_MODEL: (MODEL_LIMIT, clean_model, "must be a model’s name, such as llama3.1, with no spaces or quotes"),
-    sk.LOUNGES_SEARXNG_URL: (URL_LIMIT, clean_url, "must be a web address, such as http://searxng.local:8080, with no sign-in in it"),
+    sk.AI_OLLAMA_URL: (URL_LIMIT, clean_url, NOT_AN_ADDRESS, "must be a web address, such as http://ollama.local:11434, with no sign-in in it"),
+    sk.AI_OLLAMA_MODEL: (MODEL_LIMIT, clean_model, "isn’t a usable model name", "must be a model’s name, such as llama3.1, with no spaces or quotes"),
+    sk.LOUNGES_SEARXNG_URL: (URL_LIMIT, clean_url, NOT_AN_ADDRESS, "must be a web address, such as http://searxng.local:8080, with no sign-in in it"),
 }
 
 
@@ -120,11 +123,11 @@ def on_server(conn: db.Connection, setting: str) -> OnServer:
     given = sk.supplied(setting)
     if given is None:
         return OnServer(db.get_setting(conn, setting) or None)
-    limit, clean, rule = RULES[setting]
+    limit, clean, problem, rule = RULES[setting]
     if len(given) > limit:
-        return OnServer(problem=f"is too long (at most {limit} characters)")
+        return OnServer(problem="is too long", rule=f"is too long (at most {limit} characters)")
     cleaned = clean(given)
-    return OnServer(cleaned) if cleaned else OnServer(problem=rule)
+    return OnServer(cleaned) if cleaned else OnServer(problem=problem, rule=rule)
 
 
 EMAIL = re.compile(

@@ -897,7 +897,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#settings`; goes to: `#settings/mail`.
 - **Widths:** phone, desktop.
-- **Expects to see:** `AI is on, with the model demo-model.`, `AI is used exactly when an Ollama address and a model are set on Waypoint’s server`.
+- **Expects to see:** `On, using demo-model.`.
 - **Drive it:** `tools/control flow ai-card`; or `poetry run python run.py verify --flow ai-card`.
 
 #### `home-route-replay`

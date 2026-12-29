@@ -318,8 +318,8 @@ class QueryTests(unittest.TestCase):
     def test_what_people_are_told_is_sent_matches_the_searches_and_pages_the_code_makes(self):
         words = {8: "eight", 10: "ten"}
         searches, pages = words[len(searxng.queries_for("ORD"))], words[lounges.MAX_SOURCES]
-        for path in ("frontend/src/lib/components/settings/LoungesSection.svelte", "docs/src/content/docs/start/lounges.md",
-                     "docs/src/content/docs/privacy/email-scanning.md", "SECURITY.md", ".github/agent-review/invariants.md"):
+        for path in ("docs/src/content/docs/start/lounges.md", "docs/src/content/docs/privacy/email-scanning.md", "SECURITY.md",
+                     ".github/agent-review/invariants.md"):
             with self.subTest(path=path):
                 text = (Path(__file__).parent.parent / path).read_text()
                 self.assertRegex(text, rf"\b{searches} (?:fixed )?(?:searches|sentences|queries)\b")
