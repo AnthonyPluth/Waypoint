@@ -8,7 +8,7 @@ import { apiCall } from "./contract";
 import { onDenied } from "./api";
 import { clearSaved } from "./offline";
 import { clearOnDenied, offline, offlineWorking, refreshOffline, removeOffline, switchSaving, syncSavedTrip, turnOnOffline, askAboutOffline } from "./offline.svelte";
-import { inOldShell, inShell, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
+import { endsSessionOn401, inOldShell, inShell, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
 import { installShell, type FakeShell } from "../test/fake-shell";
 import { segment, trip } from "../test/fixtures";
 
@@ -142,6 +142,16 @@ describe("in the iPhone app", () => {
     expect(shell.posts).toEqual([{ type: "status" }]);
     expect(apiCall).not.toHaveBeenCalled();
     expect(offline.hasCopy).toBe(true);
+  });
+});
+
+describe("an app that ends its session on a 401", () => {
+  it("is told by the handler it listens on, with the bridge or without, and is never a browser", () => {
+    const report = { postMessage: vi.fn() };
+    expect(endsSessionOn401()).toBe(false);
+    expect(endsSessionOn401({ webkit: { messageHandlers: {} } })).toBe(false);
+    expect(endsSessionOn401({ webkit: { messageHandlers: { waypointUnauthorized: report } } })).toBe(true);
+    expect(endsSessionOn401({ webkit: { messageHandlers: { waypointUnauthorized: report, waypointOffline: { postMessage: vi.fn() } } } })).toBe(true);
   });
 });
 

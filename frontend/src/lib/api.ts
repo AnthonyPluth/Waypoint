@@ -75,6 +75,13 @@ async function finish<T>(path: string, init: RequestInit, opts: Options, page: A
   return data as T;
 }
 
+const APP_STILL_SIGNED_IN = "The app couldn’t finish signing out. Check your connection, then tap Sign out again.";
+
+export async function endAppSession(): Promise<void> {
+  const res = await fetch("/api/state").catch(() => null);
+  if (res?.status !== 401) throw new ApiError(APP_STILL_SIGNED_IN, res?.status ?? 0);
+}
+
 const NO_PICTURE = "That picture can’t be shown.";
 
 export async function apiImage(path: string): Promise<string> {

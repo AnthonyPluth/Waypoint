@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, apiImage, ApiError, newPage, onDenied } from "./api";
+import { api, apiImage, ApiError, endAppSession, newPage, onDenied } from "./api";
 
 const reply = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -112,6 +112,27 @@ describe("api", () => {
     expect(seen).toEqual([true, false]);
     window.removeEventListener("waypoint:signed-out", listener);
     window.removeEventListener("waypoint:signed-out", cancel);
+  });
+
+  it("ends the iPhone app’s session with a request that is refused, without asking anyone to sign in again", async () => {
+    fetchMock.mockImplementation(() => reply({}, 401));
+    const fake = { href: "", pathname: "/", hash: "#settings/account" };
+    vi.stubGlobal("location", fake);
+    const signedOut = vi.fn();
+    window.addEventListener("waypoint:signed-out", signedOut);
+    await expect(endAppSession()).resolves.toBeUndefined();
+    window.removeEventListener("waypoint:signed-out", signedOut);
+    expect(fetchMock.mock.calls).toEqual([["/api/state"]]);
+    expect(signedOut).not.toHaveBeenCalled();
+    expect(fake.href).toBe("");
+  });
+
+  it("fails when the app’s session may not have ended", async () => {
+    const message = "The app couldn’t finish signing out. Check your connection, then tap Sign out again.";
+    fetchMock.mockImplementation(() => reply({}, 200));
+    await expect(endAppSession()).rejects.toMatchObject({ message, status: 200 });
+    fetchMock.mockRejectedValue(new TypeError("Load failed"));
+    await expect(endAppSession()).rejects.toMatchObject({ message, status: 0 });
   });
 
   it("never answers a read the page moved on from", async () => {
