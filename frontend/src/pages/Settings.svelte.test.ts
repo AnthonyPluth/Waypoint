@@ -135,28 +135,104 @@ describe("Settings account", () => {
   });
 });
 
-describe("Settings index", () => {
-  const index = () => within(screen.getByRole("navigation", { name: "Settings sections" }));
-
-  it("opens on an index of task groups, each linked by its address", () => {
-    render(Settings);
-    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => [h.textContent, h.closest("a")?.getAttribute("href")])).toEqual([
-      ["Account", "#settings/account"], ["Mail & review", "#settings/mail"], ["Photos", "#settings/photos"], ["Travel preferences", "#settings/travel"],
-      ["Offline & notifications", "#settings/offline"], ["Connected assistants", "#settings/assistants"], ["Backup & import", "#settings/backup"]]);
-    expect(document.getElementById("settings-photos")).toHaveTextContent("Photos");
-    expect(screen.queryByText("Signed in as")).toBeNull();
-  });
-
-  it.each([
+describe("Settings sections", () => {
+  const SECTIONS = [
     ["Account", "#settings/account"], ["Mail & review", "#settings/mail"], ["Photos", "#settings/photos"], ["Travel preferences", "#settings/travel"],
     ["Offline & notifications", "#settings/offline"], ["Connected assistants", "#settings/assistants"], ["Backup & import", "#settings/backup"],
-  ])("opens %s from one clearly named category link", (task, href) => {
+  ];
+  const index = () => within(screen.getByRole("navigation", { name: "Settings sections" }));
+  const links = () => index().getAllByRole("link");
+  const switcher = () => index().getByRole("button");
+  const list = () => document.getElementById("settings-sections")!;
+  const isOpen = () => {
+    const open = switcher().getAttribute("aria-expanded") === "true";
+    expect(list().classList.contains("hidden")).toBe(!open);
+    return open;
+  };
+
+  it("opens on Account, marked as the current section, with no page in between", () => {
     render(Settings);
-    expect(index().getByRole("link", { name: new RegExp(`^${task}`) })).toHaveAttribute("href", href);
+    expect(screen.getByRole("heading", { level: 1, name: "Account" })).toBeInTheDocument();
+    expect(screen.getByText("Signed in as")).toBeInTheDocument();
+    expect(links().filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent)).toEqual(["Account"]);
+    expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
   });
 
-  it("shows each group's sections on its own page, with a way back", () => {
+  it("leaves the address and the history alone when it opens on Account", async () => {
+    history.replaceState(null, "", "/#settings");
+    const entries = history.length;
+    render(Settings);
+    await flush();
+    expect(location.hash).toBe("#settings");
+    expect(history.length).toBe(entries);
+  });
+
+  it.each(["", "account", "mail", "photos", "travel", "offline", "assistants", "backup"])("lists all seven sections once, each by its address, on #settings/%s", (sub) => {
+    route.sub = sub;
+    render(Settings);
+    expect(links().map((a) => [a.textContent, a.getAttribute("href")])).toEqual(SECTIONS);
+    expect(screen.queryByRole("link", { name: "All settings" })).toBeNull();
+  });
+
+  it("names the current section on the button that opens the list, closed to begin with", () => {
+    route.sub = "travel";
+    render(Settings);
+    expect(switcher()).toHaveAccessibleName("Settings section: Travel preferences");
+    expect(switcher()).toHaveAttribute("aria-controls", "settings-sections");
+    expect(isOpen()).toBe(false);
+  });
+
+  it("opens the list from the button and closes it again", async () => {
+    render(Settings);
+    await userEvent.click(switcher());
+    expect(isOpen()).toBe(true);
+    await userEvent.click(switcher());
+    expect(isOpen()).toBe(false);
+  });
+
+  it("closes the list on Escape and puts focus back on the button", async () => {
+    render(Settings);
+    await userEvent.click(switcher());
+    index().getByRole("link", { name: "Photos" }).focus();
+    await userEvent.keyboard("{Escape}");
+    expect(isOpen()).toBe(false);
+    expect(switcher()).toHaveFocus();
+  });
+
+  it("closes the list on a tap elsewhere, after what was tapped has worked", async () => {
+    vi.mocked(api).mockResolvedValue({});
+    render(Settings);
+    await userEvent.click(switcher());
+    const signOut = screen.getByRole("button", { name: "Sign out" });
+    const seen: boolean[] = [];
+    signOut.addEventListener("click", () => seen.push(isOpen()));
+    vi.stubGlobal("location", { href: "" });
+    await userEvent.click(signOut);
+    vi.unstubAllGlobals();
+    expect(seen).toEqual([true]);
+    expect(isOpen()).toBe(false);
+  });
+
+  it.each(["Mail & review", "Account"])("closes the list when %s is chosen, the current section included", async (name) => {
+    render(Settings);
+    await userEvent.click(switcher());
+    await userEvent.click(index().getByRole("link", { name }));
+    expect(isOpen()).toBe(false);
+    expect(switcher()).toHaveFocus();
+  });
+
+  it("closes the list when the section changes some other way, such as Back", async () => {
+    route.sub = "mail";
+    render(Settings);
+    await userEvent.click(switcher());
+    expect(isOpen()).toBe(true);
+    route.sub = "photos";
+    await flush();
+    expect(isOpen()).toBe(false);
+    expect(switcher()).toHaveAccessibleName("Settings section: Photos");
+  });
+
+  it("shows each group's sections on its own page", () => {
     const heading = (name: string) => screen.queryByRole("heading", { name });
     const open = (sub: string) => { route.sub = sub; return render(Settings); };
     let view = open("mail");
@@ -164,7 +240,6 @@ describe("Settings index", () => {
     expect(heading("AI")).not.toBeNull();
     expect(heading("Account")).toBeNull();
     expect(heading("Photos")).toBeNull();
-    expect(index().getByRole("link", { name: "All settings" })).toHaveAttribute("href", "#settings");
     view.unmount();
     view = open("photos");
     expect(screen.getByRole("heading", { level: 2, name: "Photos" })).toBeInTheDocument();
@@ -212,10 +287,11 @@ describe("Settings index", () => {
     expect(screen.getByRole("link", { name: "Download backup" })).toBeInTheDocument();
   });
 
-  it("shows the index for a group it doesn't have", () => {
+  it("opens on Account for a section it doesn't have", () => {
     route.sub = "nope";
     render(Settings);
-    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Account" })).toBeInTheDocument();
+    expect(index().getByRole("link", { name: "Account" })).toHaveAttribute("aria-current", "page");
   });
 
   it("opens on the mail group when Google sends you back", () => {
@@ -224,13 +300,13 @@ describe("Settings index", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Mail & review" })).toBeInTheDocument();
   });
 
-  it("leaves the mail group for the index after Google sends you back", async () => {
+  it("leaves the mail group for Account after Google sends you back", async () => {
     history.replaceState(null, "", "/?gmail=connected#settings");
     route.sub = "";
     render(Settings);
     await waitFor(() => expect(location.hash).toBe("#settings/mail"));
     route.sub = "";
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Account" })).toBeInTheDocument());
   });
 });
 

@@ -65,6 +65,16 @@ try {
       assert.equal(await page.locator('input[type="file"]:not([disabled])').count(),0,`${route}: import enabled`);
       assert.equal(await page.locator('button[data-demo-disabled]:not([disabled])').count(),0,`${route}: mutation enabled`);
       assert.equal(await page.locator('a[href]:not([href^="#"])').count(),0,`${route}: external navigation enabled`);
+      if (route.startsWith('settings')) {
+        const switcher = page.locator('button[aria-controls="settings-sections"]');
+        if (await switcher.isVisible()) await switcher.click();
+        assert.equal(await page.locator('#settings-sections a[href^="#settings/"] >> visible=true').count(),7,`${width}: ${route}: a settings section is out of reach`);
+        if (await switcher.isVisible()) {
+          await switcher.click();
+          assert.equal(await page.getByRole('button',{name:/^More/}).isEnabled(),true,`${width}: ${route}: More is switched off`);
+        }
+      }
+      if (route === 'settings') assert.deepEqual(await page.locator('main button:enabled:not([aria-controls="settings-sections"])').allInnerTexts(),[],'Settings editing enabled');
       if (route.startsWith('trip/')) {
         assert.equal(await page.getByRole('region',{name:'Route replay'}).count(),0,`${route}: a route replay is offered with no MapKit key`);
         assert.equal(await page.getByRole('button',{name:'Replay trip'}).count(),0,`${route}: Replay trip is offered with no MapKit key`);

@@ -14,6 +14,7 @@
   import ImportSection from "$lib/components/settings/ImportSection.svelte";
   import LoungesSection from "$lib/components/settings/LoungesSection.svelte";
   import McpSection from "$lib/components/settings/McpSection.svelte";
+  import { Disclosure } from "$lib/disclosure.svelte";
   import { clearRouteCache } from "$lib/driving-routes";
   import { clearSnapshots } from "$lib/map-snapshots";
   import { clearSaved } from "$lib/offline";
@@ -23,8 +24,7 @@
   import RemindersSection from "$lib/components/settings/RemindersSection.svelte";
   import { flightStatus, loadFlightStatus } from "$lib/flightstatus.svelte";
   import { onMount } from "svelte";
-  import ChevronLeft from "@lucide/svelte/icons/chevron-left";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import UserRound from "@lucide/svelte/icons/user-round";
   import Mail from "@lucide/svelte/icons/mail";
   import Images from "@lucide/svelte/icons/images";
@@ -64,7 +64,16 @@
   const OLD_LINKS: Record<string, Group> = { data: "backup" };
   let landing = $state<Group | "">(new URLSearchParams(location.search).has("gmail") ? "mail" : "");
   const sub = $derived(OLD_LINKS[route.sub] ?? route.sub);
-  const group = $derived<(typeof GROUPS)[number] | undefined>(GROUPS.find((g) => g.id === sub) ?? GROUPS.find((g) => g.id === landing));
+  const group = $derived(GROUPS.find((g) => g.id === sub) ?? GROUPS.find((g) => g.id === landing) ?? GROUPS[0]);
+  const sections = new Disclosure();
+  $effect(() => {
+    void route.sub;
+    sections.close();
+  });
+  function choose(): void {
+    sections.close();
+    sections.button?.focus();
+  }
 
   const signOut = () => act(async () => {
     clearRouteCache();
@@ -75,41 +84,28 @@
   }, { busy: (on) => (signingOut = on) });
 </script>
 
+<svelte:window onkeydown={sections.escape} onclick={sections.outside} />
+
 <div class="mb-8">
-  <h1 class="text-display">{group ? group.label : "Settings"}</h1>
-  <p class="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">{group ? group.about : "Your account, connections and travel preferences."}</p>
+  <h1 class="text-display">{group.label}</h1>
+  <p class="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">{group.about}</p>
 </div>
 
-<div class={group ? "grid min-w-0 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8" : ""}>
-  <nav aria-label="Settings sections" class={group ? "min-w-0 lg:sticky lg:top-6 lg:self-start" : ""}>
-    {#if group}
-      <a href="#settings" class="mb-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"><ChevronLeft class="size-4" aria-hidden="true" />All settings</a>
-      <ul class="hidden space-y-1 rounded-2xl border border-border bg-card p-2 lg:block">
-        {#each GROUPS as g (g.id)}
-          {@const Icon = g.icon}
-          <li><a href={`#settings/${g.id}`} aria-current={group.id === g.id ? "page" : undefined} class={`flex min-h-12 items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 ${group.id === g.id ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}><Icon class="size-4 shrink-0" aria-hidden="true" />{g.label}</a></li>
-        {/each}
-      </ul>
-    {:else}
-      <ul class="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {#each GROUPS as g (g.id)}
-          {@const Icon = g.icon}
-          <li>
-            <a href={`#settings/${g.id}`} aria-labelledby={`settings-${g.id} settings-${g.id}-about`} class="group flex h-full items-start gap-4 rounded-2xl border border-border bg-card p-5 shadow-card outline-none transition-colors hover:border-primary/40 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:p-6">
-              <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon class="size-5" aria-hidden="true" /></span>
-              <div class="min-w-0 flex-1">
-                <h2 id={`settings-${g.id}`} class="font-medium">{g.label}</h2>
-                <p id={`settings-${g.id}-about`} class="mt-2 text-sm leading-relaxed text-muted-foreground">{g.about}</p>
-              </div>
-              <ChevronRight class="mt-3 size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" />
-            </a>
-          </li>
-        {/each}
-      </ul>
-    {/if}
+<div class="grid min-w-0 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
+  <nav aria-label="Settings sections" class="min-w-0 lg:sticky lg:top-6 lg:self-start">
+    <button bind:this={sections.button} type="button" aria-expanded={sections.open} aria-controls="settings-sections" onclick={sections.toggle}
+      class="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-border bg-card px-5 py-3 text-sm font-medium outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:hidden">
+      <group.icon class="size-4 shrink-0 text-primary" aria-hidden="true" />
+      <span class="min-w-0 flex-1 text-left"><span class="sr-only">Settings section:</span> {group.label}</span>
+      <ChevronDown class={`size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${sections.open ? "rotate-180" : ""}`} aria-hidden="true" />
+    </button>
+    <ul bind:this={sections.panel} id="settings-sections" class={`mt-2 space-y-1 rounded-2xl border border-border bg-card p-2 lg:mt-0 lg:block ${sections.open ? "" : "hidden"}`}>
+      {#each GROUPS as g (g.id)}
+        <li><a href={`#settings/${g.id}`} aria-current={group.id === g.id ? "page" : undefined} onclick={choose} class={`flex min-h-12 items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 ${group.id === g.id ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}><g.icon class="size-4 shrink-0" aria-hidden="true" />{g.label}</a></li>
+      {/each}
+    </ul>
   </nav>
 
-{#if group}
 <div class="min-w-0 space-y-8">
   {#if group.id === "account"}
   <section aria-labelledby="account-title" class="space-y-2">
@@ -179,5 +175,4 @@
     <ImportSection />
   {/if}
 </div>
-{/if}
 </div>

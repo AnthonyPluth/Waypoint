@@ -9,7 +9,7 @@ Each `*.json` file here is a flow that `make verify` runs after visiting the pag
   "viewports": ["phone", "desktop"],
   "steps": [
     { "click": "a[href='#settings'] >> visible=true" },
-    { "expect_text": { "selector": "h1", "text": "Settings" } },
+    { "expect_text": { "selector": "h1", "text": "Account" } },
     { "screenshot": "settings-open" }
   ]
 }
