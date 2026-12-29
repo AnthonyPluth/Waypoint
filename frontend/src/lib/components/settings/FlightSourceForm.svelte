@@ -10,7 +10,7 @@
   import { onMount } from "svelte";
 
   type Source = "flightaware" | "aerodatabox";
-  type Loaded = { has_key: boolean; has_alerts_key?: boolean; limit: number; used: number; month: string; paused: FlightStatusPause | null };
+  type Loaded = { has_key: boolean; key_from_environment: boolean; has_alerts_key?: boolean; alerts_key_from_environment?: boolean; limit: number; used: number; month: string; paused: FlightStatusPause | null };
   type Body = { key?: string; alerts_key?: string; limit?: number };
 
   const COPY = {
@@ -25,6 +25,7 @@
       sent: "Once a key is saved, Waypoint asks AeroDataBox (through RapidAPI) about each flight it is watching: only its flight number and its local departure date go, never a name or a confirmation code. Subscribe to AeroDataBox on RapidAPI first; the free plan allows 400 calls a month. Waypoint stops asking for the rest of the month once the monthly limit below is used.",
     },
   } as const;
+  const ON_SERVER = "This key comes from the server’s environment. Change or remove it there, then restart Waypoint.";
 
   let { source }: { source: Source } = $props();
   const copy = $derived(COPY[source]);
@@ -37,6 +38,9 @@
   let limit = $state<string | number>("");
   let formError = $state("");
   let saving = $state(false);
+
+  const keyState = (has: boolean | undefined, supplied: boolean | undefined) => (supplied ? "Set on the server" : has ? "Set" : "Not set");
+  const takesAKey = $derived(!saved?.key_from_environment || (source === "aerodatabox" && !saved.alerts_key_from_environment));
 
   const adopt = (s: Loaded) => { saved = s; key = ""; alertsKey = ""; limit = String(s.limit); };
   const get = (): Promise<Loaded> => (source === "flightaware"
@@ -64,7 +68,7 @@
   const at = (t: string) => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(t));
   function pausedText(p: FlightStatusPause): string {
     if (p.reason === "limit") return `Monthly limit reached: ${copy.name} isn’t asked again until ${new Date(p.until).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.`;
-    if (p.reason === "key") return `${copy.name} didn’t accept this key, so it isn’t asked until ${at(p.until)}. Check the key, then save it again to try now.`;
+    if (p.reason === "key") return `${copy.name} didn’t accept this key, so it isn’t asked until ${at(p.until)}. ${saved?.key_from_environment ? "Correct it on the server, then restart Waypoint to try now." : "Check the key, then save it again to try now."}`;
     return `${copy.name} says Waypoint has made too many requests, so it isn’t asked until ${at(p.until)}.`;
   }
 
@@ -74,7 +78,7 @@
     if (key.trim()) body.key = key.trim();
     if (alertsKey.trim()) body.alerts_key = alertsKey.trim();
     if (String(limit).trim() !== String(saved?.limit)) body.limit = Number(limit);
-    if (!Object.keys(body).length) { formError = `Enter a key or change the monthly limit first.`; return; }
+    if (!Object.keys(body).length) { formError = takesAKey ? "Enter a key or change the monthly limit first." : "Change the monthly limit first."; return; }
     return send(body, `${copy.name} settings saved`);
   }
 </script>
@@ -92,19 +96,27 @@
       <form class="row flex-col items-stretch gap-4" onsubmit={save} aria-labelledby="{source}-title">
         <div class="flex items-center justify-between gap-3 text-sm">
           <span class="font-medium">{copy.keyName}</span>
-          <Badge variant="outline" data-testid="{source}-key-state">{saved.has_key ? "Set" : "Not set"}</Badge>
+          <Badge variant="outline" data-testid="{source}-key-state">{keyState(saved.has_key, saved.key_from_environment)}</Badge>
         </div>
-        <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">{saved.has_key ? "Replace the key" : "Key"}</span>
-          <Input bind:value={key} type="password" maxlength={200} autocomplete="off" spellcheck={false} placeholder={saved.has_key ? "Paste a new key" : copy.paste} />
-          <span class="text-muted-foreground">Kept on the server, encrypted, and never shown again. Remove it to turn this source off.</span></label>
+        {#if saved.key_from_environment}
+          <p class="text-sm text-muted-foreground">{ON_SERVER}</p>
+        {:else}
+          <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">{saved.has_key ? "Replace the key" : "Key"}</span>
+            <Input bind:value={key} type="password" maxlength={200} autocomplete="off" spellcheck={false} placeholder={saved.has_key ? "Paste a new key" : copy.paste} />
+            <span class="text-muted-foreground">Kept on the server, encrypted, and never shown again. Remove it to turn this source off.</span></label>
+        {/if}
         {#if source === "aerodatabox"}
           <div class="flex items-center justify-between gap-3 text-sm">
             <span class="font-medium">API.Market key for alerts</span>
-            <Badge variant="outline" data-testid="aerodatabox-alerts-state">{saved.has_alerts_key ? "Set" : "Not set"}</Badge>
+            <Badge variant="outline" data-testid="aerodatabox-alerts-state">{keyState(saved.has_alerts_key, saved.alerts_key_from_environment)}</Badge>
           </div>
-          <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">{saved.has_alerts_key ? "Replace the alerts key" : "Alerts key"}</span>
-            <Input bind:value={alertsKey} type="password" maxlength={200} autocomplete="off" spellcheck={false} placeholder={saved.has_alerts_key ? "Paste a new alerts key" : "Optional: paste your API.Market key"} />
-            <span class="text-muted-foreground">Optional. Turns on pushes for gate, delay and baggage changes. They also need a public https address for Waypoint.</span></label>
+          {#if saved.alerts_key_from_environment}
+            <p class="text-sm text-muted-foreground">Turns on pushes for gate, delay and baggage changes. They also need a public https address for Waypoint. {ON_SERVER}</p>
+          {:else}
+            <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">{saved.has_alerts_key ? "Replace the alerts key" : "Alerts key"}</span>
+              <Input bind:value={alertsKey} type="password" maxlength={200} autocomplete="off" spellcheck={false} placeholder={saved.has_alerts_key ? "Paste a new alerts key" : "Optional: paste your API.Market key"} />
+              <span class="text-muted-foreground">Optional. Turns on pushes for gate, delay and baggage changes. They also need a public https address for Waypoint.</span></label>
+          {/if}
         {/if}
         <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">Monthly limit</span>
           <Input bind:value={limit} type="number" inputmode="numeric" min={1} max={100000} autocomplete="off" />
@@ -114,8 +126,8 @@
         {#if formError}<p class="rounded-lg bg-signal-soft p-3 text-sm text-signal-ink" role="alert">{formError}</p>{/if}
         <div class="flex flex-wrap gap-2">
           <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
-          {#if saved.has_key}<Button type="button" variant="outline" disabled={saving} onclick={() => send({ key: "" }, `${copy.name} key removed`)}>Remove key</Button>{/if}
-          {#if saved.has_alerts_key}<Button type="button" variant="outline" disabled={saving} onclick={() => send({ alerts_key: "" }, "Alerts key removed")}>Remove alerts key</Button>{/if}
+          {#if saved.has_key && !saved.key_from_environment}<Button type="button" variant="outline" disabled={saving} onclick={() => send({ key: "" }, `${copy.name} key removed`)}>Remove key</Button>{/if}
+          {#if saved.has_alerts_key && !saved.alerts_key_from_environment}<Button type="button" variant="outline" disabled={saving} onclick={() => send({ alerts_key: "" }, "Alerts key removed")}>Remove alerts key</Button>{/if}
         </div>
       </form>
     {/if}

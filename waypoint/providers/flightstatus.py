@@ -28,6 +28,7 @@ from .flightdata import (
     Status as Status,
     Unavailable as Unavailable,
     normalize as normalize,
+    sendable as sendable,
 )
 
 HOST = "aerodatabox.p.rapidapi.com"
@@ -41,6 +42,8 @@ STATE_OF = {"expected": SCHEDULED, "checkin": SCHEDULED, "boarding": SCHEDULED, 
 
 SUBSCRIPTION_ID = re.compile(r"[0-9a-fA-F-]{32,40}")
 DEMO_KEY = "demo-not-a-token"
+KEY_REFUSED = "RapidAPI didn’t accept the AeroDataBox key (check it in Settings, and that it’s subscribed to AeroDataBox)."
+ALERTS_KEY_REFUSED = "API.Market didn’t accept the alerts key (check it in Settings, and that it’s subscribed to AeroDataBox)."
 LOCAL = re.compile(r"(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)")
 
 
@@ -112,6 +115,8 @@ def fetch(key: str | None, number: str, day: str, origin: str | None = None) -> 
         raise NotConfigured("AeroDataBox isn’t set up: save its key in Settings.")
     if key == DEMO_KEY:
         raise Unavailable("This is the demo’s made-up AeroDataBox key; nothing is sent.")
+    if not sendable(key):
+        raise Refused(KEY_REFUSED)
     if not FLIGHT_NUMBER.fullmatch(number) or not re.fullmatch(r"\d{4}-\d\d-\d\d", day):
         raise Unavailable("That isn’t a flight number and date Waypoint can ask about.")
     req = urllib.request.Request(f"{HOSTS.base}/flights/number/{number}/{day}", headers={
@@ -127,7 +132,7 @@ def fetch(key: str | None, number: str, day: str, origin: str | None = None) -> 
         if code == 429:
             raise RateLimited("RapidAPI says Waypoint has made too many flight status requests.") from None
         if code in (401, 403):
-            raise Refused("RapidAPI didn’t accept the AeroDataBox key (check it in Settings, and that it’s subscribed to AeroDataBox).") from None
+            raise Refused(KEY_REFUSED) from None
         raise Unavailable("The flight status service had a problem.") from None
     except (urllib.error.URLError, OSError, TimeoutError):
         raise Unavailable("Couldn’t reach the flight status service.") from None
@@ -168,6 +173,8 @@ def _market(key: str | None, method: str, path: str, body: dict[str, Any] | None
         raise NotConfigured("Flight alerts aren’t set up: save the API.Market key in Settings.")
     if key == DEMO_KEY:
         raise Unavailable("This is the demo’s made-up key; nothing is sent.")
+    if not sendable(key):
+        raise Refused(ALERTS_KEY_REFUSED)
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(f"{HOSTS.market}{path}", data=data, method=method, headers={
         "x-api-market-key": key, "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "Waypoint/0.1"})
@@ -182,7 +189,7 @@ def _market(key: str | None, method: str, path: str, body: dict[str, Any] | None
         if code == 429:
             raise RateLimited("API.Market says Waypoint has made too many flight alert requests.") from None
         if code in (401, 403):
-            raise Refused("API.Market didn’t accept the alerts key (check it in Settings, and that it’s subscribed to AeroDataBox).") from None
+            raise Refused(ALERTS_KEY_REFUSED) from None
         raise Unavailable("The flight alert service had a problem.") from None
     except (urllib.error.URLError, OSError, TimeoutError):
         raise Unavailable("Couldn’t reach the flight alert service.") from None

@@ -105,10 +105,34 @@ def _primary() -> Fernet:
     return Fernet(_from_passphrase(env) if env else _read_or_make_key_file(create=True))
 
 
+def _derive(base: bytes, purpose: str) -> bytes:
+    return hmac.new(base, b"waypoint:" + purpose.encode(), hashlib.sha256).digest()
+
+
 def derived_key(purpose: str) -> bytes:
     env = os.environ.get("WAYPOINT_SECRET_KEY") or ""
     base = _from_passphrase(env) if env else _read_or_make_key_file(create=True)
-    return hmac.new(base, b"waypoint:" + purpose.encode(), hashlib.sha256).digest()
+    return _derive(base, purpose)
+
+
+def _older_bases() -> list[bytes]:
+    if not os.environ.get("WAYPOINT_SECRET_KEY"):
+        return []
+    old, file_key = os.environ.get("WAYPOINT_SECRET_KEY_OLD") or "", _read_or_make_key_file(create=False)
+    return [*([_from_passphrase(old)] if old else []), *([file_key] if file_key else [])]
+
+
+def _fingerprint(key: bytes, value: str) -> str:
+    return hmac.new(key, os.fsencode(value), hashlib.sha256).hexdigest()
+
+
+def fingerprint(purpose: str, value: str) -> str:
+    return _fingerprint(derived_key(purpose), value)
+
+
+def same_fingerprint(purpose: str, value: str, seen: str) -> bool:
+    keys = [derived_key(purpose), *(_derive(base, purpose) for base in _older_bases())]
+    return any(hmac.compare_digest(_fingerprint(key, value), seen) for key in keys)
 
 
 def is_encrypted(value: object) -> TypeGuard[str]:

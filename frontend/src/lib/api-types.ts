@@ -6,7 +6,9 @@ export interface AeroDataBoxBody {
 
 export interface AeroDataBoxSettings {
   has_key: boolean;
+  key_from_environment: boolean;
   has_alerts_key: boolean;
+  alerts_key_from_environment: boolean;
   limit: number;
   used: number;
   month: string;
@@ -340,6 +342,7 @@ export interface FlightAwareBody {
 
 export interface FlightAwareSettings {
   has_key: boolean;
+  key_from_environment: boolean;
   limit: number;
   used: number;
   month: string;

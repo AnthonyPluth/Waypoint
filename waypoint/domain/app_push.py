@@ -6,16 +6,15 @@ import re
 from collections.abc import Callable
 from typing import TypedDict
 
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy import delete, select
 
 from .. import monitoring
 from ..providers import apns
 from ..storage import db
 from ..storage.models import AppDevice
+from . import applekeys
 
+KEY_ENV = "WAYPOINT_APNS_KEY"
 KEY_FILE_ENV = "WAYPOINT_APNS_KEY_FILE"
 KEY_ID_ENV = "WAYPOINT_APNS_KEY_ID"
 TEAM_ID_ENV = "WAYPOINT_APNS_TEAM_ID"
@@ -38,22 +37,23 @@ class Invalid(Exception):
     pass
 
 
-def credentials() -> apns.Credentials | None:
-    path, key_id, team_id, topic = (os.environ.get(k, "").strip() for k in (KEY_FILE_ENV, KEY_ID_ENV, TEAM_ID_ENV, TOPIC_ENV))
-    if not (path and _APPLE_ID.fullmatch(key_id) and _APPLE_ID.fullmatch(team_id) and _TOPIC.fullmatch(topic)):
-        return None
+def _key() -> bytes | None:
+    pem, path = applekeys.given(KEY_ENV), os.environ.get(KEY_FILE_ENV, "").strip()
+    if pem is not None or not path:
+        return pem
     try:
         with open(path, "rb") as f:
-            pem = f.read(8192)
+            return f.read(applekeys.MAX_BYTES)
     except OSError:
         return None
-    try:
-        key = serialization.load_pem_private_key(pem, password=None)
-    except (ValueError, TypeError, UnsupportedAlgorithm):
+
+
+def credentials() -> apns.Credentials | None:
+    key_id, team_id, topic = (os.environ.get(k, "").strip() for k in (KEY_ID_ENV, TEAM_ID_ENV, TOPIC_ENV))
+    if not (_APPLE_ID.fullmatch(key_id) and _APPLE_ID.fullmatch(team_id) and _TOPIC.fullmatch(topic)):
         return None
-    if not (isinstance(key, ec.EllipticCurvePrivateKey) and isinstance(key.curve, ec.SECP256R1)):
-        return None
-    return apns.Credentials(pem, key_id, team_id, topic)
+    pem = _key()
+    return apns.Credentials(pem, key_id, team_id, topic) if pem and applekeys.usable(pem) else None
 
 
 def enabled() -> bool:

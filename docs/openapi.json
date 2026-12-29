@@ -4638,7 +4638,13 @@
           "has_key": {
             "type": "boolean"
           },
+          "key_from_environment": {
+            "type": "boolean"
+          },
           "has_alerts_key": {
+            "type": "boolean"
+          },
+          "alerts_key_from_environment": {
             "type": "boolean"
           },
           "limit": {
@@ -4663,7 +4669,9 @@
         },
         "required": [
           "has_key",
+          "key_from_environment",
           "has_alerts_key",
+          "alerts_key_from_environment",
           "limit",
           "used",
           "month",
@@ -6081,6 +6089,9 @@
           "has_key": {
             "type": "boolean"
           },
+          "key_from_environment": {
+            "type": "boolean"
+          },
           "limit": {
             "type": "integer"
           },
@@ -6103,6 +6114,7 @@
         },
         "required": [
           "has_key",
+          "key_from_environment",
           "limit",
           "used",
           "month",

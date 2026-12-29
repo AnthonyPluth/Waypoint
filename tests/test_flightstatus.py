@@ -286,7 +286,7 @@ class RequestTests(unittest.TestCase):
         for name in monitoring.SECRET_ENV:
             with mock.patch.dict(os.environ, {name: "short"}):
                 self.assertEqual(monitoring.scrub("a short answer"), "a short answer")
-        self.assertEqual(monitoring.SECRET_ENV, ("RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY"))
+        self.assertEqual(monitoring.SECRET_ENV, ("RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY", *sk.SUPPLIED_BY.values()))
 
 
 class ScheduleTests(unittest.TestCase):

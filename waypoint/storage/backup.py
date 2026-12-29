@@ -196,6 +196,8 @@ def unreadable_secrets(conn) -> list[str]:
     out = []
     for r in conn.execute(select(Setting.key, Setting.value).where(Setting.key.in_(sorted(secretbox.SECRET_SETTINGS)))
                           .order_by(Setting.key)).fetchall():
+        if sk.supplied(r["key"]):
+            continue
         try:
             secretbox.decrypt(r["value"])
         except secretbox.SecretError:

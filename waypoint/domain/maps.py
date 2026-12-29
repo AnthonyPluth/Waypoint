@@ -8,18 +8,15 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import NamedTuple
 
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-
 from ..providers import mapkit
+from . import applekeys
 
 FLAG_ENV = "WAYPOINT_MAPKIT_ENABLED"
+KEY_ENV = "WAYPOINT_MAPKIT_KEY"
 KEY_FILE_ENV = "WAYPOINT_MAPKIT_KEY_FILE"
 KEY_ID_ENV = "WAYPOINT_MAPKIT_KEY_ID"
 TEAM_ID_ENV = "WAYPOINT_MAPKIT_TEAM_ID"
 PUBLIC_URL_ENV = "WAYPOINT_PUBLIC_URL"
-MAX_KEY_BYTES = 8192
 _APPLE_ID = re.compile(r"[A-Z0-9]{10}")
 _OFF = {"0", "false", "no", "off"}
 DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -64,21 +61,28 @@ def origin() -> str | None:
 
 
 @lru_cache(maxsize=4)
+def _checked(pem: bytes, key_id: str, team_id: str) -> mapkit.Credentials | None:
+    return mapkit.Credentials(pem, key_id, team_id) if applekeys.usable(pem) else None
+
+
+@lru_cache(maxsize=4)
 def _load(path: str, key_id: str, team_id: str, stamp: int) -> mapkit.Credentials | None:
     try:
         with open(path, "rb") as f:
-            pem = f.read(MAX_KEY_BYTES)
-        key = serialization.load_pem_private_key(pem, password=None)
-    except (OSError, ValueError, TypeError, UnsupportedAlgorithm):
+            pem = f.read(applekeys.MAX_BYTES)
+    except OSError:
         return None
-    if not (isinstance(key, ec.EllipticCurvePrivateKey) and isinstance(key.curve, ec.SECP256R1)):
-        return None
-    return mapkit.Credentials(pem, key_id, team_id)
+    return _checked(pem, key_id, team_id)
 
 
 def credentials() -> mapkit.Credentials | None:
     path, key_id, team_id = (os.environ.get(k, "").strip() for k in (KEY_FILE_ENV, KEY_ID_ENV, TEAM_ID_ENV))
-    if not (path and _APPLE_ID.fullmatch(key_id) and _APPLE_ID.fullmatch(team_id)):
+    if not (_APPLE_ID.fullmatch(key_id) and _APPLE_ID.fullmatch(team_id)):
+        return None
+    pem = applekeys.given(KEY_ENV)
+    if pem is not None:
+        return _checked(pem, key_id, team_id)
+    if not path:
         return None
     try:
         stamp = os.stat(path).st_mtime_ns

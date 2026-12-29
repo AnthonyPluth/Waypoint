@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from .. import tls
 from .flightdata import (CANCELLED, DELAYED, DELAYED_AFTER_MINUTES, DEPARTED, DIVERTED, FLIGHT_NUMBER, LANDED, SCHEDULED, NotConfigured, RateLimited,
-                         Refused, Status, Unavailable, short_text)
+                         Refused, Status, Unavailable, sendable, short_text)
 
 HOST = "aeroapi.flightaware.com"
 TIMEOUT = 15
@@ -20,6 +20,7 @@ AHEAD = timedelta(days=2)
 BEHIND = timedelta(days=10)
 SPAN = timedelta(hours=12)
 MARGIN = timedelta(minutes=5)
+KEY_REFUSED = "FlightAware didn’t accept the saved key (check it in Settings, and that it can use AeroAPI)."
 INSTANT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
 
@@ -121,6 +122,8 @@ def parse(body: Any, day: str, departs: datetime, origin: str | None = None) -> 
 def fetch(key: str | None, number: str, day: str, departs: datetime, now: datetime, origin: str | None = None) -> Status | None:
     if not key:
         raise NotConfigured("Flight status isn’t set up: no FlightAware key is saved.")
+    if not sendable(key):
+        raise Refused(KEY_REFUSED)
     if not FLIGHT_NUMBER.fullmatch(number) or not re.fullmatch(r"\d{4}-\d\d-\d\d", day):
         raise Unavailable("That isn’t a flight number and date Waypoint can ask about.")
     if not answerable(departs, now):
@@ -141,7 +144,7 @@ def fetch(key: str | None, number: str, day: str, departs: datetime, now: dateti
         if code == 429:
             raise RateLimited("FlightAware says Waypoint has made too many flight status requests.") from None
         if code in (401, 403):
-            raise Refused("FlightAware didn’t accept the saved key (check it in Settings, and that it can use AeroAPI).") from None
+            raise Refused(KEY_REFUSED) from None
         raise Unavailable("The flight status service had a problem.") from None
     except (urllib.error.URLError, OSError, TimeoutError):
         raise Unavailable("Couldn’t reach the flight status service.") from None

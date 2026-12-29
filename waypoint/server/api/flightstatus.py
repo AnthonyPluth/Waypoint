@@ -57,7 +57,10 @@ def api_flightaware(conn, _q, _b) -> FlightAwareSettings:
     return flightstatus.flightaware_settings(conn, _now())
 
 
-def _key(value, label: str, source: str) -> str:
+def _key(value, label: str, source: str, setting: str) -> str:
+    if sk.supplied(setting):
+        raise ApiError(f"This key is set on the server ({sk.SUPPLIED_BY[setting]}), so it can’t be changed or removed here. "
+                       "Change it on the server, then restart Waypoint.", 409)
     if not isinstance(value, str):
         raise ApiError(f"Send “{label}” as text")
     value = value.strip()
@@ -69,7 +72,7 @@ def _key(value, label: str, source: str) -> str:
 def api_flightaware_save(conn, _q, body: FlightAwareBody) -> FlightAwareSettings:
     key, cap = body.get("key"), body.get("limit")
     if key is not None:
-        key = _key(key, "key", "a FlightAware AeroAPI key")
+        key = _key(key, "key", "a FlightAware AeroAPI key", sk.FLIGHTAWARE_KEY)
     if cap is not None:
         cap = _v.integer(cap, "monthly limit", 1, MAX_LIMIT)
     flightstatus.save_flightaware(conn, key, cap)
@@ -83,9 +86,9 @@ def api_aerodatabox(conn, _q, _b) -> AeroDataBoxSettings:
 def api_aerodatabox_save(conn, _q, body: AeroDataBoxBody) -> AeroDataBoxSettings:
     key, alerts_key, cap = body.get("key"), body.get("alerts_key"), body.get("limit")
     if key is not None:
-        key = _key(key, "key", "an AeroDataBox (RapidAPI) key")
+        key = _key(key, "key", "an AeroDataBox (RapidAPI) key", sk.AERODATABOX_KEY)
     if alerts_key is not None:
-        alerts_key = _key(alerts_key, "alerts_key", "an API.Market key")
+        alerts_key = _key(alerts_key, "alerts_key", "an API.Market key", sk.AERODATABOX_ALERTS_KEY)
     if cap is not None:
         cap = _v.integer(cap, "monthly limit", 1, MAX_LIMIT)
     old = None

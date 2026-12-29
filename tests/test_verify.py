@@ -59,10 +59,12 @@ class CleanEnvTests(unittest.TestCase):
             self.assertFalse(set(secrets) & set(verify.frozen_env(verify.clean_env("/tmp/demo"), "/lib/f.so")))
 
     def test_the_demo_server_gets_no_flight_status_key_and_reaches_nobody(self):
-        base = {"RAPIDAPI_KEY": "real-key-12345678", "AERODATABOX_API_MARKET_KEY": "real-market-12345678", "HTTPS_PROXY": "http://proxy:3128",
+        keys = {name: f"real-{name}-12345678" for name in ("RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY", "WAYPOINT_FLIGHTAWARE_KEY",
+                                                           "WAYPOINT_AERODATABOX_KEY", "WAYPOINT_AERODATABOX_ALERTS_KEY", "WAYPOINT_APNS_KEY", "WAYPOINT_MAPKIT_KEY")}
+        base = {**keys, "HTTPS_PROXY": "http://proxy:3128",
                 "HTTP_PROXY": "http://proxy:3128", "all_proxy": "socks5://proxy"}
         env = verify.clean_env("/tmp/demo", base)
-        self.assertFalse({"RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY"} & set(env))
+        self.assertFalse(set(keys) & set(env))
         self.assertEqual(env["HTTPS_PROXY"], verify.NO_OUTSIDE)
         self.assertFalse({"HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} & set(env))
 

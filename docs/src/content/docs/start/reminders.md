@@ -28,7 +28,7 @@ Notifications go through your browser’s own push service (Google’s, Apple’
 
 ## On the iPhone app
 
-The iPhone app gets the same three reminders as a push from Apple, if the person who runs this Waypoint sets the four `WAYPOINT_APNS_` values (see [Configuration](/Waypoint/reference/configuration/)). It is off until then, and the app is told there is nothing to turn on. Apple only accepts pushes signed with the key of the app’s publisher, so a Waypoint run by someone else can’t push to the app.
+The iPhone app gets the same three reminders as a push from Apple, if the person who runs this Waypoint sets the four `WAYPOINT_APNS_` values (the key as a file or as its text, its id, the team and the app; see [Configuration](/Waypoint/reference/configuration/)). It is off until then, and the app is told there is nothing to turn on. Apple only accepts pushes signed with the key of the app’s publisher, so a Waypoint run by someone else can’t push to the app.
 
 Waypoint sends Apple the phone’s token and a fixed “Open Waypoint to see an update.” with the reminder’s tag, a short label such as `check-in-12` (a booking’s number), `day-of-2026-11-20` (the date), `flight-12` (a [flight alert](/Waypoint/start/flight-status/#flight-alerts) for a booking) or `review`. The text of the reminder never leaves this server: the app opens, asks this Waypoint what is due and shows it. Apple can’t read your trips, but the tag and the time of each push show that a member has a flight within a day, or something starting today, and the number of that booking.
 

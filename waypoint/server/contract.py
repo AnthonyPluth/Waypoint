@@ -1155,6 +1155,7 @@ class FlightStatusList(TypedDict):
 
 class FlightAwareSettings(TypedDict):
     has_key: bool
+    key_from_environment: bool
     limit: int
     used: int
     month: str
@@ -1168,7 +1169,9 @@ class FlightAwareBody(TypedDict):
 
 class AeroDataBoxSettings(TypedDict):
     has_key: bool
+    key_from_environment: bool
     has_alerts_key: bool
+    alerts_key_from_environment: bool
     limit: int
     used: int
     month: str

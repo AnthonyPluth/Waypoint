@@ -466,7 +466,7 @@ class SettingsRoutes(RouteCase):
             again = self.ok("ben", "GET", "/api/flightaware-settings")
         self.assertEqual((saved["has_key"], again["has_key"]), (True, True))
         self.assertNotIn(KEY, json.dumps([saved, again]))
-        self.assertEqual(set(saved), {"has_key", "limit", "used", "month", "paused"})
+        self.assertEqual(set(saved), {"has_key", "key_from_environment", "limit", "used", "month", "paused"})
         with db.session() as conn:
             self.assertEqual(db.get_setting(conn, sk.FLIGHTAWARE_KEY), KEY)
         self.assertTrue(self.stored())

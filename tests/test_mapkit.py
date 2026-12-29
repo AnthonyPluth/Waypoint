@@ -161,6 +161,45 @@ class ConfigurationTests(Keys):
         self.assertTrue(verifies(issued.token, other.public_key()))
         self.assertFalse(verifies(issued.token, PRIVATE.public_key()))
 
+    def signed_by(self, key) -> bool:
+        issued = maps.issue(10.0)
+        return issued is not None and verifies(issued.token, key.public_key())
+
+    def test_the_keys_text_works_in_place_of_a_file_as_lines_or_as_one_escaped_line(self):
+        for name, text in {"lines": PEM.decode(), "trimmed": PEM.decode().strip(), "escaped": PEM.decode().replace("\n", "\\n"),
+                           "escaped and trimmed": f" {PEM.decode().strip()} ".replace("\n", "\\n"), "windows lines": PEM.decode().replace("\n", "\r\n")}.items():
+            with self.subTest(name):
+                self.configure(**{maps.KEY_FILE_ENV: "", maps.KEY_ENV: text})
+                self.assertTrue(maps.enabled())
+                self.assertTrue(self.signed_by(PRIVATE))
+
+    def test_the_keys_text_wins_over_a_file_and_a_changed_text_or_a_return_to_the_file_is_noticed(self):
+        first, second = (ec.generate_private_key(ec.SECP256R1()) for _ in range(2))
+        self.configure()
+        self.assertTrue(self.signed_by(PRIVATE))
+        self.configure(**{maps.KEY_ENV: pem_of(first).decode()})
+        self.assertTrue(self.signed_by(first))
+        self.configure(**{maps.KEY_ENV: pem_of(second).decode()})
+        self.assertTrue(self.signed_by(second))
+        self.configure(**{maps.KEY_ENV: "  "})
+        self.assertTrue(self.signed_by(PRIVATE))
+
+    def test_a_text_that_isnt_a_p256_key_is_off_even_with_a_working_file(self):
+        long = "x" * maps.applekeys.MAX_BYTES
+        for name, text in {"garbage": "not a key", "a path": self.path, "rsa": pem_of(rsa.generate_private_key(65537, 2048)).decode(),
+                           "p384": pem_of(ec.generate_private_key(ec.SECP384R1())).decode(), "past the size cap": f"{long}\n{PEM.decode()}", "not text": "\udcff\udcfe"}.items():
+            with self.subTest(name):
+                self.configure(**{maps.KEY_ENV: text})
+                self.assertFalse(maps.enabled())
+                self.assertIsNone(maps.issue(1.0))
+
+    def test_the_keys_text_needs_its_ids_too(self):
+        for name in (maps.KEY_ID_ENV, maps.TEAM_ID_ENV):
+            with self.subTest(name):
+                self.configure(**{maps.KEY_FILE_ENV: "", maps.KEY_ENV: PEM.decode(), name: ""})
+                self.assertFalse(maps.enabled())
+                self.configure(**{name: KEY_ID})
+
     def test_the_origin_is_the_browser_origin_exactly(self):
         for given, want in {
             "https://waypoint.example.test": SITE, "https://waypoint.example.test/": SITE, "https://waypoint.example.test/app/x?y=1#z": SITE,
@@ -286,6 +325,13 @@ class TokenRouteTests(ServerCase, Keys):
             self.configure(**{maps.KEY_FILE_ENV: os.path.join(self.folder, "gone.p8")})
             self.token()
         self.assertEqual((status, body["token"]), (200, sealed))
+
+    def test_a_key_given_as_text_is_never_logged_or_sent_on_either(self):
+        with no_leaks(self, key_line(), JUNK, KEY_ID, TEAM_ID):
+            for text in (PEM.decode(), PEM.decode().replace("\n", "\\n"), JUNK):
+                self.configure(**{maps.KEY_FILE_ENV: "", maps.KEY_ENV: text})
+                _, body = self.token()
+                self.assertNotIn(key_line(), json.dumps(body))
 
     def test_an_assistant_cant_reach_it(self):
         from waypoint.server import mcp_access, mcp_http

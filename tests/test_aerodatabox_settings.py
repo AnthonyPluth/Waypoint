@@ -46,7 +46,7 @@ class SettingsRoutes(RouteCase):
         self.assertEqual((saved["has_key"], saved["has_alerts_key"], again["has_key"], again["has_alerts_key"]), (True, True, True, True))
         self.assertNotIn(KEY, json.dumps([saved, again]))
         self.assertNotIn(MARKET, json.dumps([saved, again]))
-        self.assertEqual(set(saved), {"has_key", "has_alerts_key", "limit", "used", "month", "paused"})
+        self.assertEqual(set(saved), {"has_key", "key_from_environment", "has_alerts_key", "alerts_key_from_environment", "limit", "used", "month", "paused"})
         with db.session() as conn:
             self.assertEqual((db.get_setting(conn, sk.AERODATABOX_KEY), db.get_setting(conn, sk.AERODATABOX_ALERTS_KEY)), (KEY, MARKET))
         for key, plain in ((sk.AERODATABOX_KEY, KEY), (sk.AERODATABOX_ALERTS_KEY, MARKET)):

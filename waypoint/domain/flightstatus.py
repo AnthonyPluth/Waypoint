@@ -208,21 +208,27 @@ def flightaware_limit(conn: db.Connection) -> int:
     return _limit_of(db.get_setting(conn, sk.FLIGHTAWARE_LIMIT), FLIGHTAWARE_DEFAULT_LIMIT)
 
 
+def _keys(conn: db.Connection, *settings: str) -> dict[str, str | None]:
+    found = {setting: sk.supplied(setting) for setting in settings}
+    saved = db.get_settings(conn, [setting for setting, key in found.items() if key is None])
+    return found | {setting: (key or "").strip() or None for setting, key in saved.items()}
+
+
 def flightaware_key(conn: db.Connection) -> str | None:
-    return (db.get_setting(conn, sk.FLIGHTAWARE_KEY) or "").strip() or None
+    return _keys(conn, sk.FLIGHTAWARE_KEY)[sk.FLIGHTAWARE_KEY]
 
 
 def aerodatabox_key(conn: db.Connection) -> str | None:
-    return (db.get_setting(conn, sk.AERODATABOX_KEY) or "").strip() or None
+    return _keys(conn, sk.AERODATABOX_KEY)[sk.AERODATABOX_KEY]
 
 
 def aerodatabox_alerts_key(conn: db.Connection) -> str | None:
-    return (db.get_setting(conn, sk.AERODATABOX_ALERTS_KEY) or "").strip() or None
+    return _keys(conn, sk.AERODATABOX_ALERTS_KEY)[sk.AERODATABOX_ALERTS_KEY]
 
 
 def configured_sources(conn: db.Connection) -> list[SourceName]:
-    keys = db.get_settings(conn, [sk.AERODATABOX_KEY, sk.FLIGHTAWARE_KEY])
-    return [name for name, key in ((AERODATABOX, sk.AERODATABOX_KEY), (FLIGHTAWARE, sk.FLIGHTAWARE_KEY)) if (keys[key] or "").strip()]
+    keys = _keys(conn, sk.AERODATABOX_KEY, sk.FLIGHTAWARE_KEY)
+    return [name for name, key in ((AERODATABOX, sk.AERODATABOX_KEY), (FLIGHTAWARE, sk.FLIGHTAWARE_KEY)) if keys[key]]
 
 
 def configured(conn: db.Connection) -> bool:
@@ -678,6 +684,7 @@ def _statuses(conn: db.Connection, segs: Sequence[Segment], now: datetime) -> li
 
 class FlightAwareSettings(TypedDict):
     has_key: bool
+    key_from_environment: bool
     limit: int
     used: int
     month: str
@@ -686,7 +693,9 @@ class FlightAwareSettings(TypedDict):
 
 class AeroDataBoxSettings(TypedDict):
     has_key: bool
+    key_from_environment: bool
     has_alerts_key: bool
+    alerts_key_from_environment: bool
     limit: int
     used: int
     month: str
@@ -695,13 +704,15 @@ class AeroDataBoxSettings(TypedDict):
 
 def flightaware_settings(conn: db.Connection, now: datetime) -> FlightAwareSettings:
     spent = usage(conn, now, FLIGHTAWARE)
-    return {"has_key": flightaware_key(conn) is not None, "limit": spent.limit, "used": spent.used, "month": spent.month,
-            "paused": _pause_out(spent.paused)}
+    return {"has_key": flightaware_key(conn) is not None, "key_from_environment": sk.supplied(sk.FLIGHTAWARE_KEY) is not None,
+            "limit": spent.limit, "used": spent.used, "month": spent.month, "paused": _pause_out(spent.paused)}
 
 
 def aerodatabox_settings(conn: db.Connection, now: datetime) -> AeroDataBoxSettings:
     spent = usage(conn, now, AERODATABOX)
-    return {"has_key": aerodatabox_key(conn) is not None, "has_alerts_key": aerodatabox_alerts_key(conn) is not None,
+    return {"has_key": aerodatabox_key(conn) is not None, "key_from_environment": sk.supplied(sk.AERODATABOX_KEY) is not None,
+            "has_alerts_key": aerodatabox_alerts_key(conn) is not None,
+            "alerts_key_from_environment": sk.supplied(sk.AERODATABOX_ALERTS_KEY) is not None,
             "limit": spent.limit, "used": spent.used, "month": spent.month, "paused": _pause_out(spent.paused)}
 
 

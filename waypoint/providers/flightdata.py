@@ -55,6 +55,10 @@ class Status:
     dep_check_in: str | None = None
 
 
+def sendable(key: str) -> bool:
+    return key.isascii() and key.isprintable()
+
+
 def normalize(number: str | None) -> str | None:
     n = re.sub(r"[\s-]", "", number or "").upper()
     return n if FLIGHT_NUMBER.fullmatch(n) else None

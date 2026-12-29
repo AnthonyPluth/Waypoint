@@ -11,8 +11,8 @@ import type { AeroDataBoxSettings, FlightAwareSettings } from "$lib/api-types";
 import { toast } from "svelte-sonner";
 import FlightSourceForm from "./FlightSourceForm.svelte";
 
-const off: FlightAwareSettings = { has_key: false, limit: 100, used: 0, month: "2026-12", paused: null };
-const on: FlightAwareSettings = { has_key: true, limit: 100, used: 7, month: "2026-12", paused: null };
+const off: FlightAwareSettings = { has_key: false, key_from_environment: false, limit: 100, used: 0, month: "2026-12", paused: null };
+const on: FlightAwareSettings = { has_key: true, key_from_environment: false, limit: 100, used: 7, month: "2026-12", paused: null };
 const SECRET = "made-up-aeroapi-key-1234";
 
 beforeEach(() => { vi.mocked(api).mockReset(); vi.mocked(toast.success).mockReset(); });
@@ -83,6 +83,31 @@ describe("Settings → FlightAware", () => {
     expect(await screen.findByTestId("flightaware-key-state")).toHaveTextContent("Not set");
   });
 
+  it("shows a key the server supplies as set there, with nothing to type or remove and the limit still editable", async () => {
+    const supplied = { ...on, key_from_environment: true };
+    serve(path, supplied, () => ({ ...supplied, limit: 250 }));
+    render(FlightSourceForm, { source: "flightaware" });
+    expect(await screen.findByTestId("flightaware-key-state")).toHaveTextContent(/^Set on the server$/);
+    expect(screen.getByText("This key comes from the server’s environment. Change or remove it there, then restart Waypoint.")).toBeInTheDocument();
+    expect(document.querySelector("input[type=password]")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Change the monthly limit first.");
+    const box = screen.getByLabelText(/Monthly limit/);
+    await userEvent.clear(box);
+    await userEvent.type(box, "250");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith(path, { method: "POST", body: { limit: 250 } }));
+  });
+
+  it("says where to correct a refused key that the server supplies", async () => {
+    serve(path, { ...on, key_from_environment: true, paused: { until: "2026-12-07T15:30:00+00:00", reason: "key" } });
+    render(FlightSourceForm, { source: "flightaware" });
+    const paused = await screen.findByTestId("flightaware-paused");
+    expect(paused).toHaveTextContent(/FlightAware didn’t accept this key.*Correct it on the server, then restart Waypoint/);
+    expect(paused).not.toHaveTextContent("save it again");
+  });
+
   it("asks for something to save, and shows the server’s refusal without the key", async () => {
     serve(path, off, () => new Error("That doesn’t look like a FlightAware AeroAPI key"));
     render(FlightSourceForm, { source: "flightaware" });
@@ -96,8 +121,8 @@ describe("Settings → FlightAware", () => {
 
 describe("Settings → AeroDataBox", () => {
   const path = "/api/aerodatabox-settings";
-  const none: AeroDataBoxSettings = { has_key: false, has_alerts_key: false, limit: 400, used: 0, month: "2026-12", paused: null };
-  const both: AeroDataBoxSettings = { has_key: true, has_alerts_key: true, limit: 400, used: 12, month: "2026-12", paused: null };
+  const none: AeroDataBoxSettings = { has_key: false, key_from_environment: false, has_alerts_key: false, alerts_key_from_environment: false, limit: 400, used: 0, month: "2026-12", paused: null };
+  const both: AeroDataBoxSettings = { has_key: true, key_from_environment: false, has_alerts_key: true, alerts_key_from_environment: false, limit: 400, used: 12, month: "2026-12", paused: null };
   const KEY = "made-up-rapidapi-key-5678";
   const MARKET = "made-up-market-key-9012";
 
@@ -155,6 +180,29 @@ describe("Settings → AeroDataBox", () => {
     await userEvent.type(box, "100");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api).toHaveBeenCalledWith(path, { method: "POST", body: { limit: 100 } }));
+  });
+
+  it("shows each key the server supplies on its own, and the other as before", async () => {
+    serve(path, { ...both, key_from_environment: true });
+    const first = render(FlightSourceForm, { source: "aerodatabox" });
+    expect(await screen.findByTestId("aerodatabox-key-state")).toHaveTextContent(/^Set on the server$/);
+    expect(screen.getByTestId("aerodatabox-alerts-state")).toHaveTextContent(/^Set$/);
+    expect(screen.queryByLabelText(/Replace the key/)).toBeNull();
+    expect(screen.getByLabelText(/Replace the alerts key/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove key" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove alerts key" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a key or change the monthly limit first.");
+    first.unmount();
+
+    serve(path, { ...both, alerts_key_from_environment: true });
+    render(FlightSourceForm, { source: "aerodatabox" });
+    expect(await screen.findByTestId("aerodatabox-alerts-state")).toHaveTextContent(/^Set on the server$/);
+    expect(screen.getByTestId("aerodatabox-key-state")).toHaveTextContent(/^Set$/);
+    expect(screen.queryByLabelText(/alerts key/)).toBeNull();
+    expect(screen.getByText(/Turns on pushes for gate, delay and baggage changes.*This key comes from the server’s environment/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove key" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove alerts key" })).toBeNull();
   });
 
   it("says why AeroDataBox is paused: a refused key, a rate limit, the monthly limit", async () => {
