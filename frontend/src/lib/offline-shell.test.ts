@@ -8,7 +8,7 @@ import { apiCall } from "./contract";
 import { onDenied } from "./api";
 import { clearSaved } from "./offline";
 import { clearOnDenied, offline, offlineWorking, refreshOffline, removeOffline, switchSaving, syncSavedTrip, turnOnOffline, askAboutOffline } from "./offline.svelte";
-import { inOldShell, inShell, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
+import { endShellSession, inOldShell, inShell, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
 import { installShell, type FakeShell } from "../test/fake-shell";
 import { segment, trip } from "../test/fixtures";
 
@@ -29,6 +29,20 @@ describe("the shell marker", () => {
     expect(shellBridge({})).toBeNull();
     installShell();
     expect(inShell()).toBe(true);
+  });
+});
+
+describe("ending the app’s session", () => {
+  it("tells the app what a refused request tells it", () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("webkit", { messageHandlers: { waypointUnauthorized: { postMessage } } });
+    expect(endShellSession()).toBe(true);
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ status: 401, path: "/api/account" });
+  });
+
+  it("does nothing outside the app", () => {
+    expect(endShellSession()).toBe(false);
+    expect(endShellSession({ webkit: { messageHandlers: { waypointUnauthorized: {} } } })).toBe(false);
   });
 });
 

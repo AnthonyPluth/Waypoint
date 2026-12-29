@@ -2,6 +2,38 @@
   "routes": [
     {
       "method": "GET",
+      "path": "/api/account/deletion",
+      "handler": "waypoint/server/api/account.py:api_account_deletion",
+      "web": [
+        "frontend/src/lib/components/settings/DeleteAccount.svelte"
+      ],
+      "tests": [
+        "tests/test_account_http.py",
+        "tests/test_api_contract.py",
+        "tests/test_mcp_routes.py"
+      ],
+      "docs": [
+        "start/people"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/account/deletion",
+      "handler": "waypoint/server/api/account.py:api_account_delete",
+      "web": [
+        "frontend/src/lib/components/settings/DeleteAccount.svelte"
+      ],
+      "tests": [
+        "tests/test_account_http.py",
+        "tests/test_api_contract.py",
+        "tests/test_mcp_routes.py"
+      ],
+      "docs": [
+        "start/people"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/ai",
       "handler": "waypoint/server/api/ai.py:api_ai",
       "web": [
@@ -236,6 +268,7 @@
         "frontend/src/pages/Upcoming.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_app_sign_in.py",
         "tests/test_flight_import.py",
@@ -260,6 +293,7 @@
         "frontend/src/lib/components/QuickTripForm.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_app_sign_in.py",
         "tests/test_hidden_cancelled.py",
@@ -932,6 +966,7 @@
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
         "tests/test_lounges.py",
@@ -1503,6 +1538,7 @@
         "frontend/src/pages/People.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_loyalty.py",
         "tests/test_mcp.py",
@@ -1588,6 +1624,7 @@
         "frontend/src/pages/Upcoming.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gmail.py"
       ],
@@ -1782,6 +1819,7 @@
         "frontend/src/lib/components/settings/RemindersSection.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_reminders.py"
       ],
@@ -1927,6 +1965,7 @@
         "frontend/src/lib/components/settings/RemindersSection.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_reminders.py"
       ],
