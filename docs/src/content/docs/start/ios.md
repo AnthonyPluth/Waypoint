@@ -5,7 +5,7 @@ sidebar:
   order: 20
 ---
 
-The Waypoint iPhone app is a native shell around your own Waypoint. It signs in to the server you point it at; nothing goes through anyone else's server except an optional wake-up signal for notifications. What the app and your server do with your data is in the [privacy policy](/Waypoint/privacy/policy/), which the app links to on the screen that asks for your server's address and in **Settings → Account**.
+The Waypoint iPhone app is a native shell around your own Waypoint. It signs in to the server you point it at, and the developer runs no server that receives your data. What the app and your server do with your data, and what goes to Apple and other services, is in the [privacy policy](/Waypoint/privacy/policy/), which the app links to on the screen that asks for your server's address and in **Settings → Account**.
 
 ## Signing in
 

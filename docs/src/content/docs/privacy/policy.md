@@ -31,14 +31,14 @@ The app shares your data with no one else.
 
 - **Your sign-in,** in the iPhone’s Keychain.
 - **Saved trips,** so they open without a connection: trips under way or starting within a week, and your next one. They include times, places, travellers’ names, confirmation codes, booking emails without their pictures, and parking QR codes. They never include loyalty or Known Traveler numbers. Your widgets, Live Activities and Siri answers are made from this copy, and Siri is given the names and destinations of the saved trips so you can ask for one.
-- **Places to watch for,** if you allow location access: where your booked parking, rental pickups, hotels and airports are, and when you were last alerted about each. The app compares your location with them on the phone and keeps no record of where you have been.
+- **Places to watch for,** if you allow location access: where your booked parking, rental pickups, hotels and airports are, and when you were last alerted about each. The app compares your location with them on the phone and keeps no track of where you have been. It does keep a list of the flights it has told your server you landed on, until each flight’s window ends or you sign out.
 - **Things you shared** that haven’t reached your server yet.
 
 Other apps can’t read these files. The saved trips and places can be part of your iCloud or computer backups.
 
 ## How long the phone keeps it
 
-- Signing out deletes your sign-in, the saved trips, the places and anything not yet sent.
+- Signing out deletes your sign-in, the saved trips, the places and anything not yet sent. If the phone is offline, it finishes ending the sign-in with your server when it next connects.
 - Each saved trip is deleted 3 days after it ends, the next time the app reads it.
 - Something you shared that can’t be sent is deleted after 7 days, the next time you open the app.
 - Turning off **Save my upcoming trips**, in **Settings → Offline & notifications**, deletes the saved trips and places at once.
@@ -53,6 +53,7 @@ The server contacts other services only for features that you or whoever runs it
 
 | Feature | Who receives what |
 | --- | --- |
+| Signing in | The sign-in service that whoever runs Waypoint chose, such as Google: that you are signing in to Waypoint |
 | Gmail | Google, to read the mailbox you connected. When an email is kept, the server also downloads its pictures once from the sender’s site |
 | Live flight status | FlightAware and AeroDataBox (through RapidAPI): the flight number and its date or time |
 | Maps | Apple: the start and end of drives on past trips |

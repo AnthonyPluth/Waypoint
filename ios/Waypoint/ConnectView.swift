@@ -26,7 +26,7 @@ struct ConnectView: View {
                 } header: {
                     Text("Your Waypoint")
                 } footer: {
-                    Text("The address of the Waypoint you run. The app talks only to that server.")
+                    Text("The address of the Waypoint you or someone you know runs.")
                 }
                 if let failure {
                     Section { Text(failure).foregroundStyle(.red) }
