@@ -11,7 +11,7 @@ The same Ollama address and model also read the web pages for [airport lounges](
 
 ## Your Ollama server
 
-Set both of these in Waypoint’s environment, in `.env` or [in Infisical](/Waypoint/start/docker/#secrets-from-infisical), and restart Waypoint:
+Set both of these as ordinary variables of Waypoint’s container. With Docker Compose, put them in `.env` and run `docker compose up -d`. On Unraid, [add them to the container](#adding-a-variable-on-unraid).
 
 | Variable | What it is |
 |---|---|
@@ -22,11 +22,18 @@ It is a server on your own network: the email text goes to it exactly as written
 
 **Settings → Mail & review → AI** takes no address and doesn’t show one. It says that AI is on, with the model’s name, or that it is off and which variable is missing or wrong. A variable that isn’t a usable address or model name turns AI off, and the log says so at each start: Waypoint never falls back to an address saved earlier, because your mail would then go to a server you meant to stop using.
 
+### Adding a variable on Unraid
+
+1. On the **Docker** tab, click Waypoint’s icon and choose **Edit**.
+2. Choose **Add another Path, Port, Variable, Label or Device**.
+3. Set **Config Type** to **Variable**, put the variable’s name in **Key** and its value in **Value**, and choose **Add**. Do the same for each variable.
+4. Choose **Apply**. Unraid recreates the container with the variables, which also restarts Waypoint.
+
 ### An address you saved in Settings before
 
-Earlier versions kept the address and model in Waypoint. What was saved then keeps working, and at each start the log names the variables to move it to. Move it when you like: set both variables and restart Waypoint, which deletes the saved copies when it starts. Each variable replaces its own saved value, so one set alone works with the other still saved. Settings doesn’t show the saved address, so use the one your Ollama has now.
+Earlier versions kept the address and model in Waypoint. What was saved then keeps working, and at each start the log names the variables to move it to. Move it when you like: set both variables, and Waypoint deletes the saved copies when it starts with them. Each variable replaces its own saved value, so one set alone works with the other still saved. Settings doesn’t show the saved address, so use the one your Ollama has now.
 
-A [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine) made before the move still holds the saved address and model. Restoring it brings them back: they aren’t used while the variables are set, and the next start deletes them. With no variables set they turn AI on again, so after restoring an old backup, check what Settings says.
+A [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine) made before the move still holds the saved address and model, unencrypted. Restoring it brings them back: they aren’t used while the variables are set, and the next start deletes them. With no variables set they turn AI on again, so after restoring an old backup, check what Settings says.
 
 Owner decisions of 2026-11-17 (issue #811): “use AI whenever a booking email has gaps, no additional toggle” and “kill OpenRouter support, force local AI, no option to disable AI: leave the Ollama address empty to not use AI”. Since the owner’s decision of 2026-12-29 the address is set on the server, not in Settings.
 
@@ -136,12 +143,12 @@ Waypoint keeps a seat for a traveller only when the name and the seat both appea
 
 ## Turning it off
 
-Remove `WAYPOINT_OLLAMA_URL` from `.env` or Infisical and restart Waypoint. Nothing is sent to your Ollama server from then on, by a scan, the destination button or [airport lounges](/Waypoint/start/lounges/), and **Settings → Mail & review → AI** says that AI is off. `WAYPOINT_OLLAMA_MODEL` can stay or go.
+Remove `WAYPOINT_OLLAMA_URL` from `.env` or the container’s variables, and recreate the container (`docker compose up -d`, or **Apply** on Unraid). Nothing is sent to your Ollama server from then on, by a scan, the destination button or [airport lounges](/Waypoint/start/lounges/), and **Settings → Mail & review → AI** says that AI is off. `WAYPOINT_OLLAMA_MODEL` can stay or go.
 
 If AI is on and you never set the variable, Waypoint is using [an address saved in Settings before](#an-address-you-saved-in-settings-before), which only Waypoint can delete:
 
-1. Set `WAYPOINT_OLLAMA_URL` to your Ollama’s address and restart Waypoint. The log says that the saved address was deleted.
-2. Remove the variable and restart again.
+1. [Set `WAYPOINT_OLLAMA_URL`](#your-ollama-server) to your Ollama’s address. When Waypoint starts with it, the log says that the saved address was deleted.
+2. Remove the variable again, as above.
 
 ## Picking a parking gate code
 

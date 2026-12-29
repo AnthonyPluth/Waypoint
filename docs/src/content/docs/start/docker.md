@@ -137,7 +137,7 @@ You need a machine identity in Infisical with Universal Auth, a client secret fo
 
 3. **Start it** with `docker compose up -d`. The log says how many secrets were read, never which or what.
 
-A secret in Infisical has the name of the [variable](/Waypoint/reference/configuration/) it sets and wins over a variable of the same name on the container. `PATH`, `HOME` and names starting with `PYTHON`, `LD_` or `INFISICAL_` are ignored. Keep `WAYPOINT_PORT` and `WAYPOINT_HOST` as ordinary variables: the container’s health check reads the port and doesn’t see what came from Infisical. A secret you change in Infisical takes effect at the next restart. An Infisical secret is a value, never a file, so an Apple `.p8` key goes in as its text, in `WAYPOINT_APNS_KEY` or `WAYPOINT_MAPKIT_KEY`. Secrets a folder imports are read too: the folder’s own win, then those of the import listed last.
+A secret in Infisical has the name of the [variable](/Waypoint/reference/configuration/) it sets and wins over a variable of the same name on the container, even when the secret is empty, so set each one in one place only. A variable set only on the container still reaches Waypoint. `PATH`, `HOME` and names starting with `PYTHON`, `LD_` or `INFISICAL_` are ignored. Keep `WAYPOINT_PORT` and `WAYPOINT_HOST` as ordinary variables: the container’s health check reads the port and doesn’t see what came from Infisical. A secret you change in Infisical takes effect at the next restart. An Infisical secret is a value, never a file, so an Apple `.p8` key goes in as its text, in `WAYPOINT_APNS_KEY` or `WAYPOINT_MAPKIT_KEY`. Secrets a folder imports are read too: the folder’s own win, then those of the import listed last.
 
 ### https or http
 
@@ -155,21 +155,19 @@ The order matters: `WAYPOINT_SECRET_KEY` decrypts what Waypoint has saved, and a
 1. Download a backup (**Settings → Backup & import → Backup**).
 2. Copy the values you use now into Infisical under the same names, exactly as they are and without any quotes around them: `WAYPOINT_SECRET_KEY` and `DATABASE_URL` first, then the others, such as `OIDC_CLIENT_SECRET` and `GOOGLE_CLIENT_SECRET`. If you never set `WAYPOINT_SECRET_KEY`, your key is the file `./data/secret.key`: leave it there, and don’t add a key to Infisical.
 3. Mount the credential file and start Waypoint as above, with the old variables still in place. Check that the log says the secrets were read, and that your saved connections still work.
-4. Move the keys and addresses that aren’t plain variables today, if you use them. Each one replaces the old way as soon as Waypoint restarts with it:
+4. Move the keys that aren’t plain variables today, if you use them. Each one replaces the old way as soon as Waypoint restarts with it:
 
    | Add to Infisical | In place of |
    |---|---|
    | `WAYPOINT_FLIGHTAWARE_KEY` | The FlightAware AeroAPI key saved in Settings |
    | `WAYPOINT_AERODATABOX_KEY` | The AeroDataBox (RapidAPI) key saved in Settings |
-   | `WAYPOINT_OLLAMA_URL` and `WAYPOINT_OLLAMA_MODEL` | The Ollama address and model saved in Settings |
-   | `WAYPOINT_SEARXNG_URL` | The SearXNG address saved in Settings |
    | `WAYPOINT_APNS_KEY` | The `.p8` file named in `WAYPOINT_APNS_KEY_FILE`: paste its whole text |
    | `WAYPOINT_MAPKIT_KEY` | The `.p8` file named in `WAYPOINT_MAPKIT_KEY_FILE`: paste its whole text |
 
-   Settings no longer takes the two flight status keys, the Ollama address and model or the SearXNG address. One saved there earlier keeps working until you add its variable, but Settings doesn’t show it: copy a key from where you got it (FlightAware or RapidAPI), and use the address your Ollama or SearXNG has now. When Waypoint starts with the variable, it deletes the saved copy and says so in the log. Backups you made before still hold that copy, a key encrypted and an address or model as it is. Use these names, not `RAPIDAPI_KEY`, which Waypoint no longer reads.
+   Settings no longer takes the two flight status keys. One saved there earlier keeps working until you add its variable, but Settings can’t show it, so copy it from where you got it (FlightAware or RapidAPI). When Waypoint starts with the variable, it deletes the saved copy and says so in the log. Backups you made before still hold that copy, encrypted. Use these names, not `RAPIDAPI_KEY`, which Waypoint no longer reads.
 5. Remove the old variables from `.env`, delete the `WAYPOINT_SECRET_KEY`, `DATABASE_URL` and `OIDC_CLIENT_SECRET` lines under `waypoint` in `docker-compose.yml`, and run `docker compose up -d` again. `POSTGRES_PASSWORD` stays in `.env` if you use the Compose file’s `db` service, which doesn’t read Infisical.
 
-To go back, put the variables and the lines back and remove the mount. Put the flight status keys, the Ollama address and model and the SearXNG address in `.env` too: Waypoint keeps no copy of them.
+To go back, put the variables and the lines back and remove the mount. Put the flight status keys in `.env` too: Waypoint keeps no copy of them.
 
 ### When Infisical can’t be reached
 

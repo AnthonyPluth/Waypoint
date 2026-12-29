@@ -36,17 +36,17 @@ describe("Settings → AI", () => {
   });
 
   it("says the AI is off and names only the variables that aren’t set", async () => {
-    expect(await status(off)).toBe("AI is off. To turn it on, set WAYPOINT_OLLAMA_URL and WAYPOINT_OLLAMA_MODEL in Infisical or the server’s environment, then restart Waypoint.");
-    expect(await status({ ...off, missing: ["WAYPOINT_OLLAMA_MODEL"] })).toBe("AI is off. To turn it on, set WAYPOINT_OLLAMA_MODEL in Infisical or the server’s environment, then restart Waypoint.");
+    expect(await status(off)).toBe("AI is off. To turn it on, set WAYPOINT_OLLAMA_URL and WAYPOINT_OLLAMA_MODEL in the server’s environment, then restart Waypoint.");
+    expect(await status({ ...off, missing: ["WAYPOINT_OLLAMA_MODEL"] })).toBe("AI is off. To turn it on, set WAYPOINT_OLLAMA_MODEL in the server’s environment, then restart Waypoint.");
   });
 
   it("says which variable is wrong and what is wrong with it", async () => {
     expect(await status({ model: null, missing: [], invalid: [{ variable: "WAYPOINT_OLLAMA_URL", problem: URL_RULE }] }))
-      .toBe(`AI is off: WAYPOINT_OLLAMA_URL ${URL_RULE}. Correct it in Infisical or the server’s environment, then restart Waypoint.`);
+      .toBe(`AI is off: WAYPOINT_OLLAMA_URL ${URL_RULE}. Correct it in the server’s environment, then restart Waypoint.`);
     expect(await status({ model: null, missing: ["WAYPOINT_OLLAMA_MODEL"], invalid: [{ variable: "WAYPOINT_OLLAMA_URL", problem: URL_RULE }] }))
-      .toBe(`AI is off: WAYPOINT_OLLAMA_URL ${URL_RULE}. WAYPOINT_OLLAMA_MODEL isn’t set. Correct them in Infisical or the server’s environment, then restart Waypoint.`);
+      .toBe(`AI is off: WAYPOINT_OLLAMA_URL ${URL_RULE}. WAYPOINT_OLLAMA_MODEL isn’t set. Correct them in the server’s environment, then restart Waypoint.`);
     expect(await status({ model: null, missing: [], invalid: [{ variable: "WAYPOINT_OLLAMA_URL", problem: URL_RULE }, { variable: "WAYPOINT_OLLAMA_MODEL", problem: MODEL_RULE }] }))
-      .toBe(`AI is off: WAYPOINT_OLLAMA_URL ${URL_RULE}; WAYPOINT_OLLAMA_MODEL ${MODEL_RULE}. Correct them in Infisical or the server’s environment, then restart Waypoint.`);
+      .toBe(`AI is off: WAYPOINT_OLLAMA_URL ${URL_RULE}; WAYPOINT_OLLAMA_MODEL ${MODEL_RULE}. Correct them in the server’s environment, then restart Waypoint.`);
   });
 
   it("says plainly when email text is sent, and where, whether it is on or off", async () => {

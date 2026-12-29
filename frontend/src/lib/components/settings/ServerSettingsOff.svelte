@@ -3,7 +3,7 @@
 
   let { off, turn, missing, invalid }: { off: string; turn: "it" | "them"; missing: string[]; invalid: InvalidVariable[] } = $props();
 
-  const WHERE = "in Infisical or the server’s environment, then restart Waypoint.";
+  const WHERE = "in the server’s environment, then restart Waypoint.";
   const before = (i: number) => (i === 0 ? "" : i === missing.length - 1 ? " and " : ", ");
 </script>
 

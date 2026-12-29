@@ -43,7 +43,7 @@ describe("Settings → Airport lounges", () => {
   });
 
   it("says lounges are on, or which variables aren’t set, or what is wrong with one", async () => {
-    const where = "in Infisical or the server’s environment, then restart Waypoint.";
+    const where = "in the server’s environment, then restart Waypoint.";
     for (const [settings, text] of [
       [on, "Lounges are on."],
       [off, `Lounges are off. To turn them on, set WAYPOINT_OLLAMA_URL, WAYPOINT_OLLAMA_MODEL and WAYPOINT_SEARXNG_URL ${where}`],
