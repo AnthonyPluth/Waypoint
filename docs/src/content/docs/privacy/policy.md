@@ -38,7 +38,7 @@ Other apps can’t read these files. The saved trips and places can be part of y
 
 ## How long the phone keeps it
 
-- Signing out deletes your sign-in, the saved trips, the places and anything not yet sent. Signing out in **Settings** needs a connection, and says so if there isn’t one.
+- Signing out deletes your sign-in, the saved trips, the places and anything not yet sent. Signing out in **Settings** needs a connection, and says so if there isn’t one. If you choose **Use another Waypoint** while your server can’t be reached, the app keeps what it needs to end that sign-in, and tries again each time you open it.
 - Each saved trip is deleted 3 days after it ends, the next time the app reads it.
 - Something you shared that can’t be sent is deleted after 7 days, the next time you open the app.
 - Turning off **Save my upcoming trips**, in **Settings → Offline & notifications**, deletes the saved trips and places at once.
@@ -57,7 +57,7 @@ The server contacts other services only for features that you or whoever runs it
 | Gmail | Google, to read the mailbox you connected. When an email is kept, the server also downloads its pictures once from the sender’s site |
 | Live flight status | FlightAware and AeroDataBox (through RapidAPI): the flight number and its date or time |
 | Maps | Apple: the start and end of drives on past trips |
-| Notifications | Your browser’s push service (Apple’s, Google’s or Mozilla’s), or the ntfy server you choose: the alert |
+| Notifications | Your browser’s push service (Apple’s, Google’s, Microsoft’s or Mozilla’s), or the ntfy server you choose: the alert |
 | Photos | The Immich photo library you connect |
 | AI | An Ollama server that whoever runs Waypoint provides: the text of booking emails, trip names and places, and sometimes pictures that may be a parking QR code |
 | Airport lounges | A search server that whoever runs Waypoint provides: an airport’s code. The server also opens public web pages that the search finds |
@@ -67,9 +67,19 @@ Each of these services handles the data under its own privacy policy. None of it
 
 ## Seeing, correcting or deleting your data
 
-You can see and correct your trips in the app. The developer holds no copy of your data, so can’t look it up or delete it for you. To have data removed from a server, ask whoever runs it. They can also tell you how long its backups are kept.
+You can see and correct your trips in the app. The developer holds no copy of your data, so can’t look it up or delete it for you.
 
-You can disconnect Gmail in **Settings → Mail & review**, which deletes the emails kept from it. You can also withdraw access in your Google account.
+**Deleting your account.** Choose **Settings → Account → Delete account**, in the app or a browser. Your server then deletes:
+
+- your profile, loyalty and Known Traveler numbers, reminders, calendar feed and every sign-in
+- your connected mailboxes, with the emails kept from them, and your photo library connection (the photos stay in your library)
+- trips that no other member can see
+
+It keeps trips that another member can see, with you and any flight or other personal booking that was only yours taken off, and emails about shared bookings that came to another member’s mailbox. Trip names and notes that other people typed stay as they are. If you are the only member, all trips and household data are deleted.
+
+The copy on the phone or browser you use is deleted at the same time. Copies on your other devices go the next time Waypoint opens on them with a connection. Backups made earlier still hold your data: ask whoever runs your server how long they are kept. Your account with the sign-in service is separate, and isn’t deleted.
+
+**Disconnecting Gmail.** You can disconnect a mailbox in **Settings → Mail & review**, which deletes the emails kept from it. You can also withdraw access in your Google account.
 
 ## Changes
 
