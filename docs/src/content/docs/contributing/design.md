@@ -161,7 +161,7 @@ The labels keep their contrast over bright content too (an expanded email previe
 
 Settings has no page above its sections: `#settings`, or a section it doesn’t have, shows Account. `Settings.svelte` lists the seven sections once.
 
-- **Below the `lg` breakpoint**, the list is behind a button under the title that names the current section. It is a disclosure like More, and the two share `frontend/src/lib/disclosure.svelte.ts`: it closes on Escape (focus returns to the button), on a tap elsewhere and when the section changes. The list opens in the page and pushes the section down instead of covering it, so it closes on the click, not as the finger goes down: what is tapped doesn’t move first.
+- **Below the `lg` breakpoint**, the list is behind a button under the title that names the current section. It is a disclosure like More, and the two share `frontend/src/lib/disclosure.svelte.ts`: it closes on Escape or when a section is chosen (focus returns to the button either way), on a tap elsewhere and when the section changes. The list opens in the page and pushes the section down instead of covering it, so it closes on the click, not as the finger goes down: what is tapped doesn’t move first.
 - **From `lg` up**, the list is always there, beside the section, and the button is gone.
 
 ## Sheet
