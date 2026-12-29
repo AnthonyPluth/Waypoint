@@ -379,6 +379,17 @@ class AppDevice(Base):
     created: Mapped[float]
 
 
+class NtfyDestination(Base):
+    __table__ = schema.ntfy_destinations
+    owner_sub: Mapped[str]
+    server: Mapped[str]
+    topic: Mapped[str]
+    token: Mapped[str | None]
+    details: Mapped[bool]
+    problem: Mapped[str | None]
+    created: Mapped[float]
+
+
 class ReminderPrefs(Base):
     __table__ = schema.reminder_prefs
     owner_sub: Mapped[str]

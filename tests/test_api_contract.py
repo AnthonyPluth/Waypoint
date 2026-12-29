@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy import insert, select
 
 from waypoint import oidc
-from waypoint.providers import gmail
+from waypoint.providers import gmail, ntfy
 from waypoint.domain import flightstatus as flightstatus_domain
 from waypoint.domain import map_snapshots
 from waypoint.domain import people as people_domain
@@ -351,6 +351,10 @@ class Replies(DbCase):
         self.check("GET /api/reminders", reminders_api.api_reminders(self.c, {}, {}))
         self.check("DELETE /api/reminders/devices/{id}", reminders_api.api_device_remove(self.c, {}, {}, str(added["id"])))
         self.check("DELETE /api/feed", reminders_api.api_feed_off(self.c, {}, {}))
+        with mock.patch.object(ntfy, "send"):
+            self.check("POST /api/reminders/ntfy", reminders_api.api_ntfy_save(self.c, {}, {"server": "http://ntfy.lan", "topic": "made-up-topic", "details": True, "token": "tk_madeup"}))
+        self.check("GET /api/reminders", reminders_api.api_reminders(self.c, {}, {}))
+        self.check("DELETE /api/reminders/ntfy", reminders_api.api_ntfy_off(self.c, {}, {}))
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         key_path = os.path.join(folder.name, "AuthKey.p8")
@@ -660,7 +664,7 @@ class Generated(unittest.TestCase):
                                      "POST /api/loyalty/{id}/reveal",
                                      "GET /api/reminders", "POST /api/reminders", "POST /api/reminders/devices",
                                      "DELETE /api/reminders/devices/{id}", "POST /api/feed", "DELETE /api/feed",
-                                     "GET /api/reminders/app", "POST /api/reminders/app/devices", "DELETE /api/reminders/app/devices/{id}", "GET /api/mapkit/token",
+                                     "GET /api/reminders/app", "POST /api/reminders/app/devices", "DELETE /api/reminders/app/devices/{id}", "POST /api/reminders/ntfy", "DELETE /api/reminders/ntfy", "GET /api/mapkit/token",
                                      "GET /api/mcp-settings", "POST /api/mcp-settings/writes", "POST /api/mcp-settings/connections/{id}/mail",
                                      "DELETE /api/mcp-settings/connections/{id}",
                                      "GET /api/assistant/review", "GET /api/assistant/review/{id}", "GET /api/assistant/review/{id}/email",

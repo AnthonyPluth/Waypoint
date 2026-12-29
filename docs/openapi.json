@@ -3459,6 +3459,78 @@
         }
       }
     },
+    "/api/reminders/ntfy": {
+      "post": {
+        "operationId": "api_ntfy_save",
+        "x-handler": "waypoint/server/api/reminders.py:api_ntfy_save",
+        "parameters": [
+          {
+            "name": "X-Waypoint",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NtfyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NtfyDestination"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "api_ntfy_off",
+        "x-handler": "waypoint/server/api/reminders.py:api_ntfy_off",
+        "parameters": [
+          {
+            "name": "X-Waypoint",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/mapkit/token": {
       "get": {
         "operationId": "api_mapkit_token",
@@ -7499,6 +7571,67 @@
         ],
         "additionalProperties": false
       },
+      "NtfyBody": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "details": {
+            "type": "boolean"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "topic",
+          "details"
+        ],
+        "additionalProperties": false
+      },
+      "NtfyDestination": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "topic": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_token": {
+            "type": "boolean"
+          },
+          "details": {
+            "type": "boolean"
+          },
+          "problem": {
+            "enum": [
+              "unreachable",
+              "refused",
+              "limited",
+              "failed",
+              "locked",
+              null
+            ]
+          }
+        },
+        "required": [
+          "server",
+          "topic",
+          "has_token",
+          "details",
+          "problem"
+        ],
+        "additionalProperties": false
+      },
       "Offline": {
         "type": "object",
         "properties": {
@@ -8691,6 +8824,16 @@
               "$ref": "#/components/schemas/ReminderDevice"
             }
           },
+          "ntfy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NtfyDestination"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "feed": {
             "type": "boolean"
           }
@@ -8702,6 +8845,7 @@
           "review",
           "lounge",
           "devices",
+          "ntfy",
           "feed"
         ],
         "additionalProperties": false

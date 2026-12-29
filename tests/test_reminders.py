@@ -518,7 +518,7 @@ class ApiTests(RouteCase):
         status, got = self.call("ana", "GET", "/api/reminders")
         self.assertEqual(status, 200)
         self.assertTrue(webpush.valid_public_key(got.pop("public_key")))
-        self.assertEqual(got, {"check_in": True, "day_of": True, "review": True, "lounge": True, "devices": [], "feed": False})
+        self.assertEqual(got, {"check_in": True, "day_of": True, "review": True, "lounge": True, "devices": [], "ntfy": None, "feed": False})
 
     def test_a_member_chooses_their_reminders_and_only_their_own(self):
         self.assertEqual(self.call("ana", "POST", "/api/reminders", {"check_in": False, "day_of": True})[0], 200)

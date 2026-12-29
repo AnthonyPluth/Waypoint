@@ -13,7 +13,7 @@ from sqlalchemy import select, update
 
 from .. import monitoring
 from . import settings_keys
-from .models import LoyaltyId, Mailbox, PhotoSource, SegmentCode, Setting, StoredMessage
+from .models import LoyaltyId, Mailbox, NtfyDestination, PhotoSource, SegmentCode, Setting, StoredMessage
 
 PREFIX = "enc:v1:"
 KEY_LOST = "Waypoint can’t unlock this library’s key any more; enter it again."
@@ -22,7 +22,7 @@ MIN_KEY_LENGTH = 32
 
 SECRET_SETTINGS = settings_keys.SECRETS
 SECRET_COLUMNS = {"mailboxes": ("token",), "loyalty_ids": ("number",), "stored_messages": ("content", "subject"), "segment_codes": ("content",),
-                  "photo_sources": ("api_key",)}
+                  "photo_sources": ("api_key",), "ntfy_destinations": ("topic", "token")}
 
 _lock = threading.Lock()
 _cache: dict[tuple, MultiFernet] = {}
@@ -200,5 +200,14 @@ def encrypt_stored(conn) -> int:
             continue
         if new != p["api_key"]:
             conn.execute(update(PhotoSource).where(PhotoSource.id == p["id"]).values(api_key=new))
+            changed += 1
+    for d in conn.execute(select(NtfyDestination.owner_sub, NtfyDestination.topic, NtfyDestination.token)).fetchall():
+        try:
+            new_topic, new_token = reencrypt(d["topic"]), reencrypt(d["token"])
+        except InvalidToken:
+            monitoring.log("Warning: a member's ntfy topic or access token can't be decrypted with the current key; set ntfy up again in Settings.", "warning")
+            continue
+        if (new_topic, new_token) != (d["topic"], d["token"]):
+            conn.execute(update(NtfyDestination).where(NtfyDestination.owner_sub == d["owner_sub"]).values(topic=new_topic, token=new_token))
             changed += 1
     return changed

@@ -6,16 +6,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any
 
 from .. import tls
-from .web import IATA, WebError, clean_url
+from .web import IATA, WebError, clean_address, clean_url
 
 TIMEOUT = 15
 DEADLINE = 45
 MAX_REPLY = 2_000_000
 MAX_RESULTS = 6
-MAX_ADDRESS = 200
 MAX_SNIPPET = 2000
 
 
@@ -49,19 +47,6 @@ def query_for(iata: str, network: str | None = None) -> str:
 
 def queries_for(iata: str) -> list[str]:
     return [query_for(iata), *(query_for(iata, network) for network in NETWORKS)]
-
-
-def clean_address(address: Any) -> str | None:
-    if not isinstance(address, str) or not address or len(address) > MAX_ADDRESS or any(c.isspace() or ord(c) < 32 for c in address):
-        return None
-    try:
-        parts = urllib.parse.urlsplit(address)
-        _ = parts.port
-    except ValueError:
-        return None
-    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
-        return None
-    return address.rstrip("/")
 
 
 def request_url(address: str, iata: str, network: str | None = None) -> str:

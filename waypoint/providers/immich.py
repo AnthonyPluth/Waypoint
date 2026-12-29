@@ -10,9 +10,8 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from email.message import Message
 from email.utils import parsedate_to_datetime
-from typing import IO, Any, Literal, cast
+from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .. import tls
@@ -213,12 +212,6 @@ class Original:
         self.close()
 
 
-class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req: urllib.request.Request, fp: IO[bytes], code: int, msg: str, headers: Message,
-                         newurl: str) -> urllib.request.Request | None:
-        return None
-
-
 def _host(hostname: str) -> str | None:
     if "%" in hostname:
         return None
@@ -290,7 +283,7 @@ def _open(source: Source, req: urllib.request.Request, timeout: float, deadline:
     wait: str | None
     slow = False
     try:
-        response = tls.urlopen(req, timeout, allow_http=source.allow_http, handlers=(_NoRedirects(),), deadline=deadline)
+        response = tls.urlopen(req, timeout, allow_http=source.allow_http, handlers=(tls.NoRedirects(),), deadline=deadline)
     except urllib.error.HTTPError as e:
         if e.code in accepted:
             return e

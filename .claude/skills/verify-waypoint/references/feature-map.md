@@ -956,6 +956,15 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Widths:** phone, desktop.
 - **Drive it:** `tools/control flow mcp-settings`; or `poetry run python run.py verify --flow mcp-settings`.
 
+#### `ntfy-settings`
+
+- **Starts at:** `#settings`; goes to: `#settings/offline`.
+- **Widths:** phone, desktop.
+- **Touches:** `Set up ntfy alerts`, `Server address`, `Topic`, `Save and send a test`.
+- **Expects to see:** `from ntfy.sh or a server you run`, `Treat it like a password`, `nothing was saved`.
+- **Console errors it expects:** `the server responded with a status of 400`.
+- **Drive it:** `tools/control flow ntfy-settings`; or `poetry run python run.py verify --flow ntfy-settings`.
+
 #### `offline-card-app`
 
 - **Starts at:** `#settings`.
@@ -1068,6 +1077,12 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **What exists:** No docs page of its own.
 - **Reach it:** a section of Settings, not a route of its own: open `#settings/account`; control `tools/control goto settings`, then `click` the link to `#settings/account`.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="flightaware"`.
+
+## reminders (`reminders`)
+
+- **What exists:** Notifications before a flight, on the day and when booking emails need review, in the browser, the iPhone app or ntfy, and a private calendar feed of your trips. Docs: [Reminders and calendar](../../../../docs/src/content/docs/start/reminders.md).
+- **Reach it:** a section of Settings, not a route of its own: open `#settings/offline`; control `tools/control goto settings`, then `click` the link to `#settings/offline`.
+- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="reminders"`.
 
 ## layover (`layover`)
 

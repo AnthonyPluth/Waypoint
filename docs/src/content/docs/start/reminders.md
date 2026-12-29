@@ -1,11 +1,11 @@
 ---
 title: Reminders and calendar
-description: Notifications before a flight, on the day and when booking emails need review, and a private calendar feed of your trips.
+description: Notifications before a flight, on the day and when booking emails need review, in the browser, the iPhone app or ntfy, and a private calendar feed of your trips.
 sidebar:
   order: 6
 ---
 
-**Settings → Offline & notifications → Reminders and calendar** is yours alone: each member chooses their own reminders, devices and calendar feed.
+**Settings → Offline & notifications → Reminders and calendar** is yours alone: each member chooses their own reminders, devices, ntfy alerts and calendar feed.
 
 ## Reminders
 
@@ -22,7 +22,7 @@ Reminders cover only the trips you can see, the ones you’re on and the ones yo
 
 To get them on a phone or computer, open Settings there and choose **Register this device**; your browser asks for permission. On an iPhone or iPad, add Waypoint to the Home Screen first (iOS 16.4 or later). **Remove device** unregisters it. A person can have up to 10 devices.
 
-[Flight alerts](/Waypoint/start/flight-status/#flight-alerts) (a gate, a delay, a baggage claim) come to the same devices when check-in or day-of reminders are on.
+[Flight alerts](/Waypoint/start/flight-status/#flight-alerts) (a gate, a delay, a baggage claim) come to the same places when check-in or day-of reminders are on.
 
 Notifications go through your browser’s own push service (Google’s, Apple’s or Mozilla’s), which sees that a notification was sent to that browser, with its text encrypted so only your browser can read it.
 
@@ -36,6 +36,60 @@ The exception is the lounge alert for a landing: its push carries its own words,
 
 An iPhone ends when its owner can no longer sign in, and none of it is in a backup. Waypoint forgets a phone when Apple says its token is no longer valid.
 
+## Through ntfy
+
+[ntfy](https://ntfy.sh) is a free, open-source notification app for Android, iPhone and the web. It needs no key from Apple, so it works for a Waypoint that can’t push to the iPhone app. You can use the public server, ntfy.sh, or [run your own](https://docs.ntfy.sh/install/). It is off until you set it up, and each member sets up their own.
+
+It gets the reminders you chose above and [flight alerts](/Waypoint/start/flight-status/#flight-alerts). Lounge alerts stay in the iPhone app.
+
+1. Install the ntfy app on your phone, or open your ntfy server in a browser.
+2. In Waypoint, open **Settings → Offline & notifications → Reminders and calendar** and choose **Set up** beside **Alerts through ntfy**.
+3. Keep `https://ntfy.sh`, or enter your own server’s address, such as `http://ntfy.local:8080`. A path is fine (`https://home.example.com/ntfy`), and it can’t hold a sign-in: use an access token.
+4. Subscribe to the **Topic** in the ntfy app. Waypoint suggests a random one that is hard to guess. For your own server, choose it in the app when you subscribe.
+5. If your server asks for one, paste an **Access token** that may write to the topic.
+6. Choose **Save and send a test**. Waypoint saves this only if the server accepted the test alert.
+
+### What is sent
+
+| Include trip details | Title and text | Tapping it opens |
+|---|---|---|
+| Off (until you turn it on) | “Waypoint” and “Open Waypoint to see an update.”, whatever the alert is | Waypoint |
+| On | The same title and text as the notification in a browser: flight numbers, places, times and gates, or how many emails need review | The trip, or Review |
+
+Each alert goes to your ntfy server with the topic and, if you saved one, the access token. The address a tap opens is made from `WAYPOINT_PUBLIC_URL`, so without that setting an alert has none. In neither mode does it hold a confirmation code, a traveller’s name or a loyalty or Known Traveler number.
+
+The topic and the token are encrypted with Waypoint’s secret key. The token is never shown again, and Waypoint never sends it to another address: if you change the server address, enter the token again or remove it.
+
+### Who can read it
+
+**A topic’s name is its password.** On ntfy.sh, and on your own server unless you set up access control, anyone who knows the name can read the alerts sent to it, including the ones the server still keeps (12 hours unless you change it). Don’t use a name someone could guess.
+
+- **On ntfy.sh**, the people who run it can read your alerts too, and it passes them on through Google’s Firebase. With trip details off, they learn when something changed and your Waypoint’s address, but nothing about the trip.
+- **On your own server**, alerts stay between Waypoint, that server and your phone. ntfy’s [access control](https://docs.ntfy.sh/config/#access-control) can ask for a sign-in or a token as well as the topic’s name.
+- **With an `http://` address**, the topic, the token and the alert cross the network unencrypted. Use one only on your own network.
+
+### An iPhone and your own server
+
+On an iPhone only ntfy.sh can wake the ntfy app, so your own server has to ask it to. Without this line in ntfy’s `server.yml`, alerts can take from 20 minutes to hours:
+
+```yaml
+upstream-base-url: "https://ntfy.sh"
+```
+
+With it, ntfy.sh gets only a message’s ID and a hash of the topic’s address, and the phone then fetches the text from your server. So the phone has to be able to reach your server, and your server has to keep messages for a while (it does unless you turned its cache off).
+
+### When an alert doesn’t get through
+
+Settings shows why the last alert failed until a later one gets through: the server couldn’t be reached (or didn’t answer within 5 seconds), it refused the token or the topic, it was sent too many messages, or it didn’t accept the alert.
+
+If a browser or iPhone got the alert, it isn’t sent again. If nothing did, what happens depends on the alert:
+
+- **Check-in opens** and the **day-of summary** are tried again every few minutes, until the flight leaves or the day ends.
+- **Flight times changed** and **Booking emails to review** are tried again only after a later mail scan, if the flight hasn’t left or the emails still wait in Review.
+- **Flight alerts** (a gate, a delay, a baggage claim) aren’t sent again. The flight’s page in Waypoint has the current status.
+
+**Edit** changes the settings, and **Turn off** deletes them.
+
 ## Calendar feed
 
 **Make my calendar address** gives you a private address that your calendar app (Apple Calendar, Google Calendar, Outlook, …) can subscribe to. It holds the trips you can see, with each flight, stay, car, train, cruise and parking booking as an event. A flight booked on two reservations is one event, listing both confirmation codes. A cancelled booking isn’t in the feed, so a calendar app drops its event when it next polls. Calendar apps poll the address on their own schedule, often every few hours.
@@ -47,8 +101,8 @@ An iPhone ends when its owner can no longer sign in, and none of it is in a back
 
 ## When someone loses access
 
-Devices and the feed end when their owner can no longer sign in, as browser sessions and [Gmail connections](/Waypoint/start/gmail/) do. Taken off `OIDC_ALLOWED_EMAILS`, they end within the hour or when anyone next opens Settings, and the feed stops the moment it is fetched. With `OIDC_ALLOWED_GROUPS`, which Waypoint can only check at sign-in, they end `WAYPOINT_SESSION_DAYS` after the person last signed in.
+Devices, ntfy alerts and the feed end when their owner can no longer sign in, as browser sessions and [Gmail connections](/Waypoint/start/gmail/) do. Taken off `OIDC_ALLOWED_EMAILS`, they end within the hour or when anyone next opens Settings, and the feed stops the moment it is fetched. With `OIDC_ALLOWED_GROUPS`, which Waypoint can only check at sign-in, they end `WAYPOINT_SESSION_DAYS` after the person last signed in.
 
 ## In a backup
 
-Your choice of reminders is part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine). Devices and calendar feeds aren’t: after a restore, turn notifications on again and make a new calendar address.
+Your choice of reminders is part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine). Devices, ntfy alerts and calendar feeds aren’t: after a restore, turn notifications on again, set up ntfy again and make a new calendar address.

@@ -17,10 +17,11 @@ export const contextOptions = (viewport, { reducedMotion = "no-preference", phon
 export const prepareContext = (ctx, now) => ctx.clock.setFixedTime(now);
 export const SETTLE_MS = 300;
 export const FROZEN_NOW = "2026-06-15T12:00:00Z";
-export const PAGES = ["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "layover", "bookings", "replay", "design", "oauth-approve"];
+export const PAGES = ["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "reminders", "layover", "bookings", "replay", "design", "oauth-approve"];
 export const OWN_PAGES = ["oauth-approve"];
 export const SIGNED_PAGES = ["trip"];
 export const OPENED_PAGES = { flightaware: { from: "settings", open: "a[href='#settings/account'] >> visible=true", ready: ["#flightstatus-title", "[data-testid='flightaware-usage']", "[data-testid='aerodatabox-usage']"] },
+  reminders: { from: "settings", open: "a[href='#settings/offline'] >> visible=true", ready: ["#reminders-title", "[data-testid='ntfy']", "[data-testid='calendar-feed']"] },
   lounges: { from: "settings", open: "a[href='#settings/travel'] >> visible=true", ready: ["#lounges-title", "label:has-text('SearXNG address') input"] },
   trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='trip-hero'] img", "[data-testid='trip-summary']", "[data-testid='photo-days'] [data-photo] img"] },
   bookings: { from: "trips", open: "a[href^='#trip/']:has-text('San Francisco'):has-text('May 11') >> visible=true", phone: true, tapIfPresent: "button[aria-haspopup=dialog]:has-text('Bookings') >> visible=true", ready: ["[data-testid='past-trip']", "[data-testid='past-bookings']"] },

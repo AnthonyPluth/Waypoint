@@ -251,6 +251,18 @@ rules:
       include: ["/waypoint/"]
       exclude: ["/waypoint/providers/searxng.py", "/waypoint/providers/webpage.py", "/waypoint/domain/lounges.py"]
 
+  - id: waypoint-ntfy-caller
+    message: >-
+      Only waypoint/domain/ntfy_push.py sends through ntfy (waypoint/providers/ntfy.py), so what a person's ntfy server is sent
+      (their topic, and a fixed line unless they chose trip details) and where their access token goes are decided in one place
+      (AGENTS.md, "ntfy gets a person's alerts and nothing else"): send an alert through reminders._deliver instead.
+    severity: ERROR
+    languages: [python]
+    pattern-regex: \bntfy\.send\b|\bproviders\.ntfy\b|\bproviders\s+import\b[^\n]*\bntfy\b
+    paths:
+      include: ["/waypoint/", "/run.py"]
+      exclude: ["/waypoint/providers/ntfy.py", "/waypoint/domain/ntfy_push.py"]
+
   - id: waypoint-ai-ask-text-caller
     message: >-
       ai.ask_text() sends any text to the household's Ollama with any system prompt, so only waypoint/domain/lounges.py calls it,

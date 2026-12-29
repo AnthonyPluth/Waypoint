@@ -681,6 +681,21 @@ export interface MoveBody {
   confirm?: boolean;
 }
 
+export interface NtfyBody {
+  server: string;
+  topic: string;
+  details: boolean;
+  token?: string;
+}
+
+export interface NtfyDestination {
+  server: string;
+  topic: string | null;
+  has_token: boolean;
+  details: boolean;
+  problem: "unreachable" | "refused" | "limited" | "failed" | "locked" | null;
+}
+
 export interface Offline {
   version: number;
   trips: OfflineTrip[];
@@ -979,6 +994,7 @@ export interface Reminders {
   review: boolean;
   lounge: boolean;
   devices: ReminderDevice[];
+  ntfy: NtfyDestination | null;
   feed: boolean;
 }
 
@@ -1739,6 +1755,8 @@ export interface Endpoints {
   "POST /api/reminders": { body: RemindersBody; reply: Reminders };
   "POST /api/reminders/devices": { body: DeviceBody; reply: ReminderDevice };
   "DELETE /api/reminders/devices/{id}": { body: never; reply: Ok };
+  "POST /api/reminders/ntfy": { body: NtfyBody; reply: NtfyDestination };
+  "DELETE /api/reminders/ntfy": { body: never; reply: Ok };
   "GET /api/mapkit/token": { body: never; reply: MapkitToken };
   "GET /api/map-snapshots": { body: never; reply: MapSnapshots };
   "GET /api/reminders/app": { body: never; reply: AppPush };

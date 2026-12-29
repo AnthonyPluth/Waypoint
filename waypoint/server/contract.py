@@ -1423,6 +1423,21 @@ class ReminderDevice(TypedDict):
     created: float
 
 
+class NtfyDestination(TypedDict):
+    server: str
+    topic: str | None
+    has_token: bool
+    details: bool
+    problem: Literal["unreachable", "refused", "limited", "failed", "locked"] | None
+
+
+class NtfyBody(TypedDict):
+    server: str
+    topic: str
+    details: bool
+    token: NotRequired[str]
+
+
 class Reminders(TypedDict):
     public_key: str
     check_in: bool
@@ -1430,6 +1445,7 @@ class Reminders(TypedDict):
     review: bool
     lounge: bool
     devices: list[ReminderDevice]
+    ntfy: NtfyDestination | None
     feed: bool
 
 
