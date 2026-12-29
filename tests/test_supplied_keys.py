@@ -30,6 +30,8 @@ GIVEN = {sk.FLIGHTAWARE_KEY: "made-up-given-aeroapi-74f3", sk.AERODATABOX_KEY: "
 OTHER = "made-up-another-key-a7c6"
 STALE = "made-up-stale-rapidapi-b8d7"
 MARKET_KEY = "made-up-saved-market-63e2"
+MOVE_AERODATABOX = ("Flight status uses a key saved in Waypoint by an earlier version. Set WAYPOINT_AERODATABOX_KEY to that key on the server and restart: "
+                    "Waypoint then deletes its saved copy.")
 PAUSES = {sk.FLIGHTAWARE_KEY: sk.FLIGHTAWARE_PAUSED, sk.AERODATABOX_KEY: sk.FLIGHT_STATUS_PAUSED}
 MARKS = flightkeys.MARKS
 PATHS = {sk.FLIGHTAWARE_KEY: "/api/flightaware-settings", sk.AERODATABOX_KEY: "/api/aerodatabox-settings"}
@@ -450,8 +452,7 @@ class LeavingApiMarket(AlertsAtStart):
         self.assertEqual(self.left(), (None, None, None, []))
         self.assertIn("API.Market key saved earlier was deleted; 2 subscription(s)", logged)
         self.market.calls.clear()
-        self.assertNotIn("API.Market", self.start())
-        self.assertEqual(self.market.calls, [])
+        self.assertEqual((self.start(), self.market.calls), (MOVE_AERODATABOX, []))
         self.assertEqual(service.Hosts().market, "https://prod.api.market/api/v1/aedbx/aerodatabox")
 
     def test_a_failure_neither_keeps_the_key_nor_blocks_the_start(self):

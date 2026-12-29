@@ -13,7 +13,7 @@ from tests.privacy import no_leaks
 from tests.shared import ServerCase, fetch
 from tests.test_flightstatus import FLIGHT, OUT, Household, fixture, status
 from waypoint import monitoring, oidc
-from waypoint.domain import flightalerts, flightnotify, flightstatus, reminders
+from waypoint.domain import flightalerts, flightkeys, flightnotify, flightstatus, reminders
 from waypoint.providers import flightstatus as service
 from waypoint.server import flight_hook
 from waypoint.storage import db
@@ -21,6 +21,7 @@ from waypoint.storage import settings_keys as sk
 from waypoint.storage.models import FlightAlert, FlightStatus, PushDevice, Segment, Setting
 
 API_KEY = "made-up-rapidapi-key-7d41c9aa"
+REPLACEMENT = "made-up-replacement-key"
 PUBLIC = "https://waypoint.example.com"
 MARKET_PATH = "/api/v1/aedbx/aerodatabox"
 FIRST_DAY = datetime(2026, 11, 20, 6, 0, tzinfo=UTC)
@@ -464,16 +465,13 @@ class KeyRemoved(Alerts):
         assert row and row.ended_at is None
         return db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN)
 
-    def remove(self, conn=None):
-        conn = conn or self.c
-        db.lock_setting(conn, sk.AERODATABOX_KEY)
-        db.set_setting(conn, sk.AERODATABOX_KEY, None)
-        flightalerts.retire(conn, FIRST_DAY, API_KEY)
-        conn.commit()
+    def start(self, key, conn=None):
+        with mock.patch.dict(os.environ, {sk.SUPPLIED_BY[sk.AERODATABOX_KEY]: key}):
+            flightkeys.take_supplied(conn or self.c, FIRST_DAY)
 
-    def test_deleting_the_saved_key_cancels_the_subscriptions_with_it_first(self):
+    def test_replacing_the_saved_key_cancels_the_subscriptions_with_it_first(self):
         self.subscribed()
-        self.remove()
+        self.start(REPLACEMENT)
         (_, path, _, headers), = self.market.made("DELETE")
         self.assertEqual((path, headers["x-rapidapi-key"]), (f"/subscriptions/webhook/{SUB_ID}", API_KEY))
         self.assertIsNotNone(self.alert().ended_at)
@@ -488,7 +486,7 @@ class KeyRemoved(Alerts):
 
     def test_credits_are_not_bought_with_a_key_that_was_replaced_meanwhile(self):
         self.subscribed()
-        db.set_setting(self.c, sk.AERODATABOX_KEY, "made-up-replacement-key")
+        db.set_setting(self.c, sk.AERODATABOX_KEY, REPLACEMENT)
         self.c.commit()
         before = len(self.market.made("POST"))
         self.assertFalse(flightalerts.ensure_credits(self.c, FIRST_DAY, API_KEY))
@@ -497,23 +495,23 @@ class KeyRemoved(Alerts):
     def test_a_subscription_that_cant_be_cancelled_is_recorded_and_its_secret_address_replaced(self):
         old = self.subscribed()
         self.market.answers[("DELETE", SUB_ID)] = (500, {})
-        self.remove()
+        self.start(REPLACEMENT)
         self.assertIsNotNone(self.alert().ended_at)
         self.assertFalse(flightalerts.token_ok(self.c, old))
 
-    def test_a_removal_during_a_subscribe_waits_and_then_cancels_that_subscription(self):
+    def test_a_key_replaced_during_a_subscribe_waits_and_then_cancels_that_subscription(self):
         outcome = []
         real = service.subscribe
 
-        def removing():
+        def replacing():
             with db.session(self.path) as conn:
-                self.remove(conn)
+                self.start(REPLACEMENT, conn)
 
         def slow(key, number, hook_url):
-            remover = threading.Thread(target=removing)
-            remover.start()
-            remover.join(1.0)
-            outcome.append(remover)
+            starter = threading.Thread(target=replacing)
+            starter.start()
+            starter.join(1.0)
+            outcome.append(starter)
             return real(key, number, hook_url)
         with mock.patch.object(service, "subscribe", side_effect=slow):
             flightalerts.run(self.c, FIRST_DAY)
@@ -523,9 +521,13 @@ class KeyRemoved(Alerts):
         self.assertEqual([c[3]["x-rapidapi-key"] for c in self.market.made("DELETE")], [API_KEY])
         self.assertIsNone(flightstatus.aerodatabox_key(self.c))
 
-    def test_after_that_nothing_is_subscribed_and_deliveries_are_ignored(self):
-        self.subscribed()
-        self.remove()
+    def test_once_the_key_is_moved_and_its_variable_removed_nothing_is_subscribed_and_deliveries_are_ignored(self):
+        old = self.subscribed()
+        self.start(API_KEY)
+        self.assertIsNone(self.alert().ended_at)
+        self.start("")
+        self.assertIsNotNone(self.alert().ended_at)
+        self.assertFalse(flightalerts.token_ok(self.c, old))
         self.market.calls.clear()
         self.assertEqual(flightalerts.run(self.c, FIRST_DAY + timedelta(minutes=5)), 0)
         self.assertEqual(self.market.calls, [])
