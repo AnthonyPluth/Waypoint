@@ -74,7 +74,7 @@ describe("what goes and what stays", () => {
     expect(within(dialog).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Lisbon in June"]);
     expect(said()).toMatch(/^This can’t be undone\. It deletes your account and everything that’s only yours:/);
     expect(said()).toContain("your saved numbers, connected mailboxes and their emails, photo libraries, reminders and calendar feed. It signs you out on every device and disconnects your assistants.");
-    expect(said()).toContain("This trip goes too, because no other member can see it:");
+    expect(said()).toContain("This trip goes too, because no other member would see it without you:");
     expect(said()).toContain("To keep it, add another member to it first.");
     expect(said()).toContain("2 trips stay for the members who can see them, with you taken off. 1 booking on them was only yours and is deleted.");
     expect(said()).toContain("Backups already made aren’t changed, and neither is the account you sign in with.");
@@ -86,7 +86,7 @@ describe("what goes and what stays", () => {
     const dialog = await open();
     await screen.findByText("Trip 1");
     expect(within(dialog).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Trip 1", "Trip 2", "Trip 3", "Trip 4", "Trip 5", "and 3 more"]);
-    expect(said()).toContain("These 8 trips go too, because no other member can see them:");
+    expect(said()).toContain("These 8 trips go too, because no other member would see them without you:");
     expect(said()).toContain("To keep one, add another member to it first.");
     expect(said()).toContain("1 trip stays for the members who can see it, with you taken off. 2 bookings on it were only yours and are deleted.");
   });
@@ -107,7 +107,7 @@ describe("what goes and what stays", () => {
     expect(said()).toContain("everything in this Waypoint: your account, every trip, the guests, all saved numbers");
     expect(said()).toContain("This trip goes:");
     expect(said()).toContain("To keep a trip, someone else has to sign in first and be added to it.");
-    expect(said()).not.toContain("no other member can see");
+    expect(said()).not.toContain("no other member would see");
     expect(said()).toContain("Backups already made aren’t changed");
   });
 

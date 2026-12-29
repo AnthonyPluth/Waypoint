@@ -132,6 +132,7 @@ def _plan(conn: db.Connection, sub: str, now: float) -> Plan:
     with_me = {t.segment_id for t in own}
     with_others = {segment_id for segment_id, traveler_id in rows if traveler_id not in mine}
     members = set(conn.execute(select(Person.id).where(Person.user_sub.is_not(None), Person.user_sub != sub)).scalars())
+    seen = {t.id for t in visibility.visible_trips(conn, Viewer(me))}
     deleted: list[int] = []
     kept: list[int] = []
     bookings: list[int] = []
@@ -140,6 +141,10 @@ def _plan(conn: db.Connection, sub: str, now: float) -> Plan:
     for trip_id, trip in loaded.items():
         others = trip.people - {me}
         named = {s.id for s in trip.bookings if (me in trip.people if s.travelers_from_trip else s.id in with_me)}
+        if trip_id not in seen:
+            kept.append(trip_id)
+            named_on.extend(s.id for s in trip.bookings if s.id in named)
+            continue
         alone = {s.id for s in trip.bookings if s.id in named and not (others if s.travelers_from_trip else s.id in with_others)}
         going = {s.id for s in trip.bookings if s.id in alone and s.kind not in trips.SHARED_KINDS}
         staying = [s for s in trip.bookings if s.id not in going]

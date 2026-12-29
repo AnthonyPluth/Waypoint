@@ -191,14 +191,68 @@ class TripTests(Deletion):
         flight = self.add(self.jane, OUT, None, [{"person_id": self.sid, "name": None}, {"person_id": self.jid, "name": None}])
         printed = self.add(self.jane, BACK, flight["trip_id"], self.on(self.sid))
         alone = self.add(self.jane, {**BACK, "start_local": "2026-06-08T18:00", "end_local": "2026-06-08T21:05"}, flight["trip_id"], self.on(self.sid))
-        rows = [(printed["id"], "DOE/JANE MS", "4C"), (printed["id"], "Ambrose Lindqvist", "4D"), (alone["id"], "Jane Doe", None)]
+        rows = [(printed["id"], "DOE/JANE MS", "4C"), (printed["id"], "Rob Example", "4D"), (alone["id"], "Jane Doe", None)]
         self.c.execute(SegmentTraveler.__table__.delete().where(SegmentTraveler.segment_id.in_([printed["id"], alone["id"]])))
         for segment_id, name, seat in rows:
             self.c.execute(insert(SegmentTraveler).values(segment_id=segment_id, person_id=None, name=name, seat=seat))
         self.assertEqual(people.match_name(self.c, "DOE/JANE MS"), self.jid)
         self.delete()
         self.assertEqual(self.segments(), {flight["id"], printed["id"]})
-        self.assertEqual(self.travelers(printed["id"]), [(None, "Ambrose Lindqvist", "4D")])
+        self.assertEqual(self.travelers(printed["id"]), [(None, "Rob Example", "4D")])
+
+    def printed_on(self, segment_id, *rows):
+        self.c.execute(SegmentTraveler.__table__.delete().where(SegmentTraveler.segment_id == segment_id))
+        for person_id, name, seat in rows:
+            self.c.execute(insert(SegmentTraveler).values(segment_id=segment_id, person_id=person_id, name=name, seat=seat))
+        self.c.orm.expire_all()
+
+    def test_a_booking_that_prints_only_their_name_on_a_trip_they_cant_see_stays_without_it(self):
+        flight = self.add(self.sam, {**OUT, "details": {"flight_number": "EX 101", "seat": "4C", "seat_position": "window"}}, None, self.on(self.sid))
+        stay = self.add(self.sam, HOTEL, flight["trip_id"], self.on(self.sid))
+        people.add_alias(self.c, self.jid, "DOE/J MARIE")
+        self.c.execute(update(Segment).where(Segment.id == stay["id"]).values(travelers_from_trip=False))
+        self.printed_on(flight["id"], (None, "DOE/J MARIE", "4C"))
+        self.printed_on(stay["id"], (None, "DOE/J MARIE", None))
+        self.c.execute(TripPerson.__table__.delete().where(TripPerson.trip_id == flight["trip_id"]))
+        self.assertEqual(people.match_name(self.c, "DOE/J MARIE"), self.jid)
+        self.assertEqual(visibility.visible_trips(self.c, self.jane), [])
+        seen = account.preview(self.c, "u-jane")
+        self.assertEqual((seen["deleted_trips"], seen["kept_trips"], seen["deleted_bookings"]), ([], 0, 0))
+        self.delete()
+        self.assertEqual((self.all_trips(), self.segments()), ({flight["trip_id"]}, {flight["id"], stay["id"]}))
+        self.assertEqual((self.travelers(flight["id"]), self.travelers(stay["id"])), ([], []))
+        [shown] = trips.listing(self.c, self.sam)
+        self.assertEqual([s["id"] for s in shown["segments"]], [flight["id"], stay["id"]])
+        self.assertEqual(shown["segments"][0]["details"], {"flight_number": "EX 101"})
+        self.assertFalse(self.c.orm.get(Segment, stay["id"]).travelers_from_trip)
+
+    def test_a_trip_they_were_taken_off_keeps_every_booking_that_still_names_them(self):
+        flight = self.add(self.sam, OUT, None, self.on(self.sid))
+        trip = flight["trip_id"]
+        self.printed_on(flight["id"], (self.jid, None, "4C"))
+        self.c.execute(update(Segment).where(Segment.id == flight["id"]).values(booked_by=self.jid))
+        self.c.execute(insert(SegmentRecipient).values(segment_id=flight["id"], person_id=self.jid))
+        self.c.execute(TripPerson.__table__.delete().where(TripPerson.trip_id == trip))
+        self.c.execute(insert(TripExclusion).values(trip_id=trip, person_id=self.jid))
+        self.c.orm.expire_all()
+        self.assertEqual(visibility.visible_trips(self.c, self.jane), [])
+        self.assertEqual(account.preview(self.c, "u-jane")["deleted_trips"], [])
+        self.delete()
+        self.assertEqual((self.all_trips(), self.segments(), self.travelers(flight["id"])), ({trip}, {flight["id"]}, []))
+        self.assertEqual([t["id"] for t in trips.listing(self.c, self.sam)], [trip])
+        self.assertIsNone(self.c.orm.get(Segment, flight["id"]).booked_by)
+        for table in (SegmentRecipient, TripExclusion):
+            self.assertEqual(self.c.execute(select(func.count()).select_from(table)).scalar(), 0)
+
+    def test_a_cancelled_trip_that_goes_unnamed_is_one_waypoint_shows_nobody(self):
+        shared = self.add(self.jane, OUT, None, self.on(self.jid, self.sid))
+        self.add(self.jane, {**BACK, "status": "cancelled"}, shared["trip_id"], self.on(self.jid))
+        gone = self.add(self.jane, {**OUT, **LATER, "status": "cancelled"}, None, self.on(self.jid))
+        self.assertNotIn(gone["trip_id"], {t["id"] for v in (self.jane, self.sam) for t in trips.listing(self.c, v)})
+        seen = account.preview(self.c, "u-jane")
+        self.assertEqual((seen["deleted_trips"], seen["kept_trips"], seen["deleted_bookings"]), ([], 1, 0))
+        self.delete()
+        self.assertEqual((self.all_trips(), self.segments()), ({shared["trip_id"]}, {shared["id"]}))
 
     def test_a_printed_name_two_people_share_is_left(self):
         self.c.commit()
@@ -276,71 +330,82 @@ class TripTests(Deletion):
         self.c.commit()
         ids = {"jane": self.jid, "sam": self.sid, "ada": people.person_for_sub(self.c, "u-ada"), "mia": self.mia, "joan": self.joan}
         everyone = list(ids.values())
-        for seed in range(4):
+        for seed in range(6):
             rng = random.Random(seed)
             with self.subTest(seed=seed):
                 self.c.rollback()
                 self.random_household(rng, everyone)
                 others = [Viewer(ids["sam"]), Viewer(ids["ada"])]
                 before = {v.person_id: {t.id for t in visibility.visible_trips(self.c, v)} for v in others}
-                tied = {t.id for t in visibility.visible_trips(self.c, self.jane)} | {t for v in before.values() for t in v}
-                reach = {trip_id: self.reach(trip_id, others) for trip_id in tied}
+                hers = {t.id for t in visibility.visible_trips(self.c, self.jane)}
+                listed = {t["id"] for t in trips.listing(self.c, self.jane)}
+                shown_to_someone = listed | {t["id"] for v in others for t in trips.listing(self.c, v)}
+                every, bookings = self.all_trips(), {s.id: (s.trip_id, s.status) for s in self.c.orm.scalars(select(Segment)).all()}
+                reach = {trip_id: self.reach(trip_id, others) for trip_id in hers | {t for v in before.values() for t in v}}
+                unseen_names = [t for t in self.c.orm.scalars(select(SegmentTraveler)).all()
+                                if self.who(t.person_id, t.name) == self.jid and bookings[t.segment_id][0] not in hers]
+                self.assertGreater(len(unseen_names), 2)
                 seen = account.preview(self.c, "u-jane")
                 account.delete_account(self.c, "u-jane", seen["snapshot"])
                 self.c.orm.expire_all()
                 after = {v.person_id: {t.id for t in visibility.visible_trips(self.c, v)} for v in others}
-                kept = self.all_trips()
+                kept, left = self.all_trips(), self.segments()
                 for viewer in others:
                     self.assertLessEqual(after[viewer.person_id], before[viewer.person_id])
                 self.assertEqual(kept & set(reach), {t for t, stays in reach.items() if stays})
-                self.assertLessEqual({t["id"] for t in seen["deleted_trips"]}, {t for t, stays in reach.items() if not stays})
                 self.assertGreater(len(kept & set(reach)), 3)
                 self.assertGreater(len(set(reach) - kept), 3)
                 self.assertEqual({t for v in after.values() for t in v}, kept & set(reach))
+                gone = every - kept
+                lost = [(trip_id, status) for segment_id, (trip_id, status) in bookings.items() if segment_id not in left]
+                self.assertLessEqual(gone | {trip_id for trip_id, _ in lost}, hers)
+                self.assertEqual({t["id"] for t in seen["deleted_trips"]}, gone & listed)
+                self.assertEqual((gone - listed) & shown_to_someone, set())
+                self.assertEqual(seen["kept_trips"], len(listed - gone))
+                self.assertEqual(seen["deleted_bookings"], sum(1 for trip_id, status in lost if trip_id in kept and status != "cancelled"))
+                self.assertEqual([t.name for t in self.c.orm.scalars(select(SegmentTraveler)).all() if t.name == "DOE/JANE MS"], [])
 
     def random_household(self, rng, everyone):
         self.c.execute(Trip.__table__.delete())
-        for n in range(60):
+        for n in range(80):
             booker = rng.choice([*everyone, None])
-            trip = int(self.c.execute(insert(Trip).values(name=f"Trip {n}", booked_by=booker, auto=False)).lastrowid)
+            trip = int(self.c.execute(insert(Trip).values(name=f"Trip {n}", booked_by=booker, auto=rng.random() < 0.5)).lastrowid)
             named = set(rng.sample(everyone, rng.randint(0, 2)))
             for k in range(rng.randint(0, 3)):
                 kind = rng.choice(["flight", "train", "hotel", "car"])
                 follows = rng.random() < 0.3
+                status = "cancelled" if rng.random() < 0.2 else "confirmed"
                 segment = int(self.c.execute(insert(Segment).values(trip_id=trip, kind=kind, start_local=f"2026-06-0{k + 1}T10:00", end_local=f"2026-06-0{k + 1}T12:00",
-                                                                    start_zone="UTC", end_zone="UTC", status="confirmed", source="manual", check_times=False,
+                                                                    start_zone="UTC", end_zone="UTC", status=status, source="manual", check_times=False,
                                                                     booked_by=rng.choice([*everyone, None, None]), travelers_from_trip=follows)).lastrowid)
                 aboard = [] if follows else rng.sample(everyone, rng.randint(0, 2))
                 named |= set(aboard)
-                for person in aboard:
-                    self.c.execute(insert(SegmentTraveler).values(segment_id=segment, person_id=person, name=None, seat=None))
+                printed = [] if follows else [name for name in ("DOE/JANE MS", "Rob Example") if rng.random() < 0.2]
+                for person, name in [*((p, None) for p in aboard), *((None, name) for name in printed)]:
+                    self.c.execute(insert(SegmentTraveler).values(segment_id=segment, person_id=person, name=name, seat=None))
                 if rng.random() < 0.3:
                     self.c.execute(insert(SegmentRecipient).values(segment_id=segment, person_id=rng.choice(everyone)))
                 if rng.random() < 0.2:
                     self.c.execute(insert(SegmentExclusion).values(segment_id=segment, person_id=rng.choice(everyone)))
-            for person in sorted(named):
-                self.c.execute(insert(TripPerson).values(trip_id=trip, person_id=person))
-            for person in sorted(set(everyone) - named):
-                if rng.random() < 0.1:
+            for person in everyone:
+                if rng.random() < 0.15:
                     self.c.execute(insert(TripExclusion).values(trip_id=trip, person_id=person))
+                elif person in named:
+                    self.c.execute(insert(TripPerson).values(trip_id=trip, person_id=person))
         self.c.orm.expire_all()
 
-    def touches_jane(self, trip_id):
-        booked = select(Segment.id).where(Segment.trip_id == trip_id)
-        ties = (select(Trip.id).where(Trip.id == trip_id, Trip.booked_by == self.jid), booked.where(Segment.booked_by == self.jid),
-                *(select(t.id).where(t.trip_id == trip_id, t.person_id == self.jid) for t in (TripPerson, TripExclusion)),
-                *(select(t.id).where(t.segment_id.in_(booked), t.person_id == self.jid) for t in (SegmentTraveler, SegmentRecipient)))
-        return any(self.c.execute(q).fetchone() is not None for q in ties)
+    def who(self, person_id, name):
+        return person_id if person_id is not None else self.jid if name == "DOE/JANE MS" else name
 
     def reach(self, trip_id, others):
-        if not self.touches_jane(trip_id):
+        if visibility.visible_trip(self.c, self.jane, trip_id) is None:
             return True
         point = self.c.orm.begin_nested()
         try:
             left = [p for p in self.aboard(trip_id) if p != self.jid]
             for seg in self.c.orm.scalars(select(Segment).where(Segment.trip_id == trip_id)).all():
-                named = [t["person_id"] for t in trips.effective_travelers(self.c, seg)]
-                if named == [self.jid] and seg.kind not in trips.SHARED_KINDS:
+                named = {self.who(t["person_id"], t["name"]) for t in trips.effective_travelers(self.c, seg)}
+                if named == {self.jid} and seg.kind not in trips.SHARED_KINDS:
                     self.c.orm.delete(seg)
             self.c.orm.flush()
             empty = not left and self.c.execute(select(func.count(Segment.id)).where(Segment.trip_id == trip_id)).scalar() == 0

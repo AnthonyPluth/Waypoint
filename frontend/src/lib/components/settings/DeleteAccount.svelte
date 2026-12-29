@@ -174,7 +174,7 @@
         {:else}
           <p>{@render forGood()} It deletes your account and everything that’s only yours: your saved numbers, connected mailboxes and their emails, photo libraries, reminders and calendar feed. It signs you out on every device and disconnects your assistants.</p>
           {#if plan.deleted_trips.length}
-            <p>{plan.deleted_trips.length === 1 ? "This trip goes too, because no other member can see it:" : `These ${plan.deleted_trips.length} trips go too, because no other member can see them:`}</p>
+            <p>{plan.deleted_trips.length === 1 ? "This trip goes too, because no other member would see it without you:" : `These ${plan.deleted_trips.length} trips go too, because no other member would see them without you:`}</p>
             {@render trips(plan.deleted_trips)}
             <p>To keep {plan.deleted_trips.length === 1 ? "it" : "one"}, add another member to it first.</p>
           {/if}
