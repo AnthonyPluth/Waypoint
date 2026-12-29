@@ -20,7 +20,7 @@ AHEAD = timedelta(days=2)
 BEHIND = timedelta(days=10)
 SPAN = timedelta(hours=12)
 MARGIN = timedelta(minutes=5)
-KEY_REFUSED = "FlightAware didn’t accept the saved key (check it in Settings, and that it can use AeroAPI)."
+KEY_REFUSED = "FlightAware didn’t accept the key (check it in Settings or on the server, and that it can use AeroAPI)."
 INSTANT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
 

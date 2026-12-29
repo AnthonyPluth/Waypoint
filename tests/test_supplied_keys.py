@@ -288,10 +288,10 @@ class AlertsUnderAnOldKey(Alerts):
         self.assertEqual((self.cancelled_with(), self.ended(), db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN)), ([], False, token))
         self.assertIsNone(self.raw(sk.AERODATABOX_ALERTS_KEY))
 
-    def test_a_supplied_key_that_replaces_a_saved_one_cancels_the_alerts_with_the_saved_one_first(self):
+    def test_a_supplied_key_that_replaces_a_saved_one_cancels_the_alerts_with_the_saved_one_alone(self):
         token = self.subscribed()
         self.start(**{ALERTS_ENV: OTHER})
-        self.assertEqual((self.cancelled_with()[0], self.ended()), (MARKET_KEY, True))
+        self.assertEqual((self.cancelled_with(), self.ended()), ([MARKET_KEY], True))
         self.assertEqual(db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN), token)
         self.assertIsNone(db.get_setting(self.c, sk.FLIGHT_ALERT_CREDITS))
         self.assertIsNone(self.raw(sk.AERODATABOX_ALERTS_KEY))
@@ -302,8 +302,32 @@ class AlertsUnderAnOldKey(Alerts):
             self.subscribed()
         db.set_setting(self.c, sk.AERODATABOX_ALERTS_KEY, OTHER)
         db.set_setting(self.c, sk.AERODATABOX_ALERTS_KEY_MARK, None)
+        token = db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN)
+        self.market.answers[("DELETE", SUB_ID, OTHER)] = (404, {})
         self.start(**{ALERTS_ENV: MARKET_KEY})
         self.assertEqual((self.cancelled_with(), self.ended()), ([OTHER, MARKET_KEY], True))
+        self.assertEqual(db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN), token)
+
+    def test_a_new_key_that_cant_see_the_alerts_doesnt_hide_that_the_old_one_couldnt_cancel_them(self):
+        for code in (403, 500):
+            with self.subTest(code):
+                db.set_setting(self.c, sk.AERODATABOX_ALERTS_KEY, MARKET_KEY)
+                db.set_setting(self.c, sk.AERODATABOX_ALERTS_KEY_MARK, None)
+                self.market.answers.clear()
+                self.subscribed()
+                self.market.answers.update({("DELETE", SUB_ID, MARKET_KEY): (code, {}), ("DELETE", SUB_ID, OTHER): (404, {})})
+                with mock.patch.object(monitoring, "log") as log:
+                    self.start(**{ALERTS_ENV: OTHER})
+                self.assertEqual((self.cancelled_with(), self.ended()), ([MARKET_KEY, OTHER], True))
+                self.assertIsNone(self.raw(sk.FLIGHT_ALERT_TOKEN))
+                self.assertIn("couldn’t be cancelled", " ".join(str(c.args[0]) for c in log.call_args_list))
+
+    def test_alerts_already_gone_for_every_key_keep_the_secret_address(self):
+        token = self.subscribed()
+        self.market.answers[("DELETE", SUB_ID)] = (404, {})
+        self.start(**{ALERTS_ENV: OTHER})
+        self.assertEqual((self.cancelled_with(), self.ended()), ([MARKET_KEY, OTHER], True))
+        self.assertEqual(db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN), token)
 
     def test_when_the_old_key_is_gone_the_new_one_is_tried_and_the_secret_address_is_replaced_either_way(self):
         for answer in ({}, {("DELETE", SUB_ID): (403, {})}):
@@ -431,6 +455,7 @@ class NeverShown(Supplied):
                 with self.subTest(bad=ascii(bad)), self.assertRaises(service.Refused) as caught:
                     ask()
                 self.assertNotIn("made-up", str(caught.exception))
+                self.assertIn("on the server", str(caught.exception))
                 self.assertIsNone(caught.exception.__context__)
 
 

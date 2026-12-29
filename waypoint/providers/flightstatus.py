@@ -22,6 +22,7 @@ from .flightdata import (
     STATES as STATES,
     UNKNOWN as UNKNOWN,
     FlightStatusError as FlightStatusError,
+    Gone as Gone,
     NotConfigured as NotConfigured,
     RateLimited as RateLimited,
     Refused as Refused,
@@ -42,8 +43,8 @@ STATE_OF = {"expected": SCHEDULED, "checkin": SCHEDULED, "boarding": SCHEDULED, 
 
 SUBSCRIPTION_ID = re.compile(r"[0-9a-fA-F-]{32,40}")
 DEMO_KEY = "demo-not-a-token"
-KEY_REFUSED = "RapidAPI didn’t accept the AeroDataBox key (check it in Settings, and that it’s subscribed to AeroDataBox)."
-ALERTS_KEY_REFUSED = "API.Market didn’t accept the alerts key (check it in Settings, and that it’s subscribed to AeroDataBox)."
+KEY_REFUSED = "RapidAPI didn’t accept the AeroDataBox key (check it in Settings or on the server, and that it’s subscribed to AeroDataBox)."
+ALERTS_KEY_REFUSED = "API.Market didn’t accept the alerts key (check it in Settings or on the server, and that it’s subscribed to AeroDataBox)."
 LOCAL = re.compile(r"(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)")
 
 
@@ -168,7 +169,7 @@ def parse_delivery(body: Any) -> list[Delivery]:
     return [Delivery(d.number, d.day, d.status, left) for d in found]
 
 
-def _market(key: str | None, method: str, path: str, body: dict[str, Any] | None = None, gone_ok: bool = False) -> Any:
+def _market(key: str | None, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
     if not key:
         raise NotConfigured("Flight alerts aren’t set up: save the API.Market key in Settings.")
     if key == DEMO_KEY:
@@ -184,12 +185,12 @@ def _market(key: str | None, method: str, path: str, body: dict[str, Any] | None
     except urllib.error.HTTPError as e:
         with e:
             code = e.code
-        if code == 404 and gone_ok:
-            return None
         if code == 429:
             raise RateLimited("API.Market says Waypoint has made too many flight alert requests.") from None
         if code in (401, 403):
             raise Refused(ALERTS_KEY_REFUSED) from None
+        if code == 404:
+            raise Gone("The flight alert service had a problem.") from None
         raise Unavailable("The flight alert service had a problem.") from None
     except (urllib.error.URLError, OSError, TimeoutError):
         raise Unavailable("Couldn’t reach the flight alert service.") from None
@@ -212,10 +213,14 @@ def subscribe(key: str | None, number: str, hook_url: str) -> str:
     return ident
 
 
-def unsubscribe(key: str | None, subscription_id: str) -> None:
+def unsubscribe(key: str | None, subscription_id: str) -> bool:
     if not SUBSCRIPTION_ID.fullmatch(subscription_id):
-        return
-    _market(key, "DELETE", f"/subscriptions/webhook/{subscription_id}", gone_ok=True)
+        return False
+    try:
+        _market(key, "DELETE", f"/subscriptions/webhook/{subscription_id}")
+    except Gone:
+        return False
+    return True
 
 
 def credits_left(key: str | None) -> int:

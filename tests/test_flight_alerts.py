@@ -55,7 +55,8 @@ class FakeMarket(HTTPServer):
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n)) if n else None
                 self.server.calls.append((self.command, self.path, body, {k.lower(): v for k, v in self.headers.items()}))
-                code, answer = self.server.answers.get((self.command, self.path.split("?")[0].rsplit("/", 1)[-1]), (200, {}))
+                asked = (self.command, self.path.split("?")[0].rsplit("/", 1)[-1])
+                code, answer = self.server.answers.get((*asked, self.headers.get("x-api-market-key")), self.server.answers.get(asked, (200, {})))
                 if self.command == "POST" and "webhook" in self.path:
                     code, answer = self.server.answers.get("subscribe", (200, {"id": SUB_ID}))
                 if self.command == "POST" and "refill" in self.path:
@@ -181,13 +182,14 @@ class MarketClient(Household):
         self.assertEqual(headers["x-api-market-key"], MARKET_KEY)
 
     def test_deleting_a_subscription_that_is_already_gone_is_fine_and_other_failures_are_not(self):
+        self.assertTrue(service.unsubscribe(MARKET_KEY, SUB_ID))
         self.market.answers[("DELETE", SUB_ID)] = (404, {})
-        service.unsubscribe(MARKET_KEY, SUB_ID)
+        self.assertFalse(service.unsubscribe(MARKET_KEY, SUB_ID))
         self.market.answers[("DELETE", SUB_ID)] = (500, {})
         with self.assertRaises(service.Unavailable):
             service.unsubscribe(MARKET_KEY, SUB_ID)
-        service.unsubscribe(MARKET_KEY, "not an id/../x")
-        self.assertEqual(len(self.market.made("DELETE")), 2)
+        self.assertFalse(service.unsubscribe(MARKET_KEY, "not an id/../x"))
+        self.assertEqual(len(self.market.made("DELETE")), 3)
 
     def test_the_balance_and_a_refill(self):
         self.market.credits = 3

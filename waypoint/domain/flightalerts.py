@@ -160,18 +160,21 @@ def _active(conn: db.Connection) -> list[FlightAlert]:
     return [r for r in conn.orm.scalars(select(FlightAlert).where(FlightAlert.subscription_id.is_not(None))).all() if r.ended_at is None]
 
 
-def _cancel(key: str, subscription: str) -> bool:
-    try:
-        service.unsubscribe(key, subscription)
-    except service.FlightStatusError as e:
-        monitoring.log(f"Flight alerts: {e}", "warning")
-        return False
-    return True
+def _cancel(keys: tuple[str, ...], subscription: str) -> bool:
+    failed = False
+    for key in keys:
+        try:
+            if service.unsubscribe(key, subscription):
+                return True
+        except service.FlightStatusError as e:
+            monitoring.log(f"Flight alerts: {e}", "warning")
+            failed = True
+    return not failed
 
 
 def _end(conn: db.Connection, row: FlightAlert, now: datetime, *keys: str, commit: bool = True) -> bool:
     shared = any(o.subscription_id == row.subscription_id and (o.flight_number, o.date) != (row.flight_number, row.date) for o in _active(conn))
-    if row.subscription_id and not shared and not any([_cancel(key, row.subscription_id) for key in keys]):
+    if row.subscription_id and not shared and not _cancel(keys, row.subscription_id):
         return False
     row.ended_at = now.timestamp()
     if commit:

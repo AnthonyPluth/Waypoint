@@ -33,6 +33,10 @@ class Unavailable(FlightStatusError):
     pass
 
 
+class Gone(Unavailable):
+    pass
+
+
 @dataclass(frozen=True)
 class Status:
     state: str
