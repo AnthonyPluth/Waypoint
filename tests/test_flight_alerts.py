@@ -216,9 +216,13 @@ class AlertsClient(Household):
         self.assertEqual(self.market.made("POST")[0][2], {"credits": 10})
 
     def test_a_balance_that_cant_be_read_or_a_refused_request_points_at_an_outdated_plan(self):
-        for code in (400, 401, 403, 404, 500, 503):
+        for code in (401, 403):
             self.market.answers[("GET", "balance")] = (code, {})
-            with self.subTest(code), self.assertRaisesRegex(service.Refused, "plan from before 2026.*subscribe again"):
+            with self.subTest(code), self.assertRaisesRegex(service.Refused, "don’t work with this key.*plan from before 2026.*subscribe again"):
+                service.credits_left(API_KEY)
+        for code in (400, 404, 500, 503):
+            self.market.answers[("GET", "balance")] = (code, {})
+            with self.subTest(code), self.assertRaisesRegex(service.Refused, "had a problem. If it keeps happening.*may be from before 2026.*subscribe again"):
                 service.credits_left(API_KEY)
         self.market.answers["subscribe"] = (403, {})
         with self.assertRaisesRegex(service.Refused, "plan from before 2026"):
@@ -564,6 +568,13 @@ class Troubles(Alerts):
         self.market.answers.clear()
         self.assertEqual(self.rounds(180), [])
         self.assertIsNotNone(self.alert())
+
+    def test_a_short_outage_of_the_balance_isnt_called_an_outdated_plan_and_still_rests_for_an_hour(self):
+        self.market.answers[("GET", "balance")] = (503, {})
+        lines = self.rounds(0, 5, 55)
+        self.assertEqual((len(lines), len(self.market.calls)), (1, 1))
+        self.assertRegex(lines[0], "had a problem. If it keeps happening")
+        self.assertNotIn("don’t work with this key", lines[0])
 
     def test_a_problem_is_logged_once_and_tried_again_on_the_next_round(self):
         self.market.answers["subscribe"] = (500, {})

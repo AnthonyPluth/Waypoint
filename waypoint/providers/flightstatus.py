@@ -248,8 +248,8 @@ def credits_left(key: str | None) -> int:
         found = _alerts(key, "GET", "/subscriptions/balance")
     except (RateLimited, Unreachable):
         raise
-    except Unavailable:
-        raise Refused(ALERTS_REFUSED) from None
+    except Unavailable as e:
+        raise Refused(str(e)) from None
     left = found.get("creditsRemaining") if isinstance(found, dict) else None
     if not isinstance(left, int) or isinstance(left, bool):
         raise Unavailable("The flight alert service didn’t say how many credits are left.")
