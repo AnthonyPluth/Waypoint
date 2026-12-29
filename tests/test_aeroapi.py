@@ -14,7 +14,7 @@ from tests.privacy import no_leaks
 from tests.test_flightstatus import ARRIVES, DEPARTS, FLIGHT, OUT, Household
 from tests.test_trips import RouteCase
 from waypoint import monitoring
-from waypoint.domain import flightstatus, loyalty, people
+from waypoint.domain import flightkeys, flightstatus, loyalty, people
 from waypoint.providers import aeroapi
 from waypoint.providers import flightstatus as service
 from waypoint.server import mcp_access
@@ -228,14 +228,14 @@ class Sources(Household):
     def setUp(self):
         super().setUp()
         self.aero = serve_aero(self)
-        flightstatus.save_flightaware(self.c, KEY, None)
+        db.set_setting(self.c, sk.FLIGHTAWARE_KEY, KEY)
         self.c.commit()
         self.book(self.jane)
         self.inside = DEPARTS - timedelta(hours=24)
         self.outside = DEPARTS - timedelta(days=4)
 
     def only_flightaware(self):
-        flightstatus.save_aerodatabox(self.c, "", None, None)
+        db.set_setting(self.c, sk.AERODATABOX_KEY, None)
         self.c.commit()
 
     def spent(self, source, now=None):
@@ -303,7 +303,7 @@ class Sources(Household):
         self.assertEqual(self.fake.calls, [])
 
     def test_only_aerodatabox_set_up_never_asks_flightaware(self):
-        flightstatus.save_flightaware(self.c, "", None)
+        db.set_setting(self.c, sk.FLIGHTAWARE_KEY, None)
         self.c.commit()
         self.assertEqual(flightstatus.run_due(self.c, self.inside), 1)
         self.assertEqual((self.aero.calls, len(self.fake.calls)), ([], 1))
@@ -311,7 +311,7 @@ class Sources(Household):
 
     def test_neither_set_up_is_off(self):
         self.only_flightaware()
-        flightstatus.save_flightaware(self.c, "", None)
+        db.set_setting(self.c, sk.FLIGHTAWARE_KEY, None)
         self.c.commit()
         self.assertFalse(flightstatus.configured(self.c))
         self.assertEqual(flightstatus.run_due(self.c, self.inside), 0)
@@ -319,7 +319,7 @@ class Sources(Household):
         self.assertEqual((overview["enabled"], overview["sources"], overview["statuses"]), (False, [], []))
 
     def test_each_source_has_its_own_count_and_limit(self):
-        flightstatus.save_flightaware(self.c, None, 3)
+        flightstatus.set_limit(self.c, "flightaware", 3)
         self.c.commit()
         flightstatus.run_due(self.c, self.inside)
         overview = flightstatus._overview(self.c, self.inside, [])
@@ -333,7 +333,7 @@ class Sources(Household):
             self.assertEqual(flightstatus.flightaware_limit(self.c), 100, junk)
 
     def test_the_limit_pauses_flightaware_alone_and_aerodatabox_carries_on(self):
-        flightstatus.save_flightaware(self.c, None, 1)
+        flightstatus.set_limit(self.c, "flightaware", 1)
         flightstatus.spend(self.c, self.inside, 1, "flightaware")
         paused = flightstatus.usage(self.c, self.inside, "flightaware").paused
         assert paused
@@ -344,7 +344,7 @@ class Sources(Household):
         self.assertEqual(flightstatus._overview(self.c, self.inside, [])["paused"], None)
 
     def test_a_source_near_its_limit_keeps_only_the_one_hour_check_and_the_other_source_answers_the_rest(self):
-        flightstatus.save_flightaware(self.c, None, 100)
+        flightstatus.set_limit(self.c, "flightaware", 100)
         flightstatus.spend(self.c, self.inside, 90, "flightaware")
         self.assertTrue(flightstatus.usage(self.c, self.inside, "flightaware").reduced)
         self.assertFalse(flightstatus.usage(self.c, self.inside, "aerodatabox").reduced)
@@ -369,7 +369,7 @@ class Sources(Household):
         self.assertEqual(self.spent("aerodatabox", self.when("1h")), 361)
 
     def test_when_every_source_is_paused_the_overview_says_so_and_nothing_is_asked(self):
-        flightstatus.save_flightaware(self.c, None, 1)
+        flightstatus.set_limit(self.c, "flightaware", 1)
         flightstatus.spend(self.c, self.inside, 1, "flightaware")
         flightstatus.spend(self.c, self.inside, flightstatus.limit(self.c), "aerodatabox")
         self.assertEqual(flightstatus.run_due(self.c, self.inside), 0)
@@ -382,14 +382,14 @@ class Sources(Household):
         self.assertEqual(flightstatus._plan(self.c, FLIGHT, self.inside + timedelta(minutes=20)), ["aerodatabox"])
         self.assertEqual(flightstatus._plan(self.c, FLIGHT, self.inside + timedelta(minutes=61)), ["flightaware", "aerodatabox"])
 
-    def test_a_new_key_clears_a_refused_pause_and_only_that(self):
+    def test_deleting_the_key_clears_a_refused_pause_and_only_that(self):
         self.aero.answer = (401, {})
         flightstatus.run_due(self.c, self.inside)
         self.assertEqual(flightstatus.usage(self.c, self.inside, "flightaware").paused.reason, "key")   # type: ignore[union-attr]
-        flightstatus.save_flightaware(self.c, KEY + "2", None)
+        flightkeys.remove_saved(self.c, sk.FLIGHTAWARE_KEY, self.inside)
         self.assertIsNone(flightstatus.usage(self.c, self.inside, "flightaware").paused)
         flightstatus._pause(self.c, self.inside, "rate", "flightaware")
-        flightstatus.save_flightaware(self.c, KEY + "3", None)
+        flightkeys.remove_saved(self.c, sk.FLIGHTAWARE_KEY, self.inside)
         self.assertEqual(flightstatus.usage(self.c, self.inside, "flightaware").paused.reason, "rate")   # type: ignore[union-attr]
 
     def test_a_refresh_asks_flightaware_inside_its_window_and_counts_there(self):
@@ -457,63 +457,45 @@ class SettingsRoutes(RouteCase):
         with db.session() as conn:
             return conn.execute(select(Setting.value).where(Setting.key == sk.FLIGHTAWARE_KEY)).scalar()
 
+    def save(self):
+        with db.session() as conn:
+            db.set_setting(conn, sk.FLIGHTAWARE_KEY, KEY)
+
     def test_the_settings_say_whether_a_key_is_set_and_never_what_it_is(self):
         got = self.ok("ana", "GET", "/api/flightaware-settings")
         self.assertEqual((got["has_key"], got["limit"], got["used"], got["paused"]), (False, 100, 0, None))
         self.assertRegex(got["month"], r"^\d{4}-\d\d$")
+        self.save()
         with no_leaks(self, KEY):
-            saved = self.ok("ana", "POST", "/api/flightaware-settings", {"key": f"  {KEY}  "})
             again = self.ok("ben", "GET", "/api/flightaware-settings")
-        self.assertEqual((saved["has_key"], again["has_key"]), (True, True))
-        self.assertNotIn(KEY, json.dumps([saved, again]))
-        self.assertEqual(set(saved), {"has_key", "key_from_environment", "limit", "used", "month", "paused"})
-        with db.session() as conn:
-            self.assertEqual(db.get_setting(conn, sk.FLIGHTAWARE_KEY), KEY)
-        self.assertTrue(self.stored())
+        self.assertEqual((again["has_key"], again["key_from_environment"]), (True, False))
+        self.assertNotIn(KEY, json.dumps(again))
+        self.assertEqual(set(again), {"has_key", "key_from_environment", "limit", "used", "month", "paused"})
         self.assertNotIn(KEY, self.stored())
 
-    def test_saving_a_limit_alone_keeps_the_key_and_saving_a_key_alone_keeps_the_limit(self):
-        self.ok("ana", "POST", "/api/flightaware-settings", {"key": KEY})
+    def test_saving_a_limit_keeps_the_saved_key(self):
+        self.save()
         self.assertEqual(self.ok("ana", "POST", "/api/flightaware-settings", {"limit": 250})["limit"], 250)
         self.assertEqual(self.ok("ana", "GET", "/api/flightaware-settings")["has_key"], True)
-        self.ok("ana", "POST", "/api/flightaware-settings", {"key": KEY + "2"})
-        self.assertEqual(self.ok("ana", "GET", "/api/flightaware-settings")["limit"], 250)
 
-    def test_an_empty_key_removes_it_and_the_source_is_off(self):
-        self.ok("ana", "POST", "/api/flightaware-settings", {"key": KEY})
-        with db.session() as conn:
-            self.assertEqual(flightstatus.configured_sources(conn), ["flightaware"])
-        got = self.ok("ana", "POST", "/api/flightaware-settings", {"key": ""})
-        self.assertEqual(got["has_key"], False)
-        self.assertIsNone(self.stored())
-        with db.session() as conn:
-            self.assertEqual(flightstatus.configured_sources(conn), [])
-        flights = self.ok("ana", "GET", "/api/flight-status")
-        self.assertEqual((flights["enabled"], flights["sources"]), (False, []))
-
-    def test_a_key_makes_flight_status_enabled_with_its_source_listed(self):
-        self.ok("ana", "POST", "/api/flightaware-settings", {"key": KEY, "limit": 40})
+    def test_a_saved_key_makes_flight_status_enabled_with_its_source_listed_until_it_is_deleted(self):
+        self.save()
+        self.ok("ana", "POST", "/api/flightaware-settings", {"limit": 40})
         flights = self.ok("ben", "GET", "/api/flight-status")
         self.assertEqual((flights["enabled"], flights["used"], flights["limit"]), (True, 0, 40))
         self.assertEqual(flights["sources"], [{"name": "flightaware", "used": 0, "limit": 40, "paused": None}])
-
-    def test_a_key_or_limit_that_isnt_one_is_a_400_that_never_repeats_the_key(self):
-        bad = ["two words", "x" * 201, "short", "key;rm", "a\nb" + "c" * 10, 5, True, ["k"]]
-        with no_leaks(self, *[b for b in bad if isinstance(b, str) and len(b) >= 8]):
-            for key in bad:
-                status, err = self.call("ana", "POST", "/api/flightaware-settings", {"key": key})
-                self.assertEqual(status, 400, key)
-                self.assertNotIn("two words", json.dumps(err))
-        for limit in (0, -1, 100001, "lots", True, 2.5):
-            self.assertEqual(self.call("ana", "POST", "/api/flightaware-settings", {"limit": limit})[0], 400, limit)
-        self.assertEqual(self.ok("ana", "GET", "/api/flightaware-settings")["has_key"], False)
-        self.assertEqual(self.ok("ana", "GET", "/api/flightaware-settings")["limit"], 100)
-
-    def test_saving_a_new_key_clears_a_refused_pause(self):
         with db.session() as conn:
             db.set_setting(conn, sk.FLIGHTAWARE_PAUSED, json.dumps({"until": 4102444800, "reason": "key"}))
-        self.assertEqual(self.ok("ana", "GET", "/api/flightaware-settings")["paused"]["reason"], "key")   # type: ignore[index]
-        self.assertIsNone(self.ok("ana", "POST", "/api/flightaware-settings", {"key": KEY})["paused"])
+        got = self.ok("ana", "POST", "/api/flightaware-settings", {"remove_saved_key": True})
+        self.assertEqual((got["has_key"], got["paused"], got["limit"]), (False, None, 40))
+        self.assertIsNone(self.stored())
+        flights = self.ok("ana", "GET", "/api/flight-status")
+        self.assertEqual((flights["enabled"], flights["sources"]), (False, []))
+
+    def test_a_limit_that_isnt_one_is_a_400(self):
+        for limit in (0, -1, 100001, "lots", True, 2.5):
+            self.assertEqual(self.call("ana", "POST", "/api/flightaware-settings", {"limit": limit})[0], 400, limit)
+        self.assertEqual(self.ok("ana", "GET", "/api/flightaware-settings")["limit"], 100)
 
     def test_the_settings_are_out_of_reach_of_assistants(self):
         for path in ("/api/flightaware-settings",):
@@ -525,7 +507,6 @@ class SettingsRoutes(RouteCase):
             now = datetime.now(UTC)
             flightstatus.spend(conn, now, 4, "flightaware")
             flightstatus.spend(conn, now, 9, "aerodatabox")
-        self.ok("ana", "POST", "/api/flightaware-settings", {"key": KEY})
         got = self.ok("ana", "GET", "/api/flightaware-settings")
         self.assertEqual(got["used"], 4)
 

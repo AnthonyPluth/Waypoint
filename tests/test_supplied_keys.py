@@ -10,28 +10,29 @@ from sqlalchemy import select
 
 from tests.privacy import found_in_database, no_leaks
 from tests.shared import DbCase
-from tests.test_flight_alerts import FIRST_DAY, MARKET_KEY, SUB_ID, Alerts
+from tests.test_flight_alerts import API_KEY, FIRST_DAY, MARKET_PATH, SUB_ID, Alerts
 from tests.test_flightstatus import DEPARTS, FLIGHT
 from tests.test_trips import RouteCase
 from waypoint import monitoring
-from waypoint.domain import flightkeys, flightstatus
+from waypoint.domain import flightalerts, flightkeys, flightstatus
 from waypoint.providers import aeroapi
 from waypoint.providers import flightstatus as service
 from waypoint.server import handler, jobs
 from waypoint.storage import backup, db, secretbox
 from waypoint.storage import settings_keys as sk
-from waypoint.storage.models import Setting
+from waypoint.storage.models import FlightAlert, Setting
 
-FLIGHTAWARE_ENV, AERODATABOX_ENV, ALERTS_ENV = "WAYPOINT_FLIGHTAWARE_KEY", "WAYPOINT_AERODATABOX_KEY", "WAYPOINT_AERODATABOX_ALERTS_KEY"
-NAMES = {sk.FLIGHTAWARE_KEY: FLIGHTAWARE_ENV, sk.AERODATABOX_KEY: AERODATABOX_ENV, sk.AERODATABOX_ALERTS_KEY: ALERTS_ENV}
-READ = {sk.FLIGHTAWARE_KEY: flightstatus.flightaware_key, sk.AERODATABOX_KEY: flightstatus.aerodatabox_key,
-        sk.AERODATABOX_ALERTS_KEY: flightstatus.aerodatabox_alerts_key}
-SAVED = {sk.FLIGHTAWARE_KEY: "made-up-saved-aeroapi-41c0", sk.AERODATABOX_KEY: "made-up-saved-rapidapi-52d1", sk.AERODATABOX_ALERTS_KEY: "made-up-saved-market-63e2"}
-GIVEN = {sk.FLIGHTAWARE_KEY: "made-up-given-aeroapi-74f3", sk.AERODATABOX_KEY: "made-up-given-rapidapi-85a4", sk.AERODATABOX_ALERTS_KEY: "made-up-given-market-96b5"}
+FLIGHTAWARE_ENV, AERODATABOX_ENV = "WAYPOINT_FLIGHTAWARE_KEY", "WAYPOINT_AERODATABOX_KEY"
+NAMES = {sk.FLIGHTAWARE_KEY: FLIGHTAWARE_ENV, sk.AERODATABOX_KEY: AERODATABOX_ENV}
+READ = {sk.FLIGHTAWARE_KEY: flightstatus.flightaware_key, sk.AERODATABOX_KEY: flightstatus.aerodatabox_key}
+SAVED = {sk.FLIGHTAWARE_KEY: "made-up-saved-aeroapi-41c0", sk.AERODATABOX_KEY: "made-up-saved-rapidapi-52d1"}
+GIVEN = {sk.FLIGHTAWARE_KEY: "made-up-given-aeroapi-74f3", sk.AERODATABOX_KEY: "made-up-given-rapidapi-85a4"}
 OTHER = "made-up-another-key-a7c6"
 STALE = "made-up-stale-rapidapi-b8d7"
+MARKET_KEY = "made-up-saved-market-63e2"
 PAUSES = {sk.FLIGHTAWARE_KEY: sk.FLIGHTAWARE_PAUSED, sk.AERODATABOX_KEY: sk.FLIGHT_STATUS_PAUSED}
-MARKS = {sk.FLIGHTAWARE_KEY: sk.FLIGHTAWARE_KEY_MARK, sk.AERODATABOX_KEY: sk.AERODATABOX_KEY_MARK, sk.AERODATABOX_ALERTS_KEY: sk.AERODATABOX_ALERTS_KEY_MARK}
+MARKS = flightkeys.MARKS
+PATHS = {sk.FLIGHTAWARE_KEY: "/api/flightaware-settings", sk.AERODATABOX_KEY: "/api/aerodatabox-settings"}
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 CLEARED = {name: "" for name in (*NAMES.values(), "RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY", "WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT",
                                  "WAYPOINT_SECRET_KEY_OLD")}
@@ -84,12 +85,11 @@ class Precedence(Supplied):
         with environment():
             self.assertEqual({s: read(self.c) for s, read in READ.items()}, SAVED)
 
-    def test_a_supplied_key_turns_its_source_on_and_the_alerts_key_turns_on_none(self):
+    def test_a_supplied_key_turns_its_source_on(self):
         for settings, sources in (((sk.FLIGHTAWARE_KEY,), ["flightaware"]), ((sk.AERODATABOX_KEY,), ["aerodatabox"]),
-                                  ((sk.FLIGHTAWARE_KEY, sk.AERODATABOX_KEY), ["aerodatabox", "flightaware"]), ((sk.AERODATABOX_ALERTS_KEY,), [])):
+                                  ((sk.FLIGHTAWARE_KEY, sk.AERODATABOX_KEY), ["aerodatabox", "flightaware"])):
             with self.subTest(settings), environment(**given(*settings)):
                 self.assertEqual(flightstatus.configured_sources(self.c), sources)
-                self.assertEqual(flightstatus.configured(self.c), bool(sources))
 
     def test_the_supplied_key_is_what_each_service_is_asked_with(self):
         self.save()
@@ -98,22 +98,17 @@ class Precedence(Supplied):
             flightstatus._ask(self.c, "aerodatabox", FLIGHT, DEPARTS - timedelta(hours=3))
         self.assertEqual((aero.call_args.args[0], box.call_args.args[0]), (GIVEN[sk.FLIGHTAWARE_KEY], GIVEN[sk.AERODATABOX_KEY]))
 
-    def test_a_stale_rapidapi_key_never_overrides_a_saved_or_a_supplied_key(self):
+    def test_a_stale_rapidapi_key_is_never_used_or_saved(self):
         stale = {"RAPIDAPI_KEY": STALE, "AERODATABOX_API_MARKET_KEY": STALE}
+        self.start(**stale)
+        with environment(**stale):
+            self.assertIsNone(flightstatus.aerodatabox_key(self.c))
         self.save()
         self.start(**stale)
         with environment(**stale):
-            self.assertEqual((flightstatus.aerodatabox_key(self.c), flightstatus.aerodatabox_alerts_key(self.c)),
-                             (SAVED[sk.AERODATABOX_KEY], SAVED[sk.AERODATABOX_ALERTS_KEY]))
+            self.assertEqual(flightstatus.aerodatabox_key(self.c), SAVED[sk.AERODATABOX_KEY])
         with environment(**stale, **given()):
             self.assertEqual({s: read(self.c) for s, read in READ.items()}, GIVEN)
-
-    def test_a_retired_variable_is_not_saved_while_the_new_one_is_set(self):
-        self.start(RAPIDAPI_KEY=STALE, AERODATABOX_API_MARKET_KEY=STALE, **given(sk.AERODATABOX_KEY))
-        self.assertIsNone(self.raw(sk.AERODATABOX_KEY))
-        self.assertEqual(db.get_setting(self.c, sk.AERODATABOX_ALERTS_KEY), STALE)
-        self.start(RAPIDAPI_KEY=STALE)
-        self.assertIsNone(flightstatus.aerodatabox_key(self.c))
 
 
 class AtStart(Supplied):
@@ -132,16 +127,17 @@ class AtStart(Supplied):
         self.save()
         self.start(**given(sk.FLIGHTAWARE_KEY))
         self.assertIsNone(self.raw(sk.FLIGHTAWARE_KEY))
-        self.assertEqual((flightstatus.aerodatabox_key(self.c), flightstatus.aerodatabox_alerts_key(self.c)),
-                         (SAVED[sk.AERODATABOX_KEY], SAVED[sk.AERODATABOX_ALERTS_KEY]))
+        self.assertEqual(flightstatus.aerodatabox_key(self.c), SAVED[sk.AERODATABOX_KEY])
 
-    def test_with_no_variable_a_start_changes_nothing(self):
+    def test_with_no_variable_a_saved_key_keeps_working_and_a_start_changes_nothing(self):
         self.save()
         for setting in PAUSES:
             self.pause(setting)
         before = self.c.execute(select(Setting.key, Setting.value).order_by(Setting.key)).fetchall()
         with environment():
             flightkeys.take_supplied(self.c, NOW)
+            self.assertEqual({s: read(self.c) for s, read in READ.items()}, SAVED)
+            self.assertEqual(flightstatus.configured_sources(self.c), ["aerodatabox", "flightaware"])
         self.assertEqual(self.c.execute(select(Setting.key, Setting.value).order_by(Setting.key)).fetchall(), before)
 
     def test_a_restored_backup_brings_a_key_back_that_never_wins_and_goes_at_the_next_start(self):
@@ -163,12 +159,12 @@ class AtStart(Supplied):
         with environment():
             self.assertEqual(backup.unreadable_secrets(self.c), [sk.AERODATABOX_KEY, sk.FLIGHTAWARE_KEY])
 
-    def test_a_key_the_server_no_longer_supplies_is_off_and_can_be_saved_again(self):
+    def test_a_key_the_server_no_longer_supplies_is_off(self):
         self.start(**given())
         self.start()
         with environment():
             self.assertEqual(flightstatus.configured_sources(self.c), [])
-        self.assertEqual([self.raw(m) for m in MARKS.values()], [None, None, None])
+        self.assertEqual([self.raw(m) for m in MARKS.values()], [None, None])
 
     def test_starting_the_server_takes_the_supplied_keys(self):
         self.save()
@@ -183,11 +179,11 @@ class AtStart(Supplied):
         self.save()
         with mock.patch.object(flightkeys.flightalerts, "retire", side_effect=RuntimeError("boom")), no_leaks(self, *SAVED.values(), *GIVEN.values()):
             self.start(**given())
-        self.assertIsNone(self.raw(sk.AERODATABOX_KEY))
-        self.assertEqual(db.get_setting(self.c, sk.AERODATABOX_ALERTS_KEY), SAVED[sk.AERODATABOX_ALERTS_KEY])
-        self.assertIsNone(self.raw(sk.AERODATABOX_ALERTS_KEY_MARK))
+        self.assertIsNone(self.raw(sk.FLIGHTAWARE_KEY))
+        self.assertEqual(db.get_setting(self.c, sk.AERODATABOX_KEY), SAVED[sk.AERODATABOX_KEY])
+        self.assertIsNone(self.raw(sk.AERODATABOX_KEY_MARK))
         self.start(**given())
-        self.assertIsNone(self.raw(sk.AERODATABOX_ALERTS_KEY))
+        self.assertIsNone(self.raw(sk.AERODATABOX_KEY))
 
 
 class RefusedKeyPause(Supplied):
@@ -255,126 +251,224 @@ class RefusedKeyPause(Supplied):
         self.assertEqual(self.paused(sk.FLIGHTAWARE_KEY), "key")
 
 
-class AlertsUnderAnOldKey(Alerts):
+class AlertsAtStart(Alerts):
 
     def raw(self, key) -> str | None:
         return self.c.execute(select(Setting.value).where(Setting.key == key)).scalar()
 
-    def start(self, **env):
-        with environment(**env):
+    def start(self, **env) -> str:
+        with environment(**env), mock.patch.object(monitoring, "log") as log:
             flightkeys.take_supplied(self.c, FIRST_DAY)
+        return " ".join(str(c.args[0]) for c in log.call_args_list)
+
+    def token(self) -> str | None:
+        return db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN)
 
     def subscribed(self) -> str:
-        flightalerts_run(self.c)
-        row = self.alert()
-        assert row and row.ended_at is None
+        flightalerts.run(self.c, FIRST_DAY)
+        row, token = self.alert(), self.token()
+        assert row and row.ended_at is None and token
+        self.assertEqual(row.made_through, flightalerts.RAPIDAPI)
         self.market.calls.clear()
-        token = db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN)
-        assert token
         return token
 
+    def cancelled(self) -> list[tuple[str, str]]:
+        return [("api.market" if c[1].startswith(MARKET_PATH) else "rapidapi", c[3].get("x-rapidapi-key") or c[3]["x-api-market-key"])
+                for c in self.market.made("DELETE")]
+
     def cancelled_with(self) -> list[str]:
-        return [c[3]["x-api-market-key"] for c in self.market.made("DELETE")]
+        self.assertEqual({where for where, _ in self.cancelled()} - {"rapidapi"}, set())
+        return [key for _, key in self.cancelled()]
 
     def ended(self) -> bool:
         row = self.alert()
         assert row
         return row.ended_at is not None
 
-    def test_moving_the_same_alerts_key_out_of_settings_keeps_the_alerts(self):
-        token = self.subscribed()
-        self.start(**{ALERTS_ENV: MARKET_KEY})
-        self.start(**{ALERTS_ENV: MARKET_KEY})
-        self.assertEqual((self.cancelled_with(), self.ended(), db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN)), ([], False, token))
-        self.assertIsNone(self.raw(sk.AERODATABOX_ALERTS_KEY))
 
-    def test_a_supplied_key_that_replaces_a_saved_one_cancels_the_alerts_with_the_saved_one_alone(self):
+class AlertsUnderAnOldKey(AlertsAtStart):
+
+    def test_moving_the_same_key_out_of_waypoint_keeps_the_alerts(self):
         token = self.subscribed()
-        self.start(**{ALERTS_ENV: OTHER})
-        self.assertEqual((self.cancelled_with(), self.ended()), ([MARKET_KEY], True))
-        self.assertEqual(db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN), token)
+        self.start(**{AERODATABOX_ENV: API_KEY})
+        self.start(**{AERODATABOX_ENV: API_KEY})
+        self.assertEqual((self.cancelled_with(), self.ended(), self.token()), ([], False, token))
+        self.assertIsNone(self.raw(sk.AERODATABOX_KEY))
+
+    def test_a_changed_key_ends_its_refused_pause_and_cancels_the_alerts_with_the_saved_one_alone(self):
+        token = self.subscribed()
+        db.set_setting(self.c, sk.FLIGHT_STATUS_PAUSED, json.dumps({"until": 4102444800, "reason": "key"}))
+        self.start(**{AERODATABOX_ENV: OTHER})
+        self.assertEqual((self.cancelled_with(), self.ended(), self.token()), ([API_KEY], True, token))
+        self.assertIsNone(flightstatus.usage(self.c, FIRST_DAY).paused)
         self.assertIsNone(db.get_setting(self.c, sk.FLIGHT_ALERT_CREDITS))
-        self.assertIsNone(self.raw(sk.AERODATABOX_ALERTS_KEY))
+        self.assertIsNone(self.raw(sk.AERODATABOX_KEY))
 
     def test_a_restored_copy_that_didnt_make_the_alerts_doesnt_leave_them_running(self):
-        self.start(**{ALERTS_ENV: MARKET_KEY})
-        with environment(**{ALERTS_ENV: MARKET_KEY}):
+        self.start(**{AERODATABOX_ENV: API_KEY})
+        with environment(**{AERODATABOX_ENV: API_KEY}):
             self.subscribed()
-        db.set_setting(self.c, sk.AERODATABOX_ALERTS_KEY, OTHER)
-        db.set_setting(self.c, sk.AERODATABOX_ALERTS_KEY_MARK, None)
-        token = db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN)
+        db.set_setting(self.c, sk.AERODATABOX_KEY, OTHER)
+        db.set_setting(self.c, sk.AERODATABOX_KEY_MARK, None)
+        token = self.token()
         self.market.answers[("DELETE", SUB_ID, OTHER)] = (404, {})
-        self.start(**{ALERTS_ENV: MARKET_KEY})
-        self.assertEqual((self.cancelled_with(), self.ended()), ([OTHER, MARKET_KEY], True))
-        self.assertEqual(db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN), token)
+        self.start(**{AERODATABOX_ENV: API_KEY})
+        self.assertEqual((self.cancelled_with(), self.ended(), self.token()), ([OTHER, API_KEY], True, token))
 
     def test_a_new_key_that_cant_see_the_alerts_doesnt_hide_that_the_old_one_couldnt_cancel_them(self):
         for code in (403, 500):
             with self.subTest(code):
-                db.set_setting(self.c, sk.AERODATABOX_ALERTS_KEY, MARKET_KEY)
-                db.set_setting(self.c, sk.AERODATABOX_ALERTS_KEY_MARK, None)
+                db.set_setting(self.c, sk.AERODATABOX_KEY, API_KEY)
+                db.set_setting(self.c, sk.AERODATABOX_KEY_MARK, None)
                 self.market.answers.clear()
                 self.subscribed()
-                self.market.answers.update({("DELETE", SUB_ID, MARKET_KEY): (code, {}), ("DELETE", SUB_ID, OTHER): (404, {})})
-                with mock.patch.object(monitoring, "log") as log:
-                    self.start(**{ALERTS_ENV: OTHER})
-                self.assertEqual((self.cancelled_with(), self.ended()), ([MARKET_KEY, OTHER], True))
-                self.assertIsNone(self.raw(sk.FLIGHT_ALERT_TOKEN))
-                self.assertIn("couldn’t be cancelled", " ".join(str(c.args[0]) for c in log.call_args_list))
+                self.market.answers.update({("DELETE", SUB_ID, API_KEY): (code, {}), ("DELETE", SUB_ID, OTHER): (404, {})})
+                logged = self.start(**{AERODATABOX_ENV: OTHER})
+                self.assertEqual((self.cancelled_with(), self.ended(), self.token()), ([API_KEY, OTHER], True, None))
+                self.assertIn("couldn’t be cancelled", logged)
 
     def test_alerts_already_gone_for_every_key_keep_the_secret_address(self):
         token = self.subscribed()
         self.market.answers[("DELETE", SUB_ID)] = (404, {})
-        self.start(**{ALERTS_ENV: OTHER})
-        self.assertEqual((self.cancelled_with(), self.ended()), ([MARKET_KEY, OTHER], True))
-        self.assertEqual(db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN), token)
+        self.start(**{AERODATABOX_ENV: OTHER})
+        self.assertEqual((self.cancelled_with(), self.ended(), self.token()), ([API_KEY, OTHER], True, token))
 
     def test_when_the_old_key_is_gone_the_new_one_is_tried_and_the_secret_address_is_replaced_either_way(self):
         for answer in ({}, {("DELETE", SUB_ID): (403, {})}):
             with self.subTest(answer=answer):
-                db.set_setting(self.c, sk.AERODATABOX_ALERTS_KEY, None)
-                self.start(**{ALERTS_ENV: MARKET_KEY})
-                with environment(**{ALERTS_ENV: MARKET_KEY}):
+                db.set_setting(self.c, sk.AERODATABOX_KEY, None)
+                self.start(**{AERODATABOX_ENV: API_KEY})
+                with environment(**{AERODATABOX_ENV: API_KEY}):
                     token = self.subscribed()
                 self.market.answers = dict(answer)
-                with no_leaks(self, MARKET_KEY, OTHER, token, sent_ok=True):
-                    self.start(**{ALERTS_ENV: OTHER})
-                self.assertEqual((self.cancelled_with(), self.ended()), ([OTHER], True))
-                self.assertIsNone(self.raw(sk.FLIGHT_ALERT_TOKEN))
+                with no_leaks(self, API_KEY, OTHER, token, sent_ok=True):
+                    self.start(**{AERODATABOX_ENV: OTHER})
+                self.assertEqual((self.cancelled_with(), self.ended(), self.token()), ([OTHER], True, None))
                 self.assertIsNone(db.get_setting(self.c, sk.FLIGHT_ALERT_CREDITS))
                 self.market.answers.clear()
                 self.start()
 
     def test_when_the_variable_goes_the_alerts_are_ended_without_asking_anyone(self):
-        self.start(**{ALERTS_ENV: MARKET_KEY})
-        with environment(**{ALERTS_ENV: MARKET_KEY}):
+        self.start(**{AERODATABOX_ENV: API_KEY})
+        with environment(**{AERODATABOX_ENV: API_KEY}):
             self.subscribed()
         self.start()
-        self.assertEqual((self.market.calls, self.ended()), ([], True))
-        self.assertIsNone(self.raw(sk.FLIGHT_ALERT_TOKEN))
-        with environment():
-            self.assertIsNone(flightstatus.aerodatabox_alerts_key(self.c))
+        self.assertEqual((self.market.calls, self.ended(), self.token()), ([], True, None))
+
+    def test_when_a_restored_key_takes_over_from_a_removed_variable_it_isnt_taken_for_the_one_that_made_them(self):
+        self.start(**{AERODATABOX_ENV: API_KEY})
+        with environment(**{AERODATABOX_ENV: API_KEY}):
+            self.subscribed()
+        db.set_setting(self.c, sk.AERODATABOX_KEY, OTHER)
+        self.market.answers[("DELETE", SUB_ID, OTHER)] = (404, {})
+        logged = self.start()
+        self.assertEqual((self.cancelled_with(), self.ended(), self.token()), ([OTHER], True, None))
+        self.assertIn("a key Waypoint no longer has", logged)
 
     def test_after_a_change_the_next_round_subscribes_with_the_new_key(self):
         self.subscribed()
-        self.start(**{ALERTS_ENV: OTHER})
+        self.start(**{AERODATABOX_ENV: OTHER})
         self.market.calls.clear()
-        with environment(**{ALERTS_ENV: OTHER}):
-            flightalerts_run(self.c, FIRST_DAY + timedelta(minutes=5))
+        with environment(**{AERODATABOX_ENV: OTHER}):
+            flightalerts.run(self.c, FIRST_DAY + timedelta(minutes=5))
         self.assertTrue(self.market.made("POST"))
-        self.assertEqual({c[3]["x-api-market-key"] for c in self.market.calls}, {OTHER})
+        self.assertEqual({c[3]["x-rapidapi-key"] for c in self.market.calls}, {OTHER})
         self.assertFalse(self.ended())
 
     def test_the_settings_lock_is_held_while_the_alerts_are_retired(self):
         self.subscribed()
         with mock.patch.object(db, "lock_setting", wraps=db.lock_setting) as lock:
-            self.start(**{ALERTS_ENV: OTHER})
-        self.assertIn(sk.AERODATABOX_ALERTS_KEY, [c.args[1] for c in lock.call_args_list])
+            self.start(**{AERODATABOX_ENV: OTHER})
+        self.assertIn(sk.AERODATABOX_KEY, [c.args[1] for c in lock.call_args_list])
+
+    def test_an_unreachable_service_is_asked_once_however_many_alerts_there_are(self):
+        self.subscribed()
+        for n in range(3):
+            self.c.orm.add(FlightAlert(flight_number=f"EX20{n}", date="2026-11-20", subscription_id=SUB_ID[:-1] + str(n + 2), made_through=flightalerts.RAPIDAPI))
+        self.c.commit()
+        with mock.patch.object(service.tls, "urlopen", side_effect=OSError("down")) as asked:
+            self.start(**{AERODATABOX_ENV: OTHER})
+        self.assertEqual(asked.call_count, 2)
+        self.assertEqual((flightalerts._active(self.c), self.token()), ([], None))
 
 
-def flightalerts_run(conn, now=FIRST_DAY) -> int:
-    from waypoint.domain import flightalerts
-    return flightalerts.run(conn, now)
+class LeavingApiMarket(AlertsAtStart):
+
+    def older(self, *idents) -> str:
+        db.set_setting(self.c, sk.RETIRED_MARKET_KEY, MARKET_KEY)
+        db.set_setting(self.c, sk.FLIGHT_ALERT_CREDITS, json.dumps({"left": 40, "at": FIRST_DAY.timestamp()}))
+        for n, ident in enumerate(idents):
+            self.c.orm.add(FlightAlert(flight_number=f"EX30{n}", date="2026-11-20", subscription_id=ident, subscribed_at=1.0, made_through=flightalerts.MARKET))
+        self.c.commit()
+        return flightalerts.token(self.c)
+
+    def left(self) -> tuple:
+        self.c.orm.expire_all()
+        return (self.raw(sk.RETIRED_MARKET_KEY), self.token(), db.get_setting(self.c, sk.FLIGHT_ALERT_CREDITS), flightalerts._active(self.c, flightalerts.MARKET))
+
+    def test_the_saved_key_cancels_its_alerts_at_api_market_once_and_is_deleted(self):
+        token = self.older(SUB_ID, SUB_ID)
+        with no_leaks(self, MARKET_KEY, API_KEY, token, sent_ok=True):
+            logged = self.start()
+        (method, path, body, headers), = self.market.calls
+        self.assertEqual((method, path, body, headers["x-api-market-key"]), ("DELETE", f"{MARKET_PATH}/subscriptions/webhook/{SUB_ID}", None, MARKET_KEY))
+        self.assertNotIn("x-rapidapi-key", headers)
+        self.assertEqual(self.left(), (None, None, None, []))
+        self.assertIn("API.Market key saved earlier was deleted; 2 subscription(s)", logged)
+        self.market.calls.clear()
+        self.assertEqual((self.start(), self.market.calls), ("", []))
+        self.assertEqual(service.Hosts().market, "https://prod.api.market/api/v1/aedbx/aerodatabox")
+
+    def test_a_failure_neither_keeps_the_key_nor_blocks_the_start(self):
+        second = SUB_ID[:-1] + "2"
+        for code in (401, 429, 500):
+            with self.subTest(code):
+                self.older(SUB_ID, second)
+                self.market.answers = {("DELETE", SUB_ID): (code, {}), ("DELETE", second): (code, {})}
+                logged = self.start()
+                self.assertEqual(self.left(), (None, None, None, []))
+                self.assertIn("2 subscription(s) couldn’t be cancelled at API.Market", logged)
+                self.c.orm.query(FlightAlert).delete()
+        self.older(SUB_ID, second)
+        with mock.patch.object(service.tls, "urlopen", side_effect=OSError("down")) as asked:
+            self.start()
+        self.assertEqual((asked.call_count, self.left()), (1, (None, None, None, [])))
+
+    def test_a_key_that_cant_be_decrypted_or_is_already_gone_still_ends_its_alerts(self):
+        for stored in ("enc:v1:gone", None):
+            with self.subTest(stored):
+                self.older(SUB_ID)
+                self.c.execute(Setting.__table__.update().where(Setting.key == sk.RETIRED_MARKET_KEY).values(value=stored))
+                self.c.commit()
+                logged = self.start()
+                self.assertEqual((self.left(), self.market.calls), ((None, None, None, []), []))
+                self.assertIn("1 subscription(s) couldn’t be cancelled at API.Market", logged)
+                self.c.orm.query(FlightAlert).delete()
+
+    def test_a_restored_backup_that_brings_the_key_back_gets_the_same_and_rapidapis_alerts_never_go_to_api_market(self):
+        self.older()
+        old = json.loads(json.dumps(backup.export(self.c), default=str))
+        self.start()
+        self.subscribed()
+        backup.restore(self.c, old)
+        self.assertTrue(self.raw(sk.RETIRED_MARKET_KEY))
+        self.market.calls.clear()
+        self.start()
+        self.assertEqual(self.cancelled(), [("rapidapi", API_KEY)])
+        self.assertEqual(self.left(), (None, None, None, []))
+        self.market.calls.clear()
+        self.assertEqual(flightalerts.run(self.c, FIRST_DAY + timedelta(minutes=5)), 1)
+        self.assertFalse(self.ended())
+
+    def test_the_scheduled_round_leaves_api_markets_alerts_alone(self):
+        self.older(SUB_ID)
+        flightalerts.run(self.c, FIRST_DAY + timedelta(days=3))
+        self.assertEqual(self.market.made("DELETE"), [])
+        self.assertEqual(len(self.left()[3]), 1)
+
+    def test_a_restore_doesnt_ask_for_the_retired_key(self):
+        self.c.execute(Setting.__table__.insert().values(key=sk.RETIRED_MARKET_KEY, value="enc:v1:gone"))
+        self.assertEqual(backup.unreadable_secrets(self.c), [])
 
 
 class Settings(RouteCase):
@@ -382,46 +476,53 @@ class Settings(RouteCase):
     def setUp(self):
         super().setUp()
         with db.session() as conn:
-            for key in (*NAMES, *MARKS.values(), *PAUSES.values(), sk.AERODATABOX_LIMIT, sk.FLIGHTAWARE_LIMIT, sk.FLIGHT_STATUS_ENV_ADOPTED):
+            for key in (*NAMES, *MARKS.values(), *PAUSES.values(), sk.RETIRED_MARKET_KEY, sk.AERODATABOX_LIMIT, sk.FLIGHTAWARE_LIMIT, sk.FLIGHT_STATUS_ENV_ADOPTED):
                 db.set_setting(conn, key, None)
 
-    def test_the_replies_say_which_keys_the_server_supplies_and_never_what_they_are(self):
-        with environment(), no_leaks(self, *GIVEN.values()):
-            aero, box = self.ok("ana", "GET", "/api/flightaware-settings"), self.ok("ana", "GET", "/api/aerodatabox-settings")
-        self.assertEqual((aero["has_key"], aero["key_from_environment"]), (False, False))
-        self.assertEqual((box["has_key"], box["key_from_environment"], box["has_alerts_key"], box["alerts_key_from_environment"]), (False,) * 4)
-        with environment(**given(sk.FLIGHTAWARE_KEY, sk.AERODATABOX_ALERTS_KEY)), no_leaks(self, *GIVEN.values()):
-            aero, box = self.ok("ben", "GET", "/api/flightaware-settings"), self.ok("ben", "GET", "/api/aerodatabox-settings")
-        self.assertEqual((aero["has_key"], aero["key_from_environment"]), (True, True))
-        self.assertEqual((box["has_key"], box["key_from_environment"], box["has_alerts_key"], box["alerts_key_from_environment"]), (False, False, True, True))
-        for plain in GIVEN.values():
-            self.assertNotIn(plain, json.dumps([aero, box]))
-        self.assertNotIn("infisical", json.dumps([aero, box]).lower())
+    def rows(self) -> list[tuple]:
+        with db.session() as conn:
+            return [tuple(r) for r in conn.execute(select(Setting.key, Setting.value).order_by(Setting.key)).fetchall()]
 
-    def test_saving_or_removing_a_supplied_key_is_refused_and_nothing_is_stored(self):
-        cases = ((sk.FLIGHTAWARE_KEY, "/api/flightaware-settings", "key"), (sk.AERODATABOX_KEY, "/api/aerodatabox-settings", "key"),
-                 (sk.AERODATABOX_ALERTS_KEY, "/api/aerodatabox-settings", "alerts_key"))
-        for setting, path, field in cases:
-            for value in (OTHER, "", "two words"):
-                with self.subTest(setting=setting, value=value), environment(**given(setting)), no_leaks(self, OTHER, GIVEN[setting]):
-                    status, got = self.call("ana", "POST", path, {field: value, "limit": 33})
-                    self.assertEqual(status, 409, got)
-                    self.assertIn(NAMES[setting], got["error"])
-                    self.assertNotIn(GIVEN[setting], got["error"])
-                    self.assertNotEqual(self.ok("ana", "GET", path)["limit"], 33)
-                with db.session() as conn:
-                    self.assertIsNone(db.get_setting(conn, setting))
+    def test_the_replies_tell_a_supplied_key_a_saved_one_and_none_apart_and_never_what_they_are(self):
+        with db.session() as conn:
+            db.set_setting(conn, sk.AERODATABOX_KEY, SAVED[sk.AERODATABOX_KEY])
+        with environment(**given(sk.FLIGHTAWARE_KEY)), no_leaks(self, *GIVEN.values(), *SAVED.values()):
+            replies = [self.ok("ben", "GET", path) for path in PATHS.values()]
+        self.assertEqual([(r["has_key"], r["key_from_environment"]) for r in replies], [(True, True), (True, False)])
+        with environment():
+            self.assertEqual(self.ok("ana", "GET", PATHS[sk.FLIGHTAWARE_KEY])["has_key"], False)
+        for plain in (*GIVEN.values(), *SAVED.values()):
+            self.assertNotIn(plain, json.dumps(replies))
+
+    def test_nothing_in_the_api_can_store_a_key(self):
+        for setting, path in PATHS.items():
+            for field in ("key", "alerts_key"):
+                for value in (OTHER, "", None, "two words"):
+                    for env in ({}, given()):
+                        before = self.rows()
+                        with self.subTest(path=path, field=field, value=value, env=bool(env)), environment(**env), no_leaks(self, OTHER):
+                            status, got = self.call("ana", "POST", path, {field: value, "limit": 33, "remove_saved_key": True})
+                            self.assertEqual(status, 400, got)
+                            self.assertIn(NAMES[setting], got["error"])
+                        self.assertEqual(self.rows(), before)
 
     def test_the_monthly_limit_is_still_saved_beside_a_supplied_key(self):
         with environment(**given()):
-            for path in ("/api/flightaware-settings", "/api/aerodatabox-settings"):
+            for path in PATHS.values():
                 got = self.ok("ana", "POST", path, {"limit": 55})
                 self.assertEqual((got["limit"], got["has_key"], got["key_from_environment"]), (55, True, True))
 
-    def test_a_key_the_server_doesnt_supply_can_still_be_saved_beside_one_it_does(self):
-        with environment(**given(sk.AERODATABOX_KEY)):
-            got = self.ok("ana", "POST", "/api/aerodatabox-settings", {"alerts_key": OTHER})
-        self.assertEqual((got["has_alerts_key"], got["alerts_key_from_environment"], got["key_from_environment"]), (True, False, True))
+    def test_deleting_a_saved_copy_deletes_that_one_alone_and_leaves_a_supplied_keys_pause(self):
+        for env, paused in (({}, None), (given(), "key")):
+            with db.session() as conn:
+                for setting, saved in SAVED.items():
+                    db.set_setting(conn, setting, saved)
+                db.set_setting(conn, sk.FLIGHTAWARE_PAUSED, json.dumps({"until": 4102444800, "reason": "key"}))
+            with self.subTest(env=bool(env)), environment(**env):
+                got = self.ok("ana", "POST", PATHS[sk.FLIGHTAWARE_KEY], {"remove_saved_key": True})
+                self.assertEqual((got["has_key"], got["paused"] and got["paused"]["reason"]), (bool(env), paused))
+            with db.session() as conn:
+                self.assertEqual([db.get_setting(conn, s) for s in SAVED], [None, SAVED[sk.AERODATABOX_KEY]])
 
 
 class NeverShown(Supplied):
@@ -439,7 +540,7 @@ class NeverShown(Supplied):
         first = [self.raw(m) for m in MARKS.values()]
         for mark in first:
             self.assertRegex(mark or "", re.compile(r"^[0-9a-f]{64}$"))
-        self.assertEqual(len(set(first)), 3)
+        self.assertEqual(len(set(first)), 2)
         self.start(WAYPOINT_SECRET_KEY="s" * 40, **given())
         self.assertFalse(set(first) & {self.raw(m) for m in MARKS.values()})
 

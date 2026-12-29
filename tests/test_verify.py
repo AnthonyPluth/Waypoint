@@ -41,7 +41,8 @@ class CleanEnvTests(unittest.TestCase):
                 "WAYPOINT_SECRET_KEY": "real", "WAYPOINT_PUBLIC_URL": "https://r"}
         env = verify.clean_env("/tmp/demo", base)
         self.assertEqual(env, {"PATH": "/bin", "WAYPOINT_DATA": "/tmp/demo", "PYTHONUNBUFFERED": "1",
-                               "HTTPS_PROXY": verify.NO_OUTSIDE, "https_proxy": verify.NO_OUTSIDE})
+                               "HTTPS_PROXY": verify.NO_OUTSIDE, "https_proxy": verify.NO_OUTSIDE,
+                               "WAYPOINT_AERODATABOX_KEY": "demo-not-a-token"})
 
     def test_the_demo_server_gets_the_demo_database_and_only_that(self):
         env = verify.clean_env("/tmp/demo", {"PATH": "/bin", "DATABASE_URL": "postgresql://real/waypoint"}, "postgresql://u:p@h/waypoint_verify_x")
@@ -58,13 +59,13 @@ class CleanEnvTests(unittest.TestCase):
         with mock.patch.dict("os.environ", secrets, clear=False):
             self.assertFalse(set(secrets) & set(verify.frozen_env(verify.clean_env("/tmp/demo"), "/lib/f.so")))
 
-    def test_the_demo_server_gets_no_flight_status_key_and_reaches_nobody(self):
+    def test_the_demo_server_gets_no_real_flight_status_key_and_reaches_nobody(self):
         keys = {name: f"real-{name}-12345678" for name in ("RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY", "WAYPOINT_FLIGHTAWARE_KEY",
-                                                           "WAYPOINT_AERODATABOX_KEY", "WAYPOINT_AERODATABOX_ALERTS_KEY", "WAYPOINT_APNS_KEY", "WAYPOINT_MAPKIT_KEY")}
+                                                           "WAYPOINT_AERODATABOX_KEY", "WAYPOINT_APNS_KEY", "WAYPOINT_MAPKIT_KEY")}
         base = {**keys, "HTTPS_PROXY": "http://proxy:3128",
                 "HTTP_PROXY": "http://proxy:3128", "all_proxy": "socks5://proxy"}
         env = verify.clean_env("/tmp/demo", base)
-        self.assertFalse(set(keys) & set(env))
+        self.assertEqual({name: env[name] for name in set(keys) & set(env)}, {"WAYPOINT_AERODATABOX_KEY": "demo-not-a-token"})
         self.assertEqual(env["HTTPS_PROXY"], verify.NO_OUTSIDE)
         self.assertFalse({"HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} & set(env))
 

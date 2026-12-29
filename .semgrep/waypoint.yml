@@ -157,12 +157,13 @@ rules:
 
   - id: waypoint-flightstatus-hosts
     message: >-
-      Only waypoint/providers/flightstatus.py talks to the flight status service (RapidAPI's AeroDataBox), so what a
-      request carries (a flight number and a date, nothing else) and the key stay in one place (AGENTS.md, "Email stays
+      Only waypoint/providers/flightstatus.py talks to the flight status service (RapidAPI's AeroDataBox, and API.Market
+      once, to cancel alerts its retired key made), so what a request carries (a flight number and a date, or an alert
+      subscription, nothing else) and the key stay in one place (AGENTS.md, "Email stays
       on the server"): call it rather than naming its hosts elsewhere.
     severity: ERROR
     languages: [python]
-    pattern-regex: (?i)(rapidapi\.com|aerodatabox\.)
+    pattern-regex: (?i)(rapidapi\.com|aerodatabox\.|api\.market/)
     paths:
       include: ["/waypoint/", "/run.py"]
       exclude: ["/waypoint/providers/flightstatus.py"]

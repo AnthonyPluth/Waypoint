@@ -43,7 +43,7 @@ describe("Settings flight status", () => {
   it("says it’s off without the key", async () => {
     vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/flight-status" ? usage({ enabled: false, used: 0 }) : {}) as never);
     render(Settings);
-    expect(await screen.findByText("Live flight status is off. Save a key below to turn it on.")).toBeInTheDocument();
+    expect(await screen.findByText("Live flight status is off. See below for how to turn it on.")).toBeInTheDocument();
   });
 
   it("shows each source’s calls when both are set up", async () => {

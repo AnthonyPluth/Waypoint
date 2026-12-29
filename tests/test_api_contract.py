@@ -602,7 +602,7 @@ class Replies(DbCase):
 
     def test_flight_status(self):
         _current.user = {"name": None, "email": None, "local": True}
-        flightstatus_domain.save_aerodatabox(self.c, "test-key-12345678", None, None)
+        db.set_setting(self.c, sk.AERODATABOX_KEY, "test-key-12345678")
         self.check("GET /api/flight-status", flightstatus_api.api_flight_statuses(self.c, {}, {}))
         seg = trips_api.api_segment_add(self.c, {}, {"kind": "flight", "origin": "JFK", "destination": "LHR",
                                                       "start_local": "2026-11-20T19:00", "end_local": "2026-11-21T07:10",
@@ -621,10 +621,10 @@ class Replies(DbCase):
         self.assertEqual(paused["paused"]["reason"], "rate")   # type: ignore[index]
         self.check("GET /api/flight-status", paused)
         self.check("GET /api/flightaware-settings", flightstatus_api.api_flightaware(self.c, {}, {}))
-        self.check("POST /api/flightaware-settings", flightstatus_api.api_flightaware_save(self.c, {}, {"key": "made-up-aeroapi-key-1234", "limit": 50}))
+        self.check("POST /api/flightaware-settings", flightstatus_api.api_flightaware_save(self.c, {}, {"remove_saved_key": False, "limit": 50}))
         self.check("GET /api/aerodatabox-settings", flightstatus_api.api_aerodatabox(self.c, {}, {}))
         self.check("POST /api/aerodatabox-settings", flightstatus_api.api_aerodatabox_save(
-            self.c, {}, {"key": "made-up-rapidapi-key-1234", "alerts_key": "made-up-market-key-1234", "limit": 60}))
+            self.c, {}, {"remove_saved_key": True, "limit": 60}))
 
 
 class Mismatches(unittest.TestCase):

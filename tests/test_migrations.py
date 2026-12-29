@@ -299,7 +299,7 @@ class MigrationTests(MigrationTestsBase):
         self.assertIn("arr_baggage", columns)
         self.assertIn("dep_check_in", columns)
         self.assertEqual([col[0] for col in shape(self.path)["flight_alerts"]["columns"]],
-                         ["flight_number", "date", "subscription_id", "subscribed_at", "ended_at", "seen"])
+                         ["flight_number", "date", "subscription_id", "subscribed_at", "ended_at", "seen", "made_through"])
         with db.engine(self.path).begin() as c:
             c.execute(insert(schema.flight_status).values(flight_number="EX102", date="2026-11-20", state="landed", arr_baggage="7", fetched_at=2.0))
             c.execute(insert(schema.flight_alerts).values(flight_number="EX101", date="2026-11-20", subscription_id="id-1"))
@@ -872,6 +872,27 @@ class MigrationTestsPart3(MigrationTestsBase):
         with db.engine(self.path).begin() as c:
             command.upgrade(db.alembic_config(c), "head")
         self.assertEqual(drift(self.path), [])
+
+    def test_0061_marks_the_subscriptions_made_so_far_as_api_markets_and_downgrading_keeps_them(self):
+        from alembic import command
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "0060")
+            before = sa.table("flight_alerts", *(sa.column(n) for n in ("flight_number", "date", "subscription_id", "ended_at", "seen")))
+            c.execute(insert(before).values([
+                {"flight_number": "EX101", "date": "2026-11-20", "subscription_id": "id-1", "ended_at": None, "seen": None},
+                {"flight_number": "EX102", "date": "2026-11-20", "subscription_id": None, "ended_at": None, "seen": "{}"}]))
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
+        self.assertEqual(drift(self.path), [])
+        with db.engine(self.path).connect() as c:
+            found = c.execute(sa.select(schema.flight_alerts.c.flight_number, schema.flight_alerts.c.made_through).order_by(schema.flight_alerts.c.flight_number)).all()
+        self.assertEqual([tuple(r) for r in found], [("EX101", "api.market"), ("EX102", None)])
+        with db.engine(self.path).begin() as c:
+            command.downgrade(db.alembic_config(c), "0060")
+        self.assertNotIn("made_through", [col[0] for col in shape(self.path)["flight_alerts"]["columns"]])
+        self.assertEqual(len(rows_of(self.path, "flight_alerts")), 2)
+        with db.engine(self.path).begin() as c:
+            command.upgrade(db.alembic_config(c), "head")
 
     def test_0060_adds_the_ntfy_destinations_and_downgrading_drops_them_keeping_the_choices(self):
         from alembic import command

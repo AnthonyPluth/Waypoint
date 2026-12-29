@@ -143,7 +143,7 @@
       {#if flights}
         <div class="row" data-testid="flight-status-usage">
           <dt class="text-muted-foreground">Flight status</dt>
-          <dd class="font-medium">{flights.enabled ? usage(flights) : "Live flight status is off. Save a key below to turn it on."}</dd>
+          <dd class="font-medium">{flights.enabled ? usage(flights) : "Live flight status is off. See below for how to turn it on."}</dd>
         </div>
       {/if}
     </dl>

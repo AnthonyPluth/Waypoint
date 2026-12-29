@@ -12,7 +12,7 @@ from sqlalchemy import select
 from tests.privacy import no_leaks
 from tests.shared import ServerCase, fetch
 from tests.test_flightstatus import FLIGHT, OUT, Household, fixture, status
-from waypoint import oidc
+from waypoint import monitoring, oidc
 from waypoint.domain import flightalerts, flightnotify, flightstatus, reminders
 from waypoint.providers import flightstatus as service
 from waypoint.server import flight_hook
@@ -20,8 +20,9 @@ from waypoint.storage import db
 from waypoint.storage import settings_keys as sk
 from waypoint.storage.models import FlightAlert, FlightStatus, PushDevice, Segment, Setting
 
-MARKET_KEY = "market-key-7d41c9aa"
+API_KEY = "made-up-rapidapi-key-7d41c9aa"
 PUBLIC = "https://waypoint.example.com"
+MARKET_PATH = "/api/v1/aedbx/aerodatabox"
 FIRST_DAY = datetime(2026, 11, 20, 6, 0, tzinfo=UTC)
 ON_TIME, DELAYED, DEPARTED, LANDED = status("on_time"), status("delayed_gate_change"), status("departed"), status("landed")
 SUB_ID = "0b6f5cde-4f0e-4a39-a2f5-6a0f1d6c1c11"
@@ -56,7 +57,7 @@ class FakeMarket(HTTPServer):
                 body = json.loads(self.rfile.read(n)) if n else None
                 self.server.calls.append((self.command, self.path, body, {k.lower(): v for k, v in self.headers.items()}))
                 asked = (self.command, self.path.split("?")[0].rsplit("/", 1)[-1])
-                code, answer = self.server.answers.get((*asked, self.headers.get("x-api-market-key")), self.server.answers.get(asked, (200, {})))
+                code, answer = self.server.answers.get((*asked, self.headers.get("x-rapidapi-key") or self.headers.get("x-api-market-key")), self.server.answers.get(asked, (200, {})))
                 if self.command == "POST" and "webhook" in self.path:
                     code, answer = self.server.answers.get("subscribe", (200, {"id": SUB_ID}))
                 if self.command == "POST" and "refill" in self.path:
@@ -87,12 +88,19 @@ def serve_market(case) -> FakeMarket:
     case.addCleanup(fake.server_close)
     case.addCleanup(fake.shutdown)
     patches = [mock.patch.dict(os.environ, {"WAYPOINT_PUBLIC_URL": PUBLIC}),
-               mock.patch.object(service, "HOSTS", service.Hosts(base="http://127.0.0.1:9", market=f"http://127.0.0.1:{fake.server_port}", allow_http=True))]
+               mock.patch.object(service, "HOSTS", service.Hosts(base=f"http://127.0.0.1:{fake.server_port}", market=f"http://127.0.0.1:{fake.server_port}{MARKET_PATH}", allow_http=True)),
+               mock.patch.object(flightalerts, "PACE", 0)]
     for p in patches:
         p.start()
         case.addCleanup(p.stop)
     flightalerts._warned.clear()
+    flightalerts.fresh_start()
+    case.addCleanup(flightalerts.fresh_start)
     return fake
+
+
+def ending(now) -> flightalerts._Canceller:
+    return flightalerts._Canceller(service.unsubscribe, [API_KEY], now)
 
 
 class Messages(unittest.TestCase):
@@ -166,50 +174,78 @@ class ParseTests(unittest.TestCase):
         self.assertIsNone(service.parse_delivery(body)[0].balance)
 
 
-class MarketClient(Household):
+class AlertsClient(Household):
 
     def setUp(self):
         super().setUp()
         self.market = serve_market(self)
-        flightstatus.save_aerodatabox(self.c, None, MARKET_KEY, None)
+        db.set_setting(self.c, sk.AERODATABOX_KEY, API_KEY)
         self.c.commit()
 
-    def test_subscribing_posts_the_url_with_credits_and_the_api_market_key(self):
-        self.assertEqual(service.subscribe(MARKET_KEY, "EX101", f"{PUBLIC}/hooks/flight-status/abc"), SUB_ID)
-        method, path, body, headers = self.market.calls[0]
-        self.assertEqual((method, path), ("POST", "/subscriptions/webhook/FlightByNumber/EX101?useCredits=true"))
-        self.assertEqual(body, {"url": f"{PUBLIC}/hooks/flight-status/abc", "maxDeliveryRetries": 0})
-        self.assertEqual(headers["x-api-market-key"], MARKET_KEY)
+    def test_every_alert_request_goes_to_rapidapi_with_the_flight_status_key_and_nothing_else(self):
+        hook = f"{PUBLIC}/hooks/flight-status/abc"
+        self.assertEqual(service.subscribe(API_KEY, "EX101", hook), SUB_ID)
+        service.credits_left(API_KEY)
+        service.refill(API_KEY, 10)
+        service.unsubscribe(API_KEY, SUB_ID)
+        self.assertEqual([c[:3] for c in self.market.calls], [
+            ("POST", "/subscriptions/webhook/FlightByNumber/EX101?useCredits=true", {"url": hook, "maxDeliveryRetries": 0}),
+            ("GET", "/subscriptions/balance", None),
+            ("POST", "/subscriptions/balance/refill", {"credits": 10}),
+            ("DELETE", f"/subscriptions/webhook/{SUB_ID}", None)])
+        plain = {"host", "accept", "accept-encoding", "connection", "content-type", "content-length", "user-agent"}
+        for call in self.market.calls:
+            self.assertEqual({k: v for k, v in call[3].items() if k not in plain},
+                             {"x-rapidapi-key": API_KEY, "x-rapidapi-host": "aerodatabox.p.rapidapi.com"})
+        self.assertEqual(service.Hosts().base, "https://aerodatabox.p.rapidapi.com")
 
     def test_deleting_a_subscription_that_is_already_gone_is_fine_and_other_failures_are_not(self):
-        self.assertTrue(service.unsubscribe(MARKET_KEY, SUB_ID))
+        self.assertTrue(service.unsubscribe(API_KEY, SUB_ID))
         self.market.answers[("DELETE", SUB_ID)] = (404, {})
-        self.assertFalse(service.unsubscribe(MARKET_KEY, SUB_ID))
+        self.assertFalse(service.unsubscribe(API_KEY, SUB_ID))
         self.market.answers[("DELETE", SUB_ID)] = (500, {})
         with self.assertRaises(service.Unavailable):
-            service.unsubscribe(MARKET_KEY, SUB_ID)
-        self.assertFalse(service.unsubscribe(MARKET_KEY, "not an id/../x"))
+            service.unsubscribe(API_KEY, SUB_ID)
+        self.assertFalse(service.unsubscribe(API_KEY, "not an id/../x"))
         self.assertEqual(len(self.market.made("DELETE")), 3)
 
     def test_the_balance_and_a_refill(self):
         self.market.credits = 3
-        self.assertEqual(service.credits_left(MARKET_KEY), 3)
-        self.assertEqual(service.refill(MARKET_KEY, 10), 13)
+        self.assertEqual(service.credits_left(API_KEY), 3)
+        self.assertEqual(service.refill(API_KEY, 10), 13)
         self.assertEqual(self.market.made("POST")[0][2], {"credits": 10})
 
-    def test_a_refused_key_and_a_missing_key(self):
-        self.market.answers[("GET", "balance")] = (401, {})
-        with self.assertRaises(service.Refused):
-            service.credits_left(MARKET_KEY)
+    def test_a_balance_that_cant_be_read_or_a_refused_request_points_at_an_outdated_plan(self):
+        for code in (400, 401, 403, 404, 500, 503):
+            self.market.answers[("GET", "balance")] = (code, {})
+            with self.subTest(code), self.assertRaisesRegex(service.Refused, "plan from before 2026.*subscribe again"):
+                service.credits_left(API_KEY)
+        self.market.answers["subscribe"] = (403, {})
+        with self.assertRaisesRegex(service.Refused, "plan from before 2026"):
+            service.subscribe(API_KEY, "EX101", PUBLIC)
+        self.market.answers["subscribe"] = (500, {})
+        with self.assertRaisesRegex(service.Unavailable, "may be from before 2026"):
+            service.subscribe(API_KEY, "EX101", PUBLIC)
+
+    def test_a_rate_limit_or_an_unreachable_service_says_nothing_about_the_plan(self):
+        self.market.answers[("GET", "balance")] = (429, {})
+        with self.assertRaises(service.RateLimited):
+            service.credits_left(API_KEY)
+        with mock.patch.object(service.tls, "urlopen", side_effect=OSError("down")), self.assertRaises(service.Unreachable) as caught:
+            service.credits_left(API_KEY)
+        self.assertNotIn("plan", str(caught.exception))
+
+    def test_without_a_key_nothing_is_asked(self):
         for missing in (None, ""):
             with self.assertRaises(service.NotConfigured):
                 service.subscribe(missing, "EX101", PUBLIC)
+        self.assertEqual(self.market.calls, [])
 
     def test_the_key_never_reaches_the_log_or_an_error(self):
         self.market.answers[("GET", "balance")] = (500, {})
-        with no_leaks(self, MARKET_KEY, sent_ok=True), self.assertRaises(service.Unavailable) as caught:
-            service.credits_left(MARKET_KEY)
-        self.assertNotIn(MARKET_KEY, str(caught.exception))
+        with no_leaks(self, API_KEY, sent_ok=True), self.assertRaises(service.Refused) as caught:
+            service.credits_left(API_KEY)
+        self.assertNotIn(API_KEY, str(caught.exception))
 
 
 class Alerts(Household):
@@ -217,7 +253,7 @@ class Alerts(Household):
     def setUp(self):
         super().setUp()
         self.market = serve_market(self)
-        flightstatus.save_aerodatabox(self.c, None, MARKET_KEY, None)
+        db.set_setting(self.c, sk.AERODATABOX_KEY, API_KEY)
         self.c.commit()
         self.market.credits = 50
         self.book(self.jane)
@@ -269,8 +305,8 @@ class Lifecycle(Alerts):
         self.assertEqual(self.market.calls, [])
         self.assertIsNone(self.alert())
 
-    def test_without_the_api_market_key_it_does_nothing(self):
-        flightstatus.save_aerodatabox(self.c, None, "", None)
+    def test_without_the_aerodatabox_key_it_does_nothing(self):
+        db.set_setting(self.c, sk.AERODATABOX_KEY, None)
         self.c.commit()
         self.assertEqual(flightalerts.run(self.c, FIRST_DAY), 0)
         self.assertEqual(self.market.calls, [])
@@ -295,11 +331,11 @@ class Lifecycle(Alerts):
         self.assertEqual(len(flightalerts._active(self.c)), 2)
         first = self.c.orm.get(FlightAlert, ("EX101", "2026-11-20"))
         assert first
-        self.assertTrue(flightalerts._end(self.c, first, late, MARKET_KEY))
+        self.assertTrue(flightalerts._end(self.c, first, late, ending(late)))
         self.assertEqual(self.market.made("DELETE"), [])
         second = self.c.orm.get(FlightAlert, ("EX101", "2026-11-21"))
         assert second
-        self.assertTrue(flightalerts._end(self.c, second, late, MARKET_KEY))
+        self.assertTrue(flightalerts._end(self.c, second, late, ending(late)))
         self.assertEqual([c[1] for c in self.market.made("DELETE")], [f"/subscriptions/webhook/{SUB_ID}"])
 
     def test_it_ends_30_minutes_after_the_gate_arrival_and_not_before(self):
@@ -416,7 +452,7 @@ class Lifecycle(Alerts):
             jobs.check_flights()
 
 
-class KeyChanges(Alerts):
+class KeyRemoved(Alerts):
 
     def subscribed(self):
         flightalerts.run(self.c, FIRST_DAY)
@@ -424,98 +460,144 @@ class KeyChanges(Alerts):
         assert row and row.ended_at is None
         return db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN)
 
-    def save(self, alerts_key):
+    def remove(self):
         from waypoint.server.api import flightstatus as api
         with mock.patch.object(api, "_now", return_value=FIRST_DAY):
-            api.api_aerodatabox_save(self.c, {}, {"alerts_key": alerts_key})
+            api.api_aerodatabox_save(self.c, {}, {"remove_saved_key": True})
         self.c.commit()
 
-    def test_removing_the_alerts_key_cancels_the_subscriptions_with_the_old_key_first(self):
+    def test_deleting_the_saved_key_cancels_the_subscriptions_with_it_first(self):
         self.subscribed()
-        self.save("")
+        self.remove()
         (_, path, _, headers), = self.market.made("DELETE")
-        self.assertTrue(path.endswith(SUB_ID))
-        self.assertEqual(headers["x-api-market-key"], MARKET_KEY)
+        self.assertEqual((path, headers["x-rapidapi-key"]), (f"/subscriptions/webhook/{SUB_ID}", API_KEY))
         self.assertIsNotNone(self.alert().ended_at)
-        self.assertIsNone(flightstatus.aerodatabox_alerts_key(self.c))
+        self.assertIsNone(flightstatus.aerodatabox_key(self.c))
 
-    def test_retiring_the_old_key_commits_nothing_so_the_settings_lock_is_held_until_the_save_ends(self):
+    def test_retiring_a_key_commits_nothing_so_the_settings_lock_is_held_until_the_end(self):
         self.subscribed()
         with mock.patch.object(self.c, "commit") as commit:
-            flightalerts.retire(self.c, FIRST_DAY, MARKET_KEY)
+            flightalerts.retire(self.c, FIRST_DAY, API_KEY)
         commit.assert_not_called()
         self.assertIsNotNone(self.alert().ended_at)
 
     def test_credits_are_not_bought_with_a_key_that_was_replaced_meanwhile(self):
         self.subscribed()
-        flightstatus.save_aerodatabox(self.c, None, "replacement-key", None)
+        db.set_setting(self.c, sk.AERODATABOX_KEY, "made-up-replacement-key")
         self.c.commit()
         before = len(self.market.made("POST"))
-        self.assertFalse(flightalerts.ensure_credits(self.c, FIRST_DAY, MARKET_KEY))
+        self.assertFalse(flightalerts.ensure_credits(self.c, FIRST_DAY, API_KEY))
         self.assertEqual(len(self.market.made("POST")), before)
-
-    def test_replacing_the_alerts_key_cancels_with_the_old_one_and_a_new_run_subscribes_with_the_new_one(self):
-        self.subscribed()
-        self.save("made-up-new-market-key-1")
-        self.assertEqual(self.market.made("DELETE")[0][3]["x-api-market-key"], MARKET_KEY)
-        self.market.calls.clear()
-        flightalerts.run(self.c, FIRST_DAY + timedelta(minutes=5))
-        self.assertTrue(all(c[3]["x-api-market-key"] == "made-up-new-market-key-1" for c in self.market.calls))
-        self.assertTrue(self.market.made("POST"))
-
-    def test_saving_the_same_alerts_key_again_cancels_nothing(self):
-        self.subscribed()
-        self.save(MARKET_KEY)
-        self.assertEqual(self.market.made("DELETE"), [])
-        self.assertIsNone(self.alert().ended_at)
 
     def test_a_subscription_that_cant_be_cancelled_is_recorded_and_its_secret_address_replaced(self):
         old = self.subscribed()
         self.market.answers[("DELETE", SUB_ID)] = (500, {})
-        self.save("")
+        self.remove()
         self.assertIsNotNone(self.alert().ended_at)
         self.assertFalse(flightalerts.token_ok(self.c, old))
-        self.assertNotEqual(db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN), old)
 
-    def test_a_save_during_a_subscribe_waits_and_then_cancels_that_subscription_with_the_old_key(self):
+    def test_a_removal_during_a_subscribe_waits_and_then_cancels_that_subscription(self):
         from waypoint.server.api import flightstatus as api
         outcome = []
         real = service.subscribe
 
-        def saving():
+        def removing():
             with db.session(self.path) as conn, mock.patch.object(api, "_now", return_value=FIRST_DAY):
-                api.api_aerodatabox_save(conn, {}, {"alerts_key": ""})
+                api.api_aerodatabox_save(conn, {}, {"remove_saved_key": True})
                 conn.commit()
 
         def slow(key, number, hook_url):
-            saver = threading.Thread(target=saving)
-            saver.start()
-            saver.join(1.0)
-            outcome.append(saver)
+            remover = threading.Thread(target=removing)
+            remover.start()
+            remover.join(1.0)
+            outcome.append(remover)
             return real(key, number, hook_url)
         with mock.patch.object(service, "subscribe", side_effect=slow):
             flightalerts.run(self.c, FIRST_DAY)
         outcome[0].join(10)
         self.assertFalse(outcome[0].is_alive())
         self.assertIsNotNone(self.alert().ended_at)
-        deletes = self.market.made("DELETE")
-        self.assertEqual(len(deletes), 1)
-        self.assertEqual(deletes[0][3]["x-api-market-key"], MARKET_KEY)
-        self.assertIsNone(flightstatus.aerodatabox_alerts_key(self.c))
+        self.assertEqual([c[3]["x-rapidapi-key"] for c in self.market.made("DELETE")], [API_KEY])
+        self.assertIsNone(flightstatus.aerodatabox_key(self.c))
 
-    def test_a_run_that_starts_after_the_key_was_removed_subscribes_to_nothing(self):
+    def test_after_that_nothing_is_subscribed_and_deliveries_are_ignored(self):
         self.subscribed()
-        self.save("")
+        self.remove()
         self.market.calls.clear()
         self.assertEqual(flightalerts.run(self.c, FIRST_DAY + timedelta(minutes=5)), 0)
         self.assertEqual(self.market.calls, [])
-
-    def test_deliveries_are_ignored_while_alerts_are_off(self):
-        self.subscribed()
-        self.save("")
         self.assertEqual(self.deliver(body_of("delayed_gate_change")), 0)
         self.assertIsNone(flightstatus.last_seen(self.c, FLIGHT, FIRST_DAY))
         self.assertEqual(self.told, [])
+
+
+class Troubles(Alerts):
+
+    def rounds(self, *minutes) -> list[str]:
+        with mock.patch.object(monitoring, "log") as log:
+            for m in minutes:
+                flightalerts.run(self.c, FIRST_DAY + timedelta(minutes=m))
+        return [str(c.args[0]) for c in log.call_args_list]
+
+    def test_a_refusal_never_pauses_or_breaks_the_scheduled_checks_on_the_same_key(self):
+        for code in (401, 403, 404, 429, 500):
+            for asked in (("GET", "balance"), "subscribe"):
+                with self.subTest(code=code, asked=asked):
+                    flightalerts.fresh_start()
+                    db.set_setting(self.c, sk.FLIGHT_ALERT_CREDITS, None)
+                    self.market.answers = {asked: (code, {})}
+                    self.rounds(0)
+                    self.assertIsNone(flightstatus.usage(self.c, FIRST_DAY).paused)
+                    self.assertIsNone(self.alert())
+        with mock.patch.object(service, "fetch", return_value=ON_TIME) as asked:
+            flightstatus._check(self.c, FLIGHT, FIRST_DAY, self.sender)
+        self.assertEqual(asked.call_args.args[0], API_KEY)
+
+    def test_an_outdated_plan_is_logged_once_and_asked_about_again_only_after_an_hour(self):
+        self.market.answers[("GET", "balance")] = (403, {})
+        lines = self.rounds(0, 5, 10, 55)
+        self.assertEqual(len(lines), 1)
+        self.assertRegex(lines[0], "plan from before 2026.*subscribe again.*scheduled checks carry on")
+        self.assertEqual(len(self.market.calls), 1)
+        self.assertEqual(self.rounds(60, 65, 120), [])
+        self.assertEqual(len(self.market.calls), 3)
+        self.market.answers.clear()
+        self.assertEqual(self.rounds(180), [])
+        self.assertIsNotNone(self.alert())
+
+    def test_a_problem_is_logged_once_and_tried_again_on_the_next_round(self):
+        self.market.answers["subscribe"] = (500, {})
+        self.assertEqual(len(self.rounds(0, 5, 10)), 1)
+        self.market.answers.clear()
+        self.assertEqual(self.rounds(15), [])
+        self.assertIsNotNone(self.alert())
+
+    def test_a_rate_limited_request_is_tried_once_more_a_moment_later(self):
+        real, turns = service._ask, []
+
+        def limited(*args):
+            turns.append(args[4])
+            if len(turns) % 2:
+                raise service.RateLimited("too fast")
+            return real(*args)
+        with mock.patch.object(service, "_ask", side_effect=limited), mock.patch.object(flightalerts.time, "sleep") as slept:
+            self.assertEqual(self.rounds(0), [])
+        self.assertIsNotNone(self.alert())
+        self.assertEqual(slept.call_count, 2)
+
+    def test_the_demos_made_up_key_asks_and_logs_nothing(self):
+        db.set_setting(self.c, sk.AERODATABOX_KEY, service.DEMO_KEY)
+        self.c.commit()
+        self.assertEqual((self.rounds(0), self.market.calls), ([], []))
+
+    def test_nothing_of_the_trip_or_its_people_is_in_an_alert_request(self):
+        seg = self.c.orm.scalars(select(Segment)).first()
+        seg.confirmation = "CANARY-CODE-55"
+        self.c.commit()
+        self.market.credits = 0
+        with no_leaks(self, "CANARY-CODE-55", "Jane Doe", "u-jane@example.com"):
+            flightalerts.run(self.c, FIRST_DAY)
+        self.assertEqual([c[0] for c in self.market.calls], ["GET", "POST", "POST"])
 
 
 class Credits(Alerts):
@@ -655,11 +737,11 @@ class Ingest(Alerts):
 
     def test_nothing_private_goes_to_the_log_or_a_message(self):
         canary = "CANARY-LOYALTY-4471982"
-        with no_leaks(self, canary, MARKET_KEY, sent_ok=True):
+        with no_leaks(self, canary, API_KEY, sent_ok=True):
             self.deliver(body_of("on_time"))
             self.deliver(body_of("delayed_gate_change"), FIRST_DAY + timedelta(minutes=1))
         self.assertNotIn(canary, json.dumps(self.told))
-        self.assertNotIn(MARKET_KEY, json.dumps(self.told))
+        self.assertNotIn(API_KEY, json.dumps(self.told))
 
 
 class Hook(ServerCase):

@@ -1,14 +1,11 @@
 export interface AeroDataBoxBody {
-  key?: string;
-  alerts_key?: string;
+  remove_saved_key?: boolean;
   limit?: number;
 }
 
 export interface AeroDataBoxSettings {
   has_key: boolean;
   key_from_environment: boolean;
-  has_alerts_key: boolean;
-  alerts_key_from_environment: boolean;
   limit: number;
   used: number;
   month: string;
@@ -336,7 +333,7 @@ export interface FeedMade {
 }
 
 export interface FlightAwareBody {
-  key?: string;
+  remove_saved_key?: boolean;
   limit?: number;
 }
 

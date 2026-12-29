@@ -37,6 +37,10 @@ class Gone(Unavailable):
     pass
 
 
+class Unreachable(Unavailable):
+    pass
+
+
 @dataclass(frozen=True)
 class Status:
     state: str

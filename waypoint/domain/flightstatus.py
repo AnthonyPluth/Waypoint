@@ -222,10 +222,6 @@ def aerodatabox_key(conn: db.Connection) -> str | None:
     return _keys(conn, sk.AERODATABOX_KEY)[sk.AERODATABOX_KEY]
 
 
-def aerodatabox_alerts_key(conn: db.Connection) -> str | None:
-    return _keys(conn, sk.AERODATABOX_ALERTS_KEY)[sk.AERODATABOX_ALERTS_KEY]
-
-
 def configured_sources(conn: db.Connection) -> list[SourceName]:
     keys = _keys(conn, sk.AERODATABOX_KEY, sk.FLIGHTAWARE_KEY)
     return [name for name, key in ((AERODATABOX, sk.AERODATABOX_KEY), (FLIGHTAWARE, sk.FLIGHTAWARE_KEY)) if keys[key]]
@@ -694,8 +690,6 @@ class FlightAwareSettings(TypedDict):
 class AeroDataBoxSettings(TypedDict):
     has_key: bool
     key_from_environment: bool
-    has_alerts_key: bool
-    alerts_key_from_environment: bool
     limit: int
     used: int
     month: str
@@ -711,40 +705,22 @@ def flightaware_settings(conn: db.Connection, now: datetime) -> FlightAwareSetti
 def aerodatabox_settings(conn: db.Connection, now: datetime) -> AeroDataBoxSettings:
     spent = usage(conn, now, AERODATABOX)
     return {"has_key": aerodatabox_key(conn) is not None, "key_from_environment": sk.supplied(sk.AERODATABOX_KEY) is not None,
-            "has_alerts_key": aerodatabox_alerts_key(conn) is not None,
-            "alerts_key_from_environment": sk.supplied(sk.AERODATABOX_ALERTS_KEY) is not None,
             "limit": spent.limit, "used": spent.used, "month": spent.month, "paused": _pause_out(spent.paused)}
 
 
-def save_flightaware(conn: db.Connection, key: str | None, cap: int | None) -> None:
-    if key is not None:
-        db.set_setting(conn, sk.FLIGHTAWARE_KEY, key or None)
-        forget_key_pause(conn, FLIGHTAWARE)
-    if cap is not None:
-        db.set_setting(conn, sk.FLIGHTAWARE_LIMIT, str(cap))
-
-
-def save_aerodatabox(conn: db.Connection, key: str | None, alerts_key: str | None, cap: int | None) -> None:
-    if key is not None:
-        db.set_setting(conn, sk.AERODATABOX_KEY, key or None)
-        forget_key_pause(conn, AERODATABOX)
-    if alerts_key is not None:
-        db.set_setting(conn, sk.AERODATABOX_ALERTS_KEY, alerts_key or None)
-    if cap is not None:
-        db.set_setting(conn, sk.AERODATABOX_LIMIT, str(cap))
+def set_limit(conn: db.Connection, source: SourceName, cap: int) -> None:
+    db.set_setting(conn, sk.FLIGHTAWARE_LIMIT if source == FLIGHTAWARE else sk.AERODATABOX_LIMIT, str(cap))
 
 
 def adopt_environment(conn: db.Connection) -> None:
+    if (os.environ.get("RAPIDAPI_KEY") or "").strip() and aerodatabox_key(conn) is None:
+        monitoring.log("RAPIDAPI_KEY is no longer read: give the AeroDataBox key to Waypoint as WAYPOINT_AERODATABOX_KEY. "
+                       "Until then AeroDataBox isn't asked for flight status.", "warning")
     if db.get_setting(conn, sk.FLIGHT_STATUS_ENV_ADOPTED):
         return
-    env = {name: (os.environ.get(name) or "").strip() for name in ("RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY", "WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT")}
-    if env["RAPIDAPI_KEY"] and aerodatabox_key(conn) is None:
-        db.set_setting(conn, sk.AERODATABOX_KEY, env["RAPIDAPI_KEY"])
-    if env["AERODATABOX_API_MARKET_KEY"] and aerodatabox_alerts_key(conn) is None:
-        db.set_setting(conn, sk.AERODATABOX_ALERTS_KEY, env["AERODATABOX_API_MARKET_KEY"])
-    if env["WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT"].isdigit() and int(env["WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT"]) > 0 \
-            and db.get_setting(conn, sk.AERODATABOX_LIMIT) is None:
-        db.set_setting(conn, sk.AERODATABOX_LIMIT, env["WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT"])
+    given = (os.environ.get("WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT") or "").strip()
+    if given.isdigit() and int(given) > 0 and db.get_setting(conn, sk.AERODATABOX_LIMIT) is None:
+        db.set_setting(conn, sk.AERODATABOX_LIMIT, given)
     db.set_setting(conn, sk.FLIGHT_STATUS_ENV_ADOPTED, "1")
     conn.commit()
 
@@ -801,7 +777,7 @@ def refresh(conn: db.Connection, viewer: Viewer, segment_id: int, now: datetime,
     if flight is None:
         raise NotAFlight("Live status is for flights that have a flight number.")
     if not configured(conn):
-        raise service.NotConfigured("Flight status isn’t set up: save a FlightAware or AeroDataBox key in Settings.")
+        raise service.NotConfigured("Flight status isn’t set up: set WAYPOINT_FLIGHTAWARE_KEY or WAYPOINT_AERODATABOX_KEY on the server, then restart Waypoint.")
     if not _answered(conn, flight.number, flight.day, now):
         _check(conn, flight, now, sender_for)
     return _overview(conn, now, _statuses(conn, [seg], now))

@@ -161,14 +161,13 @@ The order matters: `WAYPOINT_SECRET_KEY` decrypts what Waypoint has saved, and a
    |---|---|
    | `WAYPOINT_FLIGHTAWARE_KEY` | The FlightAware AeroAPI key saved in Settings |
    | `WAYPOINT_AERODATABOX_KEY` | The AeroDataBox (RapidAPI) key saved in Settings |
-   | `WAYPOINT_AERODATABOX_ALERTS_KEY` | The API.Market key for alerts saved in Settings |
    | `WAYPOINT_APNS_KEY` | The `.p8` file named in `WAYPOINT_APNS_KEY_FILE`: paste its whole text |
    | `WAYPOINT_MAPKIT_KEY` | The `.p8` file named in `WAYPOINT_MAPKIT_KEY_FILE`: paste its whole text |
 
-   Settings never shows a saved key, so copy the first three from where you got them (FlightAware, RapidAPI, API.Market). When Waypoint starts with one, it deletes the copy saved in Settings, and Settings says **Set on the server**. Backups you made before still hold that copy, encrypted. Use these names, not the retired `RAPIDAPI_KEY` and `AERODATABOX_API_MARKET_KEY`, which Waypoint only ever copies into Settings.
+   Settings no longer takes the two flight status keys. One saved there earlier keeps working until you add its variable, but Settings can’t show it, so copy it from where you got it (FlightAware or RapidAPI). When Waypoint starts with the variable, it deletes the saved copy, and Settings says **Set on the server**. Backups you made before still hold that copy, encrypted. Use these names, not `RAPIDAPI_KEY`, which Waypoint no longer reads.
 5. Remove the old variables from `.env`, delete the `WAYPOINT_SECRET_KEY`, `DATABASE_URL` and `OIDC_CLIENT_SECRET` lines under `waypoint` in `docker-compose.yml`, and run `docker compose up -d` again. `POSTGRES_PASSWORD` stays in `.env` if you use the Compose file’s `db` service, which doesn’t read Infisical.
 
-To go back, put the variables and the lines back and remove the mount. Enter the flight status keys in Settings again, or put them in `.env`: Waypoint keeps no copy of them.
+To go back, put the variables and the lines back and remove the mount. Put the flight status keys in `.env` too: Waypoint keeps no copy of them.
 
 ### When Infisical can’t be reached
 

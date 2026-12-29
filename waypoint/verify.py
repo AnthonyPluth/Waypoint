@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from . import tls
 from .domain import maps
+from .providers.flightstatus import DEMO_KEY
 from .storage import demo_database
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -78,7 +79,7 @@ def new_database_name() -> str:
 
 def clean_env(data: str, base: dict[str, str] | None = None, database: str | None = None) -> dict[str, str]:
     env = {k: v for k, v in (os.environ if base is None else base).items() if k in KEPT_ENV or k.startswith(KEPT_ENV_PREFIXES)}
-    env.update(WAYPOINT_DATA=data, PYTHONUNBUFFERED="1", HTTPS_PROXY=NO_OUTSIDE, https_proxy=NO_OUTSIDE)
+    env.update(WAYPOINT_DATA=data, PYTHONUNBUFFERED="1", HTTPS_PROXY=NO_OUTSIDE, https_proxy=NO_OUTSIDE, WAYPOINT_AERODATABOX_KEY=DEMO_KEY)
     if database:
         env["DATABASE_URL"] = database
     return env

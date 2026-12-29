@@ -407,7 +407,7 @@ class Household(DbCase):
         flightstatus.drop_held()
         self.addCleanup(flightstatus.drop_held)
         self.fake = serve_fake(self)
-        flightstatus.save_aerodatabox(self.c, KEY, None, None)
+        db.set_setting(self.c, sk.AERODATABOX_KEY, KEY)
         self.c.commit()
         for sub, name in (("u-jane", "Jane Doe"), ("u-sam", "Sam Doe")):
             oidc.remember_user(self.c, sub, f"{sub}@example.com", name, None)
@@ -451,7 +451,7 @@ class Household(DbCase):
             other.close()
 
     def remove_key(self) -> None:
-        flightstatus.save_aerodatabox(self.c, "", None, None)
+        db.set_setting(self.c, sk.AERODATABOX_KEY, None)
         self.c.commit()
 
     def set_used(self, n: int, month: str = "2026-11") -> None:
@@ -883,7 +883,7 @@ class BudgetTests(Household):
         self.assertIsNone(flightstatus.usage(self.c, self.when("1h")).paused)
 
     def test_the_limit_is_the_households_to_set(self):
-        flightstatus.save_aerodatabox(self.c, None, None, 10)
+        flightstatus.set_limit(self.c, "aerodatabox", 10)
         self.set_used(8)
         self.assertFalse(flightstatus.usage(self.c, self.when("3h")).reduced)
         self.set_used(9)
@@ -1182,7 +1182,7 @@ class StatusRoutes(RouteCase):
     def setUp(self):
         super().setUp()
         with db.session() as conn:
-            flightstatus.save_aerodatabox(conn, KEY, None, None)
+            db.set_setting(conn, sk.AERODATABOX_KEY, KEY)
             conn.execute(FlightStatus.__table__.delete())
             flightstatus.drop_held()
             self.addCleanup(flightstatus.drop_held)
@@ -1206,12 +1206,12 @@ class StatusRoutes(RouteCase):
 
     def test_without_a_key_it_says_so_and_shows_nothing(self):
         with db.session() as conn:
-            flightstatus.save_aerodatabox(conn, "", None, None)
+            db.set_setting(conn, sk.AERODATABOX_KEY, None)
         got = self.ok("ana", "GET", "/api/flight-status")
         status_code, err = self.call("ana", "POST", f"/api/flight-status/{self.mine['id']}")
         self.assertEqual((got["enabled"], got["statuses"]), (False, []))
         self.assertEqual(status_code, 400)
-        self.assertIn("Settings", err["error"])
+        self.assertIn("WAYPOINT_AERODATABOX_KEY", err["error"])
 
     def test_refresh_fetches_and_counts(self):
         got = self.ok("ana", "POST", f"/api/flight-status/{self.mine['id']}")

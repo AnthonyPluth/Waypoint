@@ -445,7 +445,7 @@ class BackupTests(unittest.TestCase):
                              (5, None, []))
 
     def test_every_secret_has_a_label(self):
-        self.assertEqual(set(backup.SECRET_LABELS), set(sk.SECRETS))
+        self.assertEqual(set(backup.SECRET_LABELS), set(sk.SECRETS) - {sk.RETIRED_MARKET_KEY})
         self.assertEqual(backup.unreadable_summary([sk.VAPID_PRIVATE_KEY]), backup.SECRET_LABELS[sk.VAPID_PRIVATE_KEY])
         self.assertEqual(backup.unreadable_summary([]), "")
 

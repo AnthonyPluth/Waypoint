@@ -301,7 +301,7 @@ class ArrivedRoutes(RouteCase):
     def setUp(self):
         super().setUp()
         with db.session() as conn:
-            flightstatus.save_aerodatabox(conn, KEY, None, None)
+            db.set_setting(conn, sk.AERODATABOX_KEY, KEY)
             conn.execute(FlightArrival.__table__.delete())
             conn.execute(FlightStatus.__table__.delete())
             conn.execute(FlightAlert.__table__.delete())

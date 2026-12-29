@@ -12,6 +12,7 @@ from waypoint.domain import demo, driving_routes, flightstatus, people, photos, 
 from waypoint.domain.visibility import Viewer
 from waypoint.providers import flightstatus as flightservice
 from waypoint.storage import db, gate_codes, secretbox, stored_mail
+from waypoint.storage import settings_keys as sk
 from waypoint.storage.models import DrivingRoute, ReviewItem, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, Segment
 from tests.shared import DbCase, own_database
 
@@ -118,7 +119,7 @@ class DemoOctoberTests(SeededDemo):
 class DemoKeepsASavedKey(DbCase):
 
     def test_seeding_never_replaces_a_saved_flight_status_key(self):
-        flightstatus.save_aerodatabox(self.c, "made-up-real-key-123456", None, None)
+        db.set_setting(self.c, sk.AERODATABOX_KEY, "made-up-real-key-123456")
         demo.seed(self.c, date(2026, 10, 5))
         self.assertEqual(flightstatus.aerodatabox_key(self.c), "made-up-real-key-123456")
 

@@ -196,7 +196,7 @@ def unreadable_secrets(conn) -> list[str]:
     out = []
     for r in conn.execute(select(Setting.key, Setting.value).where(Setting.key.in_(sorted(secretbox.SECRET_SETTINGS)))
                           .order_by(Setting.key)).fetchall():
-        if sk.supplied(r["key"]):
+        if r["key"] == sk.RETIRED_MARKET_KEY or sk.supplied(r["key"]):
             continue
         try:
             secretbox.decrypt(r["value"])
@@ -229,9 +229,8 @@ PHOTO_SOURCES_LABEL = "Immich library keys (enter them again in Settings → Pho
 SECRET_LABELS = {
     sk.VAPID_PRIVATE_KEY: "notifications' signing key (devices sign up for notifications again)",
     sk.FLIGHT_ALERT_TOKEN: "flight alerts' secret address (flight alerts start again on their own)",
-    sk.FLIGHTAWARE_KEY: "FlightAware key (enter it again in Settings)",
-    sk.AERODATABOX_KEY: "AeroDataBox key (enter it again in Settings)",
-    sk.AERODATABOX_ALERTS_KEY: "AeroDataBox alerts key (enter it again in Settings)",
+    sk.FLIGHTAWARE_KEY: "FlightAware key (set WAYPOINT_FLIGHTAWARE_KEY on the server)",
+    sk.AERODATABOX_KEY: "AeroDataBox key (set WAYPOINT_AERODATABOX_KEY on the server)",
 }
 
 

@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Anything that belongs to the app, such as Gmail, AI suggestions, distances and backups, lives in **Settings** and is stored in the database (the flight status keys can come from the environment instead). How and where Waypoint runs is set with environment variables: in `.env` for Docker (start from [`.env.example`](https://github.com/AnthonyPluth/Waypoint/blob/main/.env.example)) or in the environment for a source checkout.
+Anything that belongs to the app, such as Gmail, AI suggestions, distances and backups, lives in **Settings** and is stored in the database. The flight status keys are the exception: they are environment variables. How and where Waypoint runs is set with environment variables: in `.env` for Docker (start from [`.env.example`](https://github.com/AnthonyPluth/Waypoint/blob/main/.env.example)) or in the environment for a source checkout.
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -16,12 +16,11 @@ Anything that belongs to the app, such as Gmail, AI suggestions, distances and b
 | `OIDC_ALLOWED_GROUPS` | | Comma-separated groups (from the `groups` claim) allowed in. Groups are checked at sign-in. |
 | `OIDC_ALLOW_ANY_USER` | | `1` lets in anyone your provider signs in. Only for a provider you fully control. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | | The OAuth client you create in your own Google Cloud project, so members can connect their Gmail from Settings (read-only). Both are needed; see [Google OAuth client for Gmail](/Waypoint/start/gmail/). |
-| `WAYPOINT_FLIGHTAWARE_KEY` | | Your FlightAware AeroAPI key for [live flight status](/Waypoint/start/flight-status/), instead of saving it in **Settings → Account → Flight status**. It wins over a saved key, and Waypoint deletes the saved copy when it starts. The monthly limit stays in Settings. |
-| `WAYPOINT_AERODATABOX_KEY` | | Your AeroDataBox (RapidAPI) key, in the same way. |
-| `WAYPOINT_AERODATABOX_ALERTS_KEY` | | Your API.Market key for [flight alerts](/Waypoint/start/flight-status/#flight-alerts), in the same way. |
-| `RAPIDAPI_KEY` | | Retired: the AeroDataBox key, its API.Market alerts key and the monthly limit are saved in **Settings → Account → Flight status**. If this variable is set when Waypoint starts and no key is saved yet, Waypoint saves it (encrypted) once; after that it is ignored, and you can remove it from your environment. To keep the key in the environment, use `WAYPOINT_AERODATABOX_KEY`. |
-| `AERODATABOX_API_MARKET_KEY` | | Retired in the same way: the [flight alerts](/Waypoint/start/flight-status/#flight-alerts) key is saved in Settings. Read once at start, then ignored. |
-| `WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT` | `400` | Retired in the same way: AeroDataBox’s monthly limit is set in Settings (default 400). Read once at start, then ignored. |
+| `WAYPOINT_FLIGHTAWARE_KEY` | | Your FlightAware AeroAPI key for [live flight status](/Waypoint/start/flight-status/). Settings takes no key: a key saved there by an earlier version works until this is set, and Waypoint then deletes the saved copy when it starts. The monthly limit is in **Settings → Account → Flight status**. |
+| `WAYPOINT_AERODATABOX_KEY` | | Your AeroDataBox (RapidAPI) key, in the same way. It also runs [flight alerts](/Waypoint/start/flight-status/#flight-alerts) when `WAYPOINT_PUBLIC_URL` is an `https://` address reachable from the internet. |
+| `RAPIDAPI_KEY` | | No longer read: rename it to `WAYPOINT_AERODATABOX_KEY`. The log says so at start when Waypoint has no AeroDataBox key. |
+| `AERODATABOX_API_MARKET_KEY` | | No longer read: flight alerts use the AeroDataBox key. |
+| `WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT` | `400` | Retired: AeroDataBox’s monthly limit is set in Settings (default 400). Read once at start, then ignored. |
 | `WAYPOINT_SESSION_DAYS` | `14` | Days a session lasts unused. Using Waypoint keeps it going, for up to 90 days after signing in. |
 | `WAYPOINT_SECRET_KEY` | | Encrypts the secrets Waypoint saves (at least 32 characters: `openssl rand -base64 32`). Without it, Waypoint makes `secret.key` in `WAYPOINT_DATA`. |
 | `WAYPOINT_SECRET_KEY_OLD` | | The previous key, for one start after changing `WAYPOINT_SECRET_KEY`; everything is re-encrypted with the new one. Also the way to restore a backup made under an earlier key. |
