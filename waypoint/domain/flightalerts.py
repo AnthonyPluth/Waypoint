@@ -3,10 +3,12 @@ from __future__ import annotations
 import hmac
 import json
 import secrets
+import time
 import urllib.parse
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -27,8 +29,14 @@ REFILL_CREDITS = 10
 BALANCE_FRESH = timedelta(hours=1)
 WINDOW_DAYS = 2
 NEVER = datetime.min.replace(tzinfo=UTC)
+RAPIDAPI = "rapidapi"
+MARKET = "api.market"
+REST = timedelta(hours=1)
+PACE = 1.1
 
 _warned: set[str] = set()
+_troubles: set[str] = set()
+_rest: list[datetime] = []
 
 
 @dataclass(frozen=True)
@@ -65,10 +73,35 @@ def hook_url(conn: db.Connection) -> str | None:
     return f"{base}{HOOK_PREFIX}{token(conn)}" if base else None
 
 
-def _warn_once(why: str) -> None:
+def _say_once(why: str, level: str = "warning") -> None:
     if why not in _warned:
         _warned.add(why)
-        monitoring.log(why, "warning")
+        monitoring.log(why, level)
+
+
+def _trouble(e: service.FlightStatusError, now: datetime) -> None:
+    if isinstance(e, service.Refused):
+        _rest[:] = [now + REST]
+    if str(e) not in _troubles:
+        _troubles.add(str(e))
+        monitoring.log(f"Flight alerts: {e}", "warning")
+
+
+def _resting(now: datetime) -> bool:
+    return any(timedelta(0) < until - now <= REST for until in _rest)
+
+
+def fresh_start() -> None:
+    _troubles.clear()
+    _rest.clear()
+
+
+def _paced[T](ask: Callable[[], T]) -> T:
+    try:
+        return ask()
+    except service.RateLimited:
+        time.sleep(PACE)
+        return ask()
 
 
 def _moment(local: str | None, zone: str | None) -> datetime | None:
@@ -134,13 +167,13 @@ def _known_balance(conn: db.Connection, now: datetime) -> int | None:
 
 
 def ensure_credits(conn: db.Connection, now: datetime, key: str | None) -> bool:
-    db.lock_setting(conn, sk.AERODATABOX_ALERTS_KEY)
-    if flightstatus.aerodatabox_alerts_key(conn) != key:
+    db.lock_setting(conn, sk.AERODATABOX_KEY)
+    if flightstatus.aerodatabox_key(conn) != key:
         conn.rollback()
         return False
     left = _known_balance(conn, now)
     if left is None:
-        left = service.credits_left(key)
+        left = _paced(partial(service.credits_left, key))
         _balance(conn, now, left)
     if left < LOW_CREDITS:
         spent = flightstatus.usage(conn, now)
@@ -149,24 +182,43 @@ def ensure_credits(conn: db.Connection, now: datetime, key: str | None) -> bool:
             conn.commit()
             return left > 0
         bought = min(REFILL_CREDITS, room)
-        left = service.refill(key, bought)
+        left = _paced(partial(service.refill, key, bought))
         flightstatus.spend(conn, now, bought)
         _balance(conn, now, left)
     conn.commit()
     return left >= LOW_CREDITS or left > 0
 
 
-def _active(conn: db.Connection) -> list[FlightAlert]:
-    return [r for r in conn.orm.scalars(select(FlightAlert).where(FlightAlert.subscription_id.is_not(None))).all() if r.ended_at is None]
+def _active(conn: db.Connection, through: str = RAPIDAPI) -> list[FlightAlert]:
+    return [r for r in conn.orm.scalars(select(FlightAlert).where(
+        FlightAlert.subscription_id.is_not(None), FlightAlert.made_through == through)).all() if r.ended_at is None]
 
 
-def _end(conn: db.Connection, row: FlightAlert, now: datetime, key: str | None, commit: bool = True) -> bool:
+@dataclass
+class _Canceller:
+    ask: Callable[[str, str], bool]
+    keys: list[str]
+    now: datetime
+    gave_up: bool = field(default=False)
+
+    def cancel(self, subscription: str) -> bool:
+        failed = self.gave_up or not self.keys
+        for key in list(self.keys):
+            try:
+                if _paced(partial(self.ask, key, subscription)):
+                    return True
+            except service.FlightStatusError as e:
+                _trouble(e, self.now)
+                failed = True
+                if isinstance(e, (service.Refused, service.Unreachable)):
+                    self.keys.remove(key)
+                    self.gave_up = True
+        return not failed
+
+
+def _end(conn: db.Connection, row: FlightAlert, now: datetime, canceller: _Canceller, commit: bool = True) -> bool:
     shared = any(o.subscription_id == row.subscription_id and (o.flight_number, o.date) != (row.flight_number, row.date) for o in _active(conn))
-    try:
-        if row.subscription_id and not shared:
-            service.unsubscribe(key, row.subscription_id)
-    except service.FlightStatusError as e:
-        monitoring.log(f"Flight alerts: {e}", "warning")
+    if row.subscription_id and not shared and not canceller.cancel(row.subscription_id):
         return False
     row.ended_at = now.timestamp()
     if commit:
@@ -174,17 +226,37 @@ def _end(conn: db.Connection, row: FlightAlert, now: datetime, key: str | None, 
     return True
 
 
-def retire(conn: db.Connection, now: datetime, old_key: str | None) -> None:
-    for row in _active(conn):
-        _end(conn, row, now, old_key, commit=False)
+def retire(conn: db.Connection, now: datetime, old_key: str | None, new_key: str | None = None) -> None:
+    live = _active(conn)
+    canceller = _Canceller(service.unsubscribe, [key for key in (old_key, new_key) if key], now)
+    for row in live:
+        _end(conn, row, now, canceller, commit=False)
     conn.orm.flush()
     stranded = _active(conn)
     for row in stranded:
         row.ended_at = now.timestamp()
-    if stranded:
+    if live and old_key is None:
+        monitoring.log(f"Flight alerts: {len(live)} subscription(s) were made with a key Waypoint no longer has; they were ended and their secret address was replaced so Waypoint ignores them.", "warning")
+        db.set_setting(conn, sk.FLIGHT_ALERT_TOKEN, None)
+    elif stranded:
         monitoring.log(f"Flight alerts: {len(stranded)} subscription(s) couldn’t be cancelled with the old key; their secret address was replaced so Waypoint ignores them.", "warning")
         db.set_setting(conn, sk.FLIGHT_ALERT_TOKEN, None)
     db.set_setting(conn, sk.FLIGHT_ALERT_CREDITS, None)
+    fresh_start()
+
+
+def leave_market(conn: db.Connection, now: datetime, market_key: str | None) -> None:
+    live = _active(conn, MARKET)
+    canceller = _Canceller(service.cancel_at_market, [market_key] if market_key else [], now)
+    left = [ident for ident in dict.fromkeys(row.subscription_id for row in live) if ident and not canceller.cancel(ident)]
+    for row in live:
+        row.ended_at = now.timestamp()
+    retire(conn, now, flightstatus.aerodatabox_key(conn))
+    db.set_setting(conn, sk.FLIGHT_ALERT_TOKEN, None)
+    monitoring.log("Flight alerts: they use the AeroDataBox key now, so the API.Market key saved earlier was deleted"
+                   + (f"; {len(live)} subscription(s) made with it were ended" if live else "") + ".")
+    if left:
+        monitoring.log(f"Flight alerts: {len(left)} subscription(s) couldn’t be cancelled at API.Market. Waypoint ignores them, but they can use up credits there: delete them in that account.", "warning")
 
 
 def _shared_subscription(conn: db.Connection, number: str) -> str | None:
@@ -192,18 +264,21 @@ def _shared_subscription(conn: db.Connection, number: str) -> str | None:
 
 
 def run(conn: db.Connection, now: datetime) -> int:
-    alerts_key = flightstatus.aerodatabox_alerts_key(conn)
-    if alerts_key is None:
+    api_key = flightstatus.aerodatabox_key(conn)
+    if api_key is None or api_key == service.DEMO_KEY:
         return 0
     base = reachable_base()
     if base is None:
-        _warn_once("Flight alerts need WAYPOINT_PUBLIC_URL set to an https:// address reachable from the internet; until then Waypoint only checks flight status on a schedule.")
+        _say_once("Flight alerts need WAYPOINT_PUBLIC_URL set to an https:// address reachable from the internet; until then Waypoint only checks flight status on a schedule.", "info")
+    if _resting(now):
+        return 0
     watched = _candidates(conn, now)
     changed = 0
+    canceller = _Canceller(service.unsubscribe, [api_key], now)
     for row in _active(conn):
         mine = watched.get((row.flight_number, row.date))
         seen = flightstatus.last_seen(conn, mine.flight, now) if mine else None
-        if (mine is None or now >= ends_at(mine.flight, seen)) and _end(conn, row, now, alerts_key):
+        if (mine is None or now >= ends_at(mine.flight, seen)) and _end(conn, row, now, canceller):
             changed += 1
     if base is None:
         return changed
@@ -212,30 +287,33 @@ def run(conn: db.Connection, now: datetime) -> int:
         for key, mine in watched.items():
             if key in started or not _departure_day_began(mine, now) or now >= ends_at(mine.flight, flightstatus.last_seen(conn, mine.flight, now)):
                 continue
-            if not ensure_credits(conn, now, alerts_key):
-                if flightstatus.aerodatabox_alerts_key(conn) != alerts_key:
+            if not ensure_credits(conn, now, api_key):
+                if flightstatus.aerodatabox_key(conn) != api_key:
                     break
-                _warn_once("Flight alerts are out of credits and this month's flight status budget leaves no room to buy more; the scheduled checks carry on.")
+                _say_once("Flight alerts are out of credits and this month's flight status budget leaves no room to buy more; the scheduled checks carry on.")
                 break
             hook = f"{base}{HOOK_PREFIX}{token(conn)}"
-            db.lock_setting(conn, sk.AERODATABOX_ALERTS_KEY)
-            if flightstatus.aerodatabox_alerts_key(conn) != alerts_key:
+            db.lock_setting(conn, sk.AERODATABOX_KEY)
+            if flightstatus.aerodatabox_key(conn) != api_key:
                 conn.rollback()
                 break
-            ident = _shared_subscription(conn, mine.flight.number) or service.subscribe(alerts_key, mine.flight.number, hook)
+            number = mine.flight.number
+            ident = _shared_subscription(conn, number) or _paced(partial(service.subscribe, api_key, number, hook))
             db.upsert(conn, FlightAlert, {"flight_number": key[0], "date": key[1], "subscription_id": ident, "subscribed_at": now.timestamp(),
-                                          "ended_at": None}, key=["flight_number", "date"])
+                                          "ended_at": None, "made_through": RAPIDAPI}, key=["flight_number", "date"])
             conn.commit()
+            _troubles.clear()
             changed += 1
         if _active(conn):
-            ensure_credits(conn, now, alerts_key)
+            ensure_credits(conn, now, api_key)
     except service.FlightStatusError as e:
-        monitoring.log(f"Flight alerts: {e}", "warning")
+        conn.commit()
+        _trouble(e, now)
     return changed
 
 
 def ingest(conn: db.Connection, body: Any, now: datetime, sender_for: Callable[[], reminders.Send]) -> int:
-    if flightstatus.aerodatabox_alerts_key(conn) is None:
+    if flightstatus.aerodatabox_key(conn) is None:
         return 0
     found = service.parse_delivery(body)
     if not found:

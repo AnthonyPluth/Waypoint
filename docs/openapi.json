@@ -4619,11 +4619,8 @@
       "AeroDataBoxBody": {
         "type": "object",
         "properties": {
-          "key": {
-            "type": "string"
-          },
-          "alerts_key": {
-            "type": "string"
+          "remove_saved_key": {
+            "type": "boolean"
           },
           "limit": {
             "type": "integer"
@@ -4638,7 +4635,7 @@
           "has_key": {
             "type": "boolean"
           },
-          "has_alerts_key": {
+          "key_from_environment": {
             "type": "boolean"
           },
           "limit": {
@@ -4663,7 +4660,7 @@
         },
         "required": [
           "has_key",
-          "has_alerts_key",
+          "key_from_environment",
           "limit",
           "used",
           "month",
@@ -6065,8 +6062,8 @@
       "FlightAwareBody": {
         "type": "object",
         "properties": {
-          "key": {
-            "type": "string"
+          "remove_saved_key": {
+            "type": "boolean"
           },
           "limit": {
             "type": "integer"
@@ -6079,6 +6076,9 @@
         "type": "object",
         "properties": {
           "has_key": {
+            "type": "boolean"
+          },
+          "key_from_environment": {
             "type": "boolean"
           },
           "limit": {
@@ -6103,6 +6103,7 @@
         },
         "required": [
           "has_key",
+          "key_from_environment",
           "limit",
           "used",
           "month",

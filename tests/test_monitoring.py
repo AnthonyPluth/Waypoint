@@ -1,5 +1,6 @@
 import contextlib
 import io
+import os
 import time
 import unittest
 from unittest import mock
@@ -49,8 +50,24 @@ class ScrubTests(unittest.TestCase):
         self.assertIn("Key (confirmation_code)=([Filtered]) already exists", out)
         self.assertIn("(Background on this error at: https://sqlalche.me/e/20/gkpj)", out)
 
+    def test_an_apple_key_is_hidden_however_it_is_written(self):
+        lines = ["MIGHAgEAMadeUpKeyLineOneOfTheTestsAAAA", "MadeUpKeyLineTwoOfTheTestsBBBBCCCC+/=="]
+        pem = "\n".join(["-----BEGIN PRIVATE KEY-----", *lines, "-----END PRIVATE KEY-----"])
+        shown = [pem, repr(pem), repr(pem.encode()), pem.replace("\n", "\\n"), pem.split("-----END")[0]]
+        for text in shown:
+            out = monitoring.scrub(f"before {text}")
+            self.assertTrue(out.startswith("before "))
+            for line in lines:
+                self.assertNotIn(line, out)
+        self.assertEqual(monitoring.scrub(f"before {pem} after"), "before [Filtered] after")
+        for name in monitoring.KEY_TEXT_ENV:
+            for given in (pem, pem.replace("\n", "\\n")):
+                with mock.patch.dict(os.environ, {name: given}):
+                    out = monitoring.scrub(f"line {lines[0]} and {lines[1]} of it")
+                self.assertEqual(out, "line [Filtered] and [Filtered] of it")
+
     def test_text_that_repeats_a_marker_is_scrubbed_in_linear_time(self):
-        for marker in ("[parameters: ", "Failing row contains (", "Key (", "Key ()=("):
+        for marker in ("[parameters: ", "Failing row contains (", "Key (", "Key ()=(", "-----BEGIN PRIVATE KEY-----", "-----BEGIN "):
             started = time.monotonic()
             monitoring.scrub(marker * 50_000)
             self.assertLess(time.monotonic() - started, 1, marker)

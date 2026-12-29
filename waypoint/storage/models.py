@@ -231,6 +231,7 @@ class FlightAlert(Base):
     subscribed_at: Mapped[float | None]
     ended_at: Mapped[float | None]
     seen: Mapped[str | None]
+    made_through: Mapped[str | None]
 
 
 class AirportLounges(Base):

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime
 
 from ... import validate
-from ...domain import flightalerts, flightstatus
+from ...domain import flightkeys, flightstatus
 from ...providers import flightstatus as service
-from ...storage import db
 from ...storage import settings_keys as sk
 from .. import jobs
 from ..common import ApiError, row_id
@@ -15,7 +13,6 @@ from .trips import NO_SEGMENT, viewer
 
 
 MAX_LIMIT = 100_000
-KEY = re.compile(r"[A-Za-z0-9_.~+/=-]{8,200}")
 _v = validate.Validator(ApiError, too_long="The {label} is too long (at most {limit} characters)")
 
 
@@ -57,22 +54,21 @@ def api_flightaware(conn, _q, _b) -> FlightAwareSettings:
     return flightstatus.flightaware_settings(conn, _now())
 
 
-def _key(value, label: str, source: str) -> str:
-    if not isinstance(value, str):
-        raise ApiError(f"Send “{label}” as text")
-    value = value.strip()
-    if value and not KEY.fullmatch(value):
-        raise ApiError(f"That doesn’t look like {source}: it is letters, digits and a few symbols, with no spaces")
-    return value
+def _save(conn, body: FlightAwareBody | AeroDataBoxBody, setting: str) -> None:
+    if any(field in body for field in ("key", "alerts_key")):
+        raise ApiError(f"Waypoint doesn’t take flight status keys here any more: set {sk.SUPPLIED_BY[setting]} on the server, then restart Waypoint.")
+    remove, cap = body.get("remove_saved_key", False), body.get("limit")
+    if not isinstance(remove, bool):
+        raise ApiError("Send “remove_saved_key” as true or false")
+    if cap is not None:
+        cap = _v.integer(cap, "monthly limit", 1, MAX_LIMIT, required=True)
+        flightstatus.set_limit(conn, flightkeys.SOURCES[setting], cap)
+    if remove:
+        flightkeys.remove_saved(conn, setting, _now())
 
 
 def api_flightaware_save(conn, _q, body: FlightAwareBody) -> FlightAwareSettings:
-    key, cap = body.get("key"), body.get("limit")
-    if key is not None:
-        key = _key(key, "key", "a FlightAware AeroAPI key")
-    if cap is not None:
-        cap = _v.integer(cap, "monthly limit", 1, MAX_LIMIT)
-    flightstatus.save_flightaware(conn, key, cap)
+    _save(conn, body, sk.FLIGHTAWARE_KEY)
     return flightstatus.flightaware_settings(conn, _now())
 
 
@@ -81,18 +77,5 @@ def api_aerodatabox(conn, _q, _b) -> AeroDataBoxSettings:
 
 
 def api_aerodatabox_save(conn, _q, body: AeroDataBoxBody) -> AeroDataBoxSettings:
-    key, alerts_key, cap = body.get("key"), body.get("alerts_key"), body.get("limit")
-    if key is not None:
-        key = _key(key, "key", "an AeroDataBox (RapidAPI) key")
-    if alerts_key is not None:
-        alerts_key = _key(alerts_key, "alerts_key", "an API.Market key")
-    if cap is not None:
-        cap = _v.integer(cap, "monthly limit", 1, MAX_LIMIT)
-    old = None
-    if alerts_key is not None:
-        db.lock_setting(conn, sk.AERODATABOX_ALERTS_KEY)
-        old = flightstatus.aerodatabox_alerts_key(conn)
-    flightstatus.save_aerodatabox(conn, key, alerts_key, cap)
-    if alerts_key is not None and alerts_key != (old or ""):
-        flightalerts.retire(conn, _now(), old)
+    _save(conn, body, sk.AERODATABOX_KEY)
     return flightstatus.aerodatabox_settings(conn, _now())

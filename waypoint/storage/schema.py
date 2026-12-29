@@ -282,7 +282,8 @@ flight_alerts = Table(
     Column('subscribed_at', Float),
     Column('ended_at', Float),
     Column('seen', Text),
-    info={'doc': "the flight alert subscription made for a flight number on a local departure date (its id at the flight data service, when it was made and when it was deleted) and the last status announced for it, so a change is told once whether a poll or an alert brought it (a cache shared by everyone on the flight, with no personal data; not part of a backup)"},
+    Column('made_through', Text),
+    info={'doc': "the flight alert subscription made for a flight number on a local departure date (its id at the flight data service, when it was made and when it was deleted, and which marketplace's key made it: RapidAPI, or API.Market before that key was retired) and the last status announced for it, so a change is told once whether a poll or an alert brought it (a cache shared by everyone on the flight, with no personal data; not part of a backup)"},
 )
 
 airport_lounges = Table(

@@ -22,6 +22,7 @@ from waypoint.providers import apns
 from waypoint.storage import db
 from waypoint.storage.models import AppDevice
 from tests import test_reminders as base
+from tests.privacy import no_leaks
 
 TOKEN = "ab12" * 16
 OTHER = "cd34" * 16
@@ -119,6 +120,29 @@ class DeviceTests(Apple):
             with open(self.key_path, "wb") as f:
                 f.write(bad)
             self.assertFalse(app_push.enabled())
+
+
+    def test_the_keys_text_works_in_place_of_a_file_and_wins_over_it(self):
+        other = ec.generate_private_key(ec.SECP256R1())
+        text = other.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+        for path in ("", self.key_path):
+            for given in (text, text.strip(), text.replace("\n", "\\n")):
+                with self.subTest(path=bool(path), escaped="\\n" in given), mock.patch.dict(os.environ, {app_push.KEY_FILE_ENV: path, app_push.KEY_ENV: given}):
+                    creds = app_push.credentials()
+                    assert creds
+                    self.assertEqual(creds.key_pem.strip(), text.strip().encode())
+                    self.assertTrue(app_push.enabled())
+        with mock.patch.dict(os.environ, {app_push.KEY_ENV: "  "}):
+            self.assertEqual(app_push.credentials().key_pem, PEM)   # type: ignore[union-attr]
+
+    def test_a_text_that_isnt_a_key_or_lacks_its_ids_turns_push_off_and_the_log_never_has_it(self):
+        with no_leaks(self, "MADE-UP-KEY-TEXT", PEM.decode().splitlines()[1]):
+            for bad in ("MADE-UP-KEY-TEXT", self.key_path, "-----BEGIN PRIVATE KEY-----\\nMADE-UP-KEY-TEXT\\n-----END PRIVATE KEY-----"):
+                with mock.patch.dict(os.environ, {app_push.KEY_ENV: bad}):
+                    self.assertFalse(app_push.enabled())
+            for name in (app_push.KEY_ID_ENV, app_push.TEAM_ID_ENV, app_push.TOPIC_ENV):
+                with mock.patch.dict(os.environ, {app_push.KEY_ENV: PEM.decode(), name: ""}):
+                    self.assertFalse(app_push.enabled(), name)
 
 
 class SendingTests(Apple):

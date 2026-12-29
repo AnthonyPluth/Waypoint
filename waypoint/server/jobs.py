@@ -10,6 +10,7 @@ from ..domain import flightalerts, flightstatus, lounges, photogrants, photoqueu
 from ..domain.mail import scan
 from ..providers import gmail
 from ..storage import db
+from ..storage import settings_keys as sk
 
 SUBJECT = "mailto:waypoint@localhost"
 SWEEP_EVERY = 3600
@@ -203,7 +204,8 @@ def start(stop: threading.Event) -> list[threading.Thread]:
                 return
     try:
         with db.session() as conn:
-            flightstatus.forget_key_pause(conn)
+            if not sk.supplied(sk.AERODATABOX_KEY):
+                flightstatus.forget_key_pause(conn)
     except Exception as e:
         monitoring.report(e, values=False)
     threads = [threading.Thread(target=every, args=(SWEEP_EVERY, sweep_lapsed), daemon=True, name="gmail-lapse-sweep"),

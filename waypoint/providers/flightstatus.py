@@ -22,12 +22,15 @@ from .flightdata import (
     STATES as STATES,
     UNKNOWN as UNKNOWN,
     FlightStatusError as FlightStatusError,
+    Gone as Gone,
     NotConfigured as NotConfigured,
     RateLimited as RateLimited,
     Refused as Refused,
     Status as Status,
     Unavailable as Unavailable,
+    Unreachable as Unreachable,
     normalize as normalize,
+    sendable as sendable,
 )
 
 HOST = "aerodatabox.p.rapidapi.com"
@@ -41,6 +44,11 @@ STATE_OF = {"expected": SCHEDULED, "checkin": SCHEDULED, "boarding": SCHEDULED, 
 
 SUBSCRIPTION_ID = re.compile(r"[0-9a-fA-F-]{32,40}")
 DEMO_KEY = "demo-not-a-token"
+KEY_REFUSED = "RapidAPI didn’t accept the AeroDataBox key (check WAYPOINT_AERODATABOX_KEY on the server, and that the key is subscribed to AeroDataBox)."
+OLD_PLAN = "unsubscribe from AeroDataBox on RapidAPI and subscribe again to get the current one"
+ALERTS_REFUSED = f"AeroDataBox’s flight alerts don’t work with this key. The usual reason is a plan from before 2026: {OLD_PLAN}. The scheduled checks carry on."
+ALERTS_PROBLEM = f"The flight alert service had a problem. If it keeps happening, the plan may be from before 2026: {OLD_PLAN}. The scheduled checks carry on."
+MARKET_REFUSED = "API.Market didn’t accept its old alerts key."
 LOCAL = re.compile(r"(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)")
 
 
@@ -109,9 +117,11 @@ def parse(body: Any, origin: str | None = None) -> Status | None:
 
 def fetch(key: str | None, number: str, day: str, origin: str | None = None) -> Status | None:
     if not key:
-        raise NotConfigured("AeroDataBox isn’t set up: save its key in Settings.")
+        raise NotConfigured("AeroDataBox isn’t set up: set WAYPOINT_AERODATABOX_KEY on the server.")
     if key == DEMO_KEY:
         raise Unavailable("This is the demo’s made-up AeroDataBox key; nothing is sent.")
+    if not sendable(key):
+        raise Refused(KEY_REFUSED)
     if not FLIGHT_NUMBER.fullmatch(number) or not re.fullmatch(r"\d{4}-\d\d-\d\d", day):
         raise Unavailable("That isn’t a flight number and date Waypoint can ask about.")
     req = urllib.request.Request(f"{HOSTS.base}/flights/number/{number}/{day}", headers={
@@ -127,7 +137,7 @@ def fetch(key: str | None, number: str, day: str, origin: str | None = None) -> 
         if code == 429:
             raise RateLimited("RapidAPI says Waypoint has made too many flight status requests.") from None
         if code in (401, 403):
-            raise Refused("RapidAPI didn’t accept the AeroDataBox key (check it in Settings, and that it’s subscribed to AeroDataBox).") from None
+            raise Refused(KEY_REFUSED) from None
         raise Unavailable("The flight status service had a problem.") from None
     except (urllib.error.URLError, OSError, TimeoutError):
         raise Unavailable("Couldn’t reach the flight status service.") from None
@@ -163,29 +173,25 @@ def parse_delivery(body: Any) -> list[Delivery]:
     return [Delivery(d.number, d.day, d.status, left) for d in found]
 
 
-def _market(key: str | None, method: str, path: str, body: dict[str, Any] | None = None, gone_ok: bool = False) -> Any:
-    if not key:
-        raise NotConfigured("Flight alerts aren’t set up: save the API.Market key in Settings.")
-    if key == DEMO_KEY:
-        raise Unavailable("This is the demo’s made-up key; nothing is sent.")
+def _ask(who: str, base: str, headers: dict[str, str], method: str, path: str, refused: str, body: dict[str, Any] | None = None) -> Any:
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(f"{HOSTS.market}{path}", data=data, method=method, headers={
-        "x-api-market-key": key, "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "Waypoint/0.1"})
+    req = urllib.request.Request(f"{base}{path}", data=data, method=method, headers={
+        **headers, "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "Waypoint/0.1"})
     try:
         with tls.urlopen(req, timeout=TIMEOUT, allow_http=HOSTS.allow_http) as r:
             raw = r.read(1_000_000).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         with e:
             code = e.code
-        if code == 404 and gone_ok:
-            return None
         if code == 429:
-            raise RateLimited("API.Market says Waypoint has made too many flight alert requests.") from None
+            raise RateLimited(f"{who} says Waypoint has made too many flight alert requests.") from None
         if code in (401, 403):
-            raise Refused("API.Market didn’t accept the alerts key (check it in Settings, and that it’s subscribed to AeroDataBox).") from None
-        raise Unavailable("The flight alert service had a problem.") from None
+            raise Refused(refused) from None
+        if code == 404:
+            raise Gone(ALERTS_PROBLEM) from None
+        raise Unavailable(ALERTS_PROBLEM) from None
     except (urllib.error.URLError, OSError, TimeoutError):
-        raise Unavailable("Couldn’t reach the flight alert service.") from None
+        raise Unreachable("Couldn’t reach the flight alert service.") from None
     if not raw.strip():
         return None
     try:
@@ -194,10 +200,20 @@ def _market(key: str | None, method: str, path: str, body: dict[str, Any] | None
         raise Unavailable("The flight alert service answered with something Waypoint can’t read.") from None
 
 
+def _alerts(key: str | None, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    if not key:
+        raise NotConfigured("Flight alerts aren’t set up: set WAYPOINT_AERODATABOX_KEY on the server.")
+    if key == DEMO_KEY:
+        raise Unavailable("This is the demo’s made-up AeroDataBox key; nothing is sent.")
+    if not sendable(key):
+        raise Refused(KEY_REFUSED)
+    return _ask("RapidAPI", HOSTS.base, {"X-RapidAPI-Key": key, "X-RapidAPI-Host": HOST}, method, path, ALERTS_REFUSED, body)
+
+
 def subscribe(key: str | None, number: str, hook_url: str) -> str:
     if not FLIGHT_NUMBER.fullmatch(number):
         raise Unavailable("That isn’t a flight number Waypoint can subscribe to.")
-    made = _market(key, "POST", f"/subscriptions/webhook/FlightByNumber/{number}?useCredits=true",
+    made = _alerts(key, "POST", f"/subscriptions/webhook/FlightByNumber/{number}?useCredits=true",
                    {"url": hook_url, "maxDeliveryRetries": ALERT_RETRIES})
     ident = made.get("id") if isinstance(made, dict) else None
     if not isinstance(ident, str) or not SUBSCRIPTION_ID.fullmatch(ident):
@@ -205,14 +221,35 @@ def subscribe(key: str | None, number: str, hook_url: str) -> str:
     return ident
 
 
-def unsubscribe(key: str | None, subscription_id: str) -> None:
+def unsubscribe(key: str | None, subscription_id: str) -> bool:
     if not SUBSCRIPTION_ID.fullmatch(subscription_id):
-        return
-    _market(key, "DELETE", f"/subscriptions/webhook/{subscription_id}", gone_ok=True)
+        return False
+    try:
+        _alerts(key, "DELETE", f"/subscriptions/webhook/{subscription_id}")
+    except Gone:
+        return False
+    return True
+
+
+def cancel_at_market(key: str, subscription_id: str) -> bool:
+    if not SUBSCRIPTION_ID.fullmatch(subscription_id):
+        return False
+    if not sendable(key):
+        raise Refused(MARKET_REFUSED)
+    try:
+        _ask("API.Market", HOSTS.market, {"x-api-market-key": key}, "DELETE", f"/subscriptions/webhook/{subscription_id}", MARKET_REFUSED)
+    except Gone:
+        return False
+    return True
 
 
 def credits_left(key: str | None) -> int:
-    found = _market(key, "GET", "/subscriptions/balance")
+    try:
+        found = _alerts(key, "GET", "/subscriptions/balance")
+    except (RateLimited, Unreachable):
+        raise
+    except Unavailable as e:
+        raise Refused(str(e)) from None
     left = found.get("creditsRemaining") if isinstance(found, dict) else None
     if not isinstance(left, int) or isinstance(left, bool):
         raise Unavailable("The flight alert service didn’t say how many credits are left.")
@@ -220,6 +257,6 @@ def credits_left(key: str | None) -> int:
 
 
 def refill(key: str | None, credits: int) -> int:
-    found = _market(key, "POST", "/subscriptions/balance/refill", {"credits": credits})
+    found = _alerts(key, "POST", "/subscriptions/balance/refill", {"credits": credits})
     left = found.get("creditsRemaining") if isinstance(found, dict) else None
     return left if isinstance(left, int) and not isinstance(left, bool) else credits

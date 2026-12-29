@@ -1360,7 +1360,8 @@
       ],
       "tests": [
         "tests/test_aeroapi.py",
-        "tests/test_api_contract.py"
+        "tests/test_api_contract.py",
+        "tests/test_supplied_keys.py"
       ],
       "docs": [
         "start/flight-status"
@@ -1375,7 +1376,8 @@
       ],
       "tests": [
         "tests/test_aeroapi.py",
-        "tests/test_api_contract.py"
+        "tests/test_api_contract.py",
+        "tests/test_supplied_keys.py"
       ],
       "docs": [
         "start/flight-status"
@@ -1390,7 +1392,8 @@
       ],
       "tests": [
         "tests/test_aerodatabox_settings.py",
-        "tests/test_api_contract.py"
+        "tests/test_api_contract.py",
+        "tests/test_supplied_keys.py"
       ],
       "docs": [
         "start/flight-status"
@@ -1406,7 +1409,8 @@
       "tests": [
         "tests/test_aerodatabox_settings.py",
         "tests/test_api_contract.py",
-        "tests/test_flight_alerts.py"
+        "tests/test_flight_alerts.py",
+        "tests/test_supplied_keys.py"
       ],
       "docs": [
         "start/flight-status"

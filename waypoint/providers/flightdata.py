@@ -33,6 +33,14 @@ class Unavailable(FlightStatusError):
     pass
 
 
+class Gone(Unavailable):
+    pass
+
+
+class Unreachable(Unavailable):
+    pass
+
+
 @dataclass(frozen=True)
 class Status:
     state: str
@@ -53,6 +61,10 @@ class Status:
     aircraft: str | None = None
     arr_baggage: str | None = None
     dep_check_in: str | None = None
+
+
+def sendable(key: str) -> bool:
+    return key.isascii() and key.isprintable()
 
 
 def normalize(number: str | None) -> str | None:

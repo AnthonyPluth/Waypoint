@@ -117,6 +117,8 @@ STATUS_URL = "https://aerodatabox.p.rapidapi.com/flights/number/EX101/2026-11-20
 HEADERS = {"X-RapidAPI-Host": "aerodatabox.p.rapidapi.com"}
 # ruleid: waypoint-flightstatus-hosts
 OTHER = "https://example-api.rapidapi.com/status"
+# ruleid: waypoint-flightstatus-hosts
+MARKET = "https://prod.api.market/api/v1/aedbx"
 # ok: waypoint-flightstatus-hosts
 flightstatus.fetch("EX101", "2026-11-20")
 
