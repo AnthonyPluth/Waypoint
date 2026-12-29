@@ -6,8 +6,8 @@ from typing import Literal, TypedDict
 
 from sqlalchemy import ColumnElement, delete, exists, func, or_, select, true, update
 
-from . import db, secretbox
-from .models import Person, Photo, PhotoExclusion, PhotoGrant, PhotoSharingPrefs, PhotoSource, User
+from . import db, secretbox, settings_keys
+from .models import Person, Photo, PhotoExclusion, PhotoGrant, PhotoSharingPrefs, PhotoSource, Setting, User
 
 Status = Literal["ok", "refused", "unreachable", "off"]
 OK: Status = "ok"
@@ -129,8 +129,9 @@ def lock(conn: db.Connection, source_id: int) -> bool:
     return int(conn.execute(update(PhotoSource).where(PhotoSource.id == source_id).values(status=PhotoSource.status)).rowcount) > 0
 
 
-def lock_all_of(conn: db.Connection, person_ids: Collection[int]) -> list[int]:
-    found = conn.execute(select(PhotoSource.id).where(PhotoSource.person_id.in_(list(person_ids))).order_by(PhotoSource.id)).scalars()
+def lock_all_of(conn: db.Connection, person_ids: Collection[int], owners: Collection[str] = ()) -> list[int]:
+    theirs = or_(PhotoSource.person_id.in_(list(person_ids)), PhotoSource.owner_sub.in_(list(owners)))
+    found = conn.execute(select(PhotoSource.id).where(theirs).order_by(PhotoSource.id)).scalars()
     return [source_id for source_id in list(found) if lock(conn, source_id)]
 
 
@@ -146,6 +147,11 @@ def sealed_key(conn: db.Connection, source_id: int) -> str | None:
 
 def remove(conn: db.Connection, source_id: int, owner: str | None = None) -> bool:
     return int(conn.execute(delete(PhotoSource).where(*_held_by(source_id, owner))).rowcount) > 0
+
+
+def remove_all(conn: db.Connection, source_ids: Collection[int]) -> None:
+    conn.execute(delete(PhotoSource).where(PhotoSource.id.in_(source_ids)))
+    conn.execute(delete(Setting).where(Setting.key.in_([f"{name}:{source_id}" for name in sorted(settings_keys.PER_LIBRARY) for source_id in source_ids])))
 
 
 def source_for_provider(conn: db.Connection, source_id: int) -> Unlocked | None:

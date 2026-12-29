@@ -6,6 +6,7 @@ import secrets
 import urllib.parse
 from typing import TYPE_CHECKING
 
+from .. import oidc
 from ..storage import db
 from . import mcp_access, mcp_oauth
 from .common import NOT_READ, BadJson
@@ -116,6 +117,8 @@ def _consent_ask(h: Handler, url, iss: str) -> None:
         except mcp_oauth.RedirectError as e:
             return h._redirect(mcp_oauth.with_params(e.redirect_uri, {
                 "error": e.error, "error_description": e.description, "state": e.state, "iss": iss}))
+        if not oidc.has_account(conn, user.get("sub")):
+            return h._redirect("/auth/login")
         writes_on = mcp_access.allow_writes(conn)
         token = mcp_oauth.start_consent(conn, {**req.params(), "sub": user.get("sub")})
     target = urllib.parse.urlsplit(req.redirect_uri)
@@ -186,7 +189,7 @@ def _consent_answer(h: Handler, iss: str) -> None:
     user = getattr(h, "user", None) or {}
     with db.session() as conn:
         params = mcp_oauth.take_consent(conn, sent)
-        if params is None or params.get("sub") != user.get("sub"):
+        if params is None or params.get("sub") != user.get("sub") or not oidc.has_account(conn, user.get("sub")):
             return h._page(403, "Can't connect this app", "That approval page has expired or was already answered. " + again,
                            cookies=clear)
         client = mcp_oauth.get_client(conn, params["client_id"])
