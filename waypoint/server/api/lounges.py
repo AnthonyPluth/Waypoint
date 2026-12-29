@@ -2,9 +2,6 @@ from __future__ import annotations
 
 from ... import validate
 from ...domain import lounges, visibility
-from ...domain.mail import ai
-from ...storage import db
-from ...storage import settings_keys as sk
 from ..common import ApiError, row_id
 from ..contract import LoungeCorrection, LoungeCorrectionBody, LoungeLookup, LoungeSettings, LoungeSettingsBody, SegmentLounges
 from .. import jobs
@@ -18,18 +15,11 @@ def api_lounge_settings(conn, _q, _b) -> LoungeSettings:
 
 
 def api_lounge_settings_save(conn, _q, body: LoungeSettingsBody) -> LoungeSettings:
-    url, chosen = body.get("searxng_url"), body.get("networks")
-    if url is not None:
-        if not isinstance(url, str):
-            raise ApiError("Send “searxng_url” as text")
-        text = _v.text(url, "SearXNG address", 200)
-        url = ai.clean_url(text) if text else ""
-        if url is None:
-            raise ApiError("The SearXNG address must be a web address, such as http://searxng.local:8080, with no sign-in in it")
+    if "searxng_url" in body:
+        raise ApiError("Waypoint doesn’t take the SearXNG address here any more: set WAYPOINT_SEARXNG_URL on the server, then restart Waypoint.")
+    chosen = body.get("networks")
     if chosen is not None and (not isinstance(chosen, list) or any(n not in lounges.NETWORKS for n in chosen)):
         raise ApiError("Choose networks from the list")
-    if url is not None:
-        db.set_setting(conn, sk.LOUNGES_SEARXNG_URL, url or None)
     if chosen is not None:
         lounges.save_household(conn, chosen)
     return lounges.settings(conn)
@@ -37,7 +27,8 @@ def api_lounge_settings_save(conn, _q, body: LoungeSettingsBody) -> LoungeSettin
 
 def api_lounges_refresh(conn, _q, _b) -> LoungeLookup:
     if lounges.ready(conn) is None:
-        raise ApiError("Lounge lookups need an Ollama address and model (Mail & review → AI) and a SearXNG address.")
+        raise ApiError("Lounge lookups need an Ollama address and model and a SearXNG address: set WAYPOINT_OLLAMA_URL, WAYPOINT_OLLAMA_MODEL and "
+                       "WAYPOINT_SEARXNG_URL on the server, then restart Waypoint.")
     if not jobs.refresh_lounges_now():
         raise ApiError("A lounge lookup is already running.", 409)
     return {"started": True}

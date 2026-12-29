@@ -75,12 +75,20 @@ class Config:
     url: str
 
 
+@dataclass(frozen=True)
+class OnServer:
+    value: str | None = None
+    problem: str | None = None
+
+
 def mail_config(conn: db.Connection) -> Config | None:
-    url, model = db.get_setting(conn, sk.AI_OLLAMA_URL), db.get_setting(conn, sk.AI_OLLAMA_MODEL)
+    url, model = on_server(conn, sk.AI_OLLAMA_URL).value, on_server(conn, sk.AI_OLLAMA_MODEL).value
     return Config(model, url) if url and model else None
 
 
-MODEL_NAME = re.compile(r"[\w.:/@+-]{1,100}")
+URL_LIMIT = 200
+MODEL_LIMIT = 100
+MODEL_NAME = re.compile(rf"[\w.:/@+-]{{1,{MODEL_LIMIT}}}")
 
 
 def clean_model(text: str) -> str | None:
@@ -96,9 +104,27 @@ def clean_url(text: str) -> str | None:
     except ValueError:
         return None
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password or parts.query \
-            or parts.fragment or len(text) > 200:
+            or parts.fragment or len(text) > URL_LIMIT or " " in text or not text.isprintable():
         return None
     return text.rstrip("/")
+
+
+RULES = {
+    sk.AI_OLLAMA_URL: (URL_LIMIT, clean_url, "must be a web address, such as http://ollama.local:11434, with no sign-in in it"),
+    sk.AI_OLLAMA_MODEL: (MODEL_LIMIT, clean_model, "must be a model’s name, such as llama3.1, with no spaces or quotes"),
+    sk.LOUNGES_SEARXNG_URL: (URL_LIMIT, clean_url, "must be a web address, such as http://searxng.local:8080, with no sign-in in it"),
+}
+
+
+def on_server(conn: db.Connection, setting: str) -> OnServer:
+    given = sk.supplied(setting)
+    if given is None:
+        return OnServer(db.get_setting(conn, setting) or None)
+    limit, clean, rule = RULES[setting]
+    if len(given) > limit:
+        return OnServer(problem=f"is too long (at most {limit} characters)")
+    cleaned = clean(given)
+    return OnServer(cleaned) if cleaned else OnServer(problem=rule)
 
 
 EMAIL = re.compile(

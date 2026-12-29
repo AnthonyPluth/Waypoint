@@ -355,7 +355,8 @@ describe("Settings photos", () => {
 
   it("leaves Photo sharing out of the other groups", () => {
     route.sub = "travel";
-    vi.mocked(api).mockImplementation(async () => ({}) as never);
+    vi.mocked(api).mockImplementation(async (path: string) =>
+      (path === "/api/lounge-settings" ? { enabled: true, missing: [], invalid: [], known: [], networks: [] } : {}) as never);
     render(Settings);
     expect(screen.queryByRole("heading", { name: "Photo sharing" })).toBeNull();
     expect(vi.mocked(api).mock.calls.some(([path]) => path === "/api/photo-grants")).toBe(false);

@@ -10,14 +10,10 @@ export interface AeroDataBoxSettings {
   paused: FlightStatusPause | null;
 }
 
-export interface AiBody {
-  ollama_url?: string;
-  ollama_model?: string;
-}
-
 export interface AiSettings {
-  ollama_url: string;
-  ollama_model: string;
+  model: string | null;
+  missing: string[];
+  invalid: InvalidVariable[];
 }
 
 export interface AiSuggestion {
@@ -493,6 +489,11 @@ export interface Imported {
   existing: number;
 }
 
+export interface InvalidVariable {
+  variable: string;
+  problem: string;
+}
+
 export interface LabelsBody {
   labels: string[];
 }
@@ -531,15 +532,14 @@ export interface LoungeLookup {
 }
 
 export interface LoungeSettings {
-  ollama_ready: boolean;
-  searxng_url: string;
   enabled: boolean;
+  missing: string[];
+  invalid: InvalidVariable[];
   known: string[];
   networks: string[];
 }
 
 export interface LoungeSettingsBody {
-  searxng_url?: string;
   networks?: string[];
 }
 
@@ -1656,7 +1656,6 @@ export interface WhoIsThis {
 
 export interface Endpoints {
   "GET /api/ai": { body: never; reply: AiSettings };
-  "POST /api/ai": { body: AiBody; reply: AiSettings };
   "POST /api/backup/inspect": { body: never; reply: BackupContents };
   "POST /api/restore": { body: never; reply: Restored };
   "GET /api/people": { body: never; reply: People };

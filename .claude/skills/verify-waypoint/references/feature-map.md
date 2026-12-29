@@ -897,8 +897,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#settings`; goes to: `#settings/mail`.
 - **Widths:** phone, desktop.
-- **Touches:** `Ollama address`, `Model`.
-- **Expects to see:** `Leave it empty to not use AI`, `It stays on your household’s own server`.
+- **Expects to see:** `AI is on, with the model demo-model.`, `AI is used exactly when an Ollama address and a model are set on Waypoint’s server`.
 - **Drive it:** `tools/control flow ai-card`; or `poetry run python run.py verify --flow ai-card`.
 
 #### `home-route-replay`
@@ -1067,7 +1066,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 ## lounges (`lounges`)
 
-- **What exists:** The lounges at each airport on a trip, which ones your household can get into and which is nearest the gate. Off until you save an Ollama address and the address of your own SearXNG; only an airport’s code and a fixed list of lounge network names go to it, and no key or paid service is needed. Docs: [Airport lounges](../../../../docs/src/content/docs/start/lounges.md).
+- **What exists:** The lounges at each airport on a trip, which ones your household can get into and which is nearest the gate. Off until the addresses of your own Ollama and SearXNG are set on the server; only an airport’s code and a fixed list of lounge network names go to it, and no key or paid service is needed. Docs: [Airport lounges](../../../../docs/src/content/docs/start/lounges.md).
 - **Reach it:** a section of Settings, not a route of its own: open `#settings/travel`; control `tools/control goto '#settings/travel'`.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="lounges"`.
 

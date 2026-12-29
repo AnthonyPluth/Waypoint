@@ -12,13 +12,13 @@ import { toast } from "svelte-sonner";
 import LoungesSection from "./LoungesSection.svelte";
 
 const known = ["Amex Centurion", "Admirals Club", "Chase Sapphire Lounge", "Priority Pass", "Capital One Lounge", "Delta Sky Club", "United Club"];
-const off: LoungeSettings = { ollama_ready: false, searxng_url: "", enabled: false, known, networks: [] };
-const on: LoungeSettings = { ...off, ollama_ready: true, searxng_url: "http://searxng.local:8080", enabled: true };
+const off: LoungeSettings = { enabled: false, missing: ["WAYPOINT_OLLAMA_URL", "WAYPOINT_OLLAMA_MODEL", "WAYPOINT_SEARXNG_URL"], invalid: [], known, networks: [] };
+const on: LoungeSettings = { ...off, enabled: true, missing: [] };
 
 beforeEach(() => { vi.mocked(api).mockReset(); vi.mocked(toast.success).mockReset(); });
 
-type Body = { searxng_url?: string; networks?: string[] };
-const serve = (current: LoungeSettings, post: (b: Body) => LoungeSettings | Error = (b = {}) => ({ ...current, ...(b.networks ? { networks: b.networks } : {}), ...(b.searxng_url !== undefined ? { searxng_url: b.searxng_url, enabled: !!b.searxng_url && current.ollama_ready } : {}) })) =>
+type Body = { networks?: string[] };
+const serve = (current: LoungeSettings, post: (b: Body) => LoungeSettings | Error = (b = {}) => ({ ...current, ...b })) =>
   vi.mocked(api).mockImplementation(async (_p: string, opts?: { method?: string; body?: unknown }) => {
     if (opts?.method !== "POST") return current as never;
     const r = post(opts.body as Body);
@@ -27,45 +27,35 @@ const serve = (current: LoungeSettings, post: (b: Body) => LoungeSettings | Erro
   });
 
 describe("Settings → Airport lounges", () => {
-  it("says exactly what is sent and that it needs an Ollama address first", async () => {
-    serve(off);
-    render(LoungesSection);
-    expect(await screen.findByLabelText(/SearXNG address/)).toHaveValue("");
-    expect(screen.getByText(/The only thing sent to your SearXNG is an airport’s three-letter code/)).toBeInTheDocument();
-    expect(screen.getByText(/No key or paid service is needed/)).toBeInTheDocument();
-    expect(screen.getByRole("note")).toHaveTextContent("Lounges also need an Ollama address and model");
-    expect(screen.queryByRole("button", { name: "Remove address" })).toBeNull();
-    expect(document.body.textContent).not.toContain("ollama.com");
+  it("says exactly what is sent, and has no address to type, save or remove", async () => {
+    for (const settings of [off, on]) {
+      serve(settings);
+      const { unmount } = render(LoungesSection);
+      await screen.findByRole("status");
+      expect(screen.getByText(/The only thing sent to your SearXNG is an airport’s three-letter code, in eight fixed searches/)).toBeInTheDocument();
+      expect(screen.getByText(/downloads up to ten of the https pages those searches listed/)).toBeInTheDocument();
+      expect(screen.getByText(/No key or paid service is needed/)).toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Look up lounges now"]);
+      expect(document.body.textContent).not.toContain("ollama.com");
+      unmount();
+    }
   });
 
-  it("saves an address, shows it back and clears the field", async () => {
-    serve({ ...off, ollama_ready: true });
-    render(LoungesSection);
-    const field = await screen.findByLabelText(/SearXNG address/);
-    expect(screen.getByRole("button", { name: "Save address" })).toBeDisabled();
-    await userEvent.type(field, "  http://searxng.local:8080  ");
-    await userEvent.click(screen.getByRole("button", { name: "Save address" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Address saved"));
-    expect(api).toHaveBeenCalledWith("/api/lounge-settings", { method: "POST", body: { searxng_url: "http://searxng.local:8080" } });
-    expect(field).toHaveValue("");
-    expect(screen.getByText(/Saved: http:\/\/searxng.local:8080/)).toBeInTheDocument();
-    expect(screen.getByText("Lounges are on.")).toBeInTheDocument();
-  });
-
-  it("removes a saved address", async () => {
-    serve(on);
-    render(LoungesSection);
-    await userEvent.click(await screen.findByRole("button", { name: "Remove address" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Address removed"));
-    expect(api).toHaveBeenCalledWith("/api/lounge-settings", { method: "POST", body: { searxng_url: "" } });
-  });
-
-  it("shows a refused address", async () => {
-    serve(off, () => new Error("The SearXNG address must be a web address"));
-    render(LoungesSection);
-    await userEvent.type(await screen.findByLabelText(/SearXNG address/), "x");
-    await userEvent.click(screen.getByRole("button", { name: "Save address" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("must be a web address");
+  it("says lounges are on, or which variables aren’t set, or what is wrong with one", async () => {
+    const where = "in Infisical or the server’s environment, then restart Waypoint.";
+    for (const [settings, text] of [
+      [on, "Lounges are on."],
+      [off, `Lounges are off. To turn them on, set WAYPOINT_OLLAMA_URL, WAYPOINT_OLLAMA_MODEL and WAYPOINT_SEARXNG_URL ${where}`],
+      [{ ...off, missing: ["WAYPOINT_SEARXNG_URL"] }, `Lounges are off. To turn them on, set WAYPOINT_SEARXNG_URL ${where}`],
+      [{ ...off, missing: [], invalid: [{ variable: "WAYPOINT_SEARXNG_URL", problem: "is too long (at most 200 characters)" }] },
+        `Lounges are off: WAYPOINT_SEARXNG_URL is too long (at most 200 characters). Correct it ${where}`],
+    ] as [LoungeSettings, string][]) {
+      serve(settings);
+      const { unmount } = render(LoungesSection);
+      expect((await screen.findByRole("status")).textContent).toBe(text);
+      unmount();
+    }
   });
 
   it("lists the networks with the household’s ticked and saves a change at once", async () => {
@@ -81,7 +71,7 @@ describe("Settings → Airport lounges", () => {
     await waitFor(() => expect(api).toHaveBeenLastCalledWith("/api/lounge-settings", { method: "POST", body: { networks: ["United Club"] } }));
   });
 
-  it("looks up lounges now when a SearXNG address and an Ollama address are saved, and says it started", async () => {
+  it("looks up lounges now when lounges are on, and says it started", async () => {
     serve(on);
     render(LoungesSection);
     const button = await screen.findByRole("button", { name: "Look up lounges now" });
@@ -132,11 +122,21 @@ describe("Settings → Airport lounges", () => {
     expect(screen.queryByText("Looking up lounges for upcoming flights…")).toBeNull();
   });
 
-  it("keeps the lookup off and says why until an address is saved", async () => {
-    serve({ ...off, ollama_ready: true });
+  it("keeps the lookup off while lounges are off, and the networks can still be chosen", async () => {
+    serve(off);
     render(LoungesSection);
     expect(await screen.findByRole("button", { name: "Look up lounges now" })).toBeDisabled();
-    expect(screen.getByText("Save a SearXNG address to look up lounges now.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "United Club" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Saved"));
+    expect(api).toHaveBeenCalledWith("/api/lounge-settings", { method: "POST", body: { networks: ["United Club"] } });
+    expect(screen.getByRole("checkbox", { name: "United Club" })).toBeChecked();
+  });
+
+  it("shows why a network couldn’t be saved", async () => {
+    serve(on, () => new Error("Choose networks from the list"));
+    render(LoungesSection);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "United Club" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose networks from the list");
   });
 
   it("says when the settings can’t be loaded and tries again", async () => {
@@ -144,6 +144,6 @@ describe("Settings → Airport lounges", () => {
     render(LoungesSection);
     expect(await screen.findByRole("status")).toHaveTextContent("down");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByLabelText(/SearXNG address/)).toBeInTheDocument();
+    expect(await screen.findByText(/Lounges are off/)).toBeInTheDocument();
   });
 });

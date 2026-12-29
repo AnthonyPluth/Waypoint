@@ -291,8 +291,9 @@ class Replies(DbCase):
 
     def test_ai(self):
         self.check("GET /api/ai", ai_api.api_ai(self.c, {}, {}))
-        self.check("POST /api/ai", ai_api.api_ai_save(self.c, {}, {"ollama_url": "http://ollama.example:1234", "ollama_model": "llama3"}))
-        self.check("GET /api/ai", ai_api.api_ai(self.c, {}, {}))
+        for env in ({"WAYPOINT_OLLAMA_URL": "http://ollama.example:1234", "WAYPOINT_OLLAMA_MODEL": "llama3"}, {"WAYPOINT_OLLAMA_URL": "not an address"}):
+            with self.subTest(env), mock.patch.dict(os.environ, env):
+                self.check("GET /api/ai", ai_api.api_ai(self.c, {}, {}))
 
     def test_people(self):
         self.check("GET /api/people", people.api_people(self.c, {}, {}))
@@ -583,7 +584,9 @@ class Replies(DbCase):
     def test_lounges(self):
         _current.user = {"name": None, "email": None, "local": True}
         self.check("GET /api/lounge-settings", lounges_api.api_lounge_settings(self.c, {}, {}))
-        self.check("POST /api/lounge-settings", lounges_api.api_lounge_settings_save(self.c, {}, {"searxng_url": "http://searxng.home.example:8080", "networks": ["Priority Pass"]}))
+        self.check("POST /api/lounge-settings", lounges_api.api_lounge_settings_save(self.c, {}, {"networks": ["Priority Pass"]}))
+        with mock.patch.dict(os.environ, {"WAYPOINT_SEARXNG_URL": "not an address"}):
+            self.check("GET /api/lounge-settings", lounges_api.api_lounge_settings(self.c, {}, {}))
         with mock.patch.object(lounges_api.lounges, "ready", return_value=(object(), "k")), mock.patch.object(jobs, "refresh_lounges_now", return_value=True):
             self.check("POST /api/lounges/refresh", lounges_api.api_lounges_refresh(self.c, {}, {}))
         seg = trips_api.api_segment_add(self.c, {}, {"kind": "flight", "origin": "AKL", "destination": "LAX",
@@ -591,6 +594,7 @@ class Replies(DbCase):
         self.check("GET /api/segments/{id}/lounges", lounges_api.api_segment_lounges(self.c, {}, {}, str(seg["id"])))
         db.set_setting(self.c, sk.AI_OLLAMA_URL, "http://ollama.home.example")
         db.set_setting(self.c, sk.AI_OLLAMA_MODEL, "llama3.1")
+        db.set_setting(self.c, sk.LOUNGES_SEARXNG_URL, "http://searxng.home.example:8080")
         lounge = {"name": "Koru Lounge", "terminal": "I", "side": "airside", "location": None, "gates": ["1", "2"], "networks": ["Priority Pass"], "hours": None}
         self.c.orm.add(AirportLounges(iata="AKL", fetched_at=1.0, attempted_at=1.0, failed=False, sources='["https://example.com/akl"]', lounges=json.dumps([lounge])))
         self.c.commit()
@@ -647,7 +651,7 @@ class Generated(unittest.TestCase):
         self.assertEqual(covered(), {"GET /api/state", "POST /api/show-costs", "POST /api/backup/inspect", "POST /api/restore", "GET /api/mailboxes",
                                      "POST /api/mailboxes/connect", "DELETE /api/mailboxes/{id}", "POST /api/mailboxes/{id}/scan", "GET /api/mailboxes/{id}/labels", "POST /api/mailboxes/{id}/labels", "GET /api/mailboxes/{id}/ignored", "GET /api/mailboxes/{id}/review-glance", "POST /api/mailboxes/{id}/unignore",
                                      "POST /api/mailboxes/{id}/reread", "POST /api/mailboxes/{id}/backfill", "POST /api/mailboxes/{id}/share",
-                                     "GET /api/ai", "POST /api/ai",
+                                     "GET /api/ai",
                                      "GET /api/review", "POST /api/review/share", "POST /api/review/who/{id}", "POST /api/review/{id}/ignore", "POST /api/review/{id}/match", "DELETE /api/review/{id}",
                                      "GET /api/review/{id}/preview", "POST /api/review/{id}/same", "POST /api/review/{id}/attach",
                                      "GET /api/people", "POST /api/people",

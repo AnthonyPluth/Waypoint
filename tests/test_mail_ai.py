@@ -432,7 +432,7 @@ class ConfigTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def test_it_is_off_until_an_address_and_a_model_are_saved(self):
+    def test_it_is_off_until_there_is_an_address_and_a_model(self):
         self.assertIsNone(ai.mail_config(self.c))
         db.set_setting(self.c, sk.AI_OLLAMA_URL, "http://ollama.example:1234")
         self.assertIsNone(ai.mail_config(self.c))
@@ -452,10 +452,12 @@ class ConfigTests(unittest.TestCase):
 
     def test_addresses_and_model_names_are_checked(self):
         self.assertEqual(ai.clean_url(" http://ollama.example:11434/ "), "http://ollama.example:11434")
-        for bad in ("ftp://x.example", "ollama.example", "http://u:p@x.example", "http://x.example?a=1", "http://x.example:99999", "file:///etc"):
+        for bad in ("ftp://x.example", "ollama.example", "http://u:p@x.example", "http://x.example?a=1", "http://x.example:99999", "file:///etc", "http://x .example", "http://x.example/a b",
+                    "http://x.example/a\tb", "http://x.example/\u200b", "http://x.example/" + "a" * 200):
             self.assertIsNone(ai.clean_url(bad), bad)
         self.assertEqual(ai.clean_model("anthropic/claude-haiku-4.5"), "anthropic/claude-haiku-4.5")
-        self.assertIsNone(ai.clean_model("two words"))
+        for bad in ("two words", "m" * 101, '"llama3"', ""):
+            self.assertIsNone(ai.clean_model(bad), bad)
 
 
 class SuggestTests(unittest.TestCase):
@@ -915,65 +917,47 @@ class AiApiTests(RouteCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def test_it_starts_empty_which_means_no_ai(self):
-        self.assertEqual(self.ok("ana", "GET", "/api/ai"), {"ollama_url": "", "ollama_model": ""})
+    def saved(self, url: str | None, model: str | None):
+        with db.session() as conn:
+            db.set_setting(conn, sk.AI_OLLAMA_URL, url)
+            db.set_setting(conn, sk.AI_OLLAMA_MODEL, model)
+
+    def test_it_starts_off(self):
+        self.assertIsNone(self.ok("ana", "GET", "/api/ai")["model"])
         with db.session() as conn:
             self.assertFalse(autoask.active(conn))
 
-    def test_saving_an_address_and_a_model_turns_the_ai_on_and_clearing_them_turns_it_off(self):
-        got = self.ok("ana", "POST", "/api/ai", {"ollama_url": "http://ollama.example:11434/", "ollama_model": "llama3"})
-        self.assertEqual(got, {"ollama_url": "http://ollama.example:11434", "ollama_model": "llama3"})
+    def test_an_address_and_a_model_turn_the_ai_on_for_everyone_and_without_them_it_is_off(self):
+        self.saved("http://ollama.example:11434", "llama3")
+        got = self.ok("ana", "GET", "/api/ai")
+        self.assertEqual(got, {"model": "llama3", "missing": [], "invalid": []})
         self.assertEqual(self.ok("ben", "GET", "/api/ai"), got)
         with db.session() as conn:
             self.assertTrue(autoask.active(conn))
-        self.assertEqual(self.ok("ana", "POST", "/api/ai", {"ollama_url": "", "ollama_model": ""}), {"ollama_url": "", "ollama_model": ""})
+        self.saved(None, None)
+        self.assertIsNone(self.ok("ana", "GET", "/api/ai")["model"])
         with db.session() as conn:
             self.assertFalse(autoask.active(conn))
 
-    def test_an_address_needs_a_model_and_a_model_needs_an_address(self):
-        status, body = self.call("ana", "POST", "/api/ai", {"ollama_url": "http://ollama.example:11434"})
-        self.assertEqual((status, body["error"]), (400, "Enter the model to use with the Ollama address"))
-        status, body = self.call("ana", "POST", "/api/ai", {"ollama_model": "llama3"})
-        self.assertEqual((status, body["error"]), (400, "Enter the Ollama address, or clear the model"))
-        self.assertEqual(self.ok("ana", "GET", "/api/ai"), {"ollama_url": "", "ollama_model": ""})
-
-    def test_there_is_no_mode_hosted_choice_or_key_to_read_or_save(self):
-        body = {"mode": "openrouter", "openrouter_model": "some/model", "openrouter_key": "sk-or-test-key-7f3a91c2b8",
-                "ollama_url": "http://ollama.example:11434", "ollama_model": "llama3"}
-        got = self.ok("ana", "POST", "/api/ai", body)
-        self.assertEqual(sorted(got), ["ollama_model", "ollama_url"])
+    def test_there_is_no_mode_hosted_choice_automatic_reading_or_key_to_read_or_save(self):
+        self.saved("http://ollama.example:11434", "llama3")
+        self.assertEqual(sorted(self.ok("ana", "GET", "/api/ai")), ["invalid", "missing", "model"])
+        body = {"mode": "openrouter", "openrouter_model": "some/model", "openrouter_key": "sk-or-test-key-7f3a91c2b8", "auto": True}
+        self.assertEqual(self.call("ana", "POST", "/api/ai", body)[0], 404)
         with db.session() as conn:
-            for key in ("ai_mode", "ai_openrouter_model", "ai_openrouter_key"):
+            for key in ("ai_mode", "ai_auto", "ai_openrouter_model", "ai_openrouter_key"):
                 self.assertIsNone(db.get_setting(conn, key))
 
-    def test_there_is_no_automatic_reading_setting_to_read_or_save(self):
-        local = {"ollama_url": "http://ollama.example:11434", "ollama_model": "llama3"}
-        self.assertNotIn("auto", self.ok("ana", "POST", "/api/ai", {**local, "auto": True}))
-        self.assertNotIn("auto", self.ok("ben", "GET", "/api/ai"))
-        with db.session() as conn:
-            self.assertIsNone(db.get_setting(conn, "ai_auto"))
-
     def test_an_old_automatic_or_mode_value_in_the_table_is_ignored_whatever_it_holds(self):
-        local = {"ollama_url": "http://ollama.example:11434", "ollama_model": "llama3"}
         for key, old in (("ai_auto", "1"), ("ai_auto", "2"), ("ai_auto", "junk"), ("ai_mode", "off"), ("ai_mode", "openrouter")):
             with self.subTest(key=key, old=old):
                 with db.session() as conn:
                     db.set_setting(conn, key, old)
-                got = self.ok("ana", "POST", "/api/ai", local)
-                self.assertEqual(got, self.ok("ben", "GET", "/api/ai"))
-                with db.session() as conn:
-                    self.assertTrue(autoask.active(conn))
-                self.ok("ana", "POST", "/api/ai", {"ollama_url": "", "ollama_model": ""})
-                with db.session() as conn:
-                    self.assertFalse(autoask.active(conn))
-
-    def test_what_isnt_valid_is_refused_and_changes_nothing(self):
-        for body in ({"ollama_url": "ftp://x.example", "ollama_model": "m"}, {"ollama_url": "http://x.example", "ollama_model": "two words"},
-                     {"ollama_url": 5, "ollama_model": "m"}, {"ollama_url": "http://u:p@x.example", "ollama_model": "m"},
-                     {"ollama_url": "http://x.example", "ollama_model": "m" * 101}):
-            with self.subTest(body=body):
-                self.assertEqual(self.call("ana", "POST", "/api/ai", body)[0], 400)
-        self.assertEqual(self.ok("ana", "GET", "/api/ai"), {"ollama_url": "", "ollama_model": ""})
+                for url, model in (("http://ollama.example:11434", "llama3"), (None, None)):
+                    self.saved(url, model)
+                    self.assertEqual(self.ok("ana", "GET", "/api/ai")["model"], model)
+                    with db.session() as conn:
+                        self.assertEqual(autoask.active(conn), model is not None)
 
     def test_review_items_carry_the_suggestion_to_their_owner_alone(self):
         from waypoint.storage.models import Mailbox

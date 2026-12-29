@@ -8,7 +8,7 @@ from typing import Any
 from ..storage import db
 from .common import ApiError, server_error
 
-from .api.ai import api_ai, api_ai_save
+from .api.ai import api_ai
 from .api.backups import api_backup, api_backup_inspect, api_restore
 from .api.trips import (api_airport, api_airport_search, api_segment, api_segment_add, api_segment_edit, api_segment_code, api_segment_code_choose, api_segment_email_image, api_segment_emails, api_segment_move, api_segment_remove, api_trip,
                         api_trip_add, api_trip_destination_suggest, api_trip_edit, api_trip_emails_clear, api_trip_merge, api_trip_places, api_trip_remove, api_trip_summaries, api_trip_summary, api_trip_split, api_trips)
@@ -43,7 +43,6 @@ from .api.stats import api_distance_unit, api_distance_unit_save, api_stats
 
 ROUTES: list[tuple[str, str, Callable[..., Any]]] = [
     ("GET", "/api/ai", api_ai),
-    ("POST", "/api/ai", api_ai_save),
     ("GET", "/api/backup", api_backup),
     ("POST", "/api/backup/inspect", api_backup_inspect),
     ("POST", "/api/restore", api_restore),

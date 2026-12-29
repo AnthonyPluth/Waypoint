@@ -5,11 +5,10 @@
     { "goto": "#settings/mail" },
     { "wait_for": "#ai-title" },
     { "scroll_to": "#ai-title" },
-    { "expect_text": { "selector": "body", "text": "Leave it empty to not use AI" } },
-    { "screenshot": "empty-address" },
-    { "fill": { "selector": "label:has-text('Ollama address') input", "text": "http://ollama.local:11434" } },
-    { "fill": { "selector": "label:has-text('Model') input", "text": "llama3.1" } },
-    { "expect_text": { "selector": "body", "text": "It stays on your household’s own server" } },
-    { "screenshot": "with-address" }
+    { "expect_text": { "selector": "section[aria-labelledby='ai-title']", "text": "AI is on, with the model demo-model." } },
+    { "expect_absent": "section[aria-labelledby='ai-title'] input" },
+    { "click": "section[aria-labelledby='ai-title'] summary" },
+    { "expect_text": { "selector": "section[aria-labelledby='ai-title']", "text": "AI is used exactly when an Ollama address and a model are set on Waypoint’s server" } },
+    { "screenshot": "on" }
   ]
 }

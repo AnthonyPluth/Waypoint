@@ -390,7 +390,7 @@ class SuggestRouteTests(RouteCase):
         trip_id = self.trip()
         status, got = self.suggest("ana", trip_id)
         self.assertEqual((status, got), (400, {"error": trips_api.NO_AI}))
-        self.assertIn("Settings → Mail & review → AI", trips_api.NO_AI)
+        self.assertIn("set WAYPOINT_OLLAMA_URL and WAYPOINT_OLLAMA_MODEL on the server", trips_api.NO_AI)
         self.assertEqual(self.fake.requests, [])
 
     def test_a_trip_with_no_places_is_refused_before_anything_is_sent(self):

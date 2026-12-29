@@ -407,7 +407,7 @@ describe("a flight’s lounges", () => {
       served = read;
       posts = [];
       vi.mocked(api).mockImplementation(async (path: string, options?: { method?: string; body?: unknown }) => {
-        if (path === "/api/lounge-settings") return { ollama_ready: true, searxng_url: "http://searxng.home.invalid", enabled: true, known: KNOWN, networks: ["Priority Pass"] } as never;
+        if (path === "/api/lounge-settings") return { enabled: true, missing: [], invalid: [], known: KNOWN, networks: ["Priority Pass"] } as never;
         if (path === "/api/lounges/corrections") { posts.push({ path, body: options?.body }); return {} as never; }
         return served as never;
       });

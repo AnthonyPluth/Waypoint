@@ -23,7 +23,7 @@ export const SIGNED_PAGES = ["trip"];
 export const OPENED_PAGES = { settings: { from: "settings", tapIfPresent: "button[aria-controls='settings-sections'] >> visible=true", ready: ["#flightstatus-title", "[data-testid='flightaware-usage']", "[data-testid='aerodatabox-usage']", "#settings-sections >> visible=true"] },
   flightaware: { from: "settings/account", ready: ["#flightstatus-title", "[data-testid='flightaware-usage']", "[data-testid='aerodatabox-usage']"] },
   reminders: { from: "settings/offline", ready: ["#reminders-title", "[data-testid='ntfy']", "[data-testid='calendar-feed']"] },
-  lounges: { from: "settings/travel", ready: ["#lounges-title", "label:has-text('SearXNG address') input"] },
+  lounges: { from: "settings/travel", ready: ["#lounges-title", "button:has-text('Look up lounges now')"] },
   trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='trip-hero'] img", "[data-testid='trip-summary']", "[data-testid='photo-days'] [data-photo] img"] },
   bookings: { from: "trips", open: "a[href^='#trip/']:has-text('San Francisco'):has-text('May 11') >> visible=true", phone: true, tapIfPresent: "button[aria-haspopup=dialog]:has-text('Bookings') >> visible=true", ready: ["[data-testid='past-trip']", "[data-testid='past-bookings']"] },
   flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", airborne: { at: "2026-06-19T14:35:00Z", tap: "article[data-state='in-the-air'] a[data-live-link]" }, ready: ["[data-testid='flight-live']", "[data-testid='flight-booking']", "[aria-label='Flight timeline'] li", "[data-tracker][aria-label^='Flight progress']", "[data-testid='lounges'][data-airport='LHR'] li"] },

@@ -46,7 +46,7 @@ export function correctLounge(body: LoungeCorrectionBody): LoungeCorrection | nu
   return { iata, name: body.name, terminal: body.terminal, networks: corrections.get(keyed(iata, found.name, found.terminal)) ?? null };
 }
 
-export const loungeSettings: LoungeSettings = { ollama_ready: true, searxng_url: "http://searxng.home.invalid", enabled: true, known: KNOWN, networks: HOUSEHOLD };
+export const loungeSettings: LoungeSettings = { enabled: true, missing: [], invalid: [], known: KNOWN, networks: HOUSEHOLD };
 
 export function loungesFor(segment: Segment, asOf: string): SegmentLounges {
   const iata = (segment.origin ?? "").toUpperCase();

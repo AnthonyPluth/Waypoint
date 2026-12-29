@@ -51,7 +51,7 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
       "/api/aerodatabox-settings":{has_key:false,limit:400,used:0,month:data.asOf.slice(0,7),paused:null},
       "/api/lounge-settings":loungeSettings,
       "/api/mailboxes":{configured:false,mailboxes:[]},
-      "/api/ai":{ollama_url:"",ollama_model:""},
+      "/api/ai":{model:null,missing:["WAYPOINT_OLLAMA_URL","WAYPOINT_OLLAMA_MODEL"],invalid:[]},
       "/api/home":{city:"New York",state:"NY",zip:"10001",country:"US",saved:true,placed:true,latitude:40.7128,longitude:-74.006,zone:"America/New_York"},
       "/api/distance-unit":{distance_unit:"mi"},
       "/api/logodev":{configured:false,searchable:false,with_logo:0,unknown:0,waiting:0,last_error:null},
