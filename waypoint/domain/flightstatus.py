@@ -680,7 +680,6 @@ def _statuses(conn: db.Connection, segs: Sequence[Segment], now: datetime) -> li
 
 class FlightAwareSettings(TypedDict):
     has_key: bool
-    key_from_environment: bool
     limit: int
     used: int
     month: str
@@ -689,7 +688,6 @@ class FlightAwareSettings(TypedDict):
 
 class AeroDataBoxSettings(TypedDict):
     has_key: bool
-    key_from_environment: bool
     limit: int
     used: int
     month: str
@@ -698,14 +696,12 @@ class AeroDataBoxSettings(TypedDict):
 
 def flightaware_settings(conn: db.Connection, now: datetime) -> FlightAwareSettings:
     spent = usage(conn, now, FLIGHTAWARE)
-    return {"has_key": flightaware_key(conn) is not None, "key_from_environment": sk.supplied(sk.FLIGHTAWARE_KEY) is not None,
-            "limit": spent.limit, "used": spent.used, "month": spent.month, "paused": _pause_out(spent.paused)}
+    return {"has_key": flightaware_key(conn) is not None, "limit": spent.limit, "used": spent.used, "month": spent.month, "paused": _pause_out(spent.paused)}
 
 
 def aerodatabox_settings(conn: db.Connection, now: datetime) -> AeroDataBoxSettings:
     spent = usage(conn, now, AERODATABOX)
-    return {"has_key": aerodatabox_key(conn) is not None, "key_from_environment": sk.supplied(sk.AERODATABOX_KEY) is not None,
-            "limit": spent.limit, "used": spent.used, "month": spent.month, "paused": _pause_out(spent.paused)}
+    return {"has_key": aerodatabox_key(conn) is not None, "limit": spent.limit, "used": spent.used, "month": spent.month, "paused": _pause_out(spent.paused)}
 
 
 def set_limit(conn: db.Connection, source: SourceName, cap: int) -> None:

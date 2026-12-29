@@ -464,11 +464,12 @@ class KeyRemoved(Alerts):
         assert row and row.ended_at is None
         return db.get_setting(self.c, sk.FLIGHT_ALERT_TOKEN)
 
-    def remove(self):
-        from waypoint.server.api import flightstatus as api
-        with mock.patch.object(api, "_now", return_value=FIRST_DAY):
-            api.api_aerodatabox_save(self.c, {}, {"remove_saved_key": True})
-        self.c.commit()
+    def remove(self, conn=None):
+        conn = conn or self.c
+        db.lock_setting(conn, sk.AERODATABOX_KEY)
+        db.set_setting(conn, sk.AERODATABOX_KEY, None)
+        flightalerts.retire(conn, FIRST_DAY, API_KEY)
+        conn.commit()
 
     def test_deleting_the_saved_key_cancels_the_subscriptions_with_it_first(self):
         self.subscribed()
@@ -501,14 +502,12 @@ class KeyRemoved(Alerts):
         self.assertFalse(flightalerts.token_ok(self.c, old))
 
     def test_a_removal_during_a_subscribe_waits_and_then_cancels_that_subscription(self):
-        from waypoint.server.api import flightstatus as api
         outcome = []
         real = service.subscribe
 
         def removing():
-            with db.session(self.path) as conn, mock.patch.object(api, "_now", return_value=FIRST_DAY):
-                api.api_aerodatabox_save(conn, {}, {"remove_saved_key": True})
-                conn.commit()
+            with db.session(self.path) as conn:
+                self.remove(conn)
 
         def slow(key, number, hook_url):
             remover = threading.Thread(target=removing)
