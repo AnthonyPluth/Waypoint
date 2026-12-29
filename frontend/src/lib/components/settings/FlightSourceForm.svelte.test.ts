@@ -64,6 +64,13 @@ describe("Settings → FlightAware", () => {
     expect(screen.getByTestId("flightaware-usage")).toHaveTextContent("7 of 100 requests used this month");
     typesNoKey();
     await userEvent.click(screen.getByRole("button", { name: "Delete saved key" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("This turns FlightAware off until WAYPOINT_FLIGHTAWARE_KEY is set on the server. Waypoint can’t show or restore the key.");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe("none"));
+    expect(api).not.toHaveBeenCalledWith(path, expect.objectContaining({ method: "POST" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete saved key" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Saved FlightAware key deleted"));
     expect(api).toHaveBeenCalledWith(path, { method: "POST", body: { remove_saved_key: true } });
     expect(await screen.findByTestId("flightaware-key-state")).toHaveTextContent(/^Not set$/);
@@ -104,6 +111,7 @@ describe("Settings → AeroDataBox", () => {
     serve(path, box, () => ({ ...box, has_key: false }));
     render(FlightSourceForm, { source: "aerodatabox" });
     await userEvent.click(await screen.findByRole("button", { name: "Delete saved key" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(() => expect(api).toHaveBeenCalledWith(path, { method: "POST", body: { remove_saved_key: true } }));
     expect(await screen.findByTestId("aerodatabox-key-state")).toHaveTextContent(/^Not set$/);
   });

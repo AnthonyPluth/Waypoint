@@ -3,6 +3,7 @@
   import type { FlightStatusPause } from "$lib/api-types";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
+  import { ConfirmDialog } from "$lib/components/ui/confirm-dialog";
   import { Input } from "$lib/components/ui/input";
   import { apiCall } from "$lib/contract";
   import { loadFlightStatus } from "$lib/flightstatus.svelte";
@@ -36,6 +37,7 @@
   let limit = $state<string | number>("");
   let formError = $state("");
   let saving = $state(false);
+  let asking = $state(false);
 
   const olderKey = $derived(!!saved?.has_key && !saved.key_from_environment);
   const keyState = $derived(saved?.key_from_environment ? "Set on the server" : olderKey ? "Saved in Waypoint" : "Not set");
@@ -109,9 +111,13 @@
         {#if formError}<p class="rounded-lg bg-signal-soft p-3 text-sm text-signal-ink" role="alert">{formError}</p>{/if}
         <div class="flex flex-wrap gap-2">
           <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
-          {#if olderKey}<Button type="button" variant="outline" disabled={saving} onclick={() => send({ remove_saved_key: true }, `Saved ${copy.name} key deleted`)}>Delete saved key</Button>{/if}
+          {#if olderKey}<Button type="button" variant="outline" disabled={saving} onclick={() => (asking = true)}>Delete saved key</Button>{/if}
         </div>
       </form>
     {/if}
   </div>
 </div>
+
+<ConfirmDialog bind:open={asking} title={`Delete the saved ${copy.name} key?`} confirmLabel="Delete" busyLabel="Deleting…" destructive
+  description={`This turns ${copy.name} off until ${copy.variable} is set on the server. Waypoint can’t show or restore the key.`}
+  onconfirm={() => send({ remove_saved_key: true }, `Saved ${copy.name} key deleted`)} />
