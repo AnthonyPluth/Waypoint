@@ -55,16 +55,12 @@ def api_flightaware(conn, _q, _b) -> FlightAwareSettings:
 
 
 def _save(conn, body: FlightAwareBody | AeroDataBoxBody, setting: str) -> None:
-    if any(field in body for field in ("key", "alerts_key")):
+    if any(field in body for field in ("key", "alerts_key", "remove_saved_key")):
         raise ApiError(f"Waypoint doesn’t take flight status keys here any more: set {sk.SUPPLIED_BY[setting]} on the server, then restart Waypoint.")
-    remove, cap = body.get("remove_saved_key", False), body.get("limit")
-    if not isinstance(remove, bool):
-        raise ApiError("Send “remove_saved_key” as true or false")
+    cap = body.get("limit")
     if cap is not None:
         cap = _v.integer(cap, "monthly limit", 1, MAX_LIMIT, required=True)
         flightstatus.set_limit(conn, flightkeys.SOURCES[setting], cap)
-    if remove:
-        flightkeys.remove_saved(conn, setting, _now())
 
 
 def api_flightaware_save(conn, _q, body: FlightAwareBody) -> FlightAwareSettings:

@@ -46,39 +46,32 @@ class SettingsRoutes(RouteCase):
         self.save()
         with no_leaks(self, KEY):
             again = self.ok("ben", "GET", "/api/aerodatabox-settings")
-        self.assertEqual((again["has_key"], again["key_from_environment"]), (True, False))
+        self.assertTrue(again["has_key"])
         self.assertNotIn(KEY, json.dumps(again))
-        self.assertEqual(set(again), {"has_key", "key_from_environment", "limit", "used", "month", "paused"})
+        self.assertEqual(set(again), {"has_key", "limit", "used", "month", "paused"})
         self.assertNotIn(KEY, self.stored())
 
-    def test_a_saved_key_makes_flight_status_enabled_with_its_source_and_limit_until_it_is_deleted(self):
+    def test_a_saved_key_makes_flight_status_enabled_with_its_source_and_limit(self):
         self.save()
         self.ok("ana", "POST", "/api/aerodatabox-settings", {"limit": 40})
         flights = self.ok("ben", "GET", "/api/flight-status")
         self.assertEqual((flights["enabled"], flights["used"], flights["limit"]), (True, 0, 40))
         self.assertEqual(flights["sources"], [{"name": "aerodatabox", "used": 0, "limit": 40, "paused": None}])
-        got = self.ok("ana", "POST", "/api/aerodatabox-settings", {"remove_saved_key": True})
-        self.assertEqual((got["has_key"], got["limit"]), (False, 40))
-        self.assertIsNone(self.stored())
-        flights = self.ok("ana", "GET", "/api/flight-status")
-        self.assertEqual((flights["enabled"], flights["sources"]), (False, []))
 
-    def test_a_limit_or_a_removal_that_isnt_one_is_a_400_and_deletes_nothing(self):
+    def test_a_limit_that_isnt_one_is_a_400_and_a_saved_key_stays(self):
         self.save()
-        for body in (*({"limit": n} for n in (0, -1, 100001, "lots", True, 2.5)), *({"remove_saved_key": v} for v in ("", "yes", 1, None))):
-            self.assertEqual(self.call("ana", "POST", "/api/aerodatabox-settings", body)[0], 400, body)
-        got = self.ok("ana", "POST", "/api/aerodatabox-settings", {"remove_saved_key": False})
+        for limit in (0, -1, 100001, "lots", True, 2.5):
+            self.assertEqual(self.call("ana", "POST", "/api/aerodatabox-settings", {"limit": limit})[0], 400, limit)
+        got = self.ok("ana", "GET", "/api/aerodatabox-settings")
         self.assertEqual((got["has_key"], got["limit"]), (True, 400))
 
-    def test_deleting_the_key_clears_a_refused_pause_and_keeps_a_rate_pause_and_a_limit_leaves_both(self):
+    def test_saving_a_limit_leaves_a_pause(self):
         self.save()
-        for reason, after in (("key", None), ("rate", "rate")):
+        for reason in ("key", "rate"):
             with db.session() as conn:
                 db.set_setting(conn, sk.FLIGHT_STATUS_PAUSED, json.dumps({"until": 4102444800, "reason": reason}))
             kept = self.ok("ana", "POST", "/api/aerodatabox-settings", {"limit": 90})["paused"]
             self.assertEqual(kept["reason"], reason)
-            got = self.ok("ana", "POST", "/api/aerodatabox-settings", {"remove_saved_key": True})["paused"]
-            self.assertEqual(got and got["reason"], after)
 
     def test_the_settings_are_out_of_reach_of_assistants(self):
         self.assertTrue(mcp_access.blocked("/api/aerodatabox-settings"))

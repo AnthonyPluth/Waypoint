@@ -621,10 +621,9 @@ class Replies(DbCase):
         self.assertEqual(paused["paused"]["reason"], "rate")   # type: ignore[index]
         self.check("GET /api/flight-status", paused)
         self.check("GET /api/flightaware-settings", flightstatus_api.api_flightaware(self.c, {}, {}))
-        self.check("POST /api/flightaware-settings", flightstatus_api.api_flightaware_save(self.c, {}, {"remove_saved_key": False, "limit": 50}))
+        self.check("POST /api/flightaware-settings", flightstatus_api.api_flightaware_save(self.c, {}, {"limit": 50}))
         self.check("GET /api/aerodatabox-settings", flightstatus_api.api_aerodatabox(self.c, {}, {}))
-        self.check("POST /api/aerodatabox-settings", flightstatus_api.api_aerodatabox_save(
-            self.c, {}, {"remove_saved_key": True, "limit": 60}))
+        self.check("POST /api/aerodatabox-settings", flightstatus_api.api_aerodatabox_save(self.c, {}, {"limit": 60}))
 
 
 class Mismatches(unittest.TestCase):

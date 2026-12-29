@@ -30,6 +30,8 @@ GIVEN = {sk.FLIGHTAWARE_KEY: "made-up-given-aeroapi-74f3", sk.AERODATABOX_KEY: "
 OTHER = "made-up-another-key-a7c6"
 STALE = "made-up-stale-rapidapi-b8d7"
 MARKET_KEY = "made-up-saved-market-63e2"
+MOVE_AERODATABOX = ("Flight status uses a key saved in Waypoint by an earlier version. Set WAYPOINT_AERODATABOX_KEY to that key on the server and restart: "
+                    "Waypoint then deletes its saved copy.")
 PAUSES = {sk.FLIGHTAWARE_KEY: sk.FLIGHTAWARE_PAUSED, sk.AERODATABOX_KEY: sk.FLIGHT_STATUS_PAUSED}
 MARKS = flightkeys.MARKS
 PATHS = {sk.FLIGHTAWARE_KEY: "/api/flightaware-settings", sk.AERODATABOX_KEY: "/api/aerodatabox-settings"}
@@ -184,6 +186,40 @@ class AtStart(Supplied):
         self.assertIsNone(self.raw(sk.AERODATABOX_KEY_MARK))
         self.start(**given())
         self.assertIsNone(self.raw(sk.AERODATABOX_KEY))
+
+
+class KeysToMove(Supplied):
+
+    def logged(self, **env) -> list[str]:
+        with mock.patch.object(monitoring, "log") as log:
+            self.start(**env)
+        return [str(c.args[0]) for c in log.call_args_list]
+
+    def test_each_start_names_the_variable_of_each_saved_key_in_use_and_never_the_key(self):
+        self.save()
+        for _ in range(2):
+            with no_leaks(self, *SAVED.values(), database=self.path):
+                self.start()
+            lines = self.logged()
+            self.assertEqual(len(lines), 2)
+            for line, name in zip(lines, NAMES.values(), strict=True):
+                self.assertIn(name, line)
+                self.assertIn("saved in Waypoint", line)
+                self.assertFalse([k for k in SAVED.values() if k in line])
+
+    def test_a_key_whose_variable_is_set_isnt_named(self):
+        self.save()
+        first = self.logged(**given(sk.FLIGHTAWARE_KEY))
+        self.assertEqual([FLIGHTAWARE_ENV in line for line in first], [True, False])
+        self.assertIn("was deleted", first[0])
+        self.assertIn(AERODATABOX_ENV, first[1])
+        self.logged(**given())
+        self.assertEqual(self.logged(**given()), [])
+
+    def test_no_key_and_the_demos_made_up_one_are_not_mentioned(self):
+        self.assertEqual(self.logged(), [])
+        db.set_setting(self.c, sk.AERODATABOX_KEY, service.DEMO_KEY)
+        self.assertEqual(self.logged(), [])
 
 
 class RefusedKeyPause(Supplied):
@@ -416,7 +452,7 @@ class LeavingApiMarket(AlertsAtStart):
         self.assertEqual(self.left(), (None, None, None, []))
         self.assertIn("API.Market key saved earlier was deleted; 2 subscription(s)", logged)
         self.market.calls.clear()
-        self.assertEqual((self.start(), self.market.calls), ("", []))
+        self.assertEqual((self.start(), self.market.calls), (MOVE_AERODATABOX, []))
         self.assertEqual(service.Hosts().market, "https://prod.api.market/api/v1/aedbx/aerodatabox")
 
     def test_a_failure_neither_keeps_the_key_nor_blocks_the_start(self):
@@ -483,25 +519,30 @@ class Settings(RouteCase):
         with db.session() as conn:
             return [tuple(r) for r in conn.execute(select(Setting.key, Setting.value).order_by(Setting.key)).fetchall()]
 
-    def test_the_replies_tell_a_supplied_key_a_saved_one_and_none_apart_and_never_what_they_are(self):
+    def test_the_replies_say_only_whether_there_is_a_key_and_never_what_it_is(self):
         with db.session() as conn:
             db.set_setting(conn, sk.AERODATABOX_KEY, SAVED[sk.AERODATABOX_KEY])
         with environment(**given(sk.FLIGHTAWARE_KEY)), no_leaks(self, *GIVEN.values(), *SAVED.values()):
             replies = [self.ok("ben", "GET", path) for path in PATHS.values()]
-        self.assertEqual([(r["has_key"], r["key_from_environment"]) for r in replies], [(True, True), (True, False)])
+        self.assertEqual([r["has_key"] for r in replies], [True, True])
+        for reply in replies:
+            self.assertEqual(set(reply), {"has_key", "limit", "used", "month", "paused"})
         with environment():
             self.assertEqual(self.ok("ana", "GET", PATHS[sk.FLIGHTAWARE_KEY])["has_key"], False)
         for plain in (*GIVEN.values(), *SAVED.values()):
             self.assertNotIn(plain, json.dumps(replies))
 
-    def test_nothing_in_the_api_can_store_a_key(self):
+    def test_nothing_in_the_api_can_store_or_delete_a_key(self):
+        with db.session() as conn:
+            for setting, saved in SAVED.items():
+                db.set_setting(conn, setting, saved)
         for setting, path in PATHS.items():
-            for field in ("key", "alerts_key"):
-                for value in (OTHER, "", None, "two words"):
+            for field in ("key", "alerts_key", "remove_saved_key"):
+                for value in (OTHER, "", None, "two words", True):
                     for env in ({}, given()):
                         before = self.rows()
                         with self.subTest(path=path, field=field, value=value, env=bool(env)), environment(**env), no_leaks(self, OTHER):
-                            status, got = self.call("ana", "POST", path, {field: value, "limit": 33, "remove_saved_key": True})
+                            status, got = self.call("ana", "POST", path, {field: value, "limit": 33})
                             self.assertEqual(status, 400, got)
                             self.assertIn(NAMES[setting], got["error"])
                         self.assertEqual(self.rows(), before)
@@ -510,19 +551,7 @@ class Settings(RouteCase):
         with environment(**given()):
             for path in PATHS.values():
                 got = self.ok("ana", "POST", path, {"limit": 55})
-                self.assertEqual((got["limit"], got["has_key"], got["key_from_environment"]), (55, True, True))
-
-    def test_deleting_a_saved_copy_deletes_that_one_alone_and_leaves_a_supplied_keys_pause(self):
-        for env, paused in (({}, None), (given(), "key")):
-            with db.session() as conn:
-                for setting, saved in SAVED.items():
-                    db.set_setting(conn, setting, saved)
-                db.set_setting(conn, sk.FLIGHTAWARE_PAUSED, json.dumps({"until": 4102444800, "reason": "key"}))
-            with self.subTest(env=bool(env)), environment(**env):
-                got = self.ok("ana", "POST", PATHS[sk.FLIGHTAWARE_KEY], {"remove_saved_key": True})
-                self.assertEqual((got["has_key"], got["paused"] and got["paused"]["reason"]), (bool(env), paused))
-            with db.session() as conn:
-                self.assertEqual([db.get_setting(conn, s) for s in SAVED], [None, SAVED[sk.AERODATABOX_KEY]])
+                self.assertEqual((got["limit"], got["has_key"]), (55, True))
 
 
 class NeverShown(Supplied):
