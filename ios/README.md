@@ -55,7 +55,8 @@ One-time setup:
 | File | Does |
 | --- | --- |
 | `WaypointApp.swift` | Entry point: connect screen, or the web view if already connected. It makes the location manager and the notification delegate exist from the first moment of a launch, and installs `WaypointAppDelegate` (see `ParkingQuickAction.swift`). |
-| `ConnectView.swift` | Asks for the server address and signs in. Plain system form; a designed screen needs the owner's sign-off. |
+| `ConnectView.swift` | Asks for the server address and signs in, and links to the [privacy policy](https://anthonypluth.github.io/Waypoint/privacy/policy/) (opened in the browser). Plain system form; a designed screen needs the owner's sign-off. |
+| `PrivacyInfo.xcprivacy` | The app's privacy manifest: no tracking, nothing collected, and one required-reason API (`UserDefaults`, `CA92.1`). The extensions use none, so they have none. `tests/test_ios_privacy_manifest.py` fails when a target's Swift uses a required-reason API its manifest doesn't declare, and the iOS workflow when the file isn't in the built app. |
 | `ServerClient.swift` | Talks to the server: address check, OAuth metadata, token exchange and refresh, revoke, web session. |
 | `SignIn.swift` | `ASWebAuthenticationSession` with PKCE (S256), `state` and `iss` checks, redirect `waypoint://auth`. |
 | `ServerSession.swift` | Keeps the server and tokens in the Keychain (a read that cannot be made, before the first unlock after a restart, is never kept as "no server": `standing()` says `unknown` and `reloadIfNeeded` reads again, so only a readable, empty Keychain leads `open()` to purge; an unreadable one shows the failed screen with Try again), decides how the web view opens at launch (`launchWebView`: the server, the cached page, signed out or an error), refreshes tokens one at a time (refresh tokens rotate; reuse revokes the grant), hands the web view its session cookie. |

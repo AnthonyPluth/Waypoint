@@ -107,7 +107,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
-      - name: Check the app bundle holds what Capacitor needs
+      - name: Check the app bundle holds what Capacitor and App Store Connect need
         # Capacitor exits the app at launch when public/ or capacitor.config.json is missing from the bundle (a mistake in ios/project.yml once left them out).
         working-directory: ios
         run: |
@@ -116,3 +116,4 @@ jobs:
           for f in public/index.html capacitor.config.json; do
             [ -f "$app/$f" ] || { echo "::error::$f is missing from Waypoint.app. The app would exit at launch. Check the sources in ios/project.yml."; exit 1; }
           done
+          [ -f "$app/PrivacyInfo.xcprivacy" ] || { echo "::error::PrivacyInfo.xcprivacy is missing from Waypoint.app. App Store Connect refuses a build that uses a required-reason API without it. Check the sources in ios/project.yml."; exit 1; }

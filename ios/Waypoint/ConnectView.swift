@@ -7,6 +7,8 @@ struct ConnectView: View {
         !working && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private static let privacyPolicy = URL(string: "https://anthonypluth.github.io/Waypoint/privacy/policy/")!
+
     @State private var address = ""
     @State private var working = false
     @State private var failure: String?
@@ -32,6 +34,9 @@ struct ConnectView: View {
                 Section {
                     Button(working ? "Connecting…" : "Connect") { connect() }
                         .disabled(!Self.canConnect(address: address, working: working))
+                }
+                Section {
+                    Link("Privacy policy", destination: Self.privacyPolicy)
                 }
             }
             .navigationTitle("Waypoint")

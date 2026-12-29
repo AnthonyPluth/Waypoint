@@ -133,6 +133,19 @@ describe("Settings account", () => {
     expect(screen.getByText("1.2.3")).toBeInTheDocument();
     expect(screen.getByText("Postgres")).toBeInTheDocument();
   });
+
+  it("links to the privacy policy in a new tab, signed in or not", () => {
+    for (const user of [state().user, null]) {
+      app.state = state({ user });
+      const { unmount } = render(Settings);
+      const row = screen.getByText("Privacy policy").parentElement!;
+      const link = within(row).getByRole("link", { name: "Read the policy" });
+      expect(link).toHaveAttribute("href", "https://anthonypluth.github.io/Waypoint/privacy/policy/");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      unmount();
+    }
+  });
 });
 
 describe("Settings sections", () => {
