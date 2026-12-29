@@ -58,7 +58,7 @@ class Reading(unittest.TestCase):
         self.assertNotIn("goto trip`", signed_in)
 
 
-VERIFY = '''export const OPENED_PAGES = { lounges: { from: "settings", open: "a[href='#settings/travel'] >> visible=true", ready: ["#lounges-title"] },
+VERIFY = '''export const OPENED_PAGES = { lounges: { from: "settings/travel", ready: ["#lounges-title"] },
   trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='x']"] },
   flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", ready: ["[data-testid='flight-live']", "li"] } };
 '''
@@ -84,7 +84,8 @@ class Followed(unittest.TestCase):
         labels, inside = ufm.nav_labels(NAV), ufm.nav_inside(NAV)
         text = ufm.reach("lounges", labels, ["trips"], [], inside, [], (), ufm.opened_pages(VERIFY))
         self.assertIn("open `#settings/travel`", text)
-        self.assertIn("tools/control goto settings", text)
+        self.assertIn("a section of Settings", text)
+        self.assertIn("tools/control goto '#settings/travel'", text)
         self.assertNotIn("URL `#", text)
         with tempfile.TemporaryDirectory() as tmp:
             page = ufm.render(["lounges"], {}, [], [], {}, [], [], {}, Path(tmp), (), ufm.opened_pages(VERIFY))

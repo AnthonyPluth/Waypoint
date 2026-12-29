@@ -135,6 +135,16 @@ describe("TabBar", () => {
     expect(document.activeElement).toBe(more);
   });
 
+  it("closes More when focus moves out of it, not when it moves inside", async () => {
+    render(TabBar);
+    await fireEvent.click(screen.getByRole("button", { name: /More/ }));
+    const people = within(screen.getByRole("group", { name: "More pages" })).getByRole("link", { name: "People" });
+    await fireEvent.focusOut(screen.getByRole("button", { name: /More/ }), { relatedTarget: people });
+    expect(screen.queryByRole("group", { name: "More pages" })).not.toBeNull();
+    await fireEvent.focusOut(people, { relatedTarget: screen.getByRole("link", { name: "Trips" }) });
+    expect(screen.queryByRole("group", { name: "More pages" })).toBeNull();
+  });
+
   it("closes More on an outside click", async () => {
     render(TabBar);
     await fireEvent.click(screen.getByRole("button", { name: /More/ }));

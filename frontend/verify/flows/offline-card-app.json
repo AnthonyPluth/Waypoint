@@ -6,7 +6,7 @@
   ],
   "steps": [
     {
-      "click": "a[href='#settings/offline'] >> visible=true"
+      "goto": "#settings/offline"
     },
     {
       "fake_shell": "saved"
