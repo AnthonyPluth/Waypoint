@@ -14,7 +14,7 @@ from tests.privacy import no_leaks
 from tests.test_flightstatus import ARRIVES, DEPARTS, FLIGHT, OUT, Household
 from tests.test_trips import RouteCase
 from waypoint import monitoring
-from waypoint.domain import flightkeys, flightstatus, loyalty, people
+from waypoint.domain import flightstatus, loyalty, people
 from waypoint.providers import aeroapi
 from waypoint.providers import flightstatus as service
 from waypoint.server import mcp_access
