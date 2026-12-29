@@ -215,6 +215,14 @@ final class ConnectFormTests: XCTestCase {
         XCTAssertFalse(ConnectView.canConnect(address: "  \n", working: false))
         XCTAssertTrue(ConnectView.canConnect(address: "https://x.example", working: false))
     }
+
+    func testStartsWithThePreviousServersAddressAndNeverReplacesWhatIsTyped() throws {
+        let previous = try ServerClient.normalize("waypoint.example.com:8443/")
+        XCTAssertEqual(ConnectView.startingAddress(typed: "", previous: previous), "https://waypoint.example.com:8443")
+        XCTAssertEqual(try ServerClient.normalize(ConnectView.startingAddress(typed: "", previous: previous)), previous)
+        XCTAssertEqual(ConnectView.startingAddress(typed: "cabin", previous: previous), "cabin")
+        XCTAssertEqual(ConnectView.startingAddress(typed: "", previous: nil), "")
+    }
 }
 
 final class UnauthorizedReportTests: XCTestCase {

@@ -7,6 +7,11 @@ struct ConnectView: View {
         !working && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    static func startingAddress(typed: String, previous: URL?) -> String {
+        guard typed.isEmpty else { return typed }
+        return previous?.absoluteString ?? ""
+    }
+
     private static let privacyPolicy = URL(string: "https://anthonypluth.github.io/Waypoint/privacy/policy/")!
 
     @State private var address = ""
@@ -40,6 +45,10 @@ struct ConnectView: View {
                 }
             }
             .navigationTitle("Waypoint")
+        }
+        .task {
+            let previous = await ServerSession.shared.previousServer
+            address = Self.startingAddress(typed: address, previous: previous)
         }
     }
 
