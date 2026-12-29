@@ -17,13 +17,14 @@ REQUIRED_REASON_APIS = {
     "DiskSpace": r"\bvolume(?:Available|Total)Capacity\w*|\bsystem(?:Free)?Size\b|\bf?statv?fs\s*\(|" + ATTRIBUTE_LISTS,
     "ActiveKeyboards": r"\bactiveInputModes\b",
 }
-SHIPPING_TARGET = re.compile(r"^  (\w+):\n    type: (?:application|app-extension)\n((?:    .*\n)+)", re.M)
+TARGET = re.compile(r"^  (\S.*):\n((?:    .*\n|\n)+)", re.M)
+SHIPS = re.compile(r"^    type: (?!bundle\.)", re.M)
 
 
 def shipping_targets() -> dict[str, list[Path]]:
     project = re.sub(r"^\s*#.*\n", "", (IOS / "project.yml").read_text(), flags=re.M)
     return {name: [file for folder in re.findall(r"^      - path: (\S+)$", body, re.M) for file in files(IOS / folder)]
-            for name, body in SHIPPING_TARGET.findall(project)}
+            for name, body in TARGET.findall(project) if SHIPS.search(body)}
 
 
 def files(source: Path) -> list[Path]:
@@ -53,6 +54,7 @@ class PrivacyManifestTests(unittest.TestCase):
         for target, sources in targets.items():
             with self.subTest(target=target):
                 swift = [p for p in sources if p.suffix == ".swift"]
+                self.assertTrue(swift, "none of its Swift files were found in ios/project.yml")
                 manifests = [p for p in sources if p.name == MANIFEST]
                 self.assertLessEqual(len(manifests), 1, "its bundle can hold one privacy manifest")
                 declared = {entry["NSPrivacyAccessedAPIType"] for p in manifests
