@@ -39,7 +39,7 @@ jobs:
       security-events: write   # the SARIF uploads
       actions: read            # Scorecard
       id-token: write          # Scorecard publishes its results
-    uses: AnthonyPluth/fleet/.github/workflows/security.yml@5418fa11a5f4720e92c75ee05f6000daa85c68d7   # v9.0.1
+    uses: AnthonyPluth/fleet/.github/workflows/security.yml@9c8031a05a24afb999e3bec013838c2f11a37acf   # v9.1.0
     with:
       # What `make semgrep` scans: the code, run.py, with_secrets.py, and the files waypoint-no-telemetry reads (.semgrep/waypoint.yml).
       code-paths: ^((waypoint|frontend/src|\.semgrep)/|(run\.py|with_secrets\.py|frontend/index\.html|frontend/package\.json|pyproject\.toml)$)
