@@ -11,7 +11,7 @@ This policy covers the Waypoint iPhone app, listed on the App Store as Waypoint 
 
 - **The developer collects nothing from you.** The app has no analytics, advertising or tracking, and the developer runs no server that receives your data.
 - **Your data goes to the Waypoint server you choose.** You, or someone you know, run that server. Whoever runs it decides who can sign in and which outside services it uses.
-- **Your location never leaves your phone.**
+- **The app never sends your location to anyone.**
 - **Nothing is sold,** and nothing is used for advertising.
 
 ## What the app sends, and to whom
@@ -21,7 +21,7 @@ This policy covers the Waypoint iPhone app, listed on the App Store as Waypoint 
 - **Sharing to Waypoint.** When you share text, a link or a file from another app, Waypoint sends it to your server so a booking can be read from it.
 - **Flights that have landed.** When your phone is at the arrival airport of a flight you are on, the app tells your server that you have arrived at that flight’s airport. It sends no location.
 
-**Apple.** If you allow location access, the app sends the address of a parking, rental car or hotel booking to Apple’s address lookup, to find it on the map. It never sends your location with it. If whoever runs your server has turned on Apple Maps, the app also loads Apple’s map code when you open it, and Apple receives your IP address, the areas shown on a map and the start and end of drives it draws. What you ask Siri goes through Apple as your Siri settings describe. Apple handles this data under [its own privacy policy](https://www.apple.com/legal/privacy/), which protects it at least as well as this one does.
+**Apple.** If you allow location access, the app sends the address of a parking, rental car or hotel booking to Apple’s address lookup, to find it on the map. It never sends your location with it. If whoever runs your server has turned on Apple Maps, the app also loads Apple’s map code when you open it. Apple then receives your IP address, your server’s address, the areas shown on a map and the start and end of the drives it draws. That code is given the places to draw on your maps. It runs inside Waypoint’s page, so it could also read what the page shows, and the page can ask the app whether you are at one of your bookings. What you ask Siri goes through Apple as your Siri settings describe. Apple handles this data under [its own privacy policy](https://www.apple.com/legal/privacy/), which protects it at least as well as this one does.
 
 If you choose in your iPhone’s settings to share analytics with app developers, or you test the app through TestFlight, Apple gives the developer crash reports and usage figures. TestFlight also passes on any feedback you send. They are used only to fix and improve the app.
 
@@ -31,14 +31,14 @@ The app shares your data with no one else.
 
 - **Your sign-in,** in the iPhone’s Keychain.
 - **Saved trips,** so they open without a connection: trips under way or starting within a week, and your next one. They include times, places, travellers’ names, confirmation codes, booking emails without their pictures, and parking QR codes. They never include loyalty or Known Traveler numbers. Your widgets, Live Activities and Siri answers are made from this copy, and Siri is given the names and destinations of the saved trips so you can ask for one.
-- **Places to watch for,** if you allow location access: where your booked parking, rental pickups, hotels and airports are, and when you were last alerted about each. The app compares your location with them on the phone and keeps no track of where you have been. It does keep a list of the flights it has told your server you landed on, until each flight’s window ends or you sign out.
+- **Places to watch for,** if you allow location access: where your booked parking, rental pickups, hotels and airports are, and when you were last alerted about each. The app compares your location with them on the phone and keeps no track of where you have been. It does keep a list of the flights it has told your server you landed on, until that trip is no longer saved on the phone or you sign out.
 - **Things you shared** that haven’t reached your server yet.
 
 Other apps can’t read these files. The saved trips and places can be part of your iCloud or computer backups.
 
 ## How long the phone keeps it
 
-- Signing out deletes your sign-in, the saved trips, the places and anything not yet sent. If the phone is offline, it finishes ending the sign-in with your server when it next connects.
+- Signing out deletes your sign-in, the saved trips, the places and anything not yet sent. Signing out in **Settings** needs a connection, and says so if there isn’t one.
 - Each saved trip is deleted 3 days after it ends, the next time the app reads it.
 - Something you shared that can’t be sent is deleted after 7 days, the next time you open the app.
 - Turning off **Save my upcoming trips**, in **Settings → Offline & notifications**, deletes the saved trips and places at once.
@@ -57,7 +57,7 @@ The server contacts other services only for features that you or whoever runs it
 | Gmail | Google, to read the mailbox you connected. When an email is kept, the server also downloads its pictures once from the sender’s site |
 | Live flight status | FlightAware and AeroDataBox (through RapidAPI): the flight number and its date or time |
 | Maps | Apple: the start and end of drives on past trips |
-| Notifications | Your browser’s push service, or the ntfy server you choose: the alert |
+| Notifications | Your browser’s push service (Apple’s, Google’s or Mozilla’s), or the ntfy server you choose: the alert |
 | Photos | The Immich photo library you connect |
 | AI | An Ollama server that whoever runs Waypoint provides: the text of booking emails, trip names and places, and sometimes pictures that may be a parking QR code |
 | Airport lounges | A search server that whoever runs Waypoint provides: an airport’s code. The server also opens public web pages that the search finds |
