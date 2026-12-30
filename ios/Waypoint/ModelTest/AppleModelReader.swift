@@ -36,8 +36,7 @@ struct AppleModelReader: ModelTestReader {
     }
 
     func read(_ request: ModelTestRequest) async throws -> [ModelTestItem] {
-        let instructions = request.instructions
-        let session = LanguageModelSession(model: model, tools: [], instructions: { instructions })
+        let session = LanguageModelSession(model: model, tools: [], instructions: request.instructions)
         var options = GenerationOptions()
         options.samplingMode = .greedy
         do {
