@@ -6,6 +6,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 IOS = ROOT / "ios"
 MANIFEST = "PrivacyInfo.xcprivacy"
+POLICY_PAGE = ROOT / "docs" / "src" / "content" / "docs" / "privacy" / "policy.md"
+SETTINGS = ROOT / "frontend" / "src" / "pages" / "Settings.svelte"
+IPHONE_SETTINGS = "Waypoint"
 POLICY = "https://anthonypluth.github.io/Waypoint/privacy/policy/"
 CATEGORY = "NSPrivacyAccessedAPICategory"
 ATTRIBUTE_LISTS = r"\b(?:f?getattrlist|getattrlistat|getattrlistbulk)\s*\("
@@ -87,10 +90,23 @@ class PrivacyManifestTests(unittest.TestCase):
 
 class PrivacyPolicyLinkTests(unittest.TestCase):
     def test_the_connect_screen_and_settings_link_to_the_published_policy(self):
-        self.assertTrue((ROOT / "docs" / "src" / "content" / "docs" / "privacy" / "policy.md").is_file())
-        for path in (IOS / "Waypoint" / "ConnectView.swift", ROOT / "frontend" / "src" / "pages" / "Settings.svelte"):
+        self.assertTrue(POLICY_PAGE.is_file())
+        for path in (IOS / "Waypoint" / "ConnectView.swift", SETTINGS):
             with self.subTest(path=path.name):
                 self.assertIn(f'"{POLICY}"', path.read_text())
+
+    def test_every_settings_path_the_policy_names_is_in_the_app(self):
+        page = SETTINGS.read_text()
+        sections = re.findall(r'\{ id: "\w+", label: "([^"]+)"', page)
+        shown = page + "".join(file.read_text() for file in (ROOT / "frontend/src/lib/components/settings").glob("*.svelte"))
+        paths = [path.split(" → ") for path in re.findall(r"\*\*Settings → ([^*]+)\*\*", POLICY_PAGE.read_text())]
+        in_app = [path for path in paths if path != [IPHONE_SETTINGS]]
+        self.assertIn(["Account", "Delete account"], in_app)
+        for section, *controls in in_app:
+            with self.subTest(section=section, controls=controls):
+                self.assertIn(section, sections)
+                for control in controls:
+                    self.assertIn(f">{control}<", shown)
 
 
 if __name__ == "__main__":

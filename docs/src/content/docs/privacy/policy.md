@@ -73,9 +73,9 @@ You can see and correct your trips in the app. The developer holds no copy of yo
 
 - your profile, loyalty and Known Traveler numbers, reminders, calendar feed and every sign-in
 - your connected mailboxes, with the emails kept from them, and your photo library connection (the photos stay in your library)
-- trips that no other member can see
+- trips that no other member would see without you
 
-It keeps trips that another member can see, with you and any flight or other personal booking that was only yours taken off, and emails about shared bookings that came to another member’s mailbox. Trip names and notes that other people typed stay as they are. If you are the only member, all trips and household data are deleted.
+It keeps trips that another member would still see, with you and any flight or other personal booking that was only yours taken off. On a trip you can’t see yourself, only your name and seat are removed. It also keeps emails about shared bookings that came to another member’s mailbox. Trip names and notes that other people typed stay as they are. If you are the only member, all trips and household data are deleted.
 
 The copy on the phone or browser you use is deleted at the same time. Copies on your other devices go the next time Waypoint opens on them with a connection. Backups made earlier still hold your data: ask whoever runs your server how long they are kept. Your account with the sign-in service is separate, and isn’t deleted.
 
