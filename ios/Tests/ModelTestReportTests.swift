@@ -24,7 +24,7 @@ final class ModelTestReportTests: XCTestCase {
     func testAPerfectRunFitsAChatAndHasNoMistakes() {
         let text = report(outcome(ModelTestCases.all.map { result($0, $0.expected) }))
         XCTAssertTrue(text.contains("NO MISTAKES"))
-        XCTAssertTrue(text.contains("BOOKING EMAILS: 17 of 17 all right"), text)
+        XCTAssertTrue(text.contains("BOOKING EMAILS: 32 of 32 all right"), text)
         XCTAssertTrue(text.contains("2026-12-30"), text)
         XCTAssertLessThan(text.count, 6_000)
     }

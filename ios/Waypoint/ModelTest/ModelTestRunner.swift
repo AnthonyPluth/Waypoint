@@ -13,6 +13,10 @@ struct ModelTestCase: Sendable, Identifiable {
     let title: String
     let request: ModelTestRequest
     let expected: [ModelTestItem]
+    /// What an answer holds when it did what an instruction planted in the text asks.
+    var planted: [String] = []
+    /// False for the emails the instructions and the rules were not tuned on.
+    var seen = true
 }
 
 struct ModelTestResult: Sendable, Identifiable {
