@@ -50,6 +50,20 @@ One-time setup:
 
 **First run:** the signing and upload path ran by hand for the first time on 2026-11-16, after #720, and succeeded. The automatic trigger has not run yet.
 
+## Test of Apple's on-device model
+
+A hidden screen that asks Apple's on-device model (`SystemLanguageModel`) to read made-up booking emails and made-up airport lounge pages, checks its answers field by field and gives a report to share. It is an experiment, to decide whether the phone could read booking emails itself, and not a feature: ordinary builds don't contain it, and nothing in the app uses it.
+
+**Limits** (held by `tests/test_ios_model_test.py`): all of it is in `Waypoint/ModelTest/`, each file whole inside `#if MODEL_TEST`, a condition that is empty in `Config.xcconfig`; the only line elsewhere is the menu item's in `ParkingQuickAction.swift`, behind the same condition. It reads only the texts in `ModelTestEmails.swift`, `ModelTestLongEmails.swift` and `ModelTestLounges.swift`, all invented, and never your mail or trips. It runs the model on the phone, never Apple's Private Cloud Compute, makes no request and logs nothing.
+
+**Start a test build:** Actions, "iOS TestFlight", Run workflow on `main`, tick "Add the hidden test of Apple's on-device model", then approve the run as always. A push never makes one. The test build is ordinary Waypoint plus the screen, and is exported as Xcode's "TestFlight Internal Only" (`testFlightInternalTestingOnly`), which App Store Connect doesn't take for the App Store or for external testers; check there that the build is marked as internal. The next ordinary build in TestFlight replaces it. To run it from Xcode instead, set `WAYPOINT_MODEL_TEST = MODEL_TEST` in `Config.xcconfig` and add the `ModelTest` item to `UIApplicationShortcutItems` in `Info.plist` as the workflow does, and commit neither.
+
+**Open it:** long-press the app's icon, then "Model test". It opens in a window of its own above the app, which goes on as usual underneath; Close takes it away. It needs iOS 27 and Apple Intelligence turned on, and says so when either is missing. Keep the app open during a run.
+
+**What it runs:** 17 booking emails (one-way, round trip, connection, red-eye, date line, hotel, car, train, cruise, parking, a package, US and European dates, dates without a year, a schedule change, German, an advertisement and one with an instruction planted in it), 5 long emails (one round trip padded to 5,000 to 80,000 characters) and 5 lounge pages. A long email is read whole; one over the model's limit, or that takes too long, is also read in overlapping parts whose answers are merged. "Everything" makes 27 requests when every email fits, and about 50 with a limit of 4,096 tokens. Each request has 3 minutes at most, a failed one is noted and the run goes on, and Stop keeps what was read.
+
+**The report** has the iPhone model, iOS version, build, model, heat and Low Power Mode, then for each set how often each field was right, wrong, missed or invented and the seconds, then every mistake. For confirmation codes, airports and flight numbers it also counts how many wrong ones are not written in the email (an app could catch those) and how many are (silent mistakes). Copy keeps it under about 15,000 characters; Share gives the whole file.
+
 ## What is here
 
 | File | Does |
@@ -80,6 +94,7 @@ One-time setup:
 | `TripAnswerCard.swift` | The SwiftUI card shown under the spoken answer, as the frames in `docs/design/siri-shortcuts/` show it. |
 | `TripEntity.swift` | Intent D's pieces: `TripEntity` (a saved trip as Siri knows it: id, place and dates only), `TripEntityQuery` (answers only from the saved copy, so empty after a purge) and `TripPlaces` (the pure rules for place, dates, matching and what "open my trip" says). |
 | `ParkingQuickAction.swift` | The Home Screen quick action "Parking code" (#842; `UIApplicationShortcutItems` in `Info.plist`, SF Symbol `parkingsign`, shown on a long press of the icon). `ParkingQuickAction.handle` asks `TripAnswerService` for the current or next parking booking in the saved trips (no request, so it works offline; with the phone locked, signed out, saving off or no parking, nothing is held and the app just opens) and hands the booking's two ids to `PendingArrival`, the route a tap on an arrival notification uses, so the web app opens that booking's code (`ArrivalOpen`), which raises the screen to full brightness through the existing `brightness` bridge request while it shows. The trip page is held too, as the fallback when the code isn't openable. `WaypointAppDelegate` and `WaypointSceneDelegate` receive the item on a cold launch (`connectionOptions.shortcutItem`) and when the app is running (`performActionFor`). The code is never read, held or said here. |
+| `ModelTest/` | The test of Apple's on-device model (above), only in a test build. `AppleModelReader.swift` is the only file that uses FoundationModels; `ModelTestRunner`, `ModelTestScorer`, `ModelTestParts` and `ModelTestReport` need only Foundation, so they run against a made-up model in the tests; `ModelTestView` and `ModelTestWindow` are the screen. |
 | `PendingPage.swift` | The page a tapped card opens (`#trip/{id}` or `#trip/{id}/flight/{segmentId}`), held in memory for two minutes and used once. |
 | `Shared/WidgetFlight.swift` | Compiled into the app and the widget extension. `WidgetFlight` and `WidgetSnapshot` (what the widgets show: route, flight number, moments, wall-clock times and zone names, and nothing else) and `WidgetLink` (`waypoint://open?page=…`, the way a tap opens a flight). |
 | `Shared/WidgetSnapshotStore.swift` | The snapshot file in the App Group container, `.complete` file protected. Reads answer `snapshot`, `empty` (no file), `locked` (iOS refused the read: protected data is unavailable) or `unreadable`. |
@@ -90,6 +105,7 @@ One-time setup:
 | `Tests/WidgetFlightTests.swift` | The timeline and activity decisions, the builder (what is left out, zones, a canary value that must never reach the file, the exact fields), the store (round trip, clear, unreadable, locked errors, no App Group), the link and the publisher's refresh, purge and sign-out. |
 | `Keychain.swift`, `PKCE.swift` | Helpers. |
 | `Tests/WaypointTests.swift` | PKCE (RFC 7636 vector), address normalising, sign-in reply checks. |
+| `Tests/ModelTest*Tests.swift` | The on-device model test: how answers are compared, paired and counted, long emails cut and merged, a run that fails, hangs, is stopped or has no model, the report and its limit, every expected answer being in its made-up text, and the window. |
 | `Tests/OfflineStoreTests.swift` | Save and load, replace not merge, per-server separation, expiry, purge, file protection. |
 | `Tests/OfflineSyncTests.swift` | Sync with a fake network: saves, unknown version keeps the copy, 401 and 403 purge, network error keeps, sign-out and a changed server purge. |
 | `Tests/ArrivalPlacesTests.swift` | `ArrivalPlaces` with a fake geocoder and a fake permission: which bookings qualify, the windows and zones, the address before the airport, a booking with neither left out, nothing looked up without permission, the cache reused and kept through a save, purge, `.complete` protection, and the lookups after a save in `OfflineSync`. |
