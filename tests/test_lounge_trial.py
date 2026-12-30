@@ -192,6 +192,14 @@ class TrialTests(Household):
                 self.assertEqual(self.refused(), "The lounge trial needs an Ollama address and model and a SearXNG address saved in Waypoint’s Settings. Nothing was read.")
         self.assertEqual(self.file.read_text(), EARLIER)
 
+    def test_the_demos_made_up_searxng_address_stops_it_before_anything_is_sent_and_keeps_an_earlier_file(self):
+        self.file.write_text(EARLIER)
+        turn_on(self.c, address="http://searxng.home.invalid")
+        for codes in ((), ("SAN",)):
+            with self.subTest(codes=codes):
+                self.assertEqual(self.refused(*codes), "The SearXNG address saved in Waypoint’s Settings is the demo’s made-up one. Nothing was read.")
+        self.assertEqual(self.file.read_text(), EARLIER)
+
     def test_a_folder_it_cannot_write_to_stops_it_before_anything_is_sent(self):
         in_the_way = self.file.with_name("in-the-way")
         in_the_way.write_text("")

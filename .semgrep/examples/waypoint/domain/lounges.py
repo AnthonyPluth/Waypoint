@@ -1,6 +1,6 @@
 # waypoint/domain/lounges.py: the one caller of webpage.fetch, and of searxng.search beside lounge_trial.py.
 
-# ok: waypoint-lounge-web-caller
+# ok: waypoint-lounge-search-caller
 found = searxng.search(address, iata)
 # ok: waypoint-lounge-web-caller
 page = webpage.fetch(url)

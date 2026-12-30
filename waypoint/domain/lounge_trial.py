@@ -64,6 +64,8 @@ def saved_settings() -> tuple[ai.Config, str]:
         found = ready(conn)
     if found is None:
         sys.exit("The lounge trial needs an Ollama address and model and a SearXNG address saved in Waypoint’s Settings. Nothing was read.")
+    if searxng.made_up(found[1]):
+        sys.exit("The SearXNG address saved in Waypoint’s Settings is the demo’s made-up one. Nothing was read.")
     return found
 
 
