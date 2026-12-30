@@ -65,6 +65,21 @@ describe("PastBookings grouped", () => {
   });
 });
 
+describe("PastBookings chevrons", () => {
+  it.each([["grouped", true], ["flat", false]] as const)("shows one chevron on each row of the %s list, a flight’s being the one that expands its booking", (_, grouped) => {
+    const { container } = render(PastBookings, { segments: trip, grouped, ontoggle: vi.fn() });
+    const rows = [...container.querySelectorAll("li")];
+    expect(rows).toHaveLength(trip.length);
+    for (const row of rows) {
+      const chevrons = row.querySelectorAll("[class*='lucide-chevron-']");
+      expect(chevrons).toHaveLength(1);
+      expect(chevrons[0]).toHaveClass("lucide-chevron-down");
+      expect(row.querySelector("button[data-booking]")).toContainElement(chevrons[0] as SVGElement);
+    }
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([`#trip/${trip[0].trip_id}/flight/1`, `#trip/${trip[4].trip_id}/flight/5`]);
+  });
+});
+
 describe("PastBookings changed", () => {
   const changed = segment({ id: 7, kind: "hotel", origin: "Red Cliff Lodge", destination: "Moab", start_local: "2025-06-12T15:00", end_local: "2025-06-14T11:00", status: "changed", confirmation: "ZQ9X7K" });
 
