@@ -80,8 +80,8 @@ def _whole(body: Mapping[str, Any], key: str, missing: str) -> int | None:
 
 
 @own_session
-def api_assistant_review_match(_conn, _q, body: AssistantMatchBody, item_id: str) -> AssistantMatched:
-    with db.session() as conn:
+def api_assistant_review_match(session: db.Opener, _q, body: AssistantMatchBody, item_id: str) -> AssistantMatched:
+    with session() as conn:
         done, target = _match(conn, body, item_id)
     gatecode.settle_linked(done, time.time())
     return target
@@ -121,9 +121,9 @@ def _match(conn, body: AssistantMatchBody, item_id: str) -> tuple[gatecode.Linke
 
 
 @own_session
-def api_assistant_review_create(_conn, _q, body: AssistantCreateBody, item_id: str) -> Segment:
+def api_assistant_review_create(session: db.Opener, _q, body: AssistantCreateBody, item_id: str) -> Segment:
     fields = segment_fields(body)
-    with db.session() as conn:
+    with session() as conn:
         who, item = viewer(conn), row_id(item_id, NO_ITEM)
         try:
             added = assist.create(conn, owner(), who, item, _whole(body, "entry", "entry must be a number from get_review_item"), fields,

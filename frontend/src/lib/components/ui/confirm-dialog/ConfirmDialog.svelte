@@ -3,11 +3,11 @@
   import { Input } from "$lib/components/ui/input";
   import { cn } from "$lib/utils";
   import { AlertDialog, Dialog } from "bits-ui";
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
 
   let { open = $bindable(false), title, description, confirmLabel = "Confirm", cancelLabel = "Cancel", busyLabel, destructive = false,
     typeToConfirm, disabled = false, alert = false, returnFocus, onconfirm }: {
-    open?: boolean; title: string; description?: string | Snippet; confirmLabel?: string; cancelLabel?: string; busyLabel?: string;
+    open?: boolean; title: string; description?: string | Snippet; confirmLabel?: string; cancelLabel?: string | null; busyLabel?: string;
     destructive?: boolean; typeToConfirm?: string; disabled?: boolean; alert?: boolean; returnFocus?: () => HTMLElement | null | undefined; onconfirm: () => unknown;
   } = $props();
 
@@ -16,6 +16,7 @@
   let busy = $state(false);
   let box = $state<HTMLInputElement | null>(null);
   let cancel = $state<HTMLElement | null>(null);
+  let go = $state<HTMLElement | null>(null);
   $effect(() => { if (open) typed = ""; });
   const ready = $derived(!busy && !disabled && (!typeToConfirm || typed.trim() === typeToConfirm.trim()));
 
@@ -25,6 +26,8 @@
     busy = true;
     try { if ((await onconfirm()) !== false) open = false; }
     finally { busy = false; }
+    await tick();
+    if (open && !go?.closest("form")?.contains(document.activeElement)) go?.focus();
   }
 </script>
 
@@ -50,8 +53,8 @@
           </label>
         {/if}
         <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button bind:ref={cancel} variant="outline" disabled={busy} onclick={() => (open = false)}>{cancelLabel}</Button>
-          <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={!ready}
+          {#if cancelLabel !== null}<Button bind:ref={cancel} variant="outline" disabled={busy} onclick={() => (open = false)}>{cancelLabel}</Button>{/if}
+          <Button bind:ref={go} type="submit" variant={destructive ? "destructive" : "default"} disabled={!ready}
             class={cn(busy && "cursor-progress")}>{busy ? (busyLabel ?? confirmLabel) : confirmLabel}</Button>
         </div>
       </form>

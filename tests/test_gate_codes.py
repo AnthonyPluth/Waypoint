@@ -950,7 +950,7 @@ class ReviewPathTestsBase(ScanAiCase, Kept):
     def act(self, handler, q, body, item):
         _current.user = {"sub": "u-jane"}
         try:
-            return handler(None, q, body, str(item))
+            return handler(db.session, q, body, str(item))
         finally:
             _current.user = None
 

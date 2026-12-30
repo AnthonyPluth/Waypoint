@@ -797,7 +797,7 @@ class ConfiguredAddressTests(ScanAiCase):
             result = self.scan()
             [item] = self.items()
             self.assertEqual(self.ask_about(item["id"]), (0, 0, 0))
-            self.assertEqual(scan._fill_gaps(self.token(), scan._clock(), self.jane, ["msg-flight_jsonld"]), 0)
+            self.assertEqual(scan._fill_gaps(self.mailbox, self.token(), scan._clock(), self.jane, ["msg-flight_jsonld"]), 0)
         self.assertEqual((result.state, result.review), ("done", 1))
         self.assertEqual((asked, self.fake.requests), ([], []))
         self.assertEqual(scan.summary(self.mailbox).ai_asked, 0)

@@ -718,6 +718,8 @@ class RouteTests(ReviewTools):
     def call(self, handler, *args, **kwargs):
         _current.user = {"sub": "u-jane"}
         try:
+            if getattr(handler, "own_session", False):
+                return handler(db.session, *args, **kwargs)
             with db.session() as conn:
                 return handler(conn, *args, **kwargs)
         finally:

@@ -20,14 +20,14 @@ def api_backup(conn, _q, _b) -> Response:
 
 @own_session
 @upload(MAX_RESTORE_BODY)
-def api_backup_inspect(_conn, _q, raw: bytes) -> BackupContents:
+def api_backup_inspect(session: db.Opener, _q, raw: bytes) -> BackupContents:
     if not raw:
         raise ApiError(NO_FILE)
     try:
         held_in = backup.preview(backup.load(raw))
     except ValueError as e:
         raise ApiError(str(e)) from e
-    with db.session() as conn:
+    with session() as conn:
         here = backup.counts(conn)
     return {"created": held_in["created"], "source": held_in["source"], "counts": held_in["counts"], "current": here,
             "database": "postgres"}
@@ -35,7 +35,7 @@ def api_backup_inspect(_conn, _q, raw: bytes) -> BackupContents:
 
 @own_session
 @upload(MAX_RESTORE_BODY)
-def api_restore(_conn, _q, raw: bytes) -> Restored:
+def api_restore(session: db.Opener, _q, raw: bytes) -> Restored:
     if not raw:
         raise ApiError(NO_FILE)
     try:
@@ -43,7 +43,7 @@ def api_restore(_conn, _q, raw: bytes) -> Restored:
     except ValueError as e:
         raise ApiError(str(e)) from e
     try:
-        done = backup.restore_all(restored)
+        done = backup.restore_all(restored, opened=session)
     except backup.Busy as e:
         raise ApiError(str(e), 409) from e
     except ValueError as e:

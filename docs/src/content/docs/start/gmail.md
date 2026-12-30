@@ -42,6 +42,7 @@ Each member chooses **Connect Gmail** under **Settings → Mail & review → Gma
 - **Reconnect.** If Google stops honouring a connection (you removed Waypoint at [myaccount.google.com/permissions](https://myaccount.google.com/permissions), the grant expired, or Waypoint’s secret key changed), its row says **Reconnect**. Choosing it connects the same address again.
 - **Disconnect.** Waypoint tells Google to revoke its access, then deletes the connection. If Google can’t be reached it keeps the connection and says so; try again, or remove Waypoint at the Google permissions page.
 - **When someone loses access.** A connection ends when its owner can no longer sign in to Waypoint (taken off `OIDC_ALLOWED_EMAILS`, or past their sign-in with `OIDC_ALLOWED_GROUPS`). Waypoint checks before every use and once an hour, revokes the token at Google and deletes it.
+- **When you delete your account.** Your connections and the emails kept from them are deleted with [your account](/Waypoint/start/people/#deleting-your-account), then Waypoint tells Google to revoke its access. If Google can’t be reached, it says so; remove Waypoint at the Google permissions page.
 
 ## Scanning
 

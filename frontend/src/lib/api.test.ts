@@ -182,6 +182,42 @@ describe("api", () => {
   });
 });
 
+describe("a session’s last request", () => {
+  const fresh = async () => { vi.resetModules(); return import("./api"); };
+  const PATH = "/api/account/deletion";
+  const settle = () => new Promise((r) => setTimeout(r));
+
+  it("holds the others back, and once it succeeds never sends them", async () => {
+    const one = await fresh();
+    let finish: (r: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    const last = one.api(PATH, { method: "POST", last: true });
+    const state = one.api("/api/state", { keep: true, background: true }).catch((e) => e);
+    const picture = one.apiImage("/api/review/1/images/0").catch((e) => e);
+    await settle();
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([PATH]);
+    finish(new Response('{"ok":true}'));
+    expect(await last).toEqual({ ok: true });
+    for (const err of [await state, await picture, await one.api("/api/trips").catch((e) => e)]) expect(err).toMatchObject({ status: 401, message: "You’re signed out." });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("lets the others through when it fails, and can be sent again", async () => {
+    const one = await fresh();
+    let fail: (r: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise((r) => { fail = r; })).mockImplementation(() => reply({ ok: true }));
+    const last = one.api(PATH, { method: "POST", last: true }).catch((e) => e);
+    const state = one.api("/api/state", { keep: true });
+    await settle();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    fail(new Response('{"error":"Busy"}', { status: 503 }));
+    expect(await last).toMatchObject({ status: 503, message: "Busy" });
+    expect(await state).toEqual({ ok: true });
+    expect(await one.api(PATH, { method: "POST", last: true })).toEqual({ ok: true });
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([PATH, "/api/state", PATH]);
+  });
+});
+
 describe("apiImage", () => {
   it("gives a picture as a data address, with no CSRF header", async () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200, blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }) });

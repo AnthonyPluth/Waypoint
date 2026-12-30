@@ -78,6 +78,16 @@ describe("Settings account", () => {
     render(Settings);
     expect(screen.getByText("Running without sign-in")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete account…" })).toBeNull();
+  });
+
+  it("offers to delete the account below who is signed in, asking the server nothing until it’s opened", async () => {
+    vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/account/deletion"
+      ? { last_member: false, deleted_trips: [], kept_trips: 1, deleted_bookings: 0, snapshot: "made-up" } : {}) as never);
+    render(Settings);
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).not.toContain("/api/account/deletion");
+    await userEvent.click(screen.getByRole("button", { name: "Delete account…" }));
+    expect(await screen.findByText(/1 trip stays for the members who can see it/)).toBeInTheDocument();
   });
 
   it("signs out, then goes where the server says", async () => {

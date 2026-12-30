@@ -20,6 +20,7 @@ from . import tls
 from .storage.models import AuthPending, AuthSession, OAuthGrant, User
 
 
+LOCAL = "local"
 LOGIN_TTL = 600
 MAX_PENDING = 10000
 SESSION_RENEW_AFTER = 86400
@@ -29,6 +30,10 @@ _jwks: dict = {}
 
 
 class OIDCError(Exception):
+    pass
+
+
+class AccountGone(Exception):
     pass
 
 
@@ -388,6 +393,18 @@ def still_allowed(email: str | None) -> bool:
     return bool(email and email.lower() in c["emails"])
 
 
+def has_account(conn, sub: str | None) -> bool:
+    if not enabled() or sub in (None, LOCAL):
+        return True
+    return any(conn.execute(found.with_for_update(read=True, key_share=True)).scalar() is not None
+               for found in (select(User.sub).where(User.sub == sub), select(AuthSession.sub).where(AuthSession.sub == sub).limit(1)))
+
+
+def require_account(conn, sub: str | None) -> None:
+    if not has_account(conn, sub):
+        raise AccountGone
+
+
 def access_lapsed(conn, sub: str | None, email: str | None, now: float | None = None) -> str | None:
     if not enabled():
         return None
@@ -413,17 +430,26 @@ def provider_sign_out(c: dict | None = None) -> str | None:
     return end + ("&" if "?" in end else "?") + urllib.parse.urlencode(q)
 
 
-def logout(conn, token: str | None) -> str:
-    id_token = None
-    if token:
-        row = conn.execute(select(AuthSession.id_token).where(AuthSession.token_hash == _hash(token))).fetchone()
-        try:
-            id_token = secretbox.decrypt(row["id_token"]) if row else None
-        except secretbox.SecretError:
-            id_token = None
-        conn.execute(delete(AuthSession).where(AuthSession.token_hash == _hash(token)))
-    conn.execute(delete(AuthSession).where(AuthSession.expires < time.time()))
+def session_id_token(conn, token: str | None) -> str | None:
+    if not token:
+        return None
+    row = conn.execute(select(AuthSession.id_token).where(AuthSession.token_hash == _hash(token))).fetchone()
+    try:
+        return secretbox.decrypt(row["id_token"]) if row else None
+    except secretbox.SecretError:
+        return None
+
+
+def after_sign_out(id_token: str | None) -> str:
     end = provider_sign_out()
     if end and id_token:
         end += "&" + urllib.parse.urlencode({"id_token_hint": id_token})
     return end or "/auth/signed-out"
+
+
+def logout(conn, token: str | None) -> str:
+    id_token = session_id_token(conn, token)
+    if token:
+        conn.execute(delete(AuthSession).where(AuthSession.token_hash == _hash(token)))
+    conn.execute(delete(AuthSession).where(AuthSession.expires < time.time()))
+    return after_sign_out(id_token)

@@ -901,6 +901,14 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Expects to see:** `Leave it empty to not use AI`, `It stays on your household’s own server`.
 - **Drive it:** `tools/control flow ai-card`; or `poetry run python run.py verify --flow ai-card`.
 
+#### `delete-account`
+
+- **Starts at:** `#settings`; goes to: `#settings/account`.
+- **Widths:** phone, desktop.
+- **Touches:** `Delete account…`, `Cancel`.
+- **Expects to see:** `This can’t be undone.`.
+- **Drive it:** `tools/control flow delete-account`; or `poetry run python run.py verify --flow delete-account`.
+
 #### `home-route-replay`
 
 - **Starts at:** `#settings`; goes to: `#settings/travel`, `#trips`.

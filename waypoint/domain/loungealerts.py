@@ -5,6 +5,7 @@ from typing import TypedDict
 
 from sqlalchemy import select
 
+from .. import oidc
 from ..providers import flightstatus as service
 from ..storage import db
 from ..storage.models import ReminderSent, Segment
@@ -110,7 +111,7 @@ def landed(conn: db.Connection, flight: flightstatus.Flight, found: service.Stat
             listed = _listed(conn, iata)
             already = conn.execute(select(ReminderSent.id).where(ReminderSent.owner_sub == owner, ReminderSent.kind == KIND,
                                                                  ReminderSent.ref == ref)).fetchone() is not None
-            if already or not listed:
+            if already or not listed or not oidc.has_account(conn, owner):
                 continue
             number = str(trips.decode_details(nxt.details).get("flight_number") or "")
             reached, tried = app_push.alert(conn, owner, f"lounge-{nxt.id}", message(iata, listed, number),

@@ -1,0 +1,17 @@
+{
+  "name": "delete-account",
+  "page": "settings",
+  "signed_in": true,
+  "steps": [
+    { "goto": "#settings/account" },
+    { "wait_for": "button[aria-label='Delete account…']" },
+    { "screenshot": "account" },
+    { "click": "button[aria-label='Delete account…']" },
+    { "wait_for": "button:has-text('Delete my account'):enabled" },
+    { "expect_text": { "selector": "[data-testid='account-deletion']", "text": "This can’t be undone." } },
+    { "audit": true },
+    { "screenshot": "what-goes" },
+    { "click": "[role='alertdialog'] button:has-text('Cancel')" },
+    { "expect_absent": "[role='alertdialog']" }
+  ]
+}

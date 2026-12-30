@@ -65,6 +65,11 @@ class SettingsKeysTest(unittest.TestCase):
     def test_secrets_are_known_keys(self):
         self.assertLessEqual(set(sk.SECRETS), set(constants().values()))
 
+    def test_every_key_says_whether_it_goes_with_the_last_account(self):
+        kinds = (sk.HOUSEHOLD, sk.PER_LIBRARY, sk.SERVER)
+        self.assertEqual(sorted(k for kind in kinds for k in kind), sorted(constants().values()),
+                         "list the key in exactly one of HOUSEHOLD (deleted with the last member's account), PER_LIBRARY or SERVER (kept)")
+
     def test_every_key_is_used(self):
         code = "\n".join(src for _name, src, _tree in sources())
         unused = [k for k in constants() if not re.search(rf"\bsk\.{k}\b", code)]

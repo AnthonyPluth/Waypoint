@@ -20,6 +20,10 @@ class ApiError(Exception):
         self.data = data or {}
 
 
+SIGNED_OUT = "You've been signed out."
+SIGN_IN = {"login": "/auth/login"}
+
+
 def server_error(e: BaseException, method: str, route: str) -> ApiError:
     ref = request_ref()
     monitoring.log(f"[error {ref}] {method} {route}", "error")
