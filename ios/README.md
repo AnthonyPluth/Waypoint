@@ -65,17 +65,19 @@ A hidden screen that asks Apple's on-device model (`SystemLanguageModel`) to rea
 | Button | What it reads | Requests | About |
 |---|---|---|---|
 | Booking emails | 32 emails by every method: the 17 of round one ("seen") and 15 that the instructions and the rules were not tuned on ("unseen") | about 105 | 5 minutes |
-| Long emails | One round trip padded to 5,000 to 80,000 characters, whole, and in overlapping parts when it is too long | 15 to 20 | 2 minutes |
+| Long emails | One round trip padded to 5,000 to 80,000 characters, by methods B and C: whole when it fits in the model's context, in overlapping parts when it doesn't | about 30 | 3 minutes |
 | Lounge pages | 5 lounge pages | 5 | under 1 minute |
 
-**The methods** for the booking emails, on the same emails with the same scoring:
+**The methods**, on the same emails with the same scoring:
 
 - **A**: round one's instructions and answer shape, unchanged, in one request. Only the cap on the answer (below) is new.
 - **A+**: A's answers after the plain-code rules, with no further request.
-- **B**: two steps, each in a session of its own. The first says what kind of email it is and lists the bookings it confirms, with the line that shows each. The second reads one booking, with instructions and an answer shape for its kind only.
+- **B**: two steps, each in a session of its own. The first says what kind of email it is and lists the bookings it confirms, with the line that shows each. The second reads one booking, with instructions and an answer shape for its kind only, and is made only when most of the words of that line are in the email. Its instructions describe the form of a value and never show one: round one's model gave the example flight number as an answer.
 - **C**: B's answers after the same rules.
 
-**The rules** (`ModelTestRules.swift`) check an answer against the email's text. They blank a confirmation code, airport or flight number that isn't written in it; take the year from the booking date when a travel date prints none; drop a booking with no date, or whose start date or time the email doesn't print in any form; drop a return flight that starts where and when the first flight lands; drop a second kind of booking under one code with no times of its own; fill in a flight number when only one fits; and fill in or correct an end date from what is printed beside the arrival ("+1", "next day"). They never convert a time zone. The report says how often each acted, and names every case where one removed or changed something that was right.
+**Long emails** are not read by method A again: round one has its numbers, and in the parts that hold only fare rules it made bookings up. The size check counts the largest request that method B makes, its answer included. Method B's first step is run on each part, the answers are merged, and the rules look at the whole email.
+
+**The rules** (`ModelTestRules.swift`) check an answer against the email's text. They drop a booking when nothing that tells it apart is in the email (a flight's number, code and airports; the code and names of anything else); blank a confirmation code, airport or flight number that isn't written in it; take the year from the booking date when a travel date prints none; drop a booking with no date, or whose start date or time the email doesn't print in any form; drop a return flight that starts where and when the first flight lands; drop a second kind of booking under one code with no times of its own; fill in a flight number when only one fits; and fill in or correct an end date from what is printed beside the arrival ("+1", "next day"). They never convert a time zone. The report says how often each acted, and names every case where one removed or changed something that was right.
 
 **Don't tune on the unseen emails.** They were written and committed before the new instructions and the rules, and they give the honest score only while nothing is changed because of them. Tests hold the rules to the seen emails. If you change an instruction or a rule after reading the unseen emails' mistakes, write new unseen ones.
 

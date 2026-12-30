@@ -50,6 +50,8 @@ struct ModelTestAnswer: Sendable {
     /// Of `pieces` (the parts of a long email, or the bookings of the second step), how many failed.
     let failed: Int
     let pieces: Int
+    /// Bookings that method B's first step listed with a line that isn't in the email. They were not read further.
+    var unproved: [ModelTestFound.Booking] = []
 
     var seconds: Double { asked.map(\.seconds).reduce(0, +) }
 }

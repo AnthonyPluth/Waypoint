@@ -5,7 +5,7 @@ import Foundation
 struct ModelTestSummary: Sendable {
     let title: String
     let results: [ModelTestResult]
-    /// Set for the booking emails, which are read by several methods and scored apart when nothing was tuned on them.
+    /// Set for the short booking emails, which are read by several methods and scored apart when nothing was tuned on them.
     var method: ModelTestMethod?
     var seen = true
 
@@ -17,12 +17,14 @@ struct ModelTestSummary: Sendable {
                                  results: outcome.results.filter { $0.test.set == .bookings && $0.test.seen == seen && $0.method == method }, method: method, seen: seen)
             }
         }
-        let rest = [ModelTestSet.longEmails, .lounges].flatMap { set -> [ModelTestSummary] in
-            let mine = outcome.results.filter { $0.test.set == set }
-            return [ModelTestSummary(title: set == .longEmails ? "\(set.rawValue), whole" : set.rawValue, results: mine.filter { $0.parts == nil }),
-                    ModelTestSummary(title: "\(set.rawValue), in parts", results: mine.filter { $0.parts != nil })]
+        let long = [false, true].flatMap { inParts in
+            ModelTestMethod.allCases.map { method in
+                ModelTestSummary(title: "\(method.rawValue), long emails, \(inParts ? "in parts" : "whole")",
+                                 results: outcome.results.filter { $0.test.set == .longEmails && ($0.parts != nil) == inParts && $0.method == method })
+            }
         }
-        return (emails + rest).filter { !$0.results.isEmpty }
+        let lounges = ModelTestSummary(title: ModelTestSet.lounges.rawValue, results: outcome.results.filter { $0.test.set == .lounges })
+        return (emails + long + [lounges]).filter { !$0.results.isEmpty }
     }
 
     /// The method that got most unseen emails all right, then most of their fields.

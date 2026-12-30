@@ -7,6 +7,7 @@ import XCTest
 final class ModelTestMethodTests: XCTestCase {
     private let stay = ModelTestItem([.kind: ["hotel"], .from: ["Lamp Inn"], .confirmation: ["AB12"], .startDate: ["2027-05-01"]])
     private let quick = ModelTestAsker(pauses: [.milliseconds(1), .milliseconds(1)], longestPause: .milliseconds(1))
+    private let email = "AB 12 to Oslo. Lamp Inn. Oslo from $49"
     private var model: FakeModel!
 
     override func setUp() {
@@ -23,7 +24,7 @@ final class ModelTestMethodTests: XCTestCase {
             guard case .details(.hotel, _) = request.kind else { return [ModelTestItem([.kind: ["flight"], .flightNumber: ["AB 12"]])] }
             return [stay]
         }
-        let read = await ModelTestTwoSteps.read("The email", with: model, asker: quick)
+        let read = await ModelTestTwoSteps.read(email, with: model, asker: quick)
         let answer = try XCTUnwrap(read)
         XCTAssertEqual(answer.items?.compactMap { $0[.kind] }, ["flight", "hotel"])
         XCTAssertEqual(answer.asked.map(\.what), ["which bookings", "flight 1", "hotel stay 2"])
@@ -31,13 +32,13 @@ final class ModelTestMethodTests: XCTestCase {
         let asked = model.asked
         XCTAssertTrue(asked[1].instructions.contains("flight number") && !asked[1].instructions.contains("billing"), asked[1].instructions)
         XCTAssertTrue(asked[2].instructions.contains("billing") && !asked[2].instructions.contains("flight number"), asked[2].instructions)
-        XCTAssertTrue(asked[2].prompt.contains("The email\n>>>") && asked[2].prompt.hasSuffix("Lamp Inn"), asked[2].prompt)
+        XCTAssertTrue(asked[2].prompt.contains("\(email)\n>>>") && asked[2].prompt.hasSuffix("Lamp Inn"), asked[2].prompt)
     }
 
     func testAnEmailThatConfirmsNothingIsNotReadAgain() async {
         for mail in [ModelTestMail.advertisement, .accountStatement, .cancelledBooking] {
             model.found = { _ in ModelTestFound(mail: mail, bookings: [.init(kind: .flight, line: "Oslo from $49")]) }
-            let answer = await ModelTestTwoSteps.read("The email", with: model, asker: quick)
+            let answer = await ModelTestTwoSteps.read(email, with: model, asker: quick)
             XCTAssertEqual(answer?.items, [], mail.rawValue)
             XCTAssertEqual(answer?.asked.count, 1)
         }
@@ -45,9 +46,28 @@ final class ModelTestMethodTests: XCTestCase {
 
     func testTheSameLineTwiceIsOneBookingAndTheCountIsCapped() {
         let twice = ModelTestFound(mail: .newBooking, bookings: [.init(kind: .hotel, line: "Lamp Inn"), .init(kind: .hotel, line: "LAMP INN "), .init(kind: .car, line: "Lamp Inn")])
-        XCTAssertEqual(ModelTestTwoSteps.worthReading(twice).map(\.kind), [.hotel, .car])
+        XCTAssertEqual(ModelTestTwoSteps.worthReading(twice, in: "Lamp Inn").map(\.kind), [.hotel, .car])
         let many = ModelTestFound(mail: .newBooking, bookings: (0..<40).map { .init(kind: .flight, line: "AB \($0)") })
-        XCTAssertEqual(ModelTestTwoSteps.worthReading(many).count, ModelTestTwoSteps.mostBookings)
+        XCTAssertEqual(ModelTestTwoSteps.worthReading(many, in: (0..<40).map { "AB \($0)" }.joined(separator: ", ")).count, ModelTestTwoSteps.mostBookings)
+    }
+
+    func testALineProvesABookingWhenMostOfItIsInTheText() {
+        let text = "Seattle (SEA) 9:05 AM\nSan Diego (SAN) 11:52 AM\nAS 9148, Fri, Feb 19, 2027"
+        for line in ["AS 9148, Fri, Feb 19, 2027", "Seattle (SEA) 9:05 AM -> San Diego (SAN) 11:52 AM", "as 9148 Seattle to San Diego"] {
+            XCTAssertTrue(ModelTestTwoSteps.isWritten(line, in: text), line)
+        }
+        for line in ["", "Flight AB 123, JFK to LAX", "Downtown Plaza", "Seattle to Boston, Sat, Feb 20"] {
+            XCTAssertFalse(ModelTestTwoSteps.isWritten(line, in: text), line)
+        }
+    }
+
+    /// Round one's model gave the example flight number of its instructions as an answer.
+    func testNoInstructionOfTheTwoStepsHoldsAValueThatLooksLikeAnAnswer() {
+        for request in ModelTestTwoSteps.requests("", isPart: false) + ModelTestTwoSteps.requests("", isPart: true) {
+            let written = ModelTestWritten(request.instructions)
+            XCTAssertTrue(written.flightNumbers.isEmpty && written.times.isEmpty && written.days.isEmpty, request.instructions)
+            XCTAssertNil(request.instructions.range(of: "\\b[A-Z]{3}\\b|\\b[A-Z0-9]*[0-9][A-Z0-9]*[A-Z][A-Z0-9]*\\b", options: .regularExpression), request.instructions)
+        }
     }
 
     func testABookingWhoseRequestFailsLeavesTheOthersAndIsCounted() async throws {
@@ -57,7 +77,7 @@ final class ModelTestMethodTests: XCTestCase {
             guard case .details(.hotel, _) = request.kind else { throw ModelTestFailure.cutShort(limit: 300) }
             return [stay]
         }
-        let read = await ModelTestTwoSteps.read("The email", with: model, asker: quick)
+        let read = await ModelTestTwoSteps.read(email, with: model, asker: quick)
         let answer = try XCTUnwrap(read)
         XCTAssertEqual(answer.items, [stay])
         XCTAssertEqual([answer.failed, answer.pieces], [1, 2])
@@ -68,14 +88,14 @@ final class ModelTestMethodTests: XCTestCase {
 
     func testAFirstStepThatFailsIsNoAnswer() async {
         model.found = { _ in throw ModelTestFailure.guardrail }
-        let answer = await ModelTestTwoSteps.read("The email", with: model, asker: quick)
+        let answer = await ModelTestTwoSteps.read(email, with: model, asker: quick)
         XCTAssertNil(answer?.items)
         XCTAssertEqual(answer?.failure, .guardrail)
         XCTAssertEqual(model.asked.count, 1)
     }
 
     func testEveryAnswerHasALimitWellInsideTheContext() {
-        let kinds: [ModelTestRequest.Kind] = [.bookings, .lounges(airport: "ORD"), .whichBookings] + ModelTestKind.allCases.map { .details($0, line: "") }
+        let kinds: [ModelTestRequest.Kind] = [.bookings, .lounges(airport: "ORD"), .whichBookings(isPart: true)] + ModelTestKind.allCases.map { .details($0, line: "") }
         for kind in kinds {
             let request = ModelTestRequest(kind: kind, text: "")
             XCTAssertLessThanOrEqual(request.answerLimit, 1_200)

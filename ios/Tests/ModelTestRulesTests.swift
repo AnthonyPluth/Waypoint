@@ -140,6 +140,21 @@ final class ModelTestRulesTests: XCTestCase {
         XCTAssertNil(ModelTestRules.apply([flight("LAX", "JFK", "2027-06-04 22:45")], text: text).items[0][.flightNumber])
     }
 
+    func testABookingWithNothingOfItsOwnInTheEmailIsDropped() {
+        let long = ModelTestCases.longEmails[3]
+        // The day is printed, so only the rest can tell.
+        let madeUp = [flight("JFK", "LAX", "2027-04-16", number: "AB 123", code: "CONF123"),
+                      ModelTestItem([.kind: ["hotel"], .company: ["Downtown Plaza"], .from: ["Downtown Plaza"], .confirmation: ["HOTEL456"], .startDate: ["2027-04-16"]])]
+        let ruled = ModelTestRules.apply(long.expected + madeUp, text: long.request.text)
+        XCTAssertEqual(ruled.items, long.expected)
+        XCTAssertEqual(ruled.actions.map(\.rule), [.nothingWritten, .nothingWritten])
+        // One right value is enough to stay, and so is giving none.
+        let hotel = email("hotel"), stay = hotel.expected[0]
+        XCTAssertEqual(ModelTestRules.apply([stay.setting(.confirmation, "ZZ-1")], text: hotel.request.text).items, [stay.setting(.confirmation, nil)])
+        let bare = ModelTestItem([.kind: ["hotel"], .startDate: ["2027-08-21"]])
+        XCTAssertEqual(ModelTestRules.apply([bare], text: hotel.request.text).items, [bare])
+    }
+
     func testACodeAnAirportOrAFlightNumberThatIsNotInTheEmailIsBlanked() {
         let test = email("round-trip")
         let made = test.expected[0].setting(.confirmation, "ZZZZZZ").setting(.to, "LGA").setting(.flightNumber, "DL 941")

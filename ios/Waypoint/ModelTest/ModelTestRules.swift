@@ -3,6 +3,7 @@ import Foundation
 
 /// Plain-code checks of the model's answer against the email. They ask the model nothing, so they cost no time.
 enum ModelTestRule: String, CaseIterable, Sendable {
+    case nothingWritten = "booking with nothing that tells it apart in the email: dropped"
     case notWritten = "code, airport or flight number not in the email: blanked"
     case year = "year taken from the booking date"
     case undated = "booking without a date: dropped"
@@ -35,6 +36,7 @@ struct ModelTestRuled: Equatable, Sendable {
 enum ModelTestRules {
     static func apply(_ answered: [ModelTestItem], text: String) -> ModelTestRuled {
         var work = Work(answered, text: text)
+        work.dropWhatIsNotInTheEmailAtAll()
         work.blankWhatIsNotWritten()
         work.takeTheYearFromTheBookingDate()
         work.dropWhatHasNoWrittenStart()
@@ -69,6 +71,18 @@ enum ModelTestRules {
                 actions.append(ModelTestRuleAction(rule: rule, item: each.index, field: nil, before: each.item.summary, after: nil))
             }
             kept.removeAll { unwanted($0.item) }
+        }
+
+        /// A flight is told apart by its number, code and airports; anything else by its code and its names. One right value is enough to keep it.
+        mutating func dropWhatIsNotInTheEmailAtAll() {
+            let text = text, words = Set(ModelTestCompare.words(text))
+            drop(.nothingWritten) { item in
+                let fields: [ModelTestField] = item.isFlight ? [.flightNumber, .confirmation, .from, .to] : [.confirmation, .company, .from, .to]
+                let given = fields.compactMap { field in item[field].map { (ModelTestColumn.of(field, flight: item.isFlight), $0) } }
+                return !given.isEmpty && !given.contains { column, value in
+                    column.isCode ? ModelTestCompare.appears(value, column, in: text) : ModelTestCompare.isMostly(ModelTestCompare.words(value), in: words)
+                }
+            }
         }
 
         mutating func blankWhatIsNotWritten() {

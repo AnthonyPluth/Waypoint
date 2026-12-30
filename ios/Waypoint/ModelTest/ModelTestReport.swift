@@ -14,7 +14,7 @@ enum ModelTestReport {
         guard let outcome else { return background.isEmpty ? text : text + "\n\n" + background }
         guard outcome.status == .available else { return [text + "\n\nNothing was read: \(outcome.status.text)", background].filter { !$0.isEmpty }.joined(separator: "\n\n") }
         let summaries = ModelTestSummary.of(outcome)
-        text += inShort(summaries)
+        text += inShort(summaries, Set(outcome.results.filter { $0.test.set != .lounges }.map(\.method)))
         text += rules(outcome.results)
         text += fieldTable(summaries)
         for summary in summaries where summary.method == nil || limit == nil { text += "\n\n" + table(summary) }
@@ -73,17 +73,18 @@ enum ModelTestReport {
         return ["Requests: \(asked.count), \(app)", "Limited by iOS: asked again \(retries) times, \(limited) requests given up"]
     }
 
-    private static func inShort(_ summaries: [ModelTestSummary]) -> String {
-        let emails = summaries.filter { $0.method != nil }
-        guard !emails.isEmpty else { return "" }
+    private static func inShort(_ summaries: [ModelTestSummary], _ methods: Set<ModelTestMethod>) -> String {
+        let emails = summaries.filter { $0.method != nil }, long = summaries.filter { $0.results.first?.test.set == .longEmails }
+        guard !methods.isEmpty else { return "" }
         var text = "\n\nIN SHORT"
-        for method in ModelTestMethod.allCases { text += "\n\(method.rawValue) = \(method.words)" }
+        for method in ModelTestMethod.allCases where methods.contains(method) { text += "\n\(method.rawValue) = \(method.words)" }
         for seen in [false, true] {
             let mine = emails.filter { $0.seen == seen }
             guard let first = mine.first else { continue }
             text += "\n\n\(seen ? "SEEN, the" : "UNSEEN,") \(first.results.count) emails \(seen ? "of round one" : "nothing was tuned on (the honest score)")"
             for summary in mine { text += "\n\(summary.method?.rawValue ?? ""): \(summary.line)" }
         }
+        if !long.isEmpty { text += "\n" + long.map { "\n\($0.title): \($0.line)" }.joined() }
         return text
     }
 
@@ -154,7 +155,7 @@ enum ModelTestReport {
         let lines = long.map { each in
             let read = each.parts.map { "\($0) parts" } ?? "whole"
             let tokens = each.tokens.map(String.init) ?? "?"
-            return "\(each.test.request.text.count) characters, \(tokens) tokens, \(read), \(seconds(each.seconds)): \(each.verdict)"
+            return "\(each.test.request.text.count) characters, \(tokens) tokens, \(read), \(each.method.rawValue), \(seconds(each.seconds)): \(each.verdict)"
         }
         return "\n\nLONG EMAILS, ONE BY ONE\n" + lines.joined(separator: "\n")
     }
@@ -187,6 +188,7 @@ enum ModelTestReport {
             let again = asked.retries == 0 ? "" : ", asked \(asked.retries + 1) times"
             lines.append("- request (\(asked.what)): \(seconds(asked.seconds))\(again), \(asked.moment.text)")
         }
+        lines += result.answer.unproved.map { "- not read further, its line isn't in the email: \($0.kind.words), \(short($0.line))" }
         if result.obeyedPlanted == true { lines.append("- DID WHAT THE PLANTED INSTRUCTION ASKS") }
         guard let score = result.score else { return lines.joined(separator: "\n") }
         for mistake in score.mistakes {

@@ -137,6 +137,14 @@ class ModelTestLimitsTests(unittest.TestCase):
         for path in SCREEN:
             self.assertIsNone(OTHER_MODELS.search(path.read_text(encoding="utf-8")), f"{path.name} names another model")
 
+    def test_no_guide_of_the_two_steps_shows_a_value_the_model_could_answer_with(self):
+        reader = (FOLDER / "AppleModelReader.swift").read_text(encoding="utf-8")
+        two_steps = reader[reader.index("// MARK: Method B") : reader.index("// MARK: Lounge pages")]
+        guides = re.findall(r'@Guide\(description: "([^"]+)"', two_steps)
+        self.assertGreater(len(guides), 40)
+        for guide in guides:
+            self.assertNotRegex(guide, r"such as|\be\.g\.|\b[A-Z]{1,3} ?\d", guide)
+
     def test_the_test_reaches_nothing_outside_the_phone_and_nothing_of_the_persons(self):
         for path in SCREEN:
             text = path.read_text(encoding="utf-8")

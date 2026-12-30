@@ -20,10 +20,12 @@ final class ModelTestReportTests: XCTestCase {
     /// Every case as a run gives it: a booking email by both methods, before and after the rules.
     private func everything(_ answer: (ModelTestCase) -> [ModelTestItem]?) -> [ModelTestResult] {
         ModelTestCases.all.flatMap { test -> [ModelTestResult] in
-            let first = result(test, answer(test))
-            guard test.set == .bookings else { return [first] }
-            let second = result(test, answer(test), method: .twoSteps)
-            return [first, first.afterRules(.firstWithRules), second, second.afterRules(.twoStepsWithRules)]
+            let first = result(test, answer(test)), second = result(test, answer(test), method: .twoSteps)
+            switch test.set {
+            case .bookings: return [first, first.afterRules(.firstWithRules), second, second.afterRules(.twoStepsWithRules)]
+            case .longEmails: return [second, second.afterRules(.twoStepsWithRules)]
+            case .lounges: return [first]
+            }
         }
     }
 
@@ -135,11 +137,15 @@ final class ModelTestReportTests: XCTestCase {
 
     func testLongEmailsReadWholeAndInPartsAreApart() {
         let test = ModelTestCases.longEmails[2]
-        let text = report(outcome([result(test, nil, seconds: 0.4, failure: .tooLong(tokens: 5_700, limit: 4_096)), result(test, test.expected, seconds: 21, parts: 3)]))
-        XCTAssertTrue(text.contains("LONG EMAILS, WHOLE: 0 of 1 all right, 1 without an answer"), text)
-        XCTAssertTrue(text.contains("LONG EMAILS, IN PARTS: 1 of 1 all right"), text)
-        XCTAssertTrue(text.contains("5000 tokens, whole, 0.4 s: too long for the model (5700 tokens, limit 4096)"), text)
-        XCTAssertTrue(text.contains("5000 tokens, 3 parts, 21.0 s: all right"), text)
+        let whole = result(test, nil, method: .twoSteps, seconds: 0.4, failure: .tooLong(tokens: 5_700, limit: 4_096))
+        let inParts = result(test, test.expected, method: .twoSteps, seconds: 21, parts: 3)
+        let text = report(outcome([whole, whole.afterRules(.twoStepsWithRules), inParts, inParts.afterRules(.twoStepsWithRules)]))
+        for line in ["B, long emails, whole: 0 of 2 bookings found", "C, long emails, in parts: 2 of 2 bookings found, 0 invented, 100% of fields right",
+                     "B, LONG EMAILS, WHOLE: 0 of 1 all right, 1 without an answer", "C, LONG EMAILS, IN PARTS: 1 of 1 all right",
+                     "5000 tokens, whole, B, 0.4 s: too long for the model (5700 tokens, limit 4096)", "5000 tokens, 3 parts, C, 21.0 s: all right"] {
+            XCTAssertTrue(text.contains(line), "\(line)\n\(text)")
+        }
+        XCTAssertFalse(text.contains("A = "), text)
     }
 
     func testAReportFullOfMistakesIsCutToTheLimitWithTheUnseenEmailsOfTheBestMethodFirst() throws {
@@ -155,8 +161,8 @@ final class ModelTestReportTests: XCTestCase {
         XCTAssertTrue(cut.contains("more cases with mistakes are left out here"))
         XCTAssertFalse(whole.contains("left out here"))
         let titles = whole.components(separatedBy: "\n").filter { $0.hasPrefix("MISTAKES: ") }
-        XCTAssertEqual(titles.prefix(4), ["MISTAKES: B, unseen emails (the best method)", "MISTAKES: Long emails, whole", "MISTAKES: Lounge pages",
-                                          "MISTAKES: B, seen emails (the best method)"])
+        XCTAssertEqual(titles.prefix(3), ["MISTAKES: B, unseen emails (the best method)", "MISTAKES: B, long emails, whole", "MISTAKES: C, long emails, whole"])
+        XCTAssertEqual(titles[4], "MISTAKES: B, seen emails (the best method)")
     }
 
     func testTheBackgroundTestsAreInTheReportWithAndWithoutARun() {

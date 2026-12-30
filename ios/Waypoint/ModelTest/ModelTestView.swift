@@ -259,7 +259,7 @@ private extension ModelTestSet {
     var length: String {
         switch self {
         case .bookings: return "about 5 min"
-        case .longEmails: return "about 2 min"
+        case .longEmails: return "about 3 min"
         case .lounges: return "under 1 min"
         }
     }

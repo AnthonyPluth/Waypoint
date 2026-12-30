@@ -204,7 +204,7 @@ extension ModelTestGeneratedFound {
 @available(iOS 27.0, *)
 @Generable
 struct ModelTestGeneratedFlight {
-    @Guide(description: "The airline's two characters and up to four digits, such as AB 123")
+    @Guide(description: "The airline's two-character code and one to four digits, as printed")
     var flightNumber: String
     @Guide(description: "The airline")
     var airline: String
