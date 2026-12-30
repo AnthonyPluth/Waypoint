@@ -168,6 +168,15 @@ describe("BookingCard flight link", () => {
     expect(ontoggle).toHaveBeenCalledWith(leg);
   });
 
+  it("shows one chevron on a flight, the one that expands its booking", () => {
+    const { container } = render(BookingCard, { card: cardOf(leg), now: NOW, ontoggle: vi.fn() });
+    const chevrons = container.querySelectorAll("[class*='lucide-chevron-']");
+    expect(chevrons).toHaveLength(1);
+    expect(chevrons[0]).toHaveClass("lucide-chevron-down");
+    expect(screen.getByRole("button", { name: /^Booking details for/ })).toContainElement(chevrons[0] as SVGElement);
+    expect(screen.getByRole("link", { name: /LIS → JFK|LIS to JFK/ })).toHaveAttribute("href", `#trip/${leg.trip_id}/flight/6`);
+  });
+
   it("keeps a cancelled or untimed flight, and every other booking, as one expanding button", () => {
     render(BookingCard, { card: cardOf({ ...leg, status: "cancelled" }), now: NOW, ontoggle: vi.fn() });
     expect(screen.queryByRole("link")).toBeNull();

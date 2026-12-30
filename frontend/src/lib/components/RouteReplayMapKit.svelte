@@ -4,8 +4,8 @@
   import { createReplayMap, DEFAULT_PALETTE, type ReplayMap } from "$lib/replay-mapkit";
   import type { Stop } from "$lib/route-replay";
 
-  let { maps, tripId, stops, width, height, progress, playing, calm, onfailure, onready = null, label = "Map of the route, stop by stop; the stops are listed below", decorative = false }: {
-    maps: Maps; tripId?: number; stops: Stop[]; width: number; height: number; progress: number; playing: boolean; calm: boolean; onfailure: () => void; onready?: (() => void) | null; label?: string; decorative?: boolean;
+  let { maps, tripId, stops, width, height, progress, playing, calm, onfailure, onready = null, label = "Map of the route, stop by stop; the stops are listed below", decorative = false, numbered = false, roads = true }: {
+    maps: Maps; tripId?: number; stops: Stop[]; width: number; height: number; progress: number; playing: boolean; calm: boolean; onfailure: () => void; onready?: (() => void) | null; label?: string; decorative?: boolean; numbered?: boolean; roads?: boolean;
   } = $props();
 
   let host = $state<HTMLElement | null>(null);
@@ -33,7 +33,7 @@
       const palette = { route: color("--map-route", DEFAULT_PALETTE.route), stay: color("--map-stay", DEFAULT_PALETTE.stay) };
       let made: ReplayMap;
       try {
-        made = createReplayMap(maps.mk, element, { stops, width, height, palette, scale: element.clientWidth / width || 1, onFailure: onfailure, tripId });
+        made = createReplayMap(maps.mk, element, { stops, width, height, palette, scale: element.clientWidth / width || 1, onFailure: onfailure, tripId, numbered, roads });
       } catch {
         onfailure();
         return;

@@ -10,6 +10,11 @@ on:
     branches: [main]
     paths: [ios/**, "!ios/**/*.md", waypoint/static/ios-icon-1024.png, .github/workflows/ios-testflight.yml]
   workflow_dispatch:
+    inputs:
+      model_test:
+        description: "Add the hidden test of Apple's on-device model (marked for internal testers only; never submit it to the App Store)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -147,14 +152,31 @@ jobs:
           fi
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
           echo "TestFlight version ${tag#v}, build $GITHUB_RUN_NUMBER"
+      - name: Add the model test to the app icon's menu
+        # Only in a test build (ios/README.md, "Test of Apple's on-device model"): the committed Info.plist never names it.
+        if: inputs.model_test
+        working-directory: ios
+        run: |
+          item=:UIApplicationShortcutItems:1
+          /usr/libexec/PlistBuddy \
+            -c "Add $item dict" \
+            -c "Add $item:UIApplicationShortcutItemType string ModelTest" \
+            -c "Add $item:UIApplicationShortcutItemTitle string 'Model test'" \
+            -c "Add $item:UIApplicationShortcutItemIconSymbolName string testtube.2" \
+            Waypoint/Info.plist
+          title=$(/usr/libexec/PlistBuddy -c "Print $item:UIApplicationShortcutItemTitle" Waypoint/Info.plist)
+          [ "$title" = "Model test" ] || { echo "::error::The menu item's title is '$title', not 'Model test'."; exit 1; }
       - name: Archive the app
         working-directory: ios
         env:
+          MODEL_TEST: ${{ inputs.model_test }}
           DEVELOPMENT_TEAM: ${{ vars.DEVELOPMENT_TEAM }}
           WAYPOINT_BUNDLE_ID: ${{ vars.WAYPOINT_BUNDLE_ID }}
           MARKETING_VERSION: ${{ steps.version.outputs.version }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
+          model_test=()
+          if [ "$MODEL_TEST" = true ]; then model_test=(WAYPOINT_MODEL_TEST=MODEL_TEST); fi
           xcodebuild archive \
             -project Waypoint.xcodeproj \
             -scheme Waypoint \
@@ -170,9 +192,13 @@ jobs:
             CODE_SIGN_IDENTITY="Apple Distribution" \
             WAYPOINT_PROFILE_NAME="$PROFILE_NAME" \
             WAYPOINT_SHARE_PROFILE_NAME="$SHARE_PROFILE_NAME" \
-            WAYPOINT_WIDGETS_PROFILE_NAME="$WIDGETS_PROFILE_NAME"
+            WAYPOINT_WIDGETS_PROFILE_NAME="$WIDGETS_PROFILE_NAME" \
+            "${model_test[@]}"
       - name: Export the .ipa
+        # testFlightInternalTestingOnly is Xcode's "TestFlight Internal Only", which asks App Store Connect to keep such a build from the App Store
+        # and from external testers. Only a test build of the on-device model has it.
         env:
+          MODEL_TEST: ${{ inputs.model_test }}
           DEVELOPMENT_TEAM: ${{ vars.DEVELOPMENT_TEAM }}
           WAYPOINT_BUNDLE_ID: ${{ vars.WAYPOINT_BUNDLE_ID }}
         run: |
@@ -192,6 +218,8 @@ jobs:
               },
               "uploadSymbols": True,
           }
+          if os.environ["MODEL_TEST"] == "true":
+              options["testFlightInternalTestingOnly"] = True
           with open(os.path.join(os.environ["RUNNER_TEMP"], "ExportOptions.plist"), "wb") as out:
               plistlib.dump(options, out)
           PY

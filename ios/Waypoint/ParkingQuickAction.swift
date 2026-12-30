@@ -40,6 +40,9 @@ final class WaypointSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     private func run(_ item: UIApplicationShortcutItem) {
         let type = item.type
+        #if MODEL_TEST
+        if type == ModelTestWindow.shortcut { return ModelTestWindow.open() }
+        #endif
         Task { await ParkingQuickAction.handle(type: type) }
     }
 }

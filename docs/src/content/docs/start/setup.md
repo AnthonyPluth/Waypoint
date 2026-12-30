@@ -44,7 +44,7 @@ Only the server is required. Sign-in is too, as soon as anyone but you can open 
 | [FlightAware](#10-turn-on-live-flight-status) | Status, gates and baggage claims from two days out | An AeroAPI account: US$5 of use a month free, then paid per request. Needs nothing else |
 | [AeroDataBox](#10-turn-on-live-flight-status) | Status further ahead, and alerts when a gate changes | A RapidAPI account: 400 units a month free. Alerts need a public HTTPS address on your own domain |
 | [Immich](#11-add-photos-from-immich) | Your photos on past trips | Free software you run. Needs sign-in |
-| [Apple maps](#12-add-apples-maps) | Route replays, and maps on past trips and Stats | The Apple Developer Program at US$99 a year. Needs the address |
+| [Apple maps](#12-add-apples-maps) | Route replays, and maps on trips and Stats | The Apple Developer Program at US$99 a year. Needs the address |
 | [Ollama](#13-add-a-local-ai-with-ollama) | Fills gaps in booking emails | Free software you run, on a computer that can manage it. Needs Gmail |
 | [SearXNG](#14-add-airport-lounges) | Airport lounges | Free software you run. Needs Ollama |
 | [Assistants](#15-connect-an-assistant) | Claude and others can read your trips | The assistant’s own account. Needs the address |
@@ -419,7 +419,7 @@ For **alerts** (a push when a gate changes or a bag claim is assigned) there’s
 
 ## 12. Add Apple’s maps
 
-**Why.** Route replays on finished trips, a map on past trips without photos and the Stats map. Everything else works without it, and it costs an Apple Developer membership, so skip it unless you have one or want the maps.
+**Why.** Route replays on finished trips, a map of the stops on a trip that isn’t over, a map on past trips without photos and the Stats map. Everything else works without it, and it costs an Apple Developer membership, so skip it unless you have one or want the maps.
 
 **Before you decide,** read [what you are trusting](/Waypoint/start/trips/#apples-map-for-the-route-replay): Apple’s script then runs in Waypoint’s page.
 

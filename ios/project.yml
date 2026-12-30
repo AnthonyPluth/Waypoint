@@ -49,6 +49,8 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: Entitlements/Waypoint.entitlements
         PROVISIONING_PROFILE_SPECIFIER: $(WAYPOINT_PROFILE_NAME)
+        # Empty (Config.xcconfig) but in a test build: "Test of Apple's on-device model" in README.md.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(WAYPOINT_MODEL_TEST)
   # The share extension (Mail, Safari, Files). It shares only the App Group folder with the app: no Capacitor, no Keychain access group, no
   # network code. The app sends what it leaves (ShareDelivery.swift) with its own sign-in.
   WaypointShare:
@@ -102,6 +104,9 @@ targets:
       - path: Tests
     dependencies:
       - target: Waypoint
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(WAYPOINT_MODEL_TEST)
 schemes:
   Waypoint:
     build:

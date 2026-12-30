@@ -6,7 +6,6 @@
   import { bookingChip } from "$lib/status";
   import { bookingDetail, bookingGroups, bookingName, flightPage, hasFlightPage, type Card } from "$lib/trips";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
 
   type Props = { segments: Segment[]; grouped?: boolean; expanded?: number | null; ontoggle: (segment: Segment) => void; detail?: Snippet<[Card]> };
   let { segments, grouped = true, expanded = null, ontoggle, detail }: Props = $props();
@@ -31,7 +30,6 @@
       <div class={`flex items-center ${open ? "bg-surface-3" : ""}`}>
         <a class="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left hover:bg-surface-3 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none" href={flightPage(s)} data-flight-link>
           {@render title()}
-          <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </a>
         <button type="button" class="grid size-11 shrink-0 cursor-pointer place-items-center text-muted-foreground hover:bg-surface-3 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none" id={`${uid}-button-${s.id}`} aria-expanded={open} aria-controls={`${uid}-panel-${s.id}`} aria-label={`Booking details for ${bookingName(s)}`} data-booking={s.id} onclick={() => ontoggle(s)}>
           <ChevronDown class={`size-4 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" />
