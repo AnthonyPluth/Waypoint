@@ -21,7 +21,7 @@ This policy covers the Waypoint iPhone app, listed on the App Store as Waypoint 
 - **Sharing to Waypoint.** When you share text, a link or a file from another app, Waypoint sends it to your server so a booking can be read from it.
 - **Flights that have landed.** When your phone is at the arrival airport of a flight you are on, the app tells your server that you have arrived at that flight’s airport. It sends no location.
 
-**Apple.** If you allow location access, the app sends the address of a parking, rental car or hotel booking to Apple’s address lookup, to find it on the map. It never sends your location with it. If whoever runs your server has turned on Apple Maps, the app also loads Apple’s map code when you open it. Apple then receives your IP address, your server’s address, the areas shown on a map and the start and end of the drives it draws. That code is given the places to draw on your maps. It runs inside Waypoint’s page, so it could also read what the page shows, and the page can ask the app whether you are at one of your bookings. What you ask Siri goes through Apple as your Siri settings describe. Apple handles this data under [its own privacy policy](https://www.apple.com/legal/privacy/), which protects it at least as well as this one does.
+**Apple.** If you allow location access, the app sends the address of a parking, rental car or hotel booking to Apple’s address lookup, to find it on the map. It never sends your location with it. If whoever runs your server has turned on Apple Maps, the app also loads Apple’s map code when you open it. Apple then receives your IP address, your server’s address and the area of each map you see. Maps show upcoming and current trips as well as past ones, and your home when it is part of the route. When you look back at a trip, Apple also receives the start and end of each drive, to trace the road. That code is given the places to draw on your maps. It runs inside Waypoint’s page, so it could also read what the page shows, and the page can ask the app whether you are at one of your bookings. What you ask Siri goes through Apple as your Siri settings describe. Apple handles this data under [its own privacy policy](https://www.apple.com/legal/privacy/), which protects it at least as well as this one does.
 
 If you choose in your iPhone’s settings to share analytics with app developers, or you test the app through TestFlight, Apple gives the developer crash reports and usage figures. TestFlight also passes on any feedback you send. They are used only to fix and improve the app.
 
@@ -87,4 +87,4 @@ Changes to this policy are posted on this page. Every earlier version is in the 
 
 ## Contact
 
-For questions about this policy, [open an issue on GitHub](https://github.com/AnthonyPluth/Waypoint/issues). Issues are public, so leave out anything private.
+For questions about this policy or your privacy, write to [anthony.pluth@icloud.com](mailto:anthony.pluth@icloud.com).
