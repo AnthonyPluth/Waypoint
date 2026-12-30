@@ -1,0 +1,23 @@
+{
+  "name": "trip-map",
+  "page": "trips",
+  "steps": [
+    { "expect_text": { "selector": "h1", "text": "Trips" } },
+    { "click": "a[href^='#trip/']:has-text('San Francisco'):has-text('Jul') >> visible=true" },
+    { "wait_for": "h1:has-text('San Francisco')" },
+    { "wait_for": "section[aria-labelledby='trip-map-title'] [data-testid='trip-map'] [data-mapkit] [data-stops] span" },
+    { "expect_text": { "selector": "[data-testid='trip-stops']", "text": "San Francisco (SFO)" } },
+    { "expect_text": { "selector": "[data-testid='trip-stops'] li:has-text('San Francisco (SFO)')", "text": "Arrives" } },
+    { "expect_text": { "selector": "[data-testid='trip-stops'] li:has-text('San Francisco (SFO)')", "text": "Departs" } },
+    { "expect_absent": "section[aria-label='Route replay']" },
+    { "expect_absent": "input[aria-label='Position along the route']" },
+    { "screenshot": "flights" },
+    { "goto": "#trips" },
+    { "expect_text": { "selector": "h1", "text": "Trips" } },
+    { "click": "a[href^='#trip/']:has-text('Seattle') >> visible=true" },
+    { "wait_for": "h1:has-text('Seattle')" },
+    { "wait_for": "section[aria-labelledby='trip-map-title'] [data-testid='trip-map'] [data-stops] span" },
+    { "expect_text": { "selector": "[data-testid='trip-stops']", "text": "Leaves" } },
+    { "screenshot": "cruise" }
+  ]
+}

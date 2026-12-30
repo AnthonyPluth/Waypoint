@@ -2,7 +2,7 @@ import { geoBounds, geoDistance, geoEqualEarth, type GeoProjection } from "d3-ge
 import type { Geometry } from "geojson";
 import type { Segment, Trip, TripPlaces } from "./api-types";
 import { countryName } from "./stats";
-import { instant, isPast } from "./trips";
+import { bookingCards, bookingName, clock, dayLabel, END_WORD, headline, instant, isPast, START_WORD, untimed } from "./trips";
 
 export type Kind = Segment["kind"];
 export type StopKind = "airport" | "stay" | "place" | "home";
@@ -12,7 +12,10 @@ export type Vehicle = "plane" | "car" | "boat";
 export type Track = { points: Spot[]; along: number[] };
 export type Leg = { d: string; flight: boolean; vehicle: Vehicle; from: Spot; control: Spot; to: Spot; road: Track | null };
 export type Box = { x: number; y: number; w: number; h: number };
-type Visit = Stop & { exact?: boolean; rental?: boolean };
+export type Moment = { word: string; local: string; timed: boolean };
+export type PreviewStop = Stop & { moments: Moment[] };
+export type Preview = { stops: PreviewStop[]; missing: string[] };
+type Visit = PreviewStop & { exact?: boolean; rental?: boolean };
 type Point = { name: string; city?: string; code?: string | null; kind?: StopKind; latitude: number; longitude: number; exact?: boolean };
 
 export const MIN_SPAN_DEGREES = 10;
@@ -85,40 +88,69 @@ export const isRoadTrip = (trip: Trip): boolean => !trip.segments.some((s) => s.
 
 export const worthLocating = (trip: Trip, today: string): boolean => isPast(trip, today) && maxStops(trip) >= 2;
 
-export const worthMapping = (trip: Trip, today: string): boolean => isPast(trip, today) && (maxStops(trip) >= 2 || liveOf(trip).some((s) => s.kind === "hotel"));
+const mappable = (trip: Trip): boolean => maxStops(trip) >= 2 || liveOf(trip).some((s) => s.kind === "hotel");
 
-function visitsOf(trip: Trip, places: TripPlaces): Visit[] {
+export const worthMapping = (trip: Trip, today: string): boolean => isPast(trip, today) && mappable(trip);
+
+export const worthPreviewing = (trip: Trip, today: string): boolean => !isPast(trip, today) && mappable(trip);
+
+type Side = "start" | "end";
+
+const unique = (moments: Moment[]): Moment[] =>
+  moments.filter((m, i) => moments.findIndex((o) => o.word === m.word && o.local === m.local && o.timed === m.timed) === i);
+
+const momentsOf = (bookings: Segment[], ...sides: Side[]): Moment[] =>
+  sides.flatMap((side) => unique(bookings.map((s) => ({
+    word: side === "start" ? START_WORD[s.kind] : END_WORD[s.kind],
+    local: side === "start" ? s.start_local : s.end_local,
+    timed: s.kind !== "visit" && !untimed(s),
+  }))));
+
+const portMoments = (port: Segment["itinerary"][number]): Moment[] => [
+  ...(port.arrive_local ? [{ word: "Arrives", local: port.arrive_local, timed: true }] : []),
+  ...(port.depart_local ? [{ word: "Leaves", local: port.depart_local, timed: true }] : []),
+];
+
+const unplacedName = (s: Segment): string => (s.kind === "flight" || s.kind === "train" ? bookingName(s) : headline(s));
+
+function visitsOf(trip: Trip, places: TripPlaces, bookings?: Map<number, Segment[]>): { visits: Visit[]; missing: string[] } {
   const { airport, city, stay } = finder(places);
   const countries = byCountries(trip);
   const live = liveOf(trip).filter((s) => s.kind !== "parking" && (s.kind !== "visit" || countries))
     .sort((a, b) => (countries ? dateOrder(a, b) : instant(a.start_local, a.start_zone) - instant(b.start_local, b.start_zone) || a.id - b.id));
   const flies = live.some((s) => s.kind === "flight");
   const out: Visit[] = [];
-  const add = (p: Point | null, from: string, to: string, via: Kind | null, rental = false) => {
-    if (p) out.push({ ...p, city: p.city ?? p.name, code: p.code ?? null, kind: p.kind ?? "place", from, to, via, ...(rental ? { rental } : {}) });
-  };
+  const missing: string[] = [];
   for (const s of live) {
+    const at = (...sides: Side[]): Moment[] => (bookings ? momentsOf(bookings.get(s.id) ?? [s], ...sides) : []);
+    const before = out.length;
+    const lost: (string | null)[] = [];
+    const add = (p: Point | null, text: string | null, from: string, to: string, via: Kind | null, moments: Moment[], rental = false) => {
+      if (p) out.push({ ...p, city: p.city ?? p.name, code: p.code ?? null, kind: p.kind ?? "place", from, to, via, moments, ...(rental ? { rental } : {}) });
+      else lost.push(text);
+    };
     if (s.kind === "flight") {
-      add(airport(s.origin), s.start_local, s.start_local, null);
-      add(airport(s.destination), s.end_local, s.end_local, "flight");
+      add(airport(s.origin), s.origin, s.start_local, s.start_local, null, at("start"));
+      add(airport(s.destination), s.destination, s.end_local, s.end_local, "flight", at("end"));
     } else if (s.kind === "visit") {
-      add(stay(s, countryName(s.destination ?? "")), s.start_local, s.end_local, null);
+      add(stay(s, countryName(s.destination ?? "")), null, s.start_local, s.end_local, null, at("start", "end"));
     } else if (s.kind === "hotel") {
       const found = stay(s, s.destination) ?? city(s.destination);
-      add(found && { ...found, kind: "stay", city: found.name, name: head(s.origin ?? "") || found.name }, s.start_local, s.end_local, null);
+      add(found && { ...found, kind: "stay", city: found.name, name: head(s.origin ?? "") || found.name }, null, s.start_local, s.end_local, null, at("start", "end"));
     } else if (s.kind === "car") {
-      if (!flies) add(stay(s, s.destination ?? s.origin) ?? city(s.destination) ?? city(s.origin), s.start_local, s.end_local, null, true);
+      if (!flies) add(stay(s, s.destination ?? s.origin) ?? city(s.destination) ?? city(s.origin), null, s.start_local, s.end_local, null, at("start", "end"), true);
     } else if (s.kind === "train") {
-      add(city(s.origin), s.start_local, s.start_local, null);
-      add(stay(s, s.destination) ?? city(s.destination), s.end_local, s.end_local, "train");
+      add(city(s.origin), s.origin, s.start_local, s.start_local, null, at("start"));
+      add(stay(s, s.destination) ?? city(s.destination), s.destination, s.end_local, s.end_local, "train", at("end"));
     } else {
-      add(stay(s, s.origin) ?? city(s.origin), s.start_local, s.start_local, null);
-      for (const port of s.itinerary) add(city(port.name), port.arrive_local ?? s.start_local, port.depart_local ?? port.arrive_local ?? s.end_local, "cruise");
+      add(stay(s, s.origin) ?? city(s.origin), s.origin, s.start_local, s.start_local, null, at("start"));
+      for (const port of s.itinerary) add(city(port.name), port.name, port.arrive_local ?? s.start_local, port.depart_local ?? port.arrive_local ?? s.end_local, "cruise", portMoments(port));
       const returnsToEmbarkation = s.destination && key(s.destination) === key(s.origin) ? stay(s, s.destination) : null;
-      add(returnsToEmbarkation ?? city(s.destination), s.end_local, s.end_local, "cruise");
+      add(returnsToEmbarkation ?? city(s.destination), s.destination, s.end_local, s.end_local, "cruise", at("end"));
     }
+    if (bookings && lost.length) missing.push(...(out.length > before ? lost.map((text) => text?.trim() || unplacedName(s)) : [unplacedName(s)]));
   }
-  return out.filter((v) => !v.rental || !out.some((o) => !o.rental && samePlace(v, o)));
+  return { visits: out.filter((v) => !v.rental || !out.some((o) => !o.rental && samePlace(v, o))), missing: [...new Set(missing)] };
 }
 
 const samePlace = (a: Point, b: Point): boolean =>
@@ -134,14 +166,14 @@ function wrapAtHome(merged: Visit[], trip: Trip, places: TripPlaces): void {
   const first = merged[0], last = merged.at(-1);
   if (!places.home || !first || !last || !isRoadTrip(trip)) return;
   const { city, latitude, longitude } = places.home;
-  const at: Visit = { name: city, city, code: null, kind: "home", latitude, longitude, from: "", to: "", via: null };
+  const at: Visit = { name: city, city, code: null, kind: "home", latitude, longitude, from: "", to: "", via: null, moments: [] };
   if (!samePlace(at, first)) merged.unshift({ ...at, from: first.from, to: first.from });
   if (!samePlace(at, last)) merged.push({ ...at, from: last.to, to: last.to });
 }
 
 export function stopsOf(trip: Trip, places: TripPlaces): Stop[] {
   const merged: Visit[] = [];
-  for (const v of visitsOf(trip, places)) {
+  for (const v of visitsOf(trip, places).visits) {
     const last = merged.at(-1);
     if (last && sameStop(last, v)) {
       const upgrade = last.kind === "place" && v.kind !== "place";
@@ -153,8 +185,29 @@ export function stopsOf(trip: Trip, places: TripPlaces): Stop[] {
     } else merged.push({ ...v });
   }
   wrapAtHome(merged, trip, places);
-  return merged;
+  return merged.map(({ moments: _moments, ...stop }) => stop);
 }
+
+const sameCall = (a: Visit, b: Visit): boolean =>
+  a.kind === b.kind && (a.kind === "airport" ? a.code === b.code : a.kind === "place" && key(a.name) === key(b.name));
+
+export function previewOf(trip: Trip, places: TripPlaces): Preview {
+  const cards = bookingCards(liveOf(trip));
+  const once = { ...trip, segments: cards.map((c) => c.lead) };
+  const { visits, missing } = visitsOf(once, places, new Map(cards.map((c) => [c.lead.id, c.segments])));
+  const merged: Visit[] = [];
+  for (const v of visits) {
+    const last = merged.at(-1);
+    if (last && sameCall(last, v)) {
+      last.moments = unique([...last.moments, ...v.moments]);
+      last.to = v.to;
+    } else merged.push({ ...v });
+  }
+  wrapAtHome(merged, once, places);
+  return { stops: merged, missing };
+}
+
+export const momentText = (m: Moment): string => `${dayLabel(m.local)}${m.timed ? `, ${clock(m.local)}` : ""}`;
 
 export const canReplay = (trip: Trip, today: string, places: TripPlaces | null): boolean =>
   places !== null && worthMapping(trip, today) && stopsOf(trip, places).length >= 1;
@@ -177,6 +230,9 @@ export function stopTitle(stop: Stop): string {
   if (stop.kind === "stay") return key(stop.city) === key(stop.name) ? `Stay in ${stop.name}` : `Stay: ${stop.name}, ${stop.city}`;
   return stop.name;
 }
+
+export const previewTitle = (stop: Stop): string =>
+  stop.kind === "stay" ? (key(stop.city) === key(stop.name) ? stop.name : `${stop.name}, ${stop.city}`) : stopTitle(stop);
 
 export const stopLine = (stop: Stop, year: number): string => `${stopTitle(stop)}, ${stopDates(stop, year)}`;
 
@@ -257,6 +313,44 @@ export function markerNudges(stops: Stop[], spots: Spot[], zoom: number): Spot[]
     const angle = -Math.PI / 4 + (crowd - 1) * (Math.PI / 2);
     return { x: NUDGE_PX * Math.cos(angle), y: NUDGE_PX * Math.sin(angle) };
   });
+}
+
+export type NumberMark = { label: string; at: Spot; stops: number[] };
+
+const MARK_SIZE = 24;
+const MARK_GAP = 2;
+const MARK_CHARACTER = 7.5;
+const MARK_PADDING = 14;
+
+const markWidth = (label: string): number => Math.max(MARK_SIZE, label.length * MARK_CHARACTER + MARK_PADDING);
+
+export function numberLabel(stops: number[]): string {
+  const runs: [number, number][] = [];
+  for (const n of [...stops].sort((a, b) => a - b).map((i) => i + 1)) {
+    const run = runs.at(-1);
+    if (run && n === run[1] + 1) run[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(", ");
+}
+
+export function numberMarks(spots: Spot[], scale: number): NumberMark[] {
+  const made = (stops: number[]): NumberMark => ({
+    label: numberLabel(stops),
+    at: { x: stops.reduce((n, i) => n + spots[i].x, 0) / stops.length, y: stops.reduce((n, i) => n + spots[i].y, 0) / stops.length },
+    stops,
+  });
+  const touch = (a: NumberMark, b: NumberMark): boolean =>
+    Math.abs(a.at.x - b.at.x) * scale < (markWidth(a.label) + markWidth(b.label)) / 2 + MARK_GAP && Math.abs(a.at.y - b.at.y) * scale < MARK_SIZE + MARK_GAP;
+  let marks = spots.map((_, i) => made([i]));
+  for (;;) {
+    const a = marks.findIndex((m, i) => marks.some((o, k) => k > i && touch(m, o)));
+    if (a < 0) return marks;
+    const b = marks.findIndex((m, k) => k > a && touch(marks[a], m));
+    const both = made([...marks[a].stops, ...marks[b].stops].sort((x, y) => x - y));
+    marks = marks.filter((_, i) => i !== a && i !== b);
+    marks.splice(a, 0, both);
+  }
 }
 
 export const legProgress = (leg: number, stops: number, progress: number): number => Math.min(1, Math.max(0, progress * (stops - 1) - leg));
