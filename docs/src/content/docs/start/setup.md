@@ -357,7 +357,7 @@ The iPhone app doesn’t receive reminders or flight alerts as pushes today. On 
 
 ## 10. Turn on live flight status
 
-**Why.** Delays, gates and baggage claims on a flight’s card. Set up either service or both. With both, Waypoint asks FlightAware first within two days of departure and AeroDataBox before that.
+**Why.** Delays, gates and baggage claims on a flight’s card. Pick one of two services: AeroDataBox if you want alerts, or FlightAware if you mostly want gates on US domestic flights.
 
 | | FlightAware AeroAPI | AeroDataBox |
 |---|---|---|
@@ -365,17 +365,26 @@ The iPhone app doesn’t receive reminders or flight alerts as pushes today. On 
 | Account | [AeroAPI](https://www.flightaware.com/commercial/aeroapi/), **Personal** tier | [RapidAPI](https://rapidapi.com/aedbx-aedbx/api/aerodatabox), **Basic** plan |
 | Free, at the time of writing | US$5 of requests a month, then you pay for more; personal use only | [400 units a month](https://aerodatabox.com/pricing), then it stops; a status check [takes two units](https://api.market/blog/aedbx/aerodatabox/aerodatabox-flight-data-api-tutorial) |
 
+:::caution[Read this before you set up both]
+Waypoint can use both at once, asking one when the other has no answer. FlightAware’s [Personal licence](https://www.flightaware.com/commercial/aeroapi/AeroAPI_Personal_License_Jul2026_v2.pdf) doesn’t allow its data to be used with, or as a backfill to, another live flight service without FlightAware’s written permission. Ask them first, or use one.
+:::
+
 **The steps**
 
 1. Make the account and the key: [FlightAware](/Waypoint/start/flight-status/#set-it-up-with-flightaware), [AeroDataBox](/Waypoint/start/flight-status/#set-it-up-with-aerodatabox).
-2. Add the keys to `.env`, then run `docker compose up -d`:
+2. Add the key to `.env`, then run `docker compose up -d`. For AeroDataBox:
 
    ```ini
-   WAYPOINT_FLIGHTAWARE_KEY=your AeroAPI key
    WAYPOINT_AERODATABOX_KEY=your X-RapidAPI-Key
    ```
 
-3. In **Settings → Account → Flight status**, check each **Monthly limit**. Waypoint starts at 100 requests for FlightAware and 400 for AeroDataBox. **On AeroDataBox’s free plan, set it to 200**, because a check takes two of the 400 units.
+   For FlightAware:
+
+   ```ini
+   WAYPOINT_FLIGHTAWARE_KEY=your AeroAPI key
+   ```
+
+3. In **Settings → Account → Flight status**, check the **Monthly limit**. Waypoint starts at 100 requests for FlightAware and 400 for AeroDataBox. **On AeroDataBox’s free plan, set it to 200**, because a check takes two of the 400 units.
 
 For **alerts** (a push when a gate changes or a bag claim is assigned) there’s nothing more to switch on. They need the AeroDataBox key, an `https://` address on your own domain that the internet can reach, and [reminders](#8-turn-on-alerts) set up. A `.ts.net` address doesn’t count.
 
@@ -600,9 +609,9 @@ OIDC_ALLOWED_GROUPS=
 GOOGLE_CLIENT_ID=1234567890-example.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=GOCSPX-example
 
-# Stage 10: flight status. Either one, or both.
-WAYPOINT_FLIGHTAWARE_KEY=made-up-aeroapi-key
+# Stage 10: flight status. Pick one; read Stage 10 before setting both.
 WAYPOINT_AERODATABOX_KEY=made-up-rapidapi-key
+# WAYPOINT_FLIGHTAWARE_KEY=made-up-aeroapi-key
 
 # Stage 12: Apple's maps. The path is inside the container.
 WAYPOINT_MAPKIT_KEY_FILE=/run/secrets/AuthKey_MAPKEY1234.p8

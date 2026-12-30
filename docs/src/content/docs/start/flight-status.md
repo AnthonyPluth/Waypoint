@@ -15,6 +15,10 @@ The status comes from [FlightAware’s AeroAPI](https://www.flightaware.com/comm
 
 **Which one is asked.** AeroAPI gives gates, terminals and baggage claim hours ahead, including for US domestic flights where AeroDataBox often has none, but it only answers for flights leaving within about two days. So when both are set up, Waypoint asks AeroAPI for a flight that leaves within that window, and asks AeroDataBox when AeroAPI has no such flight or fails, and for every flight further out. With only one set up, only that one is asked, and a flight AeroAPI can’t answer yet is simply not checked. Each has its own monthly budget (see [The call budget](#the-call-budget)).
 
+:::caution[Before you set up both]
+FlightAware’s [Personal licence](https://www.flightaware.com/commercial/aeroapi/AeroAPI_Personal_License_Jul2026_v2.pdf) doesn’t allow its data to be used with, or as a backfill to, another live flight service without FlightAware’s written permission. Ask them first, or use one.
+:::
+
 ## Set it up with FlightAware
 
 1. Make an account at [flightaware.com/aeroapi](https://www.flightaware.com/commercial/aeroapi/) and create an AeroAPI key. AeroAPI is paid per request, with a monthly free allowance; check FlightAware’s current prices and its personal-use terms before you rely on it.
