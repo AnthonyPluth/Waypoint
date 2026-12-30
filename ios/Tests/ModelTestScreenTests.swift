@@ -46,11 +46,11 @@ final class ModelTestScreenTests: XCTestCase {
 
     func testTheModelsAnswerBecomesTheFieldsThatAreScored() {
         guard #available(iOS 27.0, *) else { return }
-        let flight = GeneratedBooking(kind: .flight, company: "Delta", confirmation: nil, from: "ATL", to: "BOS", startDate: "2027-03-08", startTime: "07:20",
-                                      endDate: nil, endTime: nil, flightNumber: "DL 9417", address: nil)
+        let flight = ModelTestGeneratedBooking(kind: .flight, company: "Delta", confirmation: nil, from: "ATL", to: "BOS", startDate: "2027-03-08", startTime: "07:20",
+                                               endDate: nil, endTime: nil, flightNumber: "DL 9417", address: nil)
         XCTAssertEqual(flight.item, ModelTestItem([.kind: ["flight"], .company: ["Delta"], .from: ["ATL"], .to: ["BOS"], .startDate: ["2027-03-08"],
                                                    .startTime: ["07:20"], .flightNumber: ["DL 9417"]]))
-        let lounge = GeneratedLounge(name: "Summit Room", terminal: nil, side: .landside, gates: [], networks: ["Priority Pass"], hours: nil)
+        let lounge = ModelTestGeneratedLounge(name: "Summit Room", terminal: nil, side: .landside, gates: [], networks: ["Priority Pass"], hours: nil)
         XCTAssertEqual(lounge.item, ModelTestItem([.name: ["Summit Room"], .side: ["landside"], .networks: ["Priority Pass"]]))
     }
 }

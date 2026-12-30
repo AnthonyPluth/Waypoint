@@ -24,7 +24,7 @@ struct AppleModelReader: ModelTestReader {
     /// The email is counted as `Instructions`, because that is the text count Apple documents; the few tokens a prompt adds around it are left out.
     func tokens(_ request: ModelTestRequest) async -> ModelTestTokens? {
         let instructions = request.instructions, prompt = request.prompt
-        let schema = request.kind == .bookings ? GeneratedBookings.generationSchema : GeneratedLounges.generationSchema
+        let schema = request.kind == .bookings ? ModelTestGeneratedBookings.generationSchema : ModelTestGeneratedLounges.generationSchema
         do {
             let fixed = try await model.tokenCount(for: Instructions { instructions })
             let shape = try await model.tokenCount(for: schema)
@@ -42,10 +42,10 @@ struct AppleModelReader: ModelTestReader {
         do {
             switch request.kind {
             case .bookings:
-                let reply = try await session.respond(to: request.prompt, generating: GeneratedBookings.self, includeSchemaInPrompt: true, options: options)
+                let reply = try await session.respond(to: request.prompt, generating: ModelTestGeneratedBookings.self, includeSchemaInPrompt: true, options: options)
                 return reply.content.bookings.map(\.item)
             case .lounges:
-                let reply = try await session.respond(to: request.prompt, generating: GeneratedLounges.self, includeSchemaInPrompt: true, options: options)
+                let reply = try await session.respond(to: request.prompt, generating: ModelTestGeneratedLounges.self, includeSchemaInPrompt: true, options: options)
                 return reply.content.lounges.map(\.item)
             }
         } catch {
@@ -73,14 +73,14 @@ struct AppleModelReader: ModelTestReader {
 
 @available(iOS 27.0, *)
 @Generable
-struct GeneratedBookings {
+struct ModelTestGeneratedBookings {
     @Guide(description: "Every booking in the email, in order", .maximumCount(10))
-    var bookings: [GeneratedBooking]
+    var bookings: [ModelTestGeneratedBooking]
 }
 
 @available(iOS 27.0, *)
 @Generable
-enum GeneratedKind: String {
+enum ModelTestGeneratedKind: String {
     case flight
     case hotel
     case car
@@ -91,8 +91,8 @@ enum GeneratedKind: String {
 
 @available(iOS 27.0, *)
 @Generable
-struct GeneratedBooking {
-    var kind: GeneratedKind
+struct ModelTestGeneratedBooking {
+    var kind: ModelTestGeneratedKind
     @Guide(description: "The airline, hotel or other company")
     var company: String?
     @Guide(description: "Confirmation or booking code, as printed")
@@ -116,7 +116,7 @@ struct GeneratedBooking {
 }
 
 @available(iOS 27.0, *)
-extension GeneratedBooking {
+extension ModelTestGeneratedBooking {
     var item: ModelTestItem {
         ModelTestItem([
             .kind: [kind.rawValue], .company: [company ?? ""], .confirmation: [confirmation ?? ""], .from: [from ?? ""], .to: [to ?? ""],
@@ -128,26 +128,26 @@ extension GeneratedBooking {
 
 @available(iOS 27.0, *)
 @Generable
-struct GeneratedLounges {
+struct ModelTestGeneratedLounges {
     @Guide(description: "Every lounge at the airport, in order", .maximumCount(10))
-    var lounges: [GeneratedLounge]
+    var lounges: [ModelTestGeneratedLounge]
 }
 
 @available(iOS 27.0, *)
 @Generable
-enum GeneratedSide: String {
+enum ModelTestGeneratedSide: String {
     case airside
     case landside
 }
 
 @available(iOS 27.0, *)
 @Generable
-struct GeneratedLounge {
+struct ModelTestGeneratedLounge {
     var name: String
     @Guide(description: "Terminal or concourse, such as Terminal 2")
     var terminal: String?
     @Guide(description: "airside is past security, landside is before it")
-    var side: GeneratedSide?
+    var side: ModelTestGeneratedSide?
     @Guide(description: "Nearest gates the page states, such as B12", .maximumCount(6))
     var gates: [String]
     @Guide(description: "Programmes this lounge accepts, such as Priority Pass, Amex Centurion, Admirals Club or United Club. Empty when none", .maximumCount(6))
@@ -157,7 +157,7 @@ struct GeneratedLounge {
 }
 
 @available(iOS 27.0, *)
-extension GeneratedLounge {
+extension ModelTestGeneratedLounge {
     var item: ModelTestItem {
         ModelTestItem([.name: [name], .terminal: [terminal ?? ""], .side: [side?.rawValue ?? ""], .gates: gates, .networks: networks, .hours: [hours ?? ""]])
     }

@@ -74,6 +74,11 @@ class ModelTestLimitsTests(unittest.TestCase):
         self.assertEqual([line.strip() for line in found], ["if type == ModelTestWindow.shortcut { return ModelTestWindow.open() }"])
         self.assertEqual(hook.count("ModelTest"), 2)
 
+    def test_every_type_the_test_declares_has_a_name_the_check_above_looks_for(self):
+        for path in SCREEN:
+            for name in re.findall(r"(?m)^(?:[\w@()]+ )*(?:struct|enum|class|actor|protocol|typealias|extension|func|let|var) (\w+)", path.read_text(encoding="utf-8")):
+                self.assertRegex(name, "ModelTest|AppleModelReader", path.name)
+
     def test_apples_model_is_used_in_one_file_and_only_the_one_on_the_phone(self):
         users = [p.name for p in sorted(IOS.rglob("*.swift")) if "node_modules" not in p.parts and re.search(r"import FoundationModels", p.read_text(encoding="utf-8"))]
         self.assertEqual(users, ["ModelTestScreenTests.swift", "AppleModelReader.swift"])

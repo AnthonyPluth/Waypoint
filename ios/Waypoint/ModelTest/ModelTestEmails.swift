@@ -134,7 +134,7 @@ extension ModelTestCases {
 
             Departs   San Francisco SFO, International Terminal G    Fri 09 Jul 2027  20:45
             Arrives   Auckland AKL, International Terminal           06:30 (+2 days)
-            Flying time 12h 45m. You cross the International Date Line on this flight.
+            Flying time 14h 45m. You cross the International Date Line on this flight.
 
             Seat 47A   Meal: vegetarian   Bags: 1 x 23kg
             Airpoints number 9900112
