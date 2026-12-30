@@ -161,6 +161,31 @@ final class ModelTestRunTests: XCTestCase {
         XCTAssertNil(done.results[2].failure)
     }
 
+    func testStoppingDuringThePartsKeepsWhatTheWholeEmailGave() async {
+        let stay = stay, reached = expectation(description: "the second part is being read"), parts = FakeCount()
+        model.charactersPerToken = nil
+        model.found = { request in
+            if request.kind == .whichBookings(isPart: true), parts.next() == 2 {
+                reached.fulfill()
+                return await withUnsafeContinuation { (_: UnsafeContinuation<ModelTestFound, Never>) in }
+            }
+            return ModelTestFound(mail: .newBooking, bookings: [.init(kind: .hotel, line: "Lamp Inn AB12"), .init(kind: .car, line: "Lamp Inn AB12")])
+        }
+        model.answer = { request in
+            guard case .details(.hotel, _) = request.kind else { throw ModelTestFailure.tooLong(tokens: nil, limit: nil) }
+            return [stay]
+        }
+        let runner = runner([test("long", .longEmails, text: "Lamp Inn AB12, 1 May 2027\n" + filler), test("next", .longEmails)])
+        let run = Task { await runner.run([.longEmails]) { _ in } }
+        await fulfillment(of: [reached], timeout: 10)
+        run.cancel()
+        let done = await run.value
+        XCTAssertEqual(done.results.map(\.id), ["long-B", "long-C"])
+        XCTAssertEqual(done.results[0].answered, [stay])
+        XCTAssertEqual([done.finished, done.planned], [0, 2])
+        XCTAssertTrue(ModelTestReport.text(done).contains("PARTIAL: stopped after 0 of 2 cases"))
+    }
+
     func testTheSizeCheckUsesTheLargestRequest() async {
         // 700 tokens for instructions and shape, 4 characters a token: the first step has the longest answer, the second the longest instructions.
         let frame = ModelTestTwoSteps.requests("", isPart: true).map { 700 + $0.answerLimit }.max() ?? 0

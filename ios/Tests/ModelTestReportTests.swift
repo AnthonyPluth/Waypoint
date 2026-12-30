@@ -174,5 +174,46 @@ final class ModelTestReportTests: XCTestCase {
         XCTAssertTrue(alone.contains("iPhone0,0, iOS 27.2") && alone.contains("READ WHEN IOS LETS IT (method B)\n" + line), alone)
         XCTAssertTrue(ModelTestReport.text(outcome([]), diary: diary, zone: zone).contains(line))
     }
+
+    /// Ten wakings of eight emails, each with a long error of its own.
+    private func diaryFullOfErrors() -> ModelTestDiary {
+        let start = Date(timeIntervalSince1970: 1_798_650_000), moment = ModelTestMoment(app: .background)
+        var diary = ModelTestDiary()
+        for round in 0..<ModelTestDiary.mostWakes {
+            let asked = start.addingTimeInterval(Double(round) * 3_600), id = diary.ask(.processing, at: asked)
+            _ = diary.wake(.processing, at: asked)
+            diary.plan(id, 8)
+            for index in 0..<8 {
+                let why = ModelTestFailure.other("\(round)-\(index) " + String(repeating: "long ", count: 80))
+                let request = ModelTestAsked(what: "", seconds: 1, retries: 0, failure: why, before: moment, after: moment)
+                let answer = ModelTestAnswer(items: nil, asked: [request], failure: why, failed: 1, pieces: 1)
+                diary.add(ModelTestRead(ModelTestResult(test: ModelTestCases.unseen[index], method: .twoSteps, answer: answer)), to: id, of: 32)
+            }
+            diary.end(id, "finished", at: asked.addingTimeInterval(60))
+        }
+        return diary
+    }
+
+    func testBackgroundTriesFullOfErrorsAreCutToTheLimitWithTheNewestKept() {
+        let diary = diaryFullOfErrors(), zone = TimeZone(secondsFromGMT: 0)!, limit = ModelTestReport.chatLimit
+        let without = ModelTestOutcome(started: Date(), sets: [.bookings], status: .turnedOff, facts: nil, before: device, after: device, finished: 0, planned: 32, results: [])
+        let mistakes = outcome(everything { _ in [] })
+        for done in [nil, without, mistakes] {
+            let whole = ModelTestReport.text(done, diary: diary, device: device, zone: zone)
+            XCTAssertGreaterThan(whole.count, limit)
+            XCTAssertFalse(whole.contains("shared file"))
+            let cut = ModelTestReport.text(done, diary: diary, device: device, limit: limit, zone: zone)
+            XCTAssertLessThanOrEqual(cut.count, limit)
+            XCTAssertEqual(cut.components(separatedBy: "(background processing): ran").count - 1, ModelTestDiary.mostWakes, cut)
+            XCTAssertTrue(cut.contains("- its errors are in the shared file"), cut)
+            XCTAssertEqual(cut.contains("- error: 9-7 long"), done?.status != .available, cut)
+            XCTAssertFalse(cut.contains("- error: 0-0 long"), cut)
+        }
+        let short = ModelTestDiaryReport.text(diary, zone: zone, limit: 1_200)
+        XCTAssertLessThanOrEqual(short.count, 1_200)
+        XCTAssertTrue(short.contains("Asked 12-31 02:00:00") && !short.contains("Asked 12-30 17:00:00"), short)
+        XCTAssertTrue(short.contains("earlier tries are left out here. The shared file has them all."), short)
+        XCTAssertEqual(ModelTestDiaryReport.text(diary, zone: zone, limit: 0), "BACKGROUND: 10 earlier tries are left out here. The shared file has them all.")
+    }
 }
 #endif

@@ -90,6 +90,38 @@ final class ModelTestDiaryTests: XCTestCase {
         XCTAssertEqual(kept.next, 2)
     }
 
+    /// iOS may end a task before the waking is noted as begun: then there is nothing yet for its end to be noted on.
+    func testAWakingThatIOSEndedBeforeItWasNotedDoesNotStayReading() async {
+        let keeper = ModelTestDiaryKeeper(file: file)
+        await keeper.change { $0.endRunning(.leave, "iOS ended it", at: Date()) }
+        let id = await waking(keeper, .leave)
+        let reading = ModelTestBackgroundReading(reader: model, keeper: keeper, asker: quick, cases: cases(3))
+        let run = Task { () -> Bool in
+            while !Task.isCancelled { await Task.yield() }
+            return await reading.read(id, .leave)
+        }
+        run.cancel()
+        let done = await run.value
+        XCTAssertFalse(done)
+        let diary = await keeper.diary
+        XCTAssertEqual(diary.wakes[0].ending, "iOS ended it")
+        XCTAssertFalse(diary.isReading)
+        XCTAssertTrue(model.asked.isEmpty)
+    }
+
+    /// The first step answers, so only the requests for the details say that nothing works.
+    func testAWakingStopsWhenEveryBookingFoundFails() async {
+        let keeper = ModelTestDiaryKeeper(file: file)
+        model.found = { request in ModelTestFound(mail: .newBooking, bookings: [.init(kind: .hotel, line: request.text)]) }
+        model.answer = { _ in throw ModelTestFailure.rateLimited(wait: nil) }
+        let id = await waking(keeper, .leave)
+        let done = await ModelTestBackgroundReading(reader: model, keeper: keeper, asker: quick, cases: cases(20)).read(id, .leave)
+        XCTAssertFalse(done)
+        let diary = await keeper.diary
+        XCTAssertEqual(diary.wakes[0].reads.count, ModelTestBackgroundReading.mostFailures)
+        XCTAssertEqual(diary.wakes[0].ending, "stopped after 4 emails in a row without an answer")
+    }
+
     func testAWakingStopsWhenNothingIsAnsweredAndWhenThereIsNoModel() async {
         let keeper = ModelTestDiaryKeeper(file: file)
         model.found = { _ in throw ModelTestFailure.rateLimited(wait: nil) }

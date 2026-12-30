@@ -23,8 +23,8 @@ final class ModelTestCasesTests: XCTestCase {
             for item in test.expected {
                 for field in [ModelTestField.startTime, .endTime] {
                     guard let time = item[field] else { continue }
-                    let withoutColon = test.request.text.contains(time.replacingOccurrences(of: ":", with: ""))
-                    XCTAssertTrue(times.contains(time) || withoutColon, "\(test.id): \(time)")
+                    let withoutColon = "(?<![0-9])\(time.replacingOccurrences(of: ":", with: ""))(?![0-9])"
+                    XCTAssertTrue(times.contains(time) || test.request.text.range(of: withoutColon, options: .regularExpression) != nil, "\(test.id): \(time)")
                 }
                 for time in item[.hours].map(ModelTestCompare.clockTimes) ?? [] { XCTAssertTrue(times.contains(time), "\(test.id): \(time)") }
                 let places = item.isFlight ? [] : [item[.from], item[.to]]

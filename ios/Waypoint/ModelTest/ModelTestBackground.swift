@@ -9,7 +9,6 @@ enum ModelTestBackground {
         .appendingPathComponent("ModelTest/diary.json"))
 
     private static let name = "\(Bundle.main.bundleIdentifier ?? "").model-test"
-    private static let endedByIOS = "iOS ended it"
 
     static func identifier(_ way: ModelTestWay) -> String { "\(name).\(way.rawValue)" }
 
@@ -103,7 +102,7 @@ enum ModelTestBackground {
         // iOS wants the task ended within moments of this. The emails read so far are in the file already; the one being read is lost.
         task.onExpiration {
             Task {
-                await keeper.change { $0.endRunning(way, endedByIOS, at: Date()) }
+                await keeper.change { $0.endRunning(way, ModelTestBackgroundReading.endedByIOS, at: Date()) }
                 work.cancel()
                 task.finish(false)
             }

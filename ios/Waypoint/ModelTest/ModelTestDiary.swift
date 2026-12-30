@@ -188,13 +188,15 @@ actor ModelTestDiaryKeeper {
 struct ModelTestBackgroundReading: Sendable {
     /// After so many emails in a row without an answer it stops, because the rest would fail the same way.
     static let mostFailures = 4
+    static let endedByIOS = "iOS ended it"
 
     let reader: any ModelTestReader
     let keeper: ModelTestDiaryKeeper
     var asker = ModelTestAsker()
     var cases: [ModelTestCase] = ModelTestCases.unseen + ModelTestCases.bookings
 
-    /// True when it read all it was to read. When the task was cancelled, whoever cancelled it notes the ending.
+    /// True when it read all it was to read. Only iOS cancels the task. Its end is noted here too, because iOS may have ended the waking before it
+    /// was noted as begun; the first ending counts.
     func read(_ id: Int, _ way: ModelTestWay, progress: @Sendable (_ done: Int, _ of: Int) -> Void = { _, _ in }) async -> Bool {
         let count = min(way.emails, cases.count)
         let first = way == .leave ? 0 : await keeper.diary.next
@@ -208,7 +210,10 @@ struct ModelTestBackgroundReading: Sendable {
         var failures = 0
         for step in 0..<count {
             let test = cases[(first + step) % cases.count]
-            guard !Task.isCancelled, let answer = await ModelTestTwoSteps.read(test.request.text, with: reader, asker: asker) else { return false }
+            guard !Task.isCancelled, let answer = await ModelTestTwoSteps.read(test.request.text, with: reader, asker: asker) else {
+                await keeper.change { $0.end(id, Self.endedByIOS, at: Date()) }
+                return false
+            }
             let read = ModelTestRead(ModelTestResult(test: test, method: .twoSteps, answer: answer))
             let total = cases.count
             await keeper.change { $0.add(read, to: id, of: total) }
@@ -226,13 +231,38 @@ struct ModelTestBackgroundReading: Sendable {
 
 /// The background tests' part of the report.
 enum ModelTestDiaryReport {
-    static func text(_ diary: ModelTestDiary, zone: TimeZone) -> String {
+    /// The titles and the notes that stand beside the wakings' lines take less than this.
+    private static let beside = 250
+
+    /// With a limit, errors that don't fit are left out first, and then the earlier tries, which are counted.
+    static func text(_ diary: ModelTestDiary, zone: TimeZone, limit: Int? = nil) -> String {
         guard !diary.isEmpty else { return "" }
-        let parts = [("START, THEN LEAVE THE APP (method B)", diary.wakes.filter { $0.way == .leave }),
-                     ("READ WHEN IOS LETS IT (method B)", diary.wakes.filter { $0.way != .leave })]
-        var texts = parts.filter { !$0.1.isEmpty }.map { title, wakes in ([title] + wakes.map { line($0, zone: zone) }).joined(separator: "\n") }
+        let shown = lines(diary.wakes, zone: zone, room: limit.map { $0 - beside })
+        let parts = [("START, THEN LEAVE THE APP (method B)", shown.filter { $0.way == .leave }), ("READ WHEN IOS LETS IT (method B)", shown.filter { $0.way != .leave })]
+        var texts = parts.filter { !$0.1.isEmpty }.map { title, lines in ([title] + lines.map(\.text)).joined(separator: "\n") }
+        let left = diary.wakes.count - shown.count
+        if left > 0 { texts.append("BACKGROUND: \(left) earlier \(left == 1 ? "try is" : "tries are") left out here. The shared file has them all.") }
         if diary.isWaiting { texts.append("iOS may still wake the app \(diary.left) more times.") }
         return texts.joined(separator: "\n\n")
+    }
+
+    /// Every try without its errors first, from the newest, and then the errors of the newest ones in what room is left.
+    private static func lines(_ wakes: [ModelTestWake], zone: TimeZone, room: Int?) -> [(way: ModelTestWay, text: String)] {
+        let whole = wakes.map { line($0, zone: zone) }
+        guard var room else { return zip(wakes, whole).map { ($0.way, $1) } }
+        var shown = whole.map { text in text.firstIndex(of: "\n").map { text[..<$0] + "\n- its errors are in the shared file" } ?? text }
+        var first = wakes.count
+        while first > 0, shown[first - 1].count < room {
+            first -= 1
+            room -= shown[first].count + 1
+        }
+        for place in (first..<wakes.count).reversed() {
+            let more = whole[place].count - shown[place].count
+            guard more <= room else { break }
+            shown[place] = whole[place]
+            room -= more
+        }
+        return (first..<wakes.count).map { (wakes[$0].way, shown[$0]) }
     }
 
     static func line(_ wake: ModelTestWake, zone: TimeZone) -> String {

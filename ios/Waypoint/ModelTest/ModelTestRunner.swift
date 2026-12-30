@@ -166,33 +166,35 @@ struct ModelTestRunner: Sendable {
         var finished = 0
         for (index, each) in planned.enumerated() where !Task.isCancelled {
             let step = ModelTestProgress(position: index + 1, total: planned.count, title: each.title)
-            guard let read = await read(each, contextSize: facts.contextSize, frame: frame, step: step, progress: progress) else { break }
-            results += read
+            let read = await read(each, contextSize: facts.contextSize, frame: frame, step: step, progress: progress)
+            results += read.results
+            guard read.isFinished else { break }
             finished += 1
         }
         return ModelTestOutcome(started: started, sets: sets, status: status, facts: facts, before: before, after: await device(), finished: finished,
                                 planned: planned.count, results: results)
     }
 
-    /// Nil when the run was stopped.
+    /// Not finished when the run was stopped. A booking email's answers count only together, so that both methods are compared on the same emails.
     private func read(_ test: ModelTestCase, contextSize: Int, frame: Int?, step: ModelTestProgress,
-                      progress: @Sendable (ModelTestProgress) async -> Void) async -> [ModelTestResult]? {
+                      progress: @Sendable (ModelTestProgress) async -> Void) async -> (results: [ModelTestResult], isFinished: Bool) {
         switch test.set {
         case .bookings:
             var now = step
             now.method = .first
             await progress(now)
-            guard let whole = await readAtOnce(test) else { return nil }
+            guard let whole = await readAtOnce(test) else { return ([], false) }
             now.method = .twoSteps
             await progress(now)
-            guard let answer = await ModelTestTwoSteps.read(test.request.text, with: reader, asker: asker) else { return nil }
-            return [whole, whole.afterRules(.firstWithRules)] + withRules(ModelTestResult(test: test, method: .twoSteps, answer: answer))
+            guard let answer = await ModelTestTwoSteps.read(test.request.text, with: reader, asker: asker) else { return ([], false) }
+            return ([whole, whole.afterRules(.firstWithRules)] + withRules(ModelTestResult(test: test, method: .twoSteps, answer: answer)), true)
         case .longEmails:
             await progress(step)
             return await readLong(test, contextSize: contextSize, frame: frame, step: step, progress: progress)
         case .lounges:
             await progress(step)
-            return await readAtOnce(test).map { [$0] }
+            guard let page = await readAtOnce(test) else { return ([], false) }
+            return ([page], true)
         }
     }
 
@@ -223,16 +225,17 @@ struct ModelTestRunner: Sendable {
         return largest
     }
 
-    /// Whole when it fits, or when nothing says that it doesn't, and in parts when it doesn't fit or the whole failed.
+    /// Whole when it fits, or when nothing says that it doesn't, and in parts when it doesn't fit or the whole failed. What the whole gave is kept
+    /// when the run is stopped during the parts.
     private func readLong(_ test: ModelTestCase, contextSize: Int, frame: Int?, step: ModelTestProgress,
-                          progress: @Sendable (ModelTestProgress) async -> Void) async -> [ModelTestResult]? {
+                          progress: @Sendable (ModelTestProgress) async -> Void) async -> (results: [ModelTestResult], isFinished: Bool) {
         let text = test.request.text
         let tokens = await count(ModelTestRequest(kind: .whichBookings(isPart: false), text: text))?.text
         var results: [ModelTestResult] = []
         if ModelTestParts.fits(tokens: tokens, frame: frame, contextSize: contextSize) {
-            guard let answer = await ModelTestTwoSteps.read(text, with: reader, asker: asker) else { return nil }
+            guard let answer = await ModelTestTwoSteps.read(text, with: reader, asker: asker) else { return ([], false) }
             results = withRules(ModelTestResult(test: test, method: .twoSteps, tokens: tokens, answer: answer))
-            guard answer.failure?.callsForParts == true else { return results }
+            guard answer.failure?.callsForParts == true else { return (results, true) }
         }
         let parts = ModelTestParts.split(text, size: ModelTestParts.size(characters: text.count, tokens: tokens, frame: frame, contextSize: contextSize))
         var answers: [ModelTestAnswer] = []
@@ -241,10 +244,11 @@ struct ModelTestRunner: Sendable {
             now.part = index + 1
             now.parts = parts.count
             await progress(now)
-            guard let answer = await ModelTestTwoSteps.read(part, isPart: true, with: reader, asker: asker) else { return nil }
+            guard let answer = await ModelTestTwoSteps.read(part, isPart: true, with: reader, asker: asker) else { return (results, false) }
             answers.append(answer)
         }
-        return results + withRules(ModelTestResult(test: test, method: .twoSteps, parts: parts.count, tokens: tokens, answer: ModelTestParts.merge(answers)))
+        let inParts = ModelTestResult(test: test, method: .twoSteps, parts: parts.count, tokens: tokens, answer: ModelTestParts.merge(answers))
+        return (results + withRules(inParts), true)
     }
 }
 

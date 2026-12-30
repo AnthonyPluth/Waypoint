@@ -6,22 +6,23 @@ enum ModelTestReport {
     static let chatLimit = 15_000
 
     /// The answers first, then the mistakes, the unseen emails' and the best method's before the others. With a limit, the long tables are left
-    /// out, and so are the mistakes that don't fit at the end, which are counted.
+    /// out, and so are the earlier background tries and the mistakes that don't fit, which are counted.
     static func text(_ outcome: ModelTestOutcome?, diary: ModelTestDiary = ModelTestDiary(), device: ModelTestDevice? = nil, limit: Int? = nil,
                      zone: TimeZone = .current) -> String {
         var text = heading(outcome, device: device, zone: zone)
-        let background = ModelTestDiaryReport.text(diary, zone: zone)
-        guard let outcome else { return background.isEmpty ? text : text + "\n\n" + background }
-        guard outcome.status == .available else { return [text + "\n\nNothing was read: \(outcome.status.text)", background].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+        if let status = outcome?.status, status != .available { text += "\n\nNothing was read: \(status.text)" }
+        guard let outcome, outcome.status == .available else { return text + background(diary, zone, room: limit.map { $0 - text.count }) }
         let summaries = ModelTestSummary.of(outcome)
         text += inShort(summaries, Set(outcome.results.filter { $0.test.set != .lounges }.map(\.method)))
         text += rules(outcome.results)
         text += fieldTable(summaries)
         for summary in summaries where summary.method == nil || limit == nil { text += "\n\n" + table(summary) }
         text += longTable(outcome.results)
-        if !background.isEmpty { text += "\n\n" + background }
-        text += "\n\nRight = the same value. Wrong = another value. Missed = in the email, not answered. Invented = answered, not in the expected answer. "
+        let legend = "\n\nRight = the same value. Wrong = another value. Missed = in the email, not answered. Invented = answered, not in the expected answer. "
             + "The fields of a missing booking or of an email without an answer count as missed, those of an extra booking as invented."
+        // The mistakes matter more, so the background tests take at most a third of the limit.
+        let used = text.count + legend.count + 100
+        text += background(diary, zone, room: limit.map { min($0 / 3, $0 - used) }) + legend
         let groups = mistakes(outcome, summaries)
         if groups.isEmpty { return text + "\n\nNO MISTAKES" }
         let blocks = groups.flatMap { group in ["MISTAKES: \(group.title)"] + group.lines }
@@ -33,6 +34,11 @@ enum ModelTestReport {
             text += "\n\n" + block
         }
         return text
+    }
+
+    private static func background(_ diary: ModelTestDiary, _ zone: TimeZone, room: Int?) -> String {
+        let text = ModelTestDiaryReport.text(diary, zone: zone, limit: room.map { $0 - 2 })
+        return text.isEmpty ? "" : "\n\n" + text
     }
 
     static func seconds(_ value: Double) -> String { String(format: "%.1f s", value) }

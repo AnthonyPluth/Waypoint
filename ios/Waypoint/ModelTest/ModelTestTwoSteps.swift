@@ -113,7 +113,7 @@ enum ModelTestTwoSteps {
         return Array(kept.prefix(mostBookings))
     }
 
-    /// Nil when the run was stopped. A booking whose own request failed is left out and counted.
+    /// Nil when the run was stopped. A booking whose own request failed is left out and counted, and when all of them failed there is no answer.
     static func read(_ text: String, isPart: Bool = false, with reader: any ModelTestReader, asker: ModelTestAsker) async -> ModelTestAnswer? {
         let find = ModelTestRequest(kind: .whichBookings(isPart: isPart), text: text)
         guard let first = await asker.ask("which bookings", { try await reader.find(find) }) else { return nil }
@@ -131,7 +131,7 @@ enum ModelTestTwoSteps {
             if case .success(let items) = reply.result { answers.append(items) }
         }
         let failures = asked.compactMap(\.failure)
-        return ModelTestAnswer(items: ModelTestParts.merge(answers), asked: asked, failure: failures.first, failed: failures.count, pieces: wanted.count,
+        return ModelTestAnswer(items: answers.isEmpty && !wanted.isEmpty ? nil : ModelTestParts.merge(answers), asked: asked, failure: failures.first, failed: failures.count, pieces: wanted.count,
                                unproved: unproved)
     }
 }

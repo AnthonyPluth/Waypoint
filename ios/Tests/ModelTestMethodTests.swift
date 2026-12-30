@@ -86,6 +86,18 @@ final class ModelTestMethodTests: XCTestCase {
         XCTAssertFalse(result.allRight)
     }
 
+    func testBookingsWhoseRequestsAllFailAreNoAnswer() async throws {
+        model.found = { _ in ModelTestFound(mail: .newBooking, bookings: [.init(kind: .flight, line: "AB 12"), .init(kind: .hotel, line: "Lamp Inn")]) }
+        model.answer = { _ in throw ModelTestFailure.guardrail }
+        let read = await ModelTestTwoSteps.read(email, with: model, asker: quick)
+        let answer = try XCTUnwrap(read)
+        XCTAssertNil(answer.items)
+        XCTAssertEqual([answer.failed, answer.pieces], [2, 2])
+        let result = ModelTestResult(test: ModelTestCases.bookings[0], method: .twoSteps, answer: answer).afterRules(.twoStepsWithRules)
+        XCTAssertNil(result.score)
+        XCTAssertEqual(result.verdict, ModelTestFailure.guardrail.text)
+    }
+
     func testAFirstStepThatFailsIsNoAnswer() async {
         model.found = { _ in throw ModelTestFailure.guardrail }
         let answer = await ModelTestTwoSteps.read(email, with: model, asker: quick)
