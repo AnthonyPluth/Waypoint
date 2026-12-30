@@ -77,3 +77,32 @@ Once a flight’s gate is known (from [live flight status](/Waypoint/start/fligh
 ## Not in a backup
 
 The lounges Waypoint has read are public facts about an airport, with no personal data, and they are not part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine): after a restore they are read again when a trip needs them. The household’s networks, its lounge corrections and the SearXNG address are.
+
+## Testing its accuracy
+
+Waypoint comes with a command that tries the lounge lookup on ten large US airports (ATL, DFW, DEN, ORD, LAX, JFK, LAS, SEA, SAN and BNA), so you can compare what it finds with the lounges that are really there. You don’t need it to use lounges. Waypoint never starts it, and it changes nothing in Waypoint: it needs the same [two settings](#turn-it-on) as the lookup, reads nothing about your trips or the lounges already saved, and writes one file.
+
+A full run takes 15 readings:
+
+- **Search:** each of the ten airports, with the same eight searches as [the daily lookup](#what-is-sent). It leaves out results from seven sites (aa.com, delta.com, united.com, upgradedpoints.com, prioritypass.com, loungereview.com and airportloungelist.com), to see how the lookup does without them.
+- **Airport page:** DFW, DEN, ORD, SEA and SAN again, this time from nothing but the lounge page on the airport’s own website, with no search.
+
+A reading waits up to 15 minutes for your model, so a full run can take about four hours. Your Ollama server is busy for most of that time, so reading booking emails can be slower or be tried again later. Updating or restarting Waypoint stops the run.
+
+```bash
+docker compose exec waypoint python with_secrets.py python -m waypoint.domain.lounge_trial
+```
+
+It prints a line as each reading finishes. To read only some of the ten airports, add their codes at the end, such as `BNA SAN`. To let it run after you close the terminal, start it detached:
+
+```bash
+docker compose exec -d waypoint python with_secrets.py python -m waypoint.domain.lounge_trial
+```
+
+Started that way it prints nothing, errors included. If the file below doesn’t appear, use the first command to see why.
+
+The results are in `lounge-trial.jsonl` in Waypoint’s data folder (`/data` in the container), one line for each finished reading: the airport, the method, the model, the seconds it took, and the lounges and web pages it found, or [why it failed](#when-lounges-are-read). A full run is finished at 15 lines. Each run replaces the file of the one before, so copy it out first:
+
+```bash
+docker compose cp waypoint:/data/lounge-trial.jsonl .
+```
