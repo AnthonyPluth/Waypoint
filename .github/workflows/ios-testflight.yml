@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       model_test:
-        description: "Add the hidden test of Apple's on-device model (internal testers only, can never go to the App Store)"
+        description: "Add the hidden test of Apple's on-device model (marked for internal testers only; never submit it to the App Store)"
         type: boolean
         default: false
 
@@ -195,8 +195,8 @@ jobs:
             WAYPOINT_WIDGETS_PROFILE_NAME="$WIDGETS_PROFILE_NAME" \
             "${model_test[@]}"
       - name: Export the .ipa
-        # testFlightInternalTestingOnly is Xcode's "TestFlight Internal Only": App Store Connect never takes such a build for the App Store
-        # or for external testers. Only a test build of the on-device model has it.
+        # testFlightInternalTestingOnly is Xcode's "TestFlight Internal Only", which asks App Store Connect to keep such a build from the App Store
+        # and from external testers. Only a test build of the on-device model has it.
         env:
           MODEL_TEST: ${{ inputs.model_test }}
           DEVELOPMENT_TEAM: ${{ vars.DEVELOPMENT_TEAM }}
