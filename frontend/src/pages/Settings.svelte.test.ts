@@ -14,6 +14,7 @@ import { flightStatus } from "$lib/flightstatus.svelte";
 import * as drivingModule from "$lib/driving-routes";
 import * as snapshotsModule from "$lib/map-snapshots";
 import * as offlineModule from "$lib/offline";
+import { installAndroid } from "../test/fake-android";
 import { state } from "../test/fixtures";
 import Settings from "./Settings.svelte";
 
@@ -94,6 +95,22 @@ describe("Settings account", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(api).toHaveBeenCalledWith("/auth/logout", { method: "POST" });
     await waitFor(() => expect(fake.href).toBe("/auth/signed-out"));
+    vi.unstubAllGlobals();
+  });
+
+  it("ends the Android app’s session once the server has ended it, and opens no page of the provider’s", async () => {
+    const fake = { href: "" };
+    vi.stubGlobal("location", fake);
+    const android = installAndroid();
+    vi.mocked(api).mockImplementation((async () => {
+      expect(android.posts).toEqual([]);
+      return { redirect: "https://id.example.com/logout" };
+    }) as never);
+    render(Settings);
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(android.posts).toEqual([{ type: "unauthorized", status: 401, path: "/api/account" }]));
+    expect(api).toHaveBeenCalledWith("/auth/logout", { method: "POST" });
+    expect(fake.href).toBe("");
     vi.unstubAllGlobals();
   });
 

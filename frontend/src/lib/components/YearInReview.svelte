@@ -51,8 +51,7 @@
   async function save() {
     busy = true; result = ""; problem = "";
     try {
-      saveImage(await svgToPng(card), `waypoint-${facts.year}.png`);
-      result = "Saved the image to your downloads.";
+      result = await saveImage(await svgToPng(card), `waypoint-${facts.year}.png`);
     } catch (err) { problem = errMsg(err); } finally { busy = false; }
   }
 </script>

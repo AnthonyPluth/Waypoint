@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 OAUTH_PUBLIC = {"/oauth/register", "/oauth/token", "/oauth/revoke"}
 OAUTH_METADATA = {"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp",
                   "/.well-known/oauth-authorization-server"}
+APP_DEVICES = {mcp_oauth.APP_CLIENT: "iPhone", mcp_oauth.ANDROID_CLIENT: "Android phone"}
 
 
 def _answer(h: Handler, status: int, obj: dict | mcp_oauth.OAuthError, www: str | None = None) -> None:
@@ -132,17 +133,17 @@ def _consent_ask(h: Handler, url, iss: str) -> None:
     csp = ("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; "
            f"form-action 'self' {back}; base-uri 'none'; frame-ancestors 'none'")
     cookie = h._cookie_header("waypoint_consent", token, mcp_oauth.CONSENT_TTL, "/oauth")
-    body = (app_consent_page(token, user) if req.client_id == mcp_oauth.APP_CLIENT
+    body = (app_consent_page(token, user, APP_DEVICES[req.client_id]) if req.client_id in APP_DEVICES
             else consent_page(req.scope, target, token, user, writes_on))
     page = h._page_html(f"{name} wants to connect to Waypoint", body, center=False)
     h._send(200, page, "text/html; charset=utf-8", extra={"Set-Cookie": cookie}, csp=csp)
 
 
-def app_consent_page(token: str, user: dict) -> str:
+def app_consent_page(token: str, user: dict, device: str) -> str:
     who = user.get("email") or user.get("name") or user.get("sub")
     signed_in = (f"You're signed in as <b>{html.escape(who)}</b>." if who
                  else "This Waypoint has no sign-in of its own, so anyone who can open it can approve apps.")
-    return f"""<p class="help">{signed_in} Approving sends you back to the Waypoint app on your iPhone.</p>
+    return f"""<p class="help">{signed_in} Approving sends you back to the Waypoint app on your {device}.</p>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="consent" value="{html.escape(token)}">
 <label class="choice"><input type="checkbox" checked disabled><span><b>Use Waypoint as you</b><span class="help">The app can do everything you can do on the web here: see and change your trips, bookings, people and settings. It stops working when you can no longer sign in to Waypoint, or when you sign out in the app.</span></span></label>
@@ -197,7 +198,7 @@ def _consent_answer(h: Handler, iss: str) -> None:
             return h._page(400, "Can't connect this app", mcp_oauth.UNKNOWN_APP, cookies=clear)
         decision = form.get("decision")
         if decision == "allow":
-            scope = {mcp_oauth.APP_SCOPE} if client["id"] == mcp_oauth.APP_CLIENT else {"read"}
+            scope = {mcp_oauth.APP_SCOPE} if client["id"] in mcp_oauth.APP_NAMES else {"read"}
             asked = params["scope"].split()
             if "write" in asked and form.get("write") == "1" and mcp_access.allow_writes(conn):
                 scope.add("write")

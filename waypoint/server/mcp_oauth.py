@@ -22,6 +22,9 @@ SCOPES = ("read", "write")
 SETTINGS_SCOPES = (*SCOPES, "mail", "app")
 APP_CLIENT = "wpc_waypoint_ios"
 APP_NAME = "Waypoint for iPhone"
+ANDROID_CLIENT = "wpc_waypoint_android"
+ANDROID_NAME = "Waypoint for Android"
+APP_NAMES = {APP_CLIENT: APP_NAME, ANDROID_CLIENT: ANDROID_NAME}
 APP_REDIRECT = "waypoint://auth"
 APP_SCOPE = "app"
 ACCESS_PREFIX = "wpa_"
@@ -141,7 +144,7 @@ def app_resource(iss: str) -> str:
 
 
 def canonical_for(client_id: str, iss: str) -> str:
-    return app_resource(iss) if client_id == APP_CLIENT else resource(iss)
+    return app_resource(iss) if client_id in APP_NAMES else resource(iss)
 
 
 def check_redirect_uri(uri: Any) -> str:
@@ -257,7 +260,7 @@ def register(conn, meta: Any, now: float | None = None) -> dict:
         scope = scope_text(parse_scope(scope, "invalid_client_metadata"))
 
     housekeeping(conn, now)
-    unapproved = ~exists().where(OAuthGrant.client_id == OAuthClient.id) & (OAuthClient.id != APP_CLIENT)
+    unapproved = ~exists().where(OAuthGrant.client_id == OAuthClient.id) & OAuthClient.id.not_in(APP_NAMES)
     for limit, cond in ((MAX_UNCONSENTED, OAuthClient.created < now - CONSENT_TTL), (MAX_UNCONSENTED_ALL, true())):
         conn.execute(delete(OAuthClient).where(OAuthClient.id.in_(
             select(OAuthClient.id).where(unapproved, cond).order_by(OAuthClient.created.desc(), OAuthClient.id)
@@ -281,8 +284,8 @@ def register(conn, meta: Any, now: float | None = None) -> dict:
 def get_client(conn, client_id: Any):
     if not isinstance(client_id, str) or not client_id.startswith("wpc_"):
         return None
-    if client_id == APP_CLIENT:
-        db.insert_ignore(conn, OAuthClient, {"id": APP_CLIENT, "name": APP_NAME, "redirect_uris": json.dumps([APP_REDIRECT]),
+    if client_id in APP_NAMES:
+        db.insert_ignore(conn, OAuthClient, {"id": client_id, "name": APP_NAMES[client_id], "redirect_uris": json.dumps([APP_REDIRECT]),
                                              "auth_method": "none", "kind": "app", "created": time.time()}, key=["id"])
     row = conn.execute(select(OAuthClient).where(OAuthClient.id == client_id)).fetchone()
     return row if row is not None and _same(row["id"], client_id) else None
@@ -360,9 +363,9 @@ def check_authorize(conn, query: dict[str, list[str]], iss: str) -> AuthRequest:
     if not _CHALLENGE.fullmatch(challenge):
         raise back("invalid_request", "code_challenge must be an S256 challenge (43 base64url characters).")
     canonical = canonical_for(client["id"], iss)
-    if client["id"] == APP_CLIENT:
+    if client["id"] in APP_NAMES:
         if q.get("scope") not in (None, APP_SCOPE):
-            raise back("invalid_scope", f"Waypoint for iPhone asks for the {APP_SCOPE} scope only.")
+            raise back("invalid_scope", f"{APP_NAMES[client['id']]} asks for the {APP_SCOPE} scope only.")
         scope = frozenset({APP_SCOPE})
     else:
         try:
@@ -555,7 +558,7 @@ def connections(conn, now: float | None = None) -> list[dict]:
     rows = conn.execute(select(OAuthGrant.id, OAuthClient.name, OAuthGrant.sub, OAuthGrant.email, OAuthGrant.scope,
                                OAuthGrant.created, OAuthGrant.last_used)
                         .join(OAuthClient, OAuthClient.id == OAuthGrant.client_id)
-                        .where(OAuthGrant.revoked.is_(None), has_tokens, OAuthGrant.client_id != APP_CLIENT)
+                        .where(OAuthGrant.revoked.is_(None), has_tokens, OAuthGrant.client_id.not_in(APP_NAMES))
                         .order_by(OAuthGrant.created.desc(), OAuthGrant.id.desc())).fetchall()
     return [{"id": r["id"], "client": r["name"], "who": r["email"] or r["sub"], "scope": r["scope"].split(),
              "created": r["created"], "last_used": r["last_used"]} for r in rows]
@@ -579,6 +582,6 @@ def housekeeping(conn, now: float | None = None) -> None:
     conn.execute(delete(OAuthGrant).where(OAuthGrant.revoked.is_(None), OAuthGrant.created < now - CODE_TTL,
                                           ~has_tokens, ~has_codes))
     conn.execute(delete(OAuthGrant).where(OAuthGrant.revoked < now - KEEP))
-    conn.execute(delete(OAuthClient).where(OAuthClient.created < now - UNCONSENTED_TTL, OAuthClient.id != APP_CLIENT,
+    conn.execute(delete(OAuthClient).where(OAuthClient.created < now - UNCONSENTED_TTL, OAuthClient.id.not_in(APP_NAMES),
                                            ~exists().where(OAuthGrant.client_id == OAuthClient.id)))
 

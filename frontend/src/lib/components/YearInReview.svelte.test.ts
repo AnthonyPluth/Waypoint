@@ -9,6 +9,7 @@ vi.mock("$lib/review", async (orig) => ({ ...(await orig<typeof import("$lib/rev
 import { api } from "$lib/api";
 import type { Stats } from "$lib/api-types";
 import YearInReview from "./YearInReview.svelte";
+import { installAndroid } from "../../test/fake-android";
 
 const stats = (year: number | null): Stats => ({
   years: [2026], person: 1, year, distance_unit: "mi",
@@ -23,7 +24,7 @@ const stats = (year: number | null): Stats => ({
 });
 
 beforeEach(() => { vi.mocked(api).mockReset(); vi.mocked(api).mockResolvedValue(stats(null) as never); });
-afterEach(() => { vi.restoreAllMocks(); Reflect.deleteProperty(navigator, "share"); Reflect.deleteProperty(navigator, "canShare"); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); Reflect.deleteProperty(navigator, "share"); Reflect.deleteProperty(navigator, "canShare"); });
 
 const next = async (n: number) => { for (let i = 0; i < n; i++) await userEvent.click(screen.getByRole("button", { name: "Next" })); };
 const cardText = () => decodeURIComponent((screen.getByTestId("save-card") as HTMLImageElement).src.split(",").slice(1).join(","));
@@ -79,6 +80,23 @@ describe("YearInReview", () => {
     expect(await screen.findByText("Saved the image to your downloads.")).toBeTruthy();
     expect(click).toHaveBeenCalled();
     expect(share).not.toHaveBeenCalled();
+  });
+
+  it("says nothing was saved when the Android app’s save is called off, and why when it fails", async () => {
+    const android = installAndroid();
+    render(YearInReview, { stats: stats(2026), person: 1, onclose: () => {} });
+    await next(6);
+    const button = screen.getByRole("button", { name: "Save as image" });
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    await userEvent.click(button);
+    await waitFor(() => expect(android.posts).toHaveLength(1));
+    android.reply({ type: "save", outcome: "cancelled" });
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByRole("status")).toBeNull();
+    await userEvent.click(button);
+    await waitFor(() => expect(android.posts).toHaveLength(2));
+    android.reply({ type: "save", outcome: "failed" });
+    expect((await screen.findByRole("alert")).textContent).toContain("The app couldn’t save the picture.");
   });
 
   it("says so when the image can't be made", async () => {

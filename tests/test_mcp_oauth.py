@@ -236,6 +236,14 @@ class RegistrationTests(Db):
                 mcp_oauth.register(self.conn, {"redirect_uris": ["https://e.example/cb"]}, now=later + 1 + i / 100)
         self.assertEqual(self.count(OAuthClient), 71)
 
+    def test_the_apps_own_clients_are_never_dropped_to_make_room_or_for_their_age(self):
+        for client_id, name in mcp_oauth.APP_NAMES.items():
+            self.assertEqual(mcp_oauth.get_client(self.conn, client_id)["name"], name)
+        self.conn.execute(update(OAuthClient).values(created=1000))
+        with mock.patch.object(mcp_oauth, "MAX_UNCONSENTED", 1), mock.patch.object(mcp_oauth, "MAX_UNCONSENTED_ALL", 1):
+            self.client()
+        self.assertEqual(self.count(OAuthClient, OAuthClient.id.in_(list(mcp_oauth.APP_NAMES))), 2)
+
 
 class ClientAuthTests(Db):
     def auth(self, form, header=None):

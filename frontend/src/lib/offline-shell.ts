@@ -1,6 +1,8 @@
 export const BRIDGE_HANDLER = "waypointOffline";
 export const BRIDGE_VERSION = 1;
 const UNAUTHORIZED_HANDLER = "waypointUnauthorized";
+const ANDROID_LISTENER = "waypointAndroid";
+const ACCOUNT_GONE = { status: 401, path: "/api/account" };
 
 export type ShellRequest = { type: "status" } | { type: "load" } | { type: "setSaving"; on: boolean } | { type: "remove" } | { type: "sync" } | { type: "pendingArrival" } | { type: "arrivalHere" } | { type: "brightness"; full: boolean };
 export type ShellTrip = { id: number; name: string };
@@ -23,12 +25,62 @@ export function inOldShell(scope: unknown = globalThis): boolean {
   return found.webkit?.messageHandlers?.[UNAUTHORIZED_HANDLER] !== undefined || found.Capacitor?.isNativePlatform?.() === true;
 }
 
+type AndroidListener = (event: { data: unknown }) => void;
+export type AndroidApp = {
+  postMessage: (message: string) => void;
+  addEventListener: (type: "message", listener: AndroidListener) => void;
+  removeEventListener: (type: "message", listener: AndroidListener) => void;
+};
+const NOT_SAVED = "The app couldn’t save the picture.";
+
+export function androidApp(scope: unknown = globalThis): AndroidApp | null {
+  const found = (scope as Record<string, Partial<AndroidApp> | undefined>)[ANDROID_LISTENER];
+  return typeof found?.postMessage === "function" ? (found as AndroidApp) : null;
+}
+
 export function endShellSession(scope: unknown = globalThis): boolean {
+  const android = androidApp(scope);
+  if (android) {
+    android.postMessage(JSON.stringify({ type: "unauthorized", ...ACCOUNT_GONE }));
+    return true;
+  }
   const handlers = (scope as { webkit?: { messageHandlers?: Record<string, { postMessage?: (message: unknown) => unknown } | undefined> } }).webkit?.messageHandlers;
   const handler = handlers?.[UNAUTHORIZED_HANDLER];
   if (typeof handler?.postMessage !== "function") return false;
-  handler.postMessage({ status: 401, path: "/api/account" });
+  handler.postMessage(ACCOUNT_GONE);
   return true;
+}
+
+async function base64(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
+    reader.onerror = () => reject(new Error(NOT_SAVED));
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function saveInAndroidApp(app: AndroidApp, file: Blob, name: string): Promise<boolean> {
+  const data = await base64(file);
+  return new Promise((resolve, reject) => {
+    const answered = (event: { data: unknown }) => {
+      const outcome = saveOutcome(event.data);
+      if (outcome === null) return;
+      app.removeEventListener("message", answered);
+      if (outcome === "failed") reject(new Error(NOT_SAVED));
+      else resolve(outcome === "saved");
+    };
+    app.addEventListener("message", answered);
+    app.postMessage(JSON.stringify({ type: "save", name, mime: file.type, data }));
+  });
+}
+
+function saveOutcome(reply: unknown): "saved" | "cancelled" | "failed" | null {
+  if (typeof reply !== "string") return null;
+  let read: { type?: unknown; outcome?: unknown } | null;
+  try { read = JSON.parse(reply); } catch { return null; }
+  if (read?.type !== "save") return null;
+  return read.outcome === "saved" || read.outcome === "cancelled" ? read.outcome : "failed";
 }
 
 async function ask(message: ShellRequest): Promise<unknown> {

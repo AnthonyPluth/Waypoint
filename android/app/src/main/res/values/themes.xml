@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.Waypoint" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+
+    <style name="Theme.Waypoint.Return" parent="@android:style/Theme.NoDisplay" />
+</resources>

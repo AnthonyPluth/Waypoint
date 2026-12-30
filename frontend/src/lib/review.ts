@@ -1,6 +1,7 @@
 import type { Stats } from "./api-types";
 import { comparisons, count, countryName, distance, duration } from "./stats";
 import { visitedPoints, type Country } from "./map";
+import { androidApp, saveInAndroidApp } from "./offline-shell";
 import { MAP_HEIGHT, MAP_WIDTH, mapData, outlinePaths, worldProjection } from "./review-map";
 
 export type ReviewFacts = {
@@ -111,10 +112,13 @@ export function svgToPng(svg: string, width = CARD_WIDTH, height = CARD_HEIGHT):
   });
 }
 
-export function saveImage(png: Blob, filename: string): void {
+export async function saveImage(png: Blob, filename: string): Promise<string> {
+  const app = androidApp();
+  if (app) return (await saveInAndroidApp(app, png, filename)) ? "Saved the image." : "";
   const url = URL.createObjectURL(png);
   const a = document.createElement("a");
   a.href = url; a.download = filename;
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return "Saved the image to your downloads.";
 }

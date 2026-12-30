@@ -213,6 +213,7 @@ Waypoint applies the migration on its next start. Queries, in the app and in the
 | `waypoint/dates.py`, `monitoring.py`, `oidc.py` | Date helpers; the log (scrubbed); OpenID Connect sign-in |
 | `waypoint/verify.py` | The `run.py verify` browser check |
 | `frontend/` | The web app (Svelte): `src/pages/` one file per page, `src/lib/` the API client, formatting and components |
+| `android/` | The [Android app](/Waypoint/start/android/) (Kotlin): `core/` holds the logic and its tests, `app/` the Android parts. `./gradlew -p core test` in `android/` needs no Android SDK |
 | `waypoint/static/` | Files Waypoint serves beside the app: the service worker (`sw.js`), manifest, fonts, icons, and `page.css` for the sign-in pages. The web app builds into `waypoint/static/app/` |
 | `tests/` | Unit and end-to-end tests, including a mock OIDC provider |
 | `pyproject.toml`, `poetry.lock` | Dependencies (Poetry) |

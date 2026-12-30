@@ -51,6 +51,7 @@ class Access:
     grant_id: int | None
     sub: str | None
     email: str | None
+    client_id: str | None = None
 
     def has(self, scope: str) -> bool:
         return scope in self.scopes
@@ -63,7 +64,7 @@ def resolve_bearer(conn, authorization: str | None, resource: str | None) -> Acc
     grant = mcp_oauth.access_grant(conn, m.group(1), resource)
     if grant is None:
         return None
-    return Access(frozenset(grant["scope"].split()), grant["id"], grant["sub"], grant["email"])
+    return Access(frozenset(grant["scope"].split()), grant["id"], grant["sub"], grant["email"], grant["client_id"])
 
 
 def switched_on(conn, scope: str) -> bool:

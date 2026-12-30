@@ -19,6 +19,7 @@
   import { clearRouteCache } from "$lib/driving-routes";
   import { clearSnapshots } from "$lib/map-snapshots";
   import { clearSaved } from "$lib/offline";
+  import { androidApp, endShellSession } from "$lib/offline-shell";
   import OfflineSection from "$lib/components/settings/OfflineSection.svelte";
   import PhotoSharingSettings from "$lib/components/settings/PhotoSharingSettings.svelte";
   import PhotosSection from "$lib/components/settings/PhotosSection.svelte";
@@ -81,7 +82,7 @@
     clearSnapshots();
     await clearSaved();
     const r = await api<{ redirect: string }>("/auth/logout", { method: "POST" });
-    location.href = r.redirect;
+    if (!androidApp() || !endShellSession()) location.href = r.redirect;
   }, { busy: (on) => (signingOut = on) });
 </script>
 

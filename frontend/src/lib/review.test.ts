@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Stats } from "./api-types";
 import { cardSvg, imageInputs, mapSvg, outlinesFor, reviewFacts, reviewOffered, saveImage, svgToPng } from "./review";
 import type { Country } from "./map";
+import { installAndroid } from "../test/fake-android";
 
 const CANARIES = ["Zelda Quimby", "Quimby", "ZQ7X9K", "Hotel Canarios", "Canario Suites", "ZX 9931", "2026-03-14", "14 Mar", "March 14", "Canary City", "Canary Airways", "FF-123456"];
 
@@ -125,14 +126,26 @@ describe("drawing the image", () => {
     expect(beaconSpy).not.toHaveBeenCalled();
   });
 
-  it("saves to the device by a download link, without sharing", () => {
+  it("saves to the device by a download link, without sharing", async () => {
     const share = vi.fn();
     Object.assign(navigator, { share, canShare: () => true });
     URL.createObjectURL = vi.fn(() => "blob:x"); URL.revokeObjectURL = vi.fn();
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    saveImage(new Blob(["png"], { type: "image/png" }), "waypoint-2026.png");
+    expect(await saveImage(new Blob(["png"], { type: "image/png" }), "waypoint-2026.png")).toBe("Saved the image to your downloads.");
     expect(click).toHaveBeenCalledOnce();
     expect(share).not.toHaveBeenCalled();
+  });
+
+  it("leaves the saving to the Android app, which asks where, and says nothing when it is called off", async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    for (const [outcome, said] of [["saved", "Saved the image."], ["cancelled", ""]]) {
+      const android = installAndroid();
+      const saving = saveImage(new Blob(["png"], { type: "image/png" }), "waypoint-2026.png");
+      await vi.waitFor(() => expect(android.posts).toHaveLength(1));
+      android.reply({ type: "save", outcome });
+      expect(await saving).toBe(said);
+    }
+    expect(click).not.toHaveBeenCalled();
   });
 });
 

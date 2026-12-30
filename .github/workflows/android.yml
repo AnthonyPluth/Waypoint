@@ -1,0 +1,80 @@
+name: Android
+
+# The Android app (android/): Gradle builds the debug app and runs the unit tests and Android's lint, then the APK is kept
+# as an artifact to try on a phone. It is signed with a debug key made for that run, never a release key. It runs only for
+# changes to the app and to this workflow. The job's name is the status the merge gate lists.
+on:
+  push:
+    branches: [main]
+    paths: [android/**, "!android/**/*.md", .github/workflows/android.yml]
+  pull_request:
+    branches: [main]
+    paths: [android/**, "!android/**/*.md", .github/workflows/android.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Android build and tests
+    runs-on: ubuntu-latest   # hosted: its image has the Android SDK with its licences accepted, and JDK 21
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the Gradle wrapper is Gradle's own
+        # gradle-wrapper.jar is a binary that runs before anything else, and gradle-wrapper.properties says what it downloads:
+        # both must match the SHA-256 that Gradle's version service publishes for that release.
+        working-directory: android/gradle/wrapper
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gradle-versions.json" https://services.gradle.org/versions/all
+          python3 -I - "$RUNNER_TEMP/gradle-versions.json" <<'EOF'
+          import hashlib, json, pathlib, re, sys
+          properties = pathlib.Path("gradle-wrapper.properties").read_text()
+          url = re.search(r"^distributionUrl=(\S+)$", properties, re.M)[1].replace("\\:", ":")
+          release = next((v for v in json.loads(pathlib.Path(sys.argv[1]).read_text()) if v["downloadUrl"] == url and v["final"]), None)
+          if release is None:
+              sys.exit(f"::error::{url} is not a release that Gradle lists.")
+          if f"distributionSha256Sum={release['checksum']}" not in properties.splitlines():
+              sys.exit("::error::distributionSha256Sum is not the one Gradle publishes for this release.")
+          if hashlib.sha256(pathlib.Path("gradle-wrapper.jar").read_bytes()).hexdigest() != release["wrapperChecksum"]:
+              sys.exit("::error::gradle-wrapper.jar is not the one Gradle publishes for this release.")
+          print("The wrapper is Gradle's own for", release["version"])
+          EOF
+      - name: Build, test and lint
+        working-directory: android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew --no-daemon --console=plain :core:test :app:lintDebug :app:assembleDebug
+      - name: Check the app asks for no permission but the internet
+        # DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION is the app's own, added by androidx.core: it grants nothing to anyone else.
+        working-directory: android
+        run: |
+          asked=$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest permissions app/build/outputs/apk/debug/app-debug.apk)
+          echo "$asked"
+          [ "$(grep -v '\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION$' <<< "$asked")" = android.permission.INTERNET ]
+      - name: Keep the debug app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: waypoint-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Keep the reports of a failed run
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: android-reports
+          path: android/*/build/reports/
+          if-no-files-found: ignore
+          retention-days: 7

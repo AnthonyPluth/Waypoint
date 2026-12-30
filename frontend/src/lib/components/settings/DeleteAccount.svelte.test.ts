@@ -15,6 +15,7 @@ import { clearRouteCache } from "$lib/driving-routes";
 import { clearSnapshots } from "$lib/map-snapshots";
 import { clearSaved } from "$lib/offline";
 import DeleteAccount from "./DeleteAccount.svelte";
+import { installAndroid } from "../../../test/fake-android";
 
 const PATH = "/api/account/deletion";
 const preview = (over: Partial<AccountDeletion> = {}): AccountDeletion =>
@@ -194,6 +195,18 @@ describe("deleting", () => {
     expect(postMessage).not.toHaveBeenCalled();
     await press("Done");
     await waitFor(() => expect(postMessage).toHaveBeenCalledExactlyOnceWith({ status: 401, path: "/api/account" }));
+    expect(place.href).toBe("");
+  });
+
+  it("ends the Android app’s session instead of opening a page", async () => {
+    const android = installAndroid();
+    await open();
+    await screen.findByText("Lisbon in June");
+    await press("Delete my account");
+    await screen.findByRole("alertdialog", { name: "Your account is deleted" });
+    expect(android.posts).toEqual([]);
+    await press("Done");
+    await waitFor(() => expect(android.posts).toEqual([{ type: "unauthorized", status: 401, path: "/api/account" }]));
     expect(place.href).toBe("");
   });
 

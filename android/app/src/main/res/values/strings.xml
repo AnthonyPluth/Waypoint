@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Waypoint</string>
+    <string name="connect_label">Your Waypoint</string>
+    <string name="connect_hint" translatable="false">https://waypoint.example.com</string>
+    <string name="connect_footer">The address of the Waypoint you or someone you know runs.</string>
+    <string name="connect">Connect</string>
+    <string name="connecting">Connecting…</string>
+    <string name="signed_out">You are signed out of Waypoint.</string>
+    <string name="signed_out_footer">Sign in again to see your trips.</string>
+    <string name="sign_in">Sign in</string>
+    <string name="try_again">Try again</string>
+    <string name="use_another">Use another Waypoint</string>
+    <string name="web_view_missing">Waypoint needs Android System WebView, and this phone’s is missing or too old. Update it in the Play Store, then try again.</string>
+    <string name="no_answer">the server did not answer</string>
+    <string name="server_said">the server said %1$d</string>
+    <string name="not_trusted">this phone doesn’t trust its security certificate</string>
+    <string name="page_stopped">Waypoint’s page stopped working.</string>
+    <string name="saved">Saved.</string>
+    <string name="not_saved">The download didn’t finish.</string>
+    <string name="no_app">No app on this phone can open that link.</string>
+</resources>

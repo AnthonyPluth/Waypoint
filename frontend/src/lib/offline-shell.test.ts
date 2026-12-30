@@ -8,7 +8,8 @@ import { apiCall } from "./contract";
 import { onDenied } from "./api";
 import { clearSaved } from "./offline";
 import { clearOnDenied, offline, offlineWorking, refreshOffline, removeOffline, switchSaving, syncSavedTrip, turnOnOffline, askAboutOffline } from "./offline.svelte";
-import { endShellSession, inOldShell, inShell, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
+import { androidApp, endShellSession, inOldShell, inShell, saveInAndroidApp, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
+import { installAndroid } from "../test/fake-android";
 import { installShell, type FakeShell } from "../test/fake-shell";
 import { segment, trip } from "../test/fixtures";
 
@@ -43,6 +44,56 @@ describe("ending the app’s session", () => {
   it("does nothing outside the app", () => {
     expect(endShellSession()).toBe(false);
     expect(endShellSession({ webkit: { messageHandlers: { waypointUnauthorized: {} } } })).toBe(false);
+  });
+});
+
+describe("in the Android app", () => {
+  const picture = new Blob(["png"], { type: "image/png" });
+
+  it("is neither the iPhone app nor an old one, and keeps the browser’s offline path", async () => {
+    installAndroid();
+    expect(androidApp()).not.toBeNull();
+    expect(inShell()).toBe(false);
+    expect(inOldShell()).toBe(false);
+    await refreshOffline();
+    expect(offline).toMatchObject({ checked: true, oldApp: false, setUp: false });
+  });
+
+  it("ends the app’s session with the message a refused request sends", () => {
+    const android = installAndroid();
+    expect(endShellSession()).toBe(true);
+    expect(android.posts).toEqual([{ type: "unauthorized", status: 401, path: "/api/account" }]);
+  });
+
+  it("is not there for a browser or a listener without postMessage", () => {
+    expect(androidApp()).toBeNull();
+    expect(androidApp({ waypointAndroid: {} })).toBeNull();
+    expect(endShellSession({ waypointAndroid: {} })).toBe(false);
+  });
+
+  it("hands a picture over and waits for what became of it", async () => {
+    for (const [outcome, saved] of [["saved", true], ["cancelled", false]] as const) {
+      const android = installAndroid();
+      const saving = saveInAndroidApp(androidApp()!, picture, "waypoint-2026.png");
+      await vi.waitFor(() => expect(android.posts).toEqual([{ type: "save", name: "waypoint-2026.png", mime: "image/png", data: btoa("png") }]));
+      android.reply("not JSON");
+      android.reply({ type: "other", outcome: "saved" });
+      expect(android.listeners.size).toBe(1);
+      android.reply({ type: "save", outcome });
+      expect(await saving).toBe(saved);
+      expect(android.listeners.size).toBe(0);
+    }
+  });
+
+  it("says so when the app couldn’t save it", async () => {
+    for (const outcome of ["failed", "something newer"]) {
+      const android = installAndroid();
+      const saving = saveInAndroidApp(androidApp()!, picture, "waypoint-2026.png");
+      const refused = expect(saving).rejects.toThrow("The app couldn’t save the picture.");
+      await vi.waitFor(() => expect(android.posts).toHaveLength(1));
+      android.reply({ type: "save", outcome });
+      await refused;
+    }
   });
 });
 

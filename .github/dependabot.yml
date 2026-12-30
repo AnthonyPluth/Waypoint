@@ -87,3 +87,17 @@ updates:
       default-days: 7
     commit-message:
       prefix: docker
+
+  # The Android app's libraries, Gradle plugins and the Gradle wrapper (android/gradle/)
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      android:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: android

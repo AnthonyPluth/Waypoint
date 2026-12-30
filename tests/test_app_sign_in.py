@@ -17,19 +17,23 @@ from waypoint.storage import db
 from waypoint.storage.models import AuthSession, OAuthClient, OAuthGrant, Trip, User
 
 APP = {"client_id": mcp_oauth.APP_CLIENT, "redirect_uris": [mcp_oauth.APP_REDIRECT]}
+ANDROID = {"client_id": mcp_oauth.ANDROID_CLIENT, "redirect_uris": [mcp_oauth.APP_REDIRECT]}
 APP_HEADERS = {"X-Waypoint": "1"}
 
 
 class AppSignIn(base.SignedInServer):
+    app = APP
+    names = "iPhone"
+    not_named = "Android"
 
     def setUp(self):
         super().setUp()
-        self.clients.append(mcp_oauth.APP_CLIENT)
+        self.clients.append(self.app["client_id"])
         self.session = self.sign_in_as("me@example.com")
         self.app_resource = self.base + "/app"
 
     def app_page(self, **over):
-        return self.authorize(APP, cookies=self.session, resource=self.app_resource, scope="app", **over)
+        return self.authorize(self.app, cookies=self.session, resource=self.app_resource, scope="app", **over)
 
     def app_tokens(self):
         page = self.app_page()
@@ -37,7 +41,7 @@ class AppSignIn(base.SignedInServer):
         back = self.answer(page)
         self.assertEqual(back.status, 302, back.body)
         self.assertTrue(back.location.startswith(mcp_oauth.APP_REDIRECT + "?"), back.location)
-        r = self.exchange(APP, back.query()["code"], redirect_uri=mcp_oauth.APP_REDIRECT)
+        r = self.exchange(self.app, back.query()["code"], redirect_uri=mcp_oauth.APP_REDIRECT)
         self.assertEqual(r.status, 200, r.body)
         return r.json
 
@@ -50,23 +54,26 @@ class SignInFlowTests(AppSignIn):
     def test_the_app_signs_in_with_pkce_and_gets_a_token_for_the_app_resource(self):
         page = self.app_page()
         self.assertEqual(page.status, 200)
-        self.assertIn(b"Waypoint for iPhone", page.body)
+        self.assertIn(f"Waypoint for {self.names} wants to connect to Waypoint".encode(), page.body)
+        self.assertIn(f"on your {self.names}".encode(), page.body)
+        self.assertNotIn(self.not_named.encode(), page.body)
         self.assertIn(b"signed in as <b>me@example.com</b>", page.body)
         self.assertIn("form-action 'self' waypoint:", page.headers["Content-Security-Policy"])
         t = self.app_tokens()
         self.assertEqual(t["scope"], "app")
         self.assertTrue(t["access_token"].startswith("wpa_"))
         refreshed = self.form("/oauth/token", {"grant_type": "refresh_token", "refresh_token": t["refresh_token"],
-                                               "client_id": mcp_oauth.APP_CLIENT})
+                                               "client_id": self.app["client_id"]})
         self.assertEqual(refreshed.status, 200, refreshed.body)
         self.assertEqual(refreshed.json["scope"], "app")
 
     def test_the_scope_is_always_app(self):
-        r = self.authorize(APP, cookies=self.session, resource=self.app_resource, scope="read write")
+        r = self.authorize(self.app, cookies=self.session, resource=self.app_resource, scope="read write")
         self.assertEqual(r.status, 302)
         self.assertEqual(r.query()["error"], "invalid_scope")
+        self.assertEqual(r.query()["error_description"], f"Waypoint for {self.names} asks for the app scope only.")
         self.assertTrue(r.location.startswith(mcp_oauth.APP_REDIRECT))
-        self.assertEqual(self.authorize(APP, cookies=self.session, resource=self.app_resource, scope=None).status, 200)
+        self.assertEqual(self.authorize(self.app, cookies=self.session, resource=self.app_resource, scope=None).status, 200)
 
     def test_a_deny_goes_back_to_the_app(self):
         back = self.answer(self.app_page(), decision="deny")
@@ -75,7 +82,7 @@ class SignInFlowTests(AppSignIn):
         self.assertTrue(back.location.startswith(mcp_oauth.APP_REDIRECT + "?"))
 
     def test_the_mcp_resource_is_refused_for_the_app(self):
-        r = self.authorize(APP, cookies=self.session, resource=self.resource, scope="app")
+        r = self.authorize(self.app, cookies=self.session, resource=self.resource, scope="app")
         self.assertEqual(r.status, 302)
         self.assertEqual(r.query()["error"], "invalid_target")
 
@@ -88,13 +95,59 @@ class SignInFlowTests(AppSignIn):
     def test_the_app_client_is_not_dropped_by_housekeeping_and_is_not_an_assistant_connection(self):
         t = self.app_tokens()
         with db.session() as conn:
-            conn.execute(update(OAuthClient).where(OAuthClient.id == mcp_oauth.APP_CLIENT).values(created=time.time() - 9 * 86400))
-            conn.execute(update(OAuthGrant).where(OAuthGrant.client_id == mcp_oauth.APP_CLIENT).values(created=time.time() - 9 * 86400))
+            conn.execute(update(OAuthClient).where(OAuthClient.id == self.app["client_id"]).values(created=time.time() - 9 * 86400))
+            conn.execute(update(OAuthGrant).where(OAuthGrant.client_id == self.app["client_id"]).values(created=time.time() - 9 * 86400))
             mcp_oauth.housekeeping(conn)
-        self.assertEqual(self.mine(select(OAuthClient.id).where(OAuthClient.id == mcp_oauth.APP_CLIENT)), mcp_oauth.APP_CLIENT)
+        self.assertEqual(self.mine(select(OAuthClient.id).where(OAuthClient.id == self.app["client_id"])), self.app["client_id"])
         self.assertEqual(self.api(t["access_token"], path="/api/trips").status, 200)
         listed = self.api(t["access_token"], path="/api/mcp-settings").json
-        self.assertEqual([c for c in listed["connections"] if c["client"] == mcp_oauth.APP_NAME], [])
+        self.assertEqual([c for c in listed["connections"] if c["client"] in mcp_oauth.APP_NAMES.values()], [])
+
+
+class AndroidSignInFlowTests(SignInFlowTests):
+    app = ANDROID
+    names = "Android"
+    not_named = "iPhone"
+
+
+class TwoAppsTests(AppSignIn):
+
+    def setUp(self):
+        super().setUp()
+        self.clients.append(mcp_oauth.ANDROID_CLIENT)
+
+    def code_for(self, app):
+        back = self.answer(self.authorize(app, cookies=self.session, resource=self.app_resource, scope="app"))
+        self.assertEqual(back.status, 302, back.body)
+        return back.query()["code"]
+
+    def tokens_for(self, app):
+        r = self.exchange(app, self.code_for(app), redirect_uri=mcp_oauth.APP_REDIRECT)
+        self.assertEqual(r.status, 200, r.body)
+        return r.json
+
+    def refresh(self, app, token):
+        return self.form("/oauth/token", {"grant_type": "refresh_token", "refresh_token": token, "client_id": app["client_id"]})
+
+    def test_neither_app_can_use_a_code_made_for_the_other(self):
+        for mine, other in ((APP, ANDROID), (ANDROID, APP)):
+            r = self.exchange(other, self.code_for(mine), redirect_uri=mcp_oauth.APP_REDIRECT)
+            self.assertEqual((r.status, r.json["error"]), (400, "invalid_grant"))
+
+    def test_neither_app_can_use_or_end_the_others_sign_in(self):
+        for mine, other in ((APP, ANDROID), (ANDROID, APP)):
+            t = self.tokens_for(mine)
+            r = self.refresh(other, t["refresh_token"])
+            self.assertEqual((r.status, r.json["error"]), (400, "invalid_grant"))
+            self.assertEqual(self.form("/oauth/revoke", {"token": t["refresh_token"], "client_id": other["client_id"]}).status, 200)
+            self.assertEqual(self.api(t["access_token"]).status, 200)
+            self.assertEqual(self.refresh(mine, t["refresh_token"]).status, 200)
+
+    def test_signing_out_of_one_app_leaves_the_other_signed_in(self):
+        iphone, android = self.tokens_for(APP), self.tokens_for(ANDROID)
+        self.assertEqual(self.form("/oauth/revoke", {"token": android["refresh_token"], "client_id": mcp_oauth.ANDROID_CLIENT}).status, 200)
+        self.assertEqual(self.api(android["access_token"]).status, 401)
+        self.assertEqual(self.api(iphone["access_token"]).status, 200)
 
 
 OTHERS_TRIP = "others-trip-canary-4f81c2"
@@ -133,6 +186,16 @@ class OfflineForTheApp(AppSignIn):
         browser = self.http("GET", "/api/offline", headers={}, cookies=self.session)
         self.assertEqual(browser.status, 200, browser.body)
         self.assertTrue(all("codes" not in c for c in browser.json["trips"]))
+
+    def test_the_android_app_gets_the_browsers_copy_without_the_codes_or_lounges_kept_for_the_iphone(self):
+        self.clients.append(mcp_oauth.ANDROID_CLIENT)
+        mine = self.book("user-1", "me@example.com", "Me", "Trip " + base.tag())
+        back = self.answer(self.authorize(ANDROID, cookies=self.session, resource=self.app_resource, scope="app"))
+        token = self.exchange(ANDROID, back.query()["code"], redirect_uri=mcp_oauth.APP_REDIRECT).json["access_token"]
+        r = self.api(token, path="/api/offline")
+        self.assertEqual(r.status, 200, r.body)
+        self.assertIn(mine, [c["trip"]["id"] for c in r.json["trips"]])
+        self.assertTrue(all(not {"codes", "lounges", "travelling"} & set(c) for c in r.json["trips"]))
 
     def test_the_app_sees_only_trips_its_person_may_see_and_nothing_leaks(self):
         self.book("user-1", "me@example.com", "Me", "Trip " + base.tag())
@@ -197,6 +260,21 @@ class BearerTests(AppSignIn):
                                        "client_id": mcp_oauth.APP_CLIENT, "scope": "app",
                                        "resource": self.app_resource})
         self.assertEqual(r.status, 200, r.body)
+
+
+class AndroidSessionTests(AppSignIn):
+    app = ANDROID
+
+    def test_the_web_session_opens_the_api_and_ends_when_the_app_signs_out(self):
+        t = self.app_tokens()
+        r = self.api(t["access_token"], "POST", "/auth/app-session", b"", APP_HEADERS)
+        self.assertEqual((r.status, r.json["name"], r.json["max_age"]), (200, "waypoint_session", 86400))
+        cookie = {"waypoint_session": r.json["value"]}
+        self.assertEqual(self.http("GET", "/api/trips", cookies=cookie).status, 200)
+        self.assertEqual(self.rpc(t["access_token"], "ping").status, 401)
+        self.form("/oauth/revoke", {"token": t["refresh_token"], "client_id": mcp_oauth.ANDROID_CLIENT})
+        self.assertEqual(self.http("GET", "/api/trips", cookies=cookie).status, 401)
+        self.assertEqual(self.api(t["access_token"]).status, 401)
 
 
 class AppSessionTests(AppSignIn):
