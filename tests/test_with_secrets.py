@@ -318,6 +318,13 @@ class NormalStartTests(Container):
                                                   "WAYPOINT_SECRET_KEY": KEY})
         self.assertEqual(err, f"Getting Waypoint's secrets from Infisical.\n{UNENCRYPTED}Secrets read from Infisical: 3.\n")
 
+    def test_a_variable_set_only_on_the_container_reaches_the_app_and_infisical_wins_a_shared_name_even_when_empty(self):
+        self.plan(secrets=[listed(*NEEDED, entry("WAYPOINT_OLLAMA_MODEL", "from-infisical"), entry("WAYPOINT_SEARXNG_URL", ""))])
+        seen, _ = self.app(WAYPOINT_OLLAMA_URL="http://ollama.container.invalid", WAYPOINT_OLLAMA_MODEL="from-the-container",
+                           WAYPOINT_SEARXNG_URL="http://searxng.container.invalid")
+        self.assertEqual({name: seen["env"][name] for name in ("WAYPOINT_OLLAMA_URL", "WAYPOINT_OLLAMA_MODEL", "WAYPOINT_SEARXNG_URL")},
+                         {"WAYPOINT_OLLAMA_URL": "http://ollama.container.invalid", "WAYPOINT_OLLAMA_MODEL": "from-infisical", "WAYPOINT_SEARXNG_URL": ""})
+
     def test_awkward_values_arrive_as_they_are(self):
         awkward = {"PEM": "-----BEGIN-----\nab+/=\n", "QUOTES": "it's \"$HOME\" `x` \\n", "UNICODE": "’é漢", "EMPTY": "", "SPACES": "  a b  "}
         self.plan(secrets=[listed(*NEEDED, *(entry(*pair) for pair in awkward.items()))])

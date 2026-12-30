@@ -1,6 +1,6 @@
 ---
 title: Airport lounges
-description: The lounges at each airport on a trip, which ones your household can get into and which is nearest the gate. Off until you save an Ollama address and the address of your own SearXNG; only an airport’s code and a fixed list of lounge network names go to it, and no key or paid service is needed.
+description: The lounges at each airport on a trip, which ones your household can get into and which is nearest the gate. Off until the addresses of your own Ollama and SearXNG are set on the server; only an airport’s code and a fixed list of lounge network names go to it, and no key or paid service is needed.
 sidebar:
   order: 7
 ---
@@ -21,12 +21,14 @@ There is no list of lounges inside Waypoint: lounges change too often for a list
 
 ## Turn it on
 
-It is off until both of these are set, and with either missing nothing is sent anywhere and the lounges are hidden:
+It is off until both of these are set as ordinary variables of Waypoint’s container: in `.env` with Docker Compose, then `docker compose up -d`, or [in the container’s settings on Unraid](/Waypoint/start/ai/#adding-a-variable-on-unraid). With either missing nothing is sent anywhere and the lounges are hidden:
 
-1. An Ollama address and model, under **Settings → Mail & review → AI** (see [AI suggestions](/Waypoint/start/ai/)). The model that reads the web pages is your own, on your own network.
-2. The address of your own [SearXNG](https://docs.searxng.org/), under **Settings → Travel preferences → Airport lounges**, such as `http://searxng.local:8080`. SearXNG is a free search engine you run yourself, on your household’s server. Nothing is paid for and no key is needed. Like the Ollama address, it is a web address on your own network, so `http` is fine, and it can’t hold a sign-in.
+1. An Ollama address and model, in `WAYPOINT_OLLAMA_URL` and `WAYPOINT_OLLAMA_MODEL` (see [AI suggestions](/Waypoint/start/ai/#your-ollama-server)). The model that reads the web pages is your own, on your own network.
+2. The address of your own [SearXNG](https://docs.searxng.org/), in `WAYPOINT_SEARXNG_URL`, such as `http://searxng.local:8080`. SearXNG is a free search engine you run yourself, on your household’s server. Nothing is paid for and no key is needed. Like the Ollama address, it is a web address on your own network, so `http` is fine, and it can’t hold a sign-in.
 
-In the same section, tick the lounge networks your household belongs to: Amex Centurion, Admirals Club, Chase Sapphire Lounge, Priority Pass, Capital One Lounge, Delta Sky Club and United Club. It is one list for the whole household. A lounge shows “You can get in with Priority Pass” when one of its networks is ticked, and is listed after the others when none is.
+**Settings → Travel preferences → Airport lounges** takes no address. It says whether lounges are on, or which variable is missing or wrong. A variable that isn’t a usable address turns lounges off, and the log says so at each start. A SearXNG address saved in Settings by an earlier version keeps working until you set the variable; Waypoint deletes the saved copy when it starts with it.
+
+In that section, tick the lounge networks your household belongs to: Amex Centurion, Admirals Club, Chase Sapphire Lounge, Priority Pass, Capital One Lounge, Delta Sky Club and United Club. It is one list for the whole household. A lounge shows “You can get in with Priority Pass” when one of its networks is ticked, and is listed after the others when none is.
 
 ### Running SearXNG
 
@@ -52,7 +54,11 @@ search:
     - json
 ```
 
-Start it with `docker compose up -d`, then save `http://searxng:8080` as the SearXNG address (the service’s name on the shared network). If Waypoint doesn’t run in Docker, publish the port on the loopback address only, with `ports: ["127.0.0.1:8080:8080"]`, and save `http://127.0.0.1:8080`. Waypoint asks for the `json` format; SearXNG answers 403 when it isn’t enabled, which is what the `search.formats` lines above fix. Keep SearXNG private: it has no sign-in, so never publish its port on every interface, where anyone who can reach your server could use it as a search proxy.
+Start it with `docker compose up -d`, then set `WAYPOINT_SEARXNG_URL` to `http://searxng:8080` (the service’s name on the shared network) and run `docker compose up -d` again. If Waypoint doesn’t run in Docker, publish the port on the loopback address only, with `ports: ["127.0.0.1:8080:8080"]`, and use `http://127.0.0.1:8080`. Waypoint asks for the `json` format; SearXNG answers 403 when it isn’t enabled, which is what the `search.formats` lines above fix. Keep SearXNG private: it has no sign-in, so never publish its port on every interface, where anyone who can reach your server could use it as a search proxy.
+
+### Turning it off
+
+Remove `WAYPOINT_SEARXNG_URL` from `.env` or the container’s variables, and recreate the container (`docker compose up -d`, or **Apply** on Unraid). Nothing is searched for or downloaded from then on, and the lounges are hidden. If lounges are on and you never set the variable, Waypoint is using a SearXNG address saved in Settings by an earlier version (the log says so at each start): set the variable to that address, which deletes the saved copy when Waypoint starts, then remove the variable again. An older [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine) can bring a saved address back, as it can [the Ollama one](/Waypoint/start/ai/#an-address-you-saved-in-settings-before).
 
 ## What is sent
 
@@ -68,7 +74,7 @@ Once a day a background job looks at the flights leaving within the next 7 days 
 
 ### Look up lounges now
 
-Under **Settings → Travel preferences → Airport lounges**, next to the SearXNG address, **Look up lounges now** runs that same job straight away instead of waiting for the daily one, for the flights leaving in the next 7 days. It behaves like the daily run: an airport read in the last year is skipped, and one whose last read failed is tried again. It starts in the background and answers at once; a second press while a lookup is running is told one is already running. The button is off until a SearXNG address is saved, and Waypoint says what is missing when there is no Ollama address and model either. Anyone signed in can press it, as anyone signed in can save the address.
+Under **Settings → Travel preferences → Airport lounges**, **Look up lounges now** runs that same job straight away instead of waiting for the daily one, for the flights leaving in the next 7 days. It behaves like the daily run: an airport read in the last year is skipped, and one whose last read failed is tried again. It starts in the background and answers at once; a second press while a lookup is running is told one is already running. The button is off while lounges are off, and Settings says which variables are missing. Anyone signed in can press it.
 
 ## Nearest the gate
 
@@ -76,11 +82,11 @@ Once a flight’s gate is known (from [live flight status](/Waypoint/start/fligh
 
 ## Not in a backup
 
-The lounges Waypoint has read are public facts about an airport, with no personal data, and they are not part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine): after a restore they are read again when a trip needs them. The household’s networks, its lounge corrections and the SearXNG address are.
+The lounges Waypoint has read are public facts about an airport, with no personal data, and they are not part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine): after a restore they are read again when a trip needs them. The household’s networks and its lounge corrections are. `WAYPOINT_SEARXNG_URL` isn’t in one; a SearXNG address still saved by an earlier version is.
 
 ## Testing its accuracy
 
-Waypoint comes with a command that tries the lounge lookup on ten large US airports (ATL, DFW, DEN, ORD, LAX, JFK, LAS, SEA, SAN and BNA), so you can compare what it finds with the lounges that are really there. You don’t need it to use lounges. Waypoint never starts it, and it changes nothing in Waypoint: it needs the same [two settings](#turn-it-on) as the lookup, reads nothing about your trips or the lounges already saved, and writes one file.
+Waypoint comes with a command that tries the lounge lookup on ten large US airports (ATL, DFW, DEN, ORD, LAX, JFK, LAS, SEA, SAN and BNA), so you can compare what it finds with the lounges that are really there. You don’t need it to use lounges. Waypoint never starts it, and it changes nothing in Waypoint: it needs the same [Ollama and SearXNG](#turn-it-on) as the lookup, reads nothing about your trips or the lounges already saved, and writes one file.
 
 A full run takes 15 readings:
 
@@ -93,7 +99,9 @@ A reading waits up to 15 minutes for your model, so a full run can take about fo
 docker compose exec waypoint python with_secrets.py python -m waypoint.domain.lounge_trial
 ```
 
-It prints a line as each reading finishes. To read only some of the ten airports, add their codes at the end, such as `BNA SAN`. To let it run after you close the terminal, start it detached:
+With the addresses as ordinary variables of the container, the `python with_secrets.py` part changes nothing. It is there for [Infisical](/Waypoint/start/docker/#running-commands): without it, the command doesn’t see what comes from there.
+
+The command prints a line as each reading finishes. To read only some of the ten airports, add their codes at the end, such as `BNA SAN`. To let it run after you close the terminal, start it detached:
 
 ```bash
 docker compose exec -d waypoint python with_secrets.py python -m waypoint.domain.lounge_trial

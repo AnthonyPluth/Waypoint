@@ -15,7 +15,7 @@ from ..storage import db, secretbox, stored_mail
 from ..storage import settings_keys as sk
 from ..storage.models import (AirportLounges, BrandLogo, DrivingRoute, FlightStatus, LoungeCheck, LoyaltyId, Mailbox, Person, Photo, PhotoExclusion, PhotoGrant, PhotoSource, PhotoTripSync, ReviewItem,
                               Segment, Setting, SegmentCode, SegmentMessage, SegmentPort, SegmentTraveler, StoredMessage, Trip, TripPerson, User)
-from . import driving_routes, flightstatus, logos, loyalty, people, photoqueue, photos, pixels, tripmap, trips
+from . import driving_routes, flightstatus, logos, loyalty, ownservers, people, photoqueue, photos, pixels, tripmap, trips
 from .mail import ai, review, scan
 from .visibility import Viewer
 
@@ -480,8 +480,7 @@ DEMO_NETWORKS = ["Priority Pass", "Admirals Club"]
 
 
 def _lounges(conn: db.Connection) -> None:
-    for key, value in ((sk.AI_OLLAMA_URL, "http://ollama.home.invalid"), (sk.AI_OLLAMA_MODEL, "demo-model"), (sk.LOUNGES_SEARXNG_URL, "http://searxng.home.invalid"),
-                       (sk.LOUNGES_NETWORKS, json.dumps(DEMO_NETWORKS))):
+    for key, value in {**ownservers.DEMO, sk.LOUNGES_NETWORKS: json.dumps(DEMO_NETWORKS)}.items():
         if db.get_setting(conn, key) is None:
             db.set_setting(conn, key, value)
     read = (datetime.now(UTC) - timedelta(days=2)).timestamp()

@@ -10,7 +10,7 @@ import urllib.parse
 from pathlib import Path
 from unittest import mock
 
-from sqlalchemy import MetaData, delete, event, select
+from sqlalchemy import MetaData, delete, event, select, update
 
 from tests.privacy import no_leaks
 from tests.test_lounges import NOW, SEARX, Answer, leg, lounge, reply, turn_on
@@ -189,7 +189,7 @@ class TrialTests(Household):
                 turn_on(self.c)
                 self.c.execute(delete(Setting).where(Setting.key == missing))
                 self.c.commit()
-                self.assertEqual(self.refused(), "The lounge trial needs an Ollama address and model and a SearXNG address saved in Waypoint’s Settings. Nothing was read.")
+                self.assertEqual(self.refused(), f"The lounge trial can’t run. {sk.SUPPLIED_BY[missing]} isn’t set. Nothing was read.")
         self.assertEqual(self.file.read_text(), EARLIER)
 
     def test_the_demos_made_up_searxng_address_stops_it_before_anything_is_sent_and_keeps_an_earlier_file(self):
@@ -197,8 +197,45 @@ class TrialTests(Household):
         turn_on(self.c, address="http://searxng.home.invalid")
         for codes in ((), ("SAN",)):
             with self.subTest(codes=codes):
-                self.assertEqual(self.refused(*codes), "The SearXNG address saved in Waypoint’s Settings is the demo’s made-up one. Nothing was read.")
+                self.assertEqual(self.refused(*codes), "The SearXNG address is the demo’s made-up one. Nothing was read.")
         self.assertEqual(self.file.read_text(), EARLIER)
+
+    def test_a_variable_that_is_not_usable_stops_it_even_with_a_saved_value_and_is_named_without_its_value(self):
+        bad = {"WAYPOINT_OLLAMA_URL": "canary-host.example:1234", "WAYPOINT_OLLAMA_MODEL": "canary model", "WAYPOINT_SEARXNG_URL": "http://me:canary@searxng.example"}
+        for name, problem in (("WAYPOINT_OLLAMA_URL", "isn’t a usable web address"), ("WAYPOINT_OLLAMA_MODEL", "isn’t a usable model name"),
+                              ("WAYPOINT_SEARXNG_URL", "isn’t a usable web address")):
+            with self.subTest(name=name), mock.patch.dict(os.environ, {name: bad[name]}):
+                self.assertEqual(self.refused(), f"The lounge trial can’t run. {name} {problem}. Nothing was read.")
+        self.c.execute(delete(Setting))
+        self.c.commit()
+        with mock.patch.dict(os.environ, {"WAYPOINT_OLLAMA_URL": bad["WAYPOINT_OLLAMA_URL"]}):
+            self.assertEqual(self.refused(), "The lounge trial can’t run. WAYPOINT_OLLAMA_URL isn’t a usable web address. WAYPOINT_OLLAMA_MODEL isn’t set. "
+                                             "WAYPOINT_SEARXNG_URL isn’t set. Nothing was read.")
+
+    def test_the_servers_variables_are_used_and_never_the_saved_values(self):
+        turn_on(self.c, address="http://searxng-saved.example")
+        self.c.execute(update(Setting).where(Setting.key == sk.AI_OLLAMA_URL).values(value="http://ollama-saved.example"))
+        self.c.commit()
+        with mock.patch.dict(os.environ, {"WAYPOINT_OLLAMA_URL": OLLAMA, "WAYPOINT_OLLAMA_MODEL": "given-model", "WAYPOINT_SEARXNG_URL": SEARX}):
+            self.run_trial("SAN")
+        self.assertEqual([url for url, _, _ in self.web.requests if "saved" in url], [])
+        self.assertEqual((len(self.web.of("search")), self.web.of("model")), (8, ["SAN", "SAN"]))
+        self.assertEqual({row["model"] for row in self.rows()}, {"given-model"})
+
+    def test_no_address_is_printed_or_written_whether_a_reading_works_or_fails(self):
+        self.c.execute(delete(Setting))
+        self.c.commit()
+
+        def broken(req, timeout, **kw):
+            raise OSError(f"no route to {req.full_url}")
+
+        given = {"WAYPOINT_OLLAMA_URL": OLLAMA, "WAYPOINT_OLLAMA_MODEL": "given-model", "WAYPOINT_SEARXNG_URL": SEARX}
+        for web in (self.web, Web(unreachable=("SAN",), nonsense=("BNA",)), broken):
+            complaints = io.StringIO()
+            with self.subTest(web=web), mock.patch.dict(os.environ, given), contextlib.redirect_stderr(complaints):
+                said = "\n".join([*self.run_trial("SAN", "BNA", web=web), complaints.getvalue(), self.file.read_text()])
+                self.assertEqual(len(self.rows()), 3)
+                self.assertEqual([private for private in ("ollama.home.example", "searxng.home.example") if private in said], [])
 
     def test_a_folder_it_cannot_write_to_stops_it_before_anything_is_sent(self):
         in_the_way = self.file.with_name("in-the-way")

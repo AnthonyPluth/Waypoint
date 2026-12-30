@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import unittest
 from unittest import mock
@@ -13,6 +14,7 @@ from waypoint import tls
 from waypoint.domain.mail import ai, autoask, ingest, review, scan
 from waypoint.server import routes
 from waypoint.storage import db
+from waypoint.storage import settings_keys as sk
 from waypoint.storage.models import Mailbox, ReviewItem, ScannedMessage
 
 DATE = b"Sun, 18 Oct 2026 09:10:00 -0400"
@@ -62,6 +64,34 @@ class SavedAddressTests(AutoCase):
         self.assertEqual(len(self.fake.requests), 1)
         self.assertEqual(self.segments(), [])
         self.assertEqual(self.waiting(), [])
+
+    def test_a_scan_asks_the_server_the_variables_name_and_never_the_saved_one(self):
+        with db.session() as conn:
+            db.set_setting(conn, sk.AI_OLLAMA_URL, "http://ollama-retired.example:11434")
+            db.set_setting(conn, sk.AI_OLLAMA_MODEL, "retired-model")
+        os.environ.update(WAYPOINT_OLLAMA_URL=self.fake.url + "/", WAYPOINT_OLLAMA_MODEL="llama3")
+        self.put("no_markup_ids")
+        with no_leaks(self, BODY, QUOTED, FOOTER, *IDS, database=self.path, sent_ok=True):
+            self.assertEqual(self.scan().review, 1)
+        self.assertEqual([body["model"] for _, _, body in self.fake.requests], ["llama3"])
+        self.assertEqual(len(self.suggested()), 1)
+
+    def test_a_scan_sends_no_email_text_while_a_variable_is_unusable_or_half_of_the_pair_is_missing(self):
+        for saved, env in ((True, {"WAYPOINT_OLLAMA_URL": "ollama.example:11434"}), (True, {"WAYPOINT_OLLAMA_MODEL": "two words"}),
+                           (False, {"WAYPOINT_OLLAMA_URL": self.fake.url}), (False, {"WAYPOINT_OLLAMA_MODEL": "llama3"}), (False, {})):
+            with self.subTest(saved=saved, env=sorted(env)), mock.patch.dict(os.environ, env):
+                self.fake.reset()
+                with db.session() as conn:
+                    conn.execute(ReviewItem.__table__.delete())
+                    conn.execute(ScannedMessage.__table__.delete())
+                    db.set_setting(conn, sk.AI_OLLAMA_URL, self.fake.url if saved else None)
+                    db.set_setting(conn, sk.AI_OLLAMA_MODEL, "llama3" if saved else None)
+                self.put("no_markup_ids")
+                asked: list[str] = []
+                with refusing_ai_hosts(self, asked), no_leaks(self, BODY, QUOTED, FOOTER, *IDS, database=self.path):
+                    result = self.scan()
+                self.assertEqual((result.state, result.review, asked, self.fake.requests), ("done", 1, [], []))
+                self.assertEqual((self.waiting(), self.suggested()), ([], []))
 
     def test_the_switch_is_read_before_every_message_so_turning_it_off_stops_the_sending(self):
         self.turn_on()

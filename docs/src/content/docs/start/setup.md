@@ -468,11 +468,16 @@ docker compose exec waypoint head -c 27 /run/secrets/AuthKey_MAPKEY1234.p8
 
 1. Install Ollama and pull a model: `ollama pull <model>`. Pick one that fits your computer’s memory, and **not one with `cloud` in its name**: those run on [Ollama’s own servers](https://docs.ollama.com/faq), and your email text would go there.
 2. Ollama listens only to its own machine at first. If Waypoint is on another machine or in a container, set `OLLAMA_HOST=0.0.0.0` for Ollama ([how](https://docs.ollama.com/faq)). It has no sign-in, so keep port 11434 off the internet.
-3. Give Waypoint its address and the model: [Your Ollama server](/Waypoint/start/ai/#your-ollama-server).
+3. Add its address and the model to `.env`, then run `docker compose up -d` ([more](/Waypoint/start/ai/#your-ollama-server)):
 
-**Check it worked.** After the next scan, the mailbox’s last-scan line in **Settings → Mail & review** counts the emails the AI was asked about. It may be none, if nothing needed it.
+   ```ini
+   WAYPOINT_OLLAMA_URL=http://192.168.1.30:11434
+   WAYPOINT_OLLAMA_MODEL=llama3.1
+   ```
 
-**If it doesn’t.** From inside a container, `localhost` isn’t the server. Use the machine’s IP address, such as `http://192.168.1.30:11434`, or the service’s name if Ollama runs in the same Compose file.
+**Check it worked.** **Settings → Mail & review → AI** says **On** and the model’s name. After the next scan, the mailbox’s last-scan line in **Settings → Mail & review** counts the emails the AI was asked about. It may be none, if nothing needed it.
+
+**If it doesn’t.** When the AI section says **Off**, it names what is missing or wrong. When it says **On** but Waypoint can’t reach Ollama, look at the address: from inside a container, `localhost` isn’t the server. Use the machine’s IP address, or the service’s name if Ollama runs in the same Compose file.
 
 **What leaves your server:** the text of those emails, to your own Ollama and nowhere else ([details](/Waypoint/start/ai/#what-is-sent)).
 
@@ -483,10 +488,14 @@ docker compose exec waypoint head -c 27 /run/secrets/AuthKey_MAPKEY1234.p8
 **The steps**
 
 1. [Run SearXNG](/Waypoint/start/lounges/#running-searxng), beside Waypoint in the same Compose file. Turn on its `json` format as shown there; it’s off by default.
-2. Give Waypoint its address: [Turn it on](/Waypoint/start/lounges/#turn-it-on).
+2. Add its address to `.env`, then run `docker compose up -d` ([more](/Waypoint/start/lounges/#turn-it-on)):
+
+   ```ini
+   WAYPOINT_SEARXNG_URL=http://searxng:8080
+   ```
 3. In **Settings → Travel preferences → Airport lounges**, tick the lounge networks you belong to and choose **Look up lounges now**. Otherwise it looks once a day.
 
-**Check it worked.** A flight that leaves within a week lists lounges on its page.
+**Check it worked.** The section says **On**, and a flight that leaves within a week lists lounges on its page.
 
 **If it doesn’t.** SearXNG answers 403 until `json` is in its `formats`. This, from the server, prints `200` when it’s right:
 
@@ -585,7 +594,7 @@ If you change your address later, change the first three at the provider and Goo
 
 ## A complete `.env`
 
-Every value here is made up. Leave out the parts you don’t use. Ollama and SearXNG aren’t in it: [AI suggestions](/Waypoint/start/ai/#your-ollama-server) and [Airport lounges](/Waypoint/start/lounges/#turn-it-on) say where their addresses go. [Configuration](/Waypoint/reference/configuration/) lists every variable.
+Every value here is made up. Leave out the parts you don’t use. [Configuration](/Waypoint/reference/configuration/) lists every variable.
 
 ```ini
 # Stage 2: the server.
@@ -617,6 +626,13 @@ WAYPOINT_AERODATABOX_KEY=made-up-rapidapi-key
 WAYPOINT_MAPKIT_KEY_FILE=/run/secrets/AuthKey_MAPKEY1234.p8
 WAYPOINT_MAPKIT_KEY_ID=MAPKEY1234
 WAYPOINT_MAPKIT_TEAM_ID=TEAMID5678
+
+# Stage 13: your own Ollama.
+WAYPOINT_OLLAMA_URL=http://192.168.1.30:11434
+WAYPOINT_OLLAMA_MODEL=llama3.1
+
+# Stage 14: your own SearXNG. The name is its service in the Compose file.
+WAYPOINT_SEARXNG_URL=http://searxng:8080
 ```
 
 Alerts, the calendar, photos, assistants and backups have no settings here. You turn them on in Waypoint.

@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Anything that belongs to the app, such as Gmail, AI suggestions, distances and backups, lives in **Settings** and is stored in the database. The flight status keys are the exception: they are environment variables. How and where Waypoint runs is set with environment variables: in `.env` for Docker (start from [`.env.example`](https://github.com/AnthonyPluth/Waypoint/blob/main/.env.example)) or in the environment for a source checkout.
+Anything that belongs to the app, such as Gmail, distances and backups, lives in **Settings** and is stored in the database. The flight status keys and the addresses of your own Ollama and SearXNG are the exceptions: they are environment variables. How and where Waypoint runs is set with environment variables: in `.env` for Docker (start from [`.env.example`](https://github.com/AnthonyPluth/Waypoint/blob/main/.env.example)) or in the environment for a source checkout.
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -18,6 +18,9 @@ Anything that belongs to the app, such as Gmail, AI suggestions, distances and b
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | | The OAuth client you create in your own Google Cloud project, so members can connect their Gmail from Settings (read-only). Both are needed; see [Google OAuth client for Gmail](/Waypoint/start/gmail/). |
 | `WAYPOINT_FLIGHTAWARE_KEY` | | Your FlightAware AeroAPI key for [live flight status](/Waypoint/start/flight-status/). Settings takes no key: a key saved there by an earlier version works until this is set, and Waypoint then deletes the saved copy when it starts. The monthly limit is in **Settings → Account → Flight status**. |
 | `WAYPOINT_AERODATABOX_KEY` | | Your AeroDataBox (RapidAPI) key, in the same way. It also runs [flight alerts](/Waypoint/start/flight-status/#flight-alerts) when `WAYPOINT_PUBLIC_URL` is an `https://` address reachable from the internet. |
+| `WAYPOINT_OLLAMA_URL` | | The address of your own Ollama server, e.g. `http://ollama.local:11434`, with no sign-in in it. With the model below it turns on [AI suggestions](/Waypoint/start/ai/); with either missing or not usable there is no AI. Settings takes no address: one saved there by an earlier version works until this is set, and Waypoint then deletes the saved copy when it starts. |
+| `WAYPOINT_OLLAMA_MODEL` | | The name of a model on that server, e.g. `llama3.1`, in the same way. |
+| `WAYPOINT_SEARXNG_URL` | | The address of your own SearXNG, e.g. `http://searxng.local:8080`, in the same way. With the two above it turns on [airport lounges](/Waypoint/start/lounges/). |
 | `RAPIDAPI_KEY` | | No longer read: rename it to `WAYPOINT_AERODATABOX_KEY`. The log says so at start when Waypoint has no AeroDataBox key. |
 | `AERODATABOX_API_MARKET_KEY` | | No longer read: flight alerts use the AeroDataBox key. |
 | `WAYPOINT_FLIGHT_STATUS_MONTHLY_LIMIT` | `400` | Retired: AeroDataBox’s monthly limit is set in Settings (default 400). Read once at start, then ignored. |

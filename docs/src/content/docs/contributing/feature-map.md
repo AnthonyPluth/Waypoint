@@ -7,7 +7,7 @@ description: Every API route, with its handler, the web app files that call it, 
 
 Where each feature lives. Every route in `waypoint/server/routes.py` is listed with its handler, the web app files that call it, the tests that exercise it and the docs page that describes it. The same data, for tools and agents, is in [`docs/feature-map.json`](https://github.com/AnthonyPluth/waypoint/blob/main/docs/feature-map.json). `make feature-map` regenerates both; `make check` and CI fail when they are out of date, or when a route has no test and isn't on `tools/feature_map_allowlist.txt` (a list that only shrinks).
 
-141 routes; 0 have no test yet.
+140 routes; 0 have no test yet.
 
 A route counts as tested when a file in `tests/` names its handler, or calls its address (with its method, when the test writes one). A web app caller is an `api(` or `apiCall(` call with a literal address; one built in a variable isn't seen.
 
@@ -15,8 +15,7 @@ A route counts as tested when a file in `tests/` names its handler, or calls its
 | --- | --- | --- | --- | --- |
 | `GET /api/account/deletion` | `account.py:api_account_deletion` | `lib/components/settings/DeleteAccount.svelte` | `test_account_http.py`, `test_api_contract.py`, `test_mcp_routes.py` | [start/people](/Waypoint/start/people/) |
 | `POST /api/account/deletion` | `account.py:api_account_delete` | `lib/components/settings/DeleteAccount.svelte` | `test_account_http.py`, `test_api_contract.py`, `test_mcp_routes.py` | [start/people](/Waypoint/start/people/) |
-| `GET /api/ai` | `ai.py:api_ai` | `lib/components/settings/AiSection.svelte` | `test_api_contract.py`, `test_mail_ai.py` | [start/ai](/Waypoint/start/ai/) |
-| `POST /api/ai` | `ai.py:api_ai_save` | `lib/components/settings/AiSection.svelte` | `test_api_contract.py`, `test_mail_ai.py` | [start/ai](/Waypoint/start/ai/) |
+| `GET /api/ai` | `ai.py:api_ai` | `lib/components/settings/AiSection.svelte` | `test_api_contract.py`, `test_mail_ai.py`, `test_own_servers.py` | [start/ai](/Waypoint/start/ai/) |
 | `GET /api/backup` | `backups.py:api_backup` | - | `test_backup.py`, `test_http_pinned.py` | [start/docker](/Waypoint/start/docker/) |
 | `POST /api/backup/inspect` | `backups.py:api_backup_inspect` | `lib/components/settings/DataSection.svelte` | `test_account_http.py`, `test_api_contract.py`, `test_backup.py`, `test_http_pinned.py`, `test_monitoring.py`, `test_security.py`, `test_server_errors.py` | [start/docker](/Waypoint/start/docker/) |
 | `POST /api/restore` | `backups.py:api_restore` | `lib/components/settings/DataSection.svelte` | `test_account_http.py`, `test_api_contract.py`, `test_backup.py`, `test_hardening.py`, `test_http_pinned.py`, `test_http_server.py`, `test_monitoring.py` | [start/docker](/Waypoint/start/docker/) |
@@ -77,9 +76,9 @@ A route counts as tested when a file in `tests/` names its handler, or calls its
 | `DELETE /api/segments/{id}` | `trips.py:api_segment_remove` | `lib/components/BookingChanges.svelte` | `test_api_contract.py`, `test_logos.py`, `test_mail_scan.py`, `test_mcp.py`, `test_mcp_routes.py`, `test_route_cache.py`, `test_trip_destination.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `POST /api/segments/{id}/move` | `trips.py:api_segment_move` | `lib/components/BookingChanges.svelte` | `test_api_contract.py`, `test_mcp.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/segments/{id}/lounges` | `lounges.py:api_segment_lounges` | `lib/components/LoungeNear.svelte`, `lib/components/Lounges.svelte` | `test_api_contract.py`, `test_lounges.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
-| `GET /api/lounge-settings` | `lounges.py:api_lounge_settings` | `lib/components/LoungeCorrection.svelte`, `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
-| `POST /api/lounge-settings` | `lounges.py:api_lounge_settings_save` | `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
-| `POST /api/lounges/refresh` | `lounges.py:api_lounges_refresh` | `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
+| `GET /api/lounge-settings` | `lounges.py:api_lounge_settings` | `lib/components/LoungeCorrection.svelte`, `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py`, `test_own_servers.py` | [start/lounges](/Waypoint/start/lounges/) |
+| `POST /api/lounge-settings` | `lounges.py:api_lounge_settings_save` | `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py`, `test_own_servers.py` | [start/lounges](/Waypoint/start/lounges/) |
+| `POST /api/lounges/refresh` | `lounges.py:api_lounges_refresh` | `lib/components/settings/LoungesSection.svelte` | `test_api_contract.py`, `test_lounges.py`, `test_own_servers.py` | [start/lounges](/Waypoint/start/lounges/) |
 | `POST /api/lounges/corrections` | `lounges.py:api_lounge_correct` | `lib/components/LoungeCorrection.svelte` | `test_api_contract.py`, `test_lounges.py` | [start/lounges](/Waypoint/start/lounges/) |
 | `GET /api/airports` | `trips.py:api_airport_search` | `lib/airport-zones.ts` | `test_api_contract.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/airports/{id}` | `trips.py:api_airport` | `lib/airport-zones.ts` | `test_api_contract.py`, `test_trips.py` | [start/trips](/Waypoint/start/trips/) |
@@ -151,6 +150,6 @@ A route counts as tested when a file in `tests/` names its handler, or calls its
 | `POST /api/assistant/review/{id}/create` | `assistant.py:api_assistant_review_create` | - | `test_account_http.py`, `test_api_contract.py`, `test_gate_codes.py`, `test_mcp_review.py`, `test_mcp_routes.py` | [start/mcp](/Waypoint/start/mcp/) |
 | `POST /api/assistant/review/{id}/dismiss` | `assistant.py:api_assistant_review_dismiss` | - | `test_api_contract.py`, `test_mcp_review.py`, `test_mcp_routes.py` | [start/mcp](/Waypoint/start/mcp/) |
 | `GET /api/assistant/segments/{id}/email` | `assistant.py:api_assistant_segment_emails` | - | `test_api_contract.py`, `test_mcp_review.py` | [start/mcp](/Waypoint/start/mcp/) |
-| `GET /api/state` | `state.py:api_state` | `lib/app.svelte.ts` | `test_api_contract.py`, `test_api_state.py`, `test_backup.py`, `test_http_pinned.py`, `test_http_server.py`, `test_mail_scan.py`, `test_monitoring.py`, `test_onboarding.py`, `test_security.py`, `test_server.py`, `test_server_errors.py`, `test_trip_destination.py`, `test_verify_identity.py` | [start/docker](/Waypoint/start/docker/) |
+| `GET /api/state` | `state.py:api_state` | `lib/app.svelte.ts` | `test_api_contract.py`, `test_api_state.py`, `test_backup.py`, `test_http_pinned.py`, `test_http_server.py`, `test_mail_scan.py`, `test_monitoring.py`, `test_onboarding.py`, `test_own_servers.py`, `test_security.py`, `test_server.py`, `test_server_errors.py`, `test_trip_destination.py`, `test_verify_identity.py` | [start/docker](/Waypoint/start/docker/) |
 | `POST /api/show-costs` | `state.py:api_show_costs_save` | `lib/components/settings/CostsSection.svelte` | `test_api_contract.py`, `test_api_state.py` | [start/trips](/Waypoint/start/trips/) |
 | `GET /api/offline` | `offline.py:api_offline` | `lib/offline.ts` | `test_api_contract.py`, `test_app_sign_in.py`, `test_gate_codes.py`, `test_hidden_cancelled.py`, `test_offline.py` | [start/ios](/Waypoint/start/ios/), [start/offline](/Waypoint/start/offline/) |

@@ -1,4 +1,5 @@
 import json
+import os
 import random
 import time
 from unittest import mock
@@ -11,6 +12,7 @@ from tests.test_photos_api import grant_row, photo_row, source_row
 from tests.test_trips import BACK, HOTEL, OUT, Household
 from waypoint import oidc
 from waypoint.domain import account, people, photogrants, reminders, trippeople, trips, visibility
+from waypoint.domain.mail import ai
 from waypoint.domain.visibility import Viewer
 from waypoint.providers import gmail
 from waypoint.storage import db, gate_codes, schema, secretbox, settings_keys, stored_mail
@@ -586,6 +588,19 @@ class LastMemberTests(Deletion):
         self.assertEqual(set(self.c.execute(select(Setting.key)).scalars()), settings_keys.SERVER)
         self.assertEqual(self.c.execute(select(FlightAlert.subscription_id)).scalars(), ["sub-1"])
         self.assertEqual(found_in_database(self.path, ("Mia Doe", "Grandma Joan", "Jane Doe", "u-jane")), [])
+
+    def test_a_saved_ollama_or_searxng_address_goes_and_one_set_on_the_server_stays(self):
+        saved = {settings_keys.AI_OLLAMA_URL: "http://ollama-saved.example", settings_keys.AI_OLLAMA_MODEL: "saved-model",
+                 settings_keys.LOUNGES_SEARXNG_URL: "http://searxng-saved.example"}
+        for setting, value in saved.items():
+            db.set_setting(self.c, setting, value)
+        with mock.patch.dict(os.environ, dict.fromkeys(map(settings_keys.SUPPLIED_BY.__getitem__, saved), "")):
+            self.assertEqual({setting: ai.on_server(self.c, setting).value for setting in saved}, saved)
+            self.delete()
+            self.assertEqual({setting: ai.on_server(self.c, setting).value for setting in saved}, dict.fromkeys(saved))
+            self.assertIsNone(ai.mail_config(self.c))
+        with mock.patch.dict(os.environ, {"WAYPOINT_OLLAMA_URL": "http://ollama-given.example", "WAYPOINT_OLLAMA_MODEL": "given-model"}):
+            self.assertEqual(ai.mail_config(self.c), ai.Config("given-model", "http://ollama-given.example"))
 
     def test_the_next_sign_in_starts_with_an_empty_waypoint(self):
         self.add(self.jane, OUT, None, self.on(self.jid, self.mia))

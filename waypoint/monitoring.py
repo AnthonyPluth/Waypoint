@@ -11,7 +11,8 @@ _QUERY = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^\s?#]*)\?[^\s#]*", re.I)
 _TOKEN = re.compile(r"\b(access|public|link|processor)-(sandbox|development|production)-[0-9a-f-]{8,}", re.I)
 _RAPIDAPI_HEADER = re.compile(r"(x-(?:rapidapi-key|apikey|api-market-key)['\"]?\s*[:=,]\s*['\"]?)[^\s'\",}]+", re.I)
 _PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S)
-SECRET_ENV = ("RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY", "WAYPOINT_FLIGHTAWARE_KEY", "WAYPOINT_AERODATABOX_KEY")
+SECRET_ENV = ("RAPIDAPI_KEY", "AERODATABOX_API_MARKET_KEY", "WAYPOINT_FLIGHTAWARE_KEY", "WAYPOINT_AERODATABOX_KEY",
+              "WAYPOINT_OLLAMA_URL", "WAYPOINT_OLLAMA_MODEL", "WAYPOINT_SEARXNG_URL")
 KEY_TEXT_ENV = ("WAYPOINT_APNS_KEY", "WAYPOINT_MAPKIT_KEY")
 _KEY_LINE = re.compile(r"[A-Za-z0-9+/=]{16,}")
 
@@ -28,7 +29,7 @@ def scrub(text):
     text = _database_values(text)
     text = _RAPIDAPI_HEADER.sub(r"\1[Filtered]", text)
     for name in SECRET_ENV:
-        secret = (os.environ.get(name) or "").strip()
+        secret = (os.environ.get(name) or "").strip().rstrip("/")
         if len(secret) >= 8:
             text = text.replace(secret, "[Filtered]")
     return _TOKEN.sub("[Filtered]", text)

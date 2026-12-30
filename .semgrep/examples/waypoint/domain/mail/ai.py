@@ -1,4 +1,4 @@
-# waypoint/domain/mail/ai.py: the one module that may send email text to an AI, when the household saved an Ollama address.
+# waypoint/domain/mail/ai.py: the one module that may send email text to an AI, when an Ollama address is set on the server.
 
 # ok: waypoint-ai-hosts
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
