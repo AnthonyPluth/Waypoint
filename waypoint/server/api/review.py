@@ -35,11 +35,11 @@ def _pick(linked: gatecode.Linked | None) -> None:
 
 
 @own_session
-def api_review_dismiss(_conn, _q, _b, item_id: str) -> Ok:
+def api_review_dismiss(session: db.Opener, _q, _b, item_id: str) -> Ok:
     held = (_q.get("entry") or [""])[0]
     made = [a for a in _q.get("suggestion") or [] if a]
     added = [a for a in _q.get("segment") or [] if a]
-    with db.session() as conn:
+    with session() as conn:
         if held:
             if not review.drop(conn, owner(), row_id(item_id, NO_ITEM), row_id(held, "No such booking", 400)):
                 raise ApiError(NO_ITEM, 404)
@@ -57,13 +57,13 @@ def api_review_dismiss(_conn, _q, _b, item_id: str) -> Ok:
 
 
 @own_session
-def api_review_match(_conn, _q, body: MatchBody, item_id: str) -> Ok:
+def api_review_match(session: db.Opener, _q, body: MatchBody, item_id: str) -> Ok:
     entry = body.get("entry")
     if not isinstance(entry, int) or isinstance(entry, bool):
         raise ApiError('Send "entry" as a whole number')
     segment = body.get("segment_id")
     chosen = None if segment is None else row_id(segment, "No such booking", 400)
-    with db.session() as conn:
+    with session() as conn:
         try:
             settled = review.settle(conn, owner(), viewer(conn), row_id(item_id, NO_ITEM), entry, chosen)
         except trips.Invalid as e:
@@ -86,9 +86,9 @@ def api_review_same(conn, _q, body: SegmentBody, item_id: str) -> SameBooking:
 
 
 @own_session
-def api_review_attach(_conn, _q, body: SegmentBody, item_id: str) -> Attached:
+def api_review_attach(session: db.Opener, _q, body: SegmentBody, item_id: str) -> Attached:
     fields = segment_fields(body)
-    with db.session() as conn:
+    with session() as conn:
         try:
             attached = review.attach(conn, owner(), viewer(conn), row_id(item_id, NO_ITEM), fields)
         except trips.Invalid as e:
@@ -148,9 +148,9 @@ def _preview(kept: Mapping[str, Any]) -> Preview:
 
 
 @own_session
-def api_review_preview(_conn, _q, _b, item_id: str) -> Preview:
+def api_review_preview(session: db.Opener, _q, _b, item_id: str) -> Preview:
     item = row_id(item_id, NO_ITEM)
-    with db.session() as conn:
+    with session() as conn:
         visible, kept = review.stored_email(conn, owner(), item)
     if not visible:
         raise ApiError(NO_ITEM, 404)
@@ -208,7 +208,8 @@ def _shared_id(body: Mapping[str, Any]) -> str | None:
     return value
 
 
-def api_review_share(conn, _q, body: ShareToReviewBody) -> SharedToReview:
+@own_session
+def api_review_share(session: db.Opener, _q, body: ShareToReviewBody) -> SharedToReview:
     kind = body.get("kind")
     if kind not in shared.KINDS:
         raise ApiError('Send "kind" as text, url or file')
@@ -218,7 +219,8 @@ def api_review_share(conn, _q, body: ShareToReviewBody) -> SharedToReview:
     now = time.time()
     try:
         raw = shared.build(str(kind), text, link, name, data, now)
-        mailbox_id = shared.mailbox_for(conn, owner())
+        with session() as conn:
+            mailbox_id = shared.mailbox_for(conn, owner())
     except shared.Unreadable as e:
         raise ApiError(str(e)) from None
     except shared.NoMailbox:
@@ -226,5 +228,6 @@ def api_review_share(conn, _q, body: ShareToReviewBody) -> SharedToReview:
     try:
         done = shared.file_into(mailbox_id, raw, now, _shared_id(body))
     except shared.NoPerson:
-        raise ApiError(scan.NO_PERSON, 409) from None
+        with session():
+            raise ApiError(scan.NO_PERSON, 409) from None
     return {"ok": True, "bookings": done.bookings, "review": done.review, "attached": done.attached}

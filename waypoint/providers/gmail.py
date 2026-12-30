@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 import base64
 import contextlib
 import functools
@@ -12,7 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import delete, select, update
@@ -179,6 +179,9 @@ def finish(conn: db.Connection, owner: str, params: dict[str, str], redirect_uri
     if not address:
         _revoke_quietly(refresh)
         raise GmailError("Google connected, but Waypoint couldn’t read which mailbox it is.")
+    if not oidc.has_account(conn, owner):
+        _revoke_quietly(refresh)
+        raise Refused("The person connecting this mailbox no longer has an account here.")
     history = profile.get("historyId")
     db.upsert(conn, Mailbox, {"owner_sub": owner, "address": address, "token": secretbox.encrypt(refresh),
                               "history_id": str(history) if history is not None else None, "status": CONNECTED,
@@ -269,17 +272,43 @@ def _revoke(token: str | None) -> bool:
     return True
 
 
+def _unlocked(sealed: str) -> str | None:
+    try:
+        return secretbox.decrypt(sealed)
+    except secretbox.SecretError:
+        return None
+
+
 def end(conn: db.Connection, mailbox_id: int) -> bool:
     row = _find(conn, mailbox_id)
     if not row:
         return True
-    try:
-        token = secretbox.decrypt(row["token"])
-    except secretbox.SecretError:
-        token = None
+    token = _unlocked(row["token"])
     conn.execute(delete(Mailbox).where(Mailbox.id == mailbox_id))
     conn.commit()
     return _revoke(token)
+
+
+@dataclass(frozen=True)
+class Released:
+    mailbox_ids: tuple[int, ...] = ()
+    tokens: tuple[str | None, ...] = field(default=(), repr=False)
+
+
+def hold(conn: db.Connection, owners: Collection[str]) -> list[Any]:
+    return conn.execute(select(Mailbox.id, Mailbox.token).where(Mailbox.owner_sub.in_(owners)).order_by(Mailbox.id).with_for_update()).fetchall()
+
+
+def release(conn: db.Connection, owners: Collection[str]) -> Released:
+    rows = hold(conn, owners)
+    found = Released(tuple(int(r["id"]) for r in rows), tuple(_unlocked(r["token"]) for r in rows))
+    conn.execute(delete(Mailbox).where(Mailbox.id.in_(found.mailbox_ids)))
+    conn.execute(delete(MailboxPending).where(MailboxPending.owner_sub.in_(owners)))
+    return found
+
+
+def revoke_released(released: Released) -> bool:
+    return all([_revoke(token) for token in released.tokens])
 
 
 def end_lapsed(conn: db.Connection, now: float | None = None) -> int:
@@ -297,10 +326,7 @@ def disconnect(conn: db.Connection, mailbox_id: int, owner: str) -> bool:
     row = _find(conn, mailbox_id, owner)
     if not row:
         raise KeyError(mailbox_id)
-    try:
-        token = secretbox.decrypt(row["token"])
-    except secretbox.SecretError:
-        token = None
+    token = _unlocked(row["token"])
     if token is not None and not _revoke(token):
         raise GmailError("Couldn’t reach Google to revoke Waypoint’s access, so the mailbox is still connected. "
                          "Try again, or remove Waypoint at myaccount.google.com/permissions.")

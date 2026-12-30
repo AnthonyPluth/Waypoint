@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import contextlib
+import functools
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from .. import oidc
 from ..storage import db
-from .common import ApiError, server_error
+from .common import SIGN_IN, SIGNED_OUT, ApiError, _current, server_error
 
+from .api.account import api_account_delete, api_account_deletion
 from .api.ai import api_ai, api_ai_save
 from .api.backups import api_backup, api_backup_inspect, api_restore
 from .api.trips import (api_airport, api_airport_search, api_segment, api_segment_add, api_segment_edit, api_segment_code, api_segment_code_choose, api_segment_email_image, api_segment_emails, api_segment_move, api_segment_remove, api_trip,
@@ -42,6 +46,8 @@ from .api.stats import api_distance_unit, api_distance_unit_save, api_stats
 
 
 ROUTES: list[tuple[str, str, Callable[..., Any]]] = [
+    ("GET", "/api/account/deletion", api_account_deletion),
+    ("POST", "/api/account/deletion", api_account_delete),
     ("GET", "/api/ai", api_ai),
     ("POST", "/api/ai", api_ai_save),
     ("GET", "/api/backup", api_backup),
@@ -236,16 +242,42 @@ match = TABLE.match
 BUSY = "Waypoint is busy saving something else. Try again in a few seconds."
 
 
+def _signed_in_as() -> str | None:
+    sub = (getattr(_current, "user", None) or {}).get("sub")
+    return str(sub) if sub else None
+
+
+def _account_gone() -> bool:
+    try:
+        with db.session() as conn:
+            return not oidc.has_account(conn, _signed_in_as())
+    except Exception:
+        return False
+
+
+@contextlib.contextmanager
+def _account_session(method: str) -> Iterator[db.Connection]:
+    with db.session() as conn:
+        if method != "GET":
+            oidc.require_account(conn, _signed_in_as())
+        yield conn
+
+
 def dispatch(found: Match, query: dict, body) -> Any:
     r = found.route
+    opened = functools.partial(_account_session, r.method)
     try:
         if r.own_session:
-            return r.fn(None, query, body, *found.params)
-        with db.session() as conn:
+            return r.fn(opened, query, body, *found.params)
+        with opened() as conn:
             return r.fn(conn, query, body, *found.params)
     except ApiError:
         raise
+    except oidc.AccountGone:
+        raise ApiError(SIGNED_OUT, 401, SIGN_IN) from None
     except Exception as e:
         if db.is_busy(e):
             raise ApiError(BUSY, 503) from None
+        if _account_gone():
+            raise ApiError(SIGNED_OUT, 401, SIGN_IN) from None
         raise server_error(e, r.method, r.pattern) from None

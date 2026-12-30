@@ -816,6 +816,28 @@ def end_lapsed(conn: db.Connection, now: float | None = None) -> int:
     return ended
 
 
+def _given_by(conn: db.Connection, sub: str) -> list[PhotoGrant]:
+    return list(conn.orm.scalars(select(PhotoGrant).where(PhotoGrant.granted_by == sub).order_by(PhotoGrant.person_id, PhotoGrant.trip_id)).all())
+
+
+def in_care_of(conn: db.Connection, sub: str) -> tuple[set[int], set[int]]:
+    given = _given_by(conn, sub)
+    settings = select(PhotoSharingPrefs.person_id).where(or_(PhotoSharingPrefs.set_by == sub, PhotoSharingPrefs.steward_sub == sub))
+    libraries = select(PhotoSource.person_id).where(PhotoSource.owner_sub == sub)
+    people_in = {g.person_id for g in given} | {int(person) for q in (settings, libraries) for person in conn.execute(q).scalars()}
+    return people_in, {g.trip_id for g in given}
+
+
+def release(conn: db.Connection, sub: str) -> None:
+    for person, trip, revoked in [(g.person_id, g.trip_id, g.revoked) for g in _given_by(conn, sub)]:
+        if revoked is None:
+            _end(conn, person, trip)
+        else:
+            conn.execute(delete(PhotoGrant).where(PhotoGrant.person_id == person, PhotoGrant.trip_id == trip))
+    conn.execute(update(PhotoSharingPrefs).where(PhotoSharingPrefs.set_by == sub).values(share_all=False, share_all_since=None, set_by=None))
+    conn.execute(update(PhotoSharingPrefs).where(PhotoSharingPrefs.steward_sub == sub).values(steward_sub=None))
+
+
 def _narrower(mine: PhotoGrant, theirs: PhotoGrant, now: float) -> None:
     was = (mine.scope, mine.revoked)
     if theirs.revoked is not None:

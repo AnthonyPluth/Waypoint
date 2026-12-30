@@ -230,6 +230,10 @@ final class UnauthorizedReportTests: XCTestCase {
         XCTAssertTrue(ended(["status": 401, "path": "/api/trips/12/segments"], origin: "Waypoint.Example.com"))
     }
 
+    func testThePageCanEndTheSessionAfterTheAccountIsDeleted() {
+        XCTAssertTrue(ended(["status": 401, "path": "/api/account"]))
+    }
+
     func testOtherStatusesAndPathsAreIgnored() {
         XCTAssertFalse(ended(["status": 403, "path": "/api/trips"]))
         XCTAssertFalse(ended(["status": 401, "path": "/oauth/token"]))

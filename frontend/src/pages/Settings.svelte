@@ -6,6 +6,7 @@
   import { Button } from "$lib/components/ui/button";
   import AiSection from "$lib/components/settings/AiSection.svelte";
   import CostsSection from "$lib/components/settings/CostsSection.svelte";
+  import DeleteAccount from "$lib/components/settings/DeleteAccount.svelte";
   import DistanceSection from "$lib/components/settings/DistanceSection.svelte";
   import FlightStatusSection from "$lib/components/settings/FlightStatusSection.svelte";
   import DataSection from "$lib/components/settings/DataSection.svelte";
@@ -125,6 +126,7 @@
           </div>
           <Button variant="outline" disabled={signingOut} onclick={signOut}>{signingOut ? "Signing out…" : "Sign out"}</Button>
         </div>
+        <DeleteAccount />
       {:else}
         <div class="row"><p class="font-medium">Not signed in</p></div>
       {/if}

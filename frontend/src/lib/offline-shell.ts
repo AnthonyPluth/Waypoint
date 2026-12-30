@@ -23,6 +23,14 @@ export function inOldShell(scope: unknown = globalThis): boolean {
   return found.webkit?.messageHandlers?.[UNAUTHORIZED_HANDLER] !== undefined || found.Capacitor?.isNativePlatform?.() === true;
 }
 
+export function endShellSession(scope: unknown = globalThis): boolean {
+  const handlers = (scope as { webkit?: { messageHandlers?: Record<string, { postMessage?: (message: unknown) => unknown } | undefined> } }).webkit?.messageHandlers;
+  const handler = handlers?.[UNAUTHORIZED_HANDLER];
+  if (typeof handler?.postMessage !== "function") return false;
+  handler.postMessage({ status: 401, path: "/api/account" });
+  return true;
+}
+
 async function ask(message: ShellRequest): Promise<unknown> {
   const bridge = shellBridge();
   if (!bridge) throw new Error("Not running in the Waypoint app.");

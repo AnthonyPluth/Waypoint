@@ -266,6 +266,8 @@ def owners(conn: db.Connection) -> set[str]:
 
 
 def _record(conn: db.Connection, owner: str, kind: Kind, ref: str, now: float) -> None:
+    if not oidc.has_account(conn, owner):
+        return
     db.insert_ignore(conn, ReminderSent, {"owner_sub": owner, "kind": kind, "ref": ref, "sent": now},
                      key=["owner_sub", "kind", "ref"])
 
