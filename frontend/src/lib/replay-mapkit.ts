@@ -2,13 +2,13 @@ import { geoBounds, geoMercator, type GeoProjection } from "d3-geo";
 import { drivingRoutes, roadOutcome, type Drive } from "./driving-routes";
 import type { Mk, MkAnnotation, MkMap, MkOverlay } from "./mapkit";
 import {
-  activeStop, cameraAt, legProgress, legsOf, markerNudges, moverAt, positions, reached, routeProjection,
-  type Box, type Leg, type Spot, type Stop, type Vehicle,
+  activeStop, cameraAt, legProgress, legsOf, markerNudges, moverAt, numberMarks, positions, reached, routeProjection,
+  type Box, type Leg, type NumberMark, type Spot, type Stop, type StopKind, type Vehicle,
 } from "./route-replay";
 
 export type Frame = { progress: number; playing: boolean; calm: boolean };
 export type Palette = { route: string; stay: string };
-export type ReplayMapOptions = { stops: Stop[]; width: number; height: number; palette: Palette; scale: number; onFailure: () => void; tripId?: number };
+export type ReplayMapOptions = { stops: Stop[]; width: number; height: number; palette: Palette; scale: number; onFailure: () => void; tripId?: number; numbered?: boolean; roads?: boolean };
 export type ReplayMap = { update(frame: Frame): void; destroy(): void };
 
 export const WORLD = 1;
@@ -18,6 +18,9 @@ export const FLIGHT_WIDTH = 2.5;
 export const GROUND_WIDTH = 2;
 export const MOVER_SCALE = 1.1;
 export const DEFAULT_PALETTE: Palette = { route: "#8fc2ff", stay: "#4fd1b0" };
+
+export const RING: Record<StopKind, string> = { airport: "border-map-airport", stay: "border-map-stay", home: "border-map-visited", place: "border-map-visited" };
+export const NUMBER = "flex h-6 min-w-6 items-center justify-center rounded-full border-2 bg-card text-xs font-semibold whitespace-nowrap tabular-nums text-foreground";
 
 const SVG = "http://www.w3.org/2000/svg";
 const lat = (y: number) => Math.max(-MAX_LATITUDE, Math.min(MAX_LATITUDE, y));
@@ -110,6 +113,19 @@ function stopElement(stop: Stop): { node: HTMLElement; ping: SVGElement } {
   return { node: anchored(element("g", {}, ping, stopGlyph(stop)), 12, { "data-stop": stop.name, "data-kind": stop.kind }), ping };
 }
 
+function numberElement(mark: NumberMark, stops: Stop[]): HTMLElement {
+  const host = document.createElement("div");
+  host.style.cssText = "position:relative;width:0;height:0;pointer-events:none";
+  host.setAttribute("data-stops", mark.label);
+  const kinds = new Set(mark.stops.map((i) => stops[i].kind));
+  const pill = document.createElement("span");
+  pill.className = `${NUMBER} px-1.5 ${kinds.size === 1 ? RING[stops[mark.stops[0]].kind] : "border-muted-foreground"}`;
+  pill.style.cssText = "position:absolute;transform:translate(-50%,-50%)";
+  pill.textContent = mark.label;
+  host.append(pill);
+  return host;
+}
+
 function moverGlyph(vehicle: Vehicle): SVGElement {
   if (vehicle === "plane") return element("path", { d: "M12 0 L3 -2.5 L-2 -10 L-5 -10 L-3 -1.5 L-8 -1.5 L-10 -4 L-12.5 -4 L-10.5 0 L-12.5 4 L-10 4 L-8 1.5 L-3 1.5 L-5 10 L-2 10 L3 2.5 Z", class: "fill-map-route stroke-map-sea", "stroke-width": 1.2, "stroke-linejoin": "round" });
   if (vehicle === "car") return element("g", {}, element("rect", { x: -9, y: -5, width: 18, height: 10, rx: 3, class: "fill-map-stay stroke-map-sea", "stroke-width": 1.2 }), element("rect", { x: 1, y: -3.5, width: 4, height: 7, rx: 1, class: "fill-map-sea" }));
@@ -123,7 +139,7 @@ function moverElement(index: number, vehicle: Vehicle): { node: HTMLElement; bod
 }
 
 export function createReplayMap(mk: Mk, host: HTMLElement, options: ReplayMapOptions): ReplayMap {
-  const { stops, width, height, palette, scale, onFailure, tripId = null } = options;
+  const { stops, width, height, palette, scale, onFailure, tripId = null, numbered = false, roads = true } = options;
   const projection = mercatorFor(stops, width, height);
   const legs = legsOf(stops, projection);
   const spots = positions(stops, projection);
@@ -155,7 +171,12 @@ export function createReplayMap(mk: Mk, host: HTMLElement, options: ReplayMapOpt
   };
   let stopMarks: { annotation: MkAnnotation; node: HTMLElement; ping: SVGElement; shown: boolean }[];
   try {
-    stopMarks = stops.map((stop, i) => {
+    if (numbered) {
+      const marks = numberMarks(spots, scale).map((mark) => new mk.Annotation(coordinate(mark.at), () => numberElement(mark, stops), { visible: true }));
+      for (const mark of marks) map?.addAnnotation(mark);
+      ends.push(() => { for (const mark of marks) map?.removeAnnotation(mark); });
+    }
+    stopMarks = (numbered ? [] : stops).map((stop, i) => {
       const made = stopElement(stop);
       return { annotation: new mk.Annotation(coordinate(spots[i]), () => made.node, { visible: true }), node: made.node, ping: made.ping, shown: false };
     });
@@ -256,7 +277,7 @@ export function createReplayMap(mk: Mk, host: HTMLElement, options: ReplayMapOpt
   };
   const driven: { index: number; drive: Drive }[] = [];
   legs.forEach((leg, i) => {
-    if (leg.vehicle !== "car" || stops[i + 1].via !== null) return;
+    if (!roads || leg.vehicle !== "car" || stops[i + 1].via !== null) return;
     const [a, b] = [stops[i], stops[i + 1]];
     if (a.latitude === b.latitude && a.longitude === b.longitude) return;
     driven.push({ index: i, drive: { from: a, to: b } });

@@ -66,6 +66,7 @@
   let details = $state<{ open: () => Promise<void> } | null>(null);
   let editButton = $state<HTMLElement | null>(null);
   let bookingsOpen = $state(false);
+  let mapSlot = $state(false);
   let peopleOpen = $state(false);
   let expandedId = $state<number | null>(null);
   let changes = $state<{ startMove: (s: Segment) => void; startRemove: (s: Segment) => void } | null>(null);
@@ -400,7 +401,7 @@
   {#if t.segments.length === 0}
     <p class="mt-6 text-muted-foreground">Nothing booked on this trip yet.</p>
   {/if}
-  <div data-testid="trip-bookings" class={`mt-6 grid grid-cols-1 gap-8 ${heroCard ? "@[52rem]:grid-cols-2 @[52rem]:items-start" : ""}`}>
+  <div data-testid="trip-bookings" class={`mt-6 grid grid-cols-1 gap-8 ${heroCard ? "@[52rem]:grid-cols-2 @[52rem]:items-start" : ""} ${heroCard && mapSlot ? "@[52rem]:grid-rows-[auto_1fr]" : ""}`}>
     {#if heroCard}
       {@const s = heroSegment ?? heroCard.lead}
       <section class="min-w-0" aria-labelledby="next-up-title">
@@ -418,7 +419,7 @@
         </ul>
       </section>
     {/if}
-    <section class="min-w-0" aria-label="Then">
+    <section class={`min-w-0 ${heroCard && mapSlot ? "@[52rem]:row-span-2" : ""}`} aria-label="Then">
       {#if earlierCards.length}
         <h2 class="eyebrow mb-3">Earlier</h2>
         <ul class="mb-6 flex flex-col gap-3" aria-label="Earlier bookings">
@@ -446,10 +447,10 @@
         </p>
       {/if}
     </section>
+    <RouteReplay preview trip={t} {now} onslot={(taken) => (mapSlot = taken)} wrapClass="min-w-0" />
   </div>
 
   <div class="mt-8 flex flex-col gap-6">
-    <RouteReplay trip={t} {now} />
     <TripPhotos onchanged={() => photoChanges++} trip={t} {people} {now} />
   </div>
   </div>

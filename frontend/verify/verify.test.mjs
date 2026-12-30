@@ -210,7 +210,7 @@ describe("flowProblems", () => {
     expect(OPENED_PAGES.trip.from).toBe("trips");
     expect(OPENED_PAGES.trip.ready).toContain("[data-testid='trip-hero'] img");
     expect(OPENED_PAGES.tripmap.from).toBe("upcoming");
-    expect(OPENED_PAGES.tripmap.ready).toContain("[data-testid='trip-summary']");
+    expect(OPENED_PAGES.tripmap.ready).toContain("[data-testid='trip-map'] [data-stops] span");
     expect(OPENED_PAGES.flight.from).toBe("trips");
     expect(OPENED_PAGES.flight.tap).toBe("a[data-flight-link]:has-text('LHR → JFK')");
     expect(OPENED_PAGES.flight.expand).toBeUndefined();

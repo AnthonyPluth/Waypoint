@@ -509,6 +509,30 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Expects to see:** `Trips`.
 - **Drive it:** `tools/control flow trip-inline-edit`; or `poetry run python run.py verify --flow trip-inline-edit`.
 
+#### `trip-map-failed`
+
+- **Starts at:** `#trips`.
+- **Widths:** phone, desktop.
+- **Touches:** `San Francisco`, `Jul`.
+- **Expects to see:** `Trips`.
+- **Drive it:** `tools/control flow trip-map-failed`; or `poetry run python run.py verify --flow trip-map-failed`.
+
+#### `trip-map-no-key`
+
+- **Starts at:** `#trips`.
+- **Widths:** phone, desktop.
+- **Touches:** `San Francisco`, `Jul`.
+- **Expects to see:** `Trips`.
+- **Drive it:** `tools/control flow trip-map-no-key`; or `poetry run python run.py verify --flow trip-map-no-key`.
+
+#### `trip-map`
+
+- **Starts at:** `#trips`.
+- **Widths:** phone, desktop.
+- **Touches:** `San Francisco`, `Jul`, `Seattle`.
+- **Expects to see:** `Trips`, `San Francisco (SFO)`, `Arrives`, `Departs`, `Leaves`.
+- **Drive it:** `tools/control flow trip-map`; or `poetry run python run.py verify --flow trip-map`.
+
 #### `trip-merge-warning`
 
 - **Starts at:** `#trips`.

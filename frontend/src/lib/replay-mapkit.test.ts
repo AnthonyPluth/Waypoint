@@ -723,3 +723,67 @@ describe("driving routes kept on the server", () => {
     expect(server).not.toHaveBeenCalled();
   });
 });
+
+describe("the still map of a trip that isn't over", () => {
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
+  const still = { progress: 1, playing: false, calm: true };
+  const numbers = () => annotations().map((a) => a.factory()).filter((n) => n.hasAttribute("data-stops"));
+  const pill = (label: string) => numbers().find((n) => n.getAttribute("data-stops") === label)!.firstElementChild!;
+
+  it("marks every stop with its number in the list, in its kind's colour, and with no other mark or vehicle", () => {
+    const { replay } = start({ stops: [flying[0], { ...denver, via: null }, stopAt("San Francisco", 37.62, -122.38, "flight")], numbered: true, roads: false });
+    replay.update(still);
+    expect(numbers().map((n) => n.textContent)).toEqual(["1", "2", "3"]);
+    expect(pill("1").className).toContain("border-map-airport");
+    expect(pill("2").className).toContain("border-map-stay");
+    expect(visibleStops()).toEqual([]);
+    expect(annotations()).toHaveLength(3);
+  });
+
+  it("puts the numbers of stops at one place on one mark, in no single kind's colour when they differ", () => {
+    const { replay } = start({ stops: [flying[0], flying[1], { ...stopAt("Bayview Inn", 37.63, -122.39, null, "stay") }, { ...flying[0], via: "flight" }], numbered: true, roads: false });
+    replay.update(still);
+    expect(numbers().map((n) => n.textContent)).toEqual(["1, 4", "2–3"]);
+    expect(pill("1, 4").className).toContain("border-map-airport");
+    expect(pill("2–3").className).toContain("border-muted-foreground");
+    const at = annotations().find((a) => a.factory().getAttribute("data-stops") === "2–3")!.coordinate;
+    expect(at.latitude).toBeCloseTo(37.625, 2);
+    expect(at.longitude).toBeCloseTo(-122.385, 2);
+  });
+
+  it("draws every leg, a drive as a straight line, and asks neither Apple nor the server for a road, Home included", async () => {
+    const home = stopAt("Home", 44.9, -93.1, null, "home");
+    const { replay } = start({ stops: [home, denver, saltLake, home], numbered: true, roads: false, tripId: 3 });
+    replay.update(still);
+    await flush();
+    replay.update(still);
+    expect(fake.directions.calls).toHaveLength(0);
+    expect(server).not.toHaveBeenCalled();
+    const drives = overlays().filter((o) => colorOf(o) === DEFAULT_PALETTE.stay);
+    expect(drives).toHaveLength(3);
+    for (const line of drives) expect(line.points).toHaveLength(SAMPLES + 1);
+  });
+
+  it("hands Apple's script no name, date or time, only the numbers", () => {
+    start({ stops: [flying[0], denver, stopAt("San Francisco", 37.62, -122.38, "flight")], numbered: true, roads: false });
+    const handed = JSON.stringify([annotations().map((a) => [a.factory().outerHTML, a.options, a.data]), overlays().map((o) => [o.options, o.data])]);
+    for (const told of ["Minneapolis", "MIN", "Denver", "San Francisco", "2025", "08:00"]) expect(handed).not.toContain(told);
+  });
+
+  it("shows the whole route and never comes closer than a region, for a single stay too", () => {
+    for (const stops of [[denver], [denver, stopAt("Boulder", 40.01, -105.27, null, "stay")]]) {
+      const { replay } = start({ stops, width: 600, height: 420, numbered: true, roads: false });
+      replay.update(still);
+      for (const rect of fake.last().rects) expect(rect.width * 360).toBeGreaterThan(10);
+      expect(fake.last().options).toMatchObject({ isScrollEnabled: false, isZoomEnabled: false });
+    }
+  });
+
+  it("takes its numbers off the map with it", () => {
+    const { replay } = start({ numbered: true, roads: false });
+    const map = fake.last();
+    replay.destroy();
+    expect(map.annotations.size).toBe(0);
+    expect(map.destroyed).toBe(true);
+  });
+});
