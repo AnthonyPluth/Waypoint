@@ -11,7 +11,7 @@ from typing import NotRequired, TextIO, TypedDict
 from .. import monitoring
 from ..providers import searxng
 from ..storage import db
-from .lounges import Failed, Failure, Lounge, Search, read, ready
+from .lounges import Failed, Failure, Lounge, Search, read, ready, search_leaving_out
 from .mail import ai
 
 AIRPORTS = ("ATL", "DFW", "DEN", "ORD", "LAX", "JFK", "LAS", "SEA", "SAN", "BNA")
@@ -40,10 +40,6 @@ class Reading(TypedDict):
 def skipped(url: str) -> bool:
     host = (urllib.parse.urlsplit(url).hostname or "").lower().rstrip(".")
     return any(host == site or host.endswith(f".{site}") for site in SKIPPED_SITES)
-
-
-def search_without_skipped_sites(address: str, iata: str, network: str | None) -> list[searxng.Result]:
-    return [each for each in searxng.search(address, iata, network) if not skipped(each.url)]
 
 
 def only_page(url: str) -> Search:
@@ -99,7 +95,7 @@ def read_once(method: str, iata: str, address: str, cfg: ai.Config, search: Sear
 def main(codes: list[str]) -> None:
     airports = chosen_airports(codes)
     cfg, address = saved_settings()
-    readings: list[tuple[str, str, Search]] = [("search", iata, search_without_skipped_sites) for iata in airports]
+    readings: list[tuple[str, str, Search]] = [("search", iata, search_leaving_out(skipped)) for iata in airports]
     readings += [("airport page", iata, only_page(AIRPORT_PAGES[iata])) for iata in airports if iata in AIRPORT_PAGES]
     with new_results_file() as results:
         for number, (method, iata, search) in enumerate(readings, 1):

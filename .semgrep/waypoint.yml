@@ -241,28 +241,16 @@ rules:
       include: ["/waypoint/", "/run.py"]
       exclude: ["/waypoint/providers/searxng.py"]
 
-  - id: waypoint-lounge-search-caller
-    message: >-
-      searxng.search() is called only by waypoint/domain/lounges.py, which builds the query from an airport's IATA code alone, and
-      by waypoint/domain/lounge_trial.py, the trial run by hand, which leaves results out for ten fixed airports before
-      lounges.read() fetches the rest (AGENTS.md, "Airport lounges").
-    severity: ERROR
-    languages: [python]
-    pattern-regex: \bsearxng\.search\b
-    paths:
-      include: ["/waypoint/"]
-      exclude: ["/waypoint/providers/searxng.py", "/waypoint/domain/lounges.py", "/waypoint/domain/lounge_trial.py"]
-
   - id: waypoint-lounge-web-caller
     message: >-
-      webpage.fetch() is called only by waypoint/domain/lounges.py, whose read() fetches only the pages its search listed
-      (AGENTS.md, "Airport lounges").
+      searxng.search() and webpage.fetch() are called only by waypoint/domain/lounges.py, which builds the query from an airport's
+      IATA code alone and fetches only pages that search listed (AGENTS.md, "Airport lounges").
     severity: ERROR
     languages: [python]
-    pattern-regex: \bwebpage\.fetch\b
+    pattern-regex: \b(?:searxng\.search|webpage\.fetch)\b
     paths:
       include: ["/waypoint/"]
-      exclude: ["/waypoint/providers/webpage.py", "/waypoint/domain/lounges.py"]
+      exclude: ["/waypoint/providers/searxng.py", "/waypoint/providers/webpage.py", "/waypoint/domain/lounges.py"]
 
   - id: waypoint-ntfy-caller
     message: >-
