@@ -477,6 +477,12 @@ Fetch = Callable[[str], webpage.Page | None]
 Ask = Callable[[ai.Config, str, str, float | None], Any]
 
 
+def search_leaving_out(skipped: Callable[[str], bool]) -> Search:
+    def search(address: str, iata: str, network: str | None) -> list[searxng.Result]:
+        return [each for each in searxng.search(address, iata, network) if not skipped(each.url)]
+    return search
+
+
 def text_for(iata: str, results: list[searxng.Result], pages: dict[str, str]) -> tuple[str, list[str]]:
     parts: list[str] = []
     used: list[str] = []

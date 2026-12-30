@@ -97,6 +97,7 @@ jobs:
           ')
           echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
       - name: Build and test
+        # WAYPOINT_MODEL_TEST compiles in and tests the hidden test of Apple's on-device model (ios/README.md), which ordinary builds leave out.
         working-directory: ios
         run: |
           xcodebuild test \
@@ -106,7 +107,8 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="" \
+            WAYPOINT_MODEL_TEST=MODEL_TEST
       - name: Check the app bundle holds what Capacitor and App Store Connect need
         # Capacitor exits the app at launch when public/ or capacitor.config.json is missing from the bundle (a mistake in ios/project.yml once left them out).
         working-directory: ios

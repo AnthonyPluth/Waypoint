@@ -5,6 +5,10 @@ sidebar:
   order: 1
 ---
 
+:::tip[New to Waypoint?]
+[Set up Waypoint, start to finish](/Waypoint/start/setup/) goes through every piece in order, with a check at each step. This page is the detail on the server itself.
+:::
+
 Waypoint starts locally with no account, sign-in provider or third-party credentials. The image holds Python, Waypoint’s dependencies, the web app and the travel brand logos. Waypoint keeps its data in Postgres, which `docker-compose.yml` runs beside it, and the secret key it generates under `/data`.
 
 ## First start
@@ -16,13 +20,13 @@ docker compose up -d
 docker compose logs -f waypoint
 ```
 
-Copy `.env.example` to `.env` first and set `POSTGRES_PASSWORD` in it (letters and digits, so it needs no escaping in the database address): Compose refuses to start without one.
+Copy `.env.example` to `.env` first and set `POSTGRES_PASSWORD` in it (letters and digits, so it needs no escaping in the database address): Compose refuses to start without one. On Linux, also make the data folder first and give it to the user the container runs as: `mkdir -p data && sudo chown 1000:1000 data`. [Docker makes a missing folder itself](https://docs.docker.com/engine/storage/bind-mounts/), usually owned by root, and then Waypoint can’t save its key or a copy before a restore there.
 
 Open `http://localhost:8765` and add household members and bookings straight away. Your data is in the `postgres` volume and the generated encryption key is saved in `./data`: keep both when you update or move the containers.
 
 The Compose file publishes port 8765 on localhost only. Without sign-in, anyone who can reach the app sees the household’s trips and can change its settings, so before you publish the port to other devices, keep it on a trusted private network or turn on sign-in. Never publish an unauthenticated instance to the internet.
 
-Gmail, AI suggestions, live flight status, connected assistants and push notifications are optional and each has its own page. [Brand logos](/Waypoint/start/logos/) are bundled and need no connection. Every map except the Year in Review card’s picture (the route replay, a Past trips card’s map and the Stats map) is Apple’s and needs Apple’s map, which you turn on by adding a MapKit key ([with what that tells Apple and who you then trust](/Waypoint/start/trips/#apples-map-for-the-route-replay)); without a key Waypoint shows no Apple maps and no route replays.
+Gmail, AI suggestions, live flight status, connected assistants and push notifications are optional and each has its own page. [Brand logos](/Waypoint/start/logos/) are bundled and need no connection. Every map except the Year in Review card’s picture (the route replay, the Trip map of a trip that isn’t over, a Past trips card’s map and the Stats map) is Apple’s and needs Apple’s map, which you turn on by adding a MapKit key ([with what that tells Apple and who you then trust](/Waypoint/start/trips/#apples-map-for-the-route-replay)); without a key Waypoint shows no Apple maps and no route replays.
 
 The image is `ghcr.io/anthonypluth/waypoint:latest`, for Intel/AMD and ARM. To stay on a version, pin a tag in `docker-compose.yml`: `image: ghcr.io/anthonypluth/waypoint:2` follows a major version, `:2.131` a minor one and `:2.131.5` one release.
 
@@ -50,8 +54,8 @@ Everyone who can sign in belongs to one household: they share settings and loyal
 
 ## Moving your data from another machine
 
-1. On the old machine, go to **Settings → Backup & import → Backup** and choose **Download a backup** (or run `poetry run python run.py backup`).
-2. Start the container on the new machine, sign in, and go to **Settings → Backup & import → Backup → Restore** with that file. Or copy the file into `./data`, stop the container and run `docker compose run --rm waypoint python run.py restore /data/<file> --yes`.
+1. On the old machine, go to **Settings → Backup & import** and choose **Download backup** (or run `poetry run python run.py backup`).
+2. Start the container on the new machine, sign in, go to **Settings → Backup & import** and choose **Restore…** with that file. Or copy the file into `./data`, stop the container and run `docker compose run --rm waypoint python run.py restore /data/<file> --yes`.
 
 A backup holds Waypoint’s saved secrets encrypted with your key, so set the same `WAYPOINT_SECRET_KEY` on the new machine (or copy `secret.key` into its `./data`) before restoring. If you restore under a different key, put the old key in `WAYPOINT_SECRET_KEY_OLD` and restart once: Waypoint re-encrypts the secrets with the current key. Delete stray copies of the backup once it is restored.
 
@@ -152,7 +156,7 @@ Waypoint doesn’t follow a redirect, because it could take the credential somew
 
 The order matters: `WAYPOINT_SECRET_KEY` decrypts what Waypoint has saved, and a different one can’t read it.
 
-1. Download a backup (**Settings → Backup & import → Backup**).
+1. Download a backup (**Settings → Backup & import → Download backup**).
 2. Copy the values you use now into Infisical under the same names, exactly as they are and without any quotes around them: `WAYPOINT_SECRET_KEY` and `DATABASE_URL` first, then the others, such as `OIDC_CLIENT_SECRET` and `GOOGLE_CLIENT_SECRET`. If you never set `WAYPOINT_SECRET_KEY`, your key is the file `./data/secret.key`: leave it there, and don’t add a key to Infisical.
 3. Mount the credential file and start Waypoint as above, with the old variables still in place. Check that the log says the secrets were read, and that your saved connections still work.
 4. Move the keys that aren’t plain variables today, if you use them. Each one replaces the old way as soon as Waypoint restarts with it:
@@ -196,7 +200,7 @@ docker compose exec waypoint python with_secrets.py python run.py backup /data/b
 
 - **Update:** `docker compose pull && docker compose up -d`, or let Watchtower do it. If you pinned a version, change the tag first. Database changes apply when the new version starts; take a backup first if you like to be careful.
 - **Stop:** `docker compose down`. Data stays in the `postgres` volume and `./data` (`docker compose down -v` would delete the volume).
-- **Back up:** Settings → Backup & import → Backup → **Download a backup**, or `run.py backup` (with `DATABASE_URL` set; [with Infisical](#running-commands), through `with_secrets.py`).
+- **Back up:** Settings → Backup & import → **Download backup**, or `run.py backup` (with `DATABASE_URL` set; [with Infisical](#running-commands), through `with_secrets.py`).
 - **Health check:** `<WAYPOINT_PUBLIC_URL>/healthz` answers without signing in.
 
 ## Errors and logs

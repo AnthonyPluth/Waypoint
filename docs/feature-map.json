@@ -1615,7 +1615,8 @@
         "tests/test_onboarding.py"
       ],
       "docs": [
-        "start/gmail"
+        "start/gmail",
+        "start/setup"
       ]
     },
     {
@@ -1644,7 +1645,8 @@
         "tests/test_gmail.py"
       ],
       "docs": [
-        "start/gmail"
+        "start/gmail",
+        "start/setup"
       ]
     },
     {

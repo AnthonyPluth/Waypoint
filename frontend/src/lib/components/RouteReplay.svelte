@@ -3,18 +3,20 @@
   import type { Trip, TripPlaces } from "$lib/api-types";
   import { apiCall } from "$lib/contract";
   import RouteReplayMap from "$lib/components/RouteReplayMap.svelte";
+  import TripPreview from "$lib/components/TripPreview.svelte";
   import { app } from "$lib/app.svelte";
   import { loadMapkit, type Maps } from "$lib/mapkit";
-  import { stopsOf, worthMapping } from "$lib/route-replay";
+  import { previewOf, stopsOf, worthMapping, worthPreviewing } from "$lib/route-replay";
   import { dayIn, viewerZone } from "$lib/trips";
 
-  let { trip, now, shown = true, stopList = true, onstops, compact = false, onreplay = null, onended = null, wrapClass = "", wrapId = undefined, fallbackFocus = null, onmap }: { trip: Trip; now: number; shown?: boolean; stopList?: boolean; onstops?: (count: number) => void; compact?: boolean; onreplay?: (() => void) | null; onended?: (() => void) | null; wrapClass?: string; wrapId?: string; fallbackFocus?: (() => HTMLElement | null) | null; onmap?: (showing: boolean) => void } = $props();
+  let { trip, now, shown = true, stopList = true, onstops, compact = false, onreplay = null, onended = null, wrapClass = "", wrapId = undefined, fallbackFocus = null, onmap, preview = false, onslot }: { trip: Trip; now: number; shown?: boolean; stopList?: boolean; onstops?: (count: number) => void; compact?: boolean; onreplay?: (() => void) | null; onended?: (() => void) | null; wrapClass?: string; wrapId?: string; fallbackFocus?: (() => HTMLElement | null) | null; onmap?: (showing: boolean) => void; preview?: boolean; onslot?: (taken: boolean) => void } = $props();
 
   let places = $state<TripPlaces | null>(null);
 
   const today = $derived(dayIn(now, viewerZone()));
-  const eligible = $derived(worthMapping(trip, today));
-  const stops = $derived(eligible && places ? stopsOf(trip, places) : []);
+  const eligible = $derived(preview ? app.state?.mapkit === true && worthPreviewing(trip, today) : worthMapping(trip, today));
+  const previewed = $derived(preview && eligible && places ? previewOf(trip, places) : null);
+  const stops = $derived(previewed ? previewed.stops : eligible && places ? stopsOf(trip, places) : []);
   const year = $derived(Number(today.slice(0, 4)));
   let connected = $state(typeof navigator === "undefined" || navigator.onLine !== false);
   $effect(() => {
@@ -46,6 +48,12 @@
   $effect(() => {
     const on = shown && wanted && available && maps != null;
     untrack(() => onmap?.(on));
+  });
+
+  const slot = $derived(shown && wanted && !!(maps || lost));
+  $effect(() => {
+    const taken = slot;
+    untrack(() => onslot?.(taken));
   });
 
   $effect(() => {
@@ -106,9 +114,14 @@
   });
 </script>
 
-{#if shown && wanted && (maps || lost)}
+{#if slot}
   <div id={wrapId} class={wrapClass || undefined}>
-    {#if available && maps}
+    {#if available && maps && previewed}
+      <section bind:this={section} aria-labelledby="trip-map-title">
+        <h2 id="trip-map-title" class="eyebrow mb-3">Trip map</h2>
+        {#key trip.id}<TripPreview preview={previewed} {maps} onready={() => { appeared = true; }} onfailure={() => void failed()} />{/key}
+      </section>
+    {:else if available && maps}
       <section bind:this={section} class={compact ? "" : "mb-6"} aria-label="Route replay">
         {#key trip.id}<RouteReplayMap {stops} {year} tripId={trip.id} autoplay={true} still={compact ? true : null} {compact} {onreplay} {onended} {maps} {stopList} onready={() => { appeared = true; }} onfailure={() => void failed()} />{/key}
       </section>

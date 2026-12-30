@@ -509,6 +509,30 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Expects to see:** `Trips`.
 - **Drive it:** `tools/control flow trip-inline-edit`; or `poetry run python run.py verify --flow trip-inline-edit`.
 
+#### `trip-map-failed`
+
+- **Starts at:** `#trips`.
+- **Widths:** phone, desktop.
+- **Touches:** `San Francisco`, `Jul`.
+- **Expects to see:** `Trips`.
+- **Drive it:** `tools/control flow trip-map-failed`; or `poetry run python run.py verify --flow trip-map-failed`.
+
+#### `trip-map-no-key`
+
+- **Starts at:** `#trips`.
+- **Widths:** phone, desktop.
+- **Touches:** `San Francisco`, `Jul`.
+- **Expects to see:** `Trips`.
+- **Drive it:** `tools/control flow trip-map-no-key`; or `poetry run python run.py verify --flow trip-map-no-key`.
+
+#### `trip-map`
+
+- **Starts at:** `#trips`.
+- **Widths:** phone, desktop.
+- **Touches:** `San Francisco`, `Jul`, `Seattle`.
+- **Expects to see:** `Trips`, `San Francisco (SFO)`, `Arrives`, `Departs`, `Leaves`.
+- **Drive it:** `tools/control flow trip-map`; or `poetry run python run.py verify --flow trip-map`.
+
 #### `trip-merge-warning`
 
 - **Starts at:** `#trips`.
@@ -1108,6 +1132,14 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **What exists:** No docs page of its own.
 - **Reach it:** a state of the trip page, not a route of its own: the route replay of a past trip, rested on its last stop so the whole route shows (`still` in `OPENED_PAGES`); open a past trip from `#trips` (filter by its year), then press End on the replay's slider; control `tools/control goto trips`, then `click` the trip and `press` End on the slider.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="replay"`.
+
+## tripmap (`tripmap`)
+
+- **What exists:** No docs page of its own.
+- **Reach it:** the trip page of a trip that is under way, not a route of its own; open one from `#upcoming`; control `tools/control goto upcoming`, then `click` the trip.
+- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="tripmap"`.
+- **What usually breaks:**
+  - London is the demo trip under way on the frozen day. At desktop width a trip link on `#trips` opens the pane beside the list, so make verify opens this one from Upcoming to picture the page itself.
 
 ## design (`design`)
 

@@ -8,7 +8,6 @@
   import { showsCode } from "$lib/gate-code";
   import { bookingName, cardFacts, dayLabel, endAt, flightPage, hasFlightPage, headline, placeOf, type Card } from "$lib/trips";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
 
   type Props = { card: Card; now: number; id?: string; highlight?: boolean; expanded?: boolean; ontoggle: (segment: Segment) => void; detail?: Snippet };
   let { card, now, id, highlight = false, expanded = false, ontoggle, detail }: Props = $props();
@@ -39,12 +38,11 @@
     <BrandLogo src={s.logo} size={32} />
   {/snippet}
   {#if toFlight}
-    <div class="flex items-center gap-1">
+    <div class="flex items-center">
       <a class="flex min-h-16 min-w-0 flex-1 items-center gap-3 rounded-xl text-left focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none" href={flightPage(s)} data-flight-link>
         {@render title()}
-        <ChevronRight class="size-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
       </a>
-      <button type="button" class="grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none" id={buttonId} aria-expanded={expanded} aria-controls={panelId} aria-label={`Booking details for ${name}`} data-booking={s.id} onclick={() => ontoggle(s)}>
+      <button type="button" class="-mr-3 grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none" id={buttonId} aria-expanded={expanded} aria-controls={panelId} aria-label={`Booking details for ${name}`} data-booking={s.id} onclick={() => ontoggle(s)}>
         <ChevronDown class={`size-[18px] transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
     </div>
