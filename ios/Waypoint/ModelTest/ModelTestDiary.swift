@@ -62,10 +62,11 @@ struct ModelTestWake: Codable, Equatable, Identifiable, Sendable {
     var ended: Date?
     var planned = 0
     var reads: [ModelTestRead] = []
-    /// How it ended, in words. Nil while it waits or runs, and for good when iOS closed the app without a word.
+    /// How it ended, in words. Nil while it waits or runs.
     var ending: String?
 
     var isWaiting: Bool { began == nil && ending == nil }
+    var isRunning: Bool { began != nil && ending == nil }
 }
 
 /// What the background tests did, kept in a file of the test's own. It names only the made-up emails.
@@ -81,8 +82,15 @@ struct ModelTestDiary: Codable, Equatable, Sendable {
     var isEmpty: Bool { wakes.isEmpty }
     /// iOS still has a request to wake the app.
     var isWaiting: Bool { wakes.contains { $0.way != .leave && $0.isWaiting } }
+    /// An email is being read in the background, or is about to be because the person asked for it.
+    var isReading: Bool { wakes.contains { $0.isRunning || ($0.way == .leave && $0.isWaiting) } }
 
-    mutating func allowWakes() { left = Self.mostWakes }
+    /// The person asks for the wakings: their requests, or nil when some are still waiting.
+    mutating func askForWakes(at now: Date) -> [ModelTestWay: Int]? {
+        guard !isWaiting else { return nil }
+        left = Self.mostWakes
+        return [.refresh: ask(.refresh, at: now), .processing: ask(.processing, at: now)]
+    }
 
     /// Notes a new request and gives its id.
     mutating func ask(_ way: ModelTestWay, at now: Date) -> Int {
@@ -116,7 +124,20 @@ struct ModelTestDiary: Codable, Equatable, Sendable {
         }
     }
 
-    /// The person took the wakings back.
+    /// The way that is reading now ended without a word of its own.
+    mutating func endRunning(_ way: ModelTestWay, _ ending: String, at now: Date) {
+        for wake in wakes where wake.way == way && wake.isRunning { end(wake.id, ending, at: now) }
+    }
+
+    /// What was still reading when the diary is opened by a new start of the app was closed with the last one. When that was isn't known.
+    mutating func closeLost() {
+        for place in wakes.indices {
+            if wakes[place].isRunning { wakes[place].ending = "the app was closed while it read" }
+            if wakes[place].way == .leave, wakes[place].isWaiting { wakes[place].ending = "never started" }
+        }
+    }
+
+    /// The person took the wakings back, or there are no more to come.
     mutating func cancelWakes(at now: Date, _ ending: String) {
         left = 0
         for wake in wakes where wake.way != .leave && wake.isWaiting { end(wake.id, ending, at: now) }
@@ -136,9 +157,10 @@ actor ModelTestDiaryKeeper {
 
     var diary: ModelTestDiary {
         if let kept { return kept }
-        let found = FileManager.default.contents(atPath: file.path).flatMap { try? JSONDecoder().decode(ModelTestDiary.self, from: $0) }
-        kept = found ?? ModelTestDiary()
-        return kept ?? ModelTestDiary()
+        var found = FileManager.default.contents(atPath: file.path).flatMap { try? JSONDecoder().decode(ModelTestDiary.self, from: $0) } ?? ModelTestDiary()
+        found.closeLost()
+        kept = found
+        return found
     }
 
     @discardableResult
@@ -147,7 +169,12 @@ actor ModelTestDiaryKeeper {
         let value = how(&changed)
         kept = changed
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(changed) { try? data.write(to: file, options: .atomic) }
+        var options: Data.WritingOptions = .atomic
+        #if os(iOS)
+        // A waking may come while the phone is locked.
+        options.insert(.completeFileProtectionUntilFirstUserAuthentication)
+        #endif
+        if let data = try? JSONEncoder().encode(changed) { try? data.write(to: file, options: options) }
         return value
     }
 
@@ -214,7 +241,7 @@ enum ModelTestDiaryReport {
         guard let began = wake.began else { return text + (wake.ending ?? "waiting for iOS") }
         text += "ran \(time(began)), read \(wake.reads.count) of \(wake.planned) emails"
         if let ended = wake.ended { text += " in \(ModelTestReport.seconds(ended.timeIntervalSince(began)))" }
-        text += ", \(wake.ending ?? "no word of how it ended (still running, or iOS closed the app)")"
+        text += ", \(wake.ending ?? "still reading")"
         guard !wake.reads.isEmpty else { return text }
         text += ". \(wake.reads.filter(\.right).count) all right"
         for app in [ModelTestMoment.App.active, .inactive, .background] {

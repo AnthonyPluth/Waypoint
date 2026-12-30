@@ -2,6 +2,7 @@ import os
 import plistlib
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +12,12 @@ IOS = ROOT / "ios"
 FOLDER = IOS / "Waypoint" / "ModelTest"
 SCREEN = sorted(FOLDER.rglob("*.swift"))
 SCREEN_TESTS = sorted((IOS / "Tests").glob("ModelTest*.swift"))
-HOOK = IOS / "Waypoint" / "ParkingQuickAction.swift"
+HOOKS = {
+    IOS / "Waypoint" / "ParkingQuickAction.swift": "if type == ModelTestWindow.shortcut { return ModelTestWindow.open() }",
+    IOS / "Waypoint" / "WaypointApp.swift": "ModelTestBackground.register()",
+}
+INFO = IOS / "Waypoint" / "Info.plist"
+BACKGROUND_KEYS = {"BGTaskSchedulerPermittedIdentifiers", "UIBackgroundModes"}
 TESTFLIGHT = (ROOT / ".github/workflows/ios-testflight.yml").read_text(encoding="utf-8")
 CI = (ROOT / ".github/workflows/ios.yml").read_text(encoding="utf-8")
 REACHES_OUT = re.compile(
@@ -25,7 +31,29 @@ PRIVATE = re.compile(
 LOGGING = re.compile(r"\b(os_log|Logger|NSLog|OSLog|OSSignposter)\b|\bprint\s*\(|\bdebugPrint\s*\(|\bdump\s*\(")
 ARCHIVE = "Archive the app"
 EXPORT = "Export the .ipa"
-MENU = "Add the model test to the app icon's menu"
+INFO_STEP = "Add the model test to the app's Info.plist"
+PLIST_BUDDY = """import plistlib, shlex, sys
+from pathlib import Path
+path = Path(sys.argv[-1])
+info = plistlib.loads(path.read_bytes())
+for command in sys.argv[2:-1:2]:
+    verb, entry, *rest = shlex.split(command)
+    *above, last = [int(part) if part.isdigit() else part for part in entry.strip(":").split(":")]
+    holder = info
+    for part in above:
+        holder = holder[part]
+    if verb == "Print":
+        print(holder[last])
+        continue
+    value = {"dict": dict, "array": list}[rest[0]]() if rest[0] != "string" else rest[1]
+    if isinstance(holder, list):
+        assert len(holder) == last, command
+        holder.append(value)
+    else:
+        assert last not in holder, command
+        holder[last] = value
+path.write_bytes(plistlib.dumps(info))
+"""
 
 
 def step(name: str) -> str:
@@ -51,6 +79,17 @@ def commands(name: str, model_test: str) -> tuple[list[str], dict[str, object]]:
         return said, plistlib.loads(options.read_bytes()) if options.exists() else {}
 
 
+def info_plist_of_a_test_build() -> dict[str, object]:
+    with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as tmp:
+        buddy, info = Path(tmp) / "buddy.py", Path(tmp) / "Waypoint" / "Info.plist"
+        info.parent.mkdir()
+        info.write_bytes(INFO.read_bytes())
+        buddy.write_text(PLIST_BUDDY, encoding="utf-8")
+        steps = script(INFO_STEP).replace("/usr/libexec/PlistBuddy", f"'{sys.executable}' '{buddy}'")
+        subprocess.run(["bash", "-eo", "pipefail", "-c", steps], check=True, capture_output=True, cwd=tmp)
+        return plistlib.loads(info.read_bytes())
+
+
 class ModelTestLimitsTests(unittest.TestCase):
     def test_the_whole_of_every_file_is_behind_the_flag(self):
         self.assertGreater(len(SCREEN), 5)
@@ -65,14 +104,20 @@ class ModelTestLimitsTests(unittest.TestCase):
                 self.assertGreater(depth, 0, f"{path.name}:{number + 1} is outside the flag")
                 self.assertFalse(depth == 1 and word in ("#else", "#elseif"), f"{path.name}:{number + 1}")
 
-    def test_the_rest_of_the_app_names_the_test_in_one_line_behind_the_flag(self):
+    def test_the_rest_of_the_app_names_the_test_in_two_lines_behind_the_flag(self):
         for path in sorted(IOS.rglob("*.swift")):
-            if path not in SCREEN and path not in SCREEN_TESTS and path != HOOK and "node_modules" not in path.parts:
+            if path not in SCREEN and path not in SCREEN_TESTS and path not in HOOKS and "node_modules" not in path.parts:
                 self.assertIsNone(re.search(r"MODEL_TEST|ModelTest|AppleModelReader", path.read_text(encoding="utf-8")), path.name)
-        hook = HOOK.read_text(encoding="utf-8")
-        found = re.findall(r"#if MODEL_TEST\n(.*?)\n\s*#endif", hook, re.S)
-        self.assertEqual([line.strip() for line in found], ["if type == ModelTestWindow.shortcut { return ModelTestWindow.open() }"])
-        self.assertEqual(hook.count("ModelTest"), 2)
+        for path, line in HOOKS.items():
+            text = path.read_text(encoding="utf-8")
+            found = re.findall(r"#if MODEL_TEST\n(.*?)\n\s*#endif", text, re.S)
+            self.assertEqual([each.strip() for each in found], [line], path.name)
+            self.assertEqual(text.count("ModelTest"), line.count("ModelTest"), path.name)
+            self.assertEqual(text.count("MODEL_TEST"), 1, path.name)
+
+    def test_only_the_test_asks_for_background_tasks_and_in_one_file(self):
+        users = [p.name for p in sorted(IOS.rglob("*.swift")) if "node_modules" not in p.parts and re.search(r"import BackgroundTasks|\bBG[A-Z]\w+", p.read_text(encoding="utf-8"))]
+        self.assertEqual(users, ["ModelTestBackground.swift"])
 
     def test_every_type_the_test_declares_has_a_name_the_check_above_looks_for(self):
         for path in SCREEN:
@@ -82,9 +127,13 @@ class ModelTestLimitsTests(unittest.TestCase):
     def test_apples_model_is_used_in_one_file_and_only_the_one_on_the_phone(self):
         users = [p.name for p in sorted(IOS.rglob("*.swift")) if "node_modules" not in p.parts and re.search(r"import FoundationModels", p.read_text(encoding="utf-8"))]
         self.assertEqual(users, ["ModelTestScreenTests.swift", "AppleModelReader.swift"])
+        steps = (FOLDER / "ModelTestTwoSteps.swift").read_text(encoding="utf-8")
         reader = (FOLDER / "AppleModelReader.swift").read_text(encoding="utf-8")
         self.assertIn("private var model: SystemLanguageModel { .default }", reader)
         self.assertEqual(re.findall(r"LanguageModelSession\((.{13})", reader), ["model: model,"])
+        self.assertIn("options.maximumResponseTokens = request.answerLimit", reader)
+        most = re.findall(r"mostBookings = (\d+)", steps)
+        self.assertEqual(re.findall(r"confirms none\", \.maximumCount\((\d+)\)", reader), most)
         for path in SCREEN:
             self.assertIsNone(OTHER_MODELS.search(path.read_text(encoding="utf-8")), f"{path.name} names another model")
 
@@ -101,8 +150,9 @@ class ModelTestLimitsTests(unittest.TestCase):
 
     def test_an_ordinary_build_has_no_flag_and_no_menu_item(self):
         self.assertRegex((IOS / "Config.xcconfig").read_text(encoding="utf-8"), r"(?m)^WAYPOINT_MODEL_TEST =$")
-        items = plistlib.loads((IOS / "Waypoint" / "Info.plist").read_bytes())["UIApplicationShortcutItems"]
-        self.assertEqual([item["UIApplicationShortcutItemType"] for item in items], ["ParkingCode"])
+        info = plistlib.loads(INFO.read_bytes())
+        self.assertEqual([item["UIApplicationShortcutItemType"] for item in info["UIApplicationShortcutItems"]], ["ParkingCode"])
+        self.assertEqual(BACKGROUND_KEYS & set(info), set())
         project = (IOS / "project.yml").read_text(encoding="utf-8")
         condition = "SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(WAYPOINT_MODEL_TEST)"
         targets = {part.split(":", 1)[0].strip(): part for part in re.split(r"\n(?=  \w+:\n)", project[project.index("\ntargets:\n") : project.index("\nschemes:\n")])}
@@ -123,11 +173,26 @@ class ModelTestWorkflowTests(unittest.TestCase):
         lines = [line.strip() for line in TESTFLIGHT.splitlines() if "inputs." in line]
         self.assertEqual(lines, ["if: inputs.model_test", "MODEL_TEST: ${{ inputs.model_test }}", "MODEL_TEST: ${{ inputs.model_test }}"])
 
-    def test_the_menu_item_is_added_only_for_a_test_build_and_is_the_one_the_app_opens(self):
-        self.assertEqual(TESTFLIGHT.count("UIApplicationShortcutItemType string ModelTest"), 1)
-        self.assertIn("        if: inputs.model_test\n", step(MENU))
+    def test_info_plist_changes_only_for_a_test_build_and_only_by_the_menu_item_and_the_background_tasks(self):
+        self.assertIn("        if: inputs.model_test\n", step(INFO_STEP))
+        self.assertLess(TESTFLIGHT.index(INFO_STEP), TESTFLIGHT.index(ARCHIVE))
+        for name in ("UIApplicationShortcutItemType string ModelTest", *BACKGROUND_KEYS):
+            self.assertEqual(TESTFLIGHT.count(name), step(INFO_STEP).count(name), name)
+        ordinary, changed = plistlib.loads(INFO.read_bytes()), info_plist_of_a_test_build()
+        added = changed["UIApplicationShortcutItems"].pop()
+        self.assertEqual(added["UIApplicationShortcutItemType"], "ModelTest")
         self.assertIn('static let shortcut = "ModelTest"', (FOLDER / "ModelTestWindow.swift").read_text(encoding="utf-8"))
-        self.assertLess(TESTFLIGHT.index(MENU), TESTFLIGHT.index(ARCHIVE))
+        self.assertEqual({key: changed.pop(key) for key in BACKGROUND_KEYS}["UIBackgroundModes"], ["fetch", "processing"])
+        self.assertEqual(changed, ordinary)
+
+    def test_the_background_tasks_that_are_permitted_are_the_ones_the_app_asks_for(self):
+        permitted = info_plist_of_a_test_build()["BGTaskSchedulerPermittedIdentifiers"]
+        ways = re.findall(r"enum ModelTestWay: .*\{\n    case (.+)\n", (FOLDER / "ModelTestDiary.swift").read_text(encoding="utf-8"))[0].split(", ")
+        own = "$(PRODUCT_BUNDLE_IDENTIFIER).model-test."
+        self.assertEqual(sorted(permitted), sorted(own + way + (".*" if way == "leave" else "") for way in ways))
+        background = (FOLDER / "ModelTestBackground.swift").read_text(encoding="utf-8")
+        for line in ('name = "\\(Bundle.main.bundleIdentifier ?? "").model-test"', '{ "\\(name).\\(way.rawValue)" }', 'let own = "\\(identifier(.leave)).\\('):
+            self.assertIn(line, background)
 
     def test_the_archive_command_changes_only_by_the_flag_and_only_for_a_test_build(self):
         ordinary, _ = commands(ARCHIVE, "")

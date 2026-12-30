@@ -24,10 +24,9 @@ struct AppleModelReader: ModelTestReader {
     /// The email is counted as `Instructions`, because that is the text count Apple documents; the few tokens a prompt adds around it are left out.
     func tokens(_ request: ModelTestRequest) async -> ModelTestTokens? {
         let instructions = request.instructions, prompt = request.prompt
-        let schema = request.kind == .bookings ? ModelTestGeneratedBookings.generationSchema : ModelTestGeneratedLounges.generationSchema
         do {
             let fixed = try await model.tokenCount(for: Instructions { instructions })
-            let shape = try await model.tokenCount(for: schema)
+            let shape = try await model.tokenCount(for: Self.schema(request.kind))
             let text = try await model.tokenCount(for: Instructions { prompt })
             return ModelTestTokens(fixed: fixed + shape, text: text)
         } catch {
@@ -35,41 +34,77 @@ struct AppleModelReader: ModelTestReader {
         }
     }
 
-    func read(_ request: ModelTestRequest) async throws -> [ModelTestItem] {
-        let session = LanguageModelSession(model: model, tools: [], instructions: request.instructions)
-        var options = GenerationOptions()
-        options.samplingMode = .greedy
-        do {
-            switch request.kind {
-            case .bookings:
-                let reply = try await session.respond(to: request.prompt, generating: ModelTestGeneratedBookings.self, includeSchemaInPrompt: true, options: options)
-                return reply.content.bookings.map(\.item)
-            case .lounges:
-                let reply = try await session.respond(to: request.prompt, generating: ModelTestGeneratedLounges.self, includeSchemaInPrompt: true, options: options)
-                return reply.content.lounges.map(\.item)
-            }
-        } catch {
-            throw Self.failure(for: error)
+    private static func schema(_ kind: ModelTestRequest.Kind) -> GenerationSchema {
+        switch kind {
+        case .bookings: return ModelTestGeneratedBookings.generationSchema
+        case .lounges: return ModelTestGeneratedLounges.generationSchema
+        case .whichBookings: return ModelTestGeneratedFound.generationSchema
+        case .details(.flight, _): return ModelTestGeneratedFlight.generationSchema
+        case .details(.hotel, _): return ModelTestGeneratedStay.generationSchema
+        case .details(.car, _): return ModelTestGeneratedCar.generationSchema
+        case .details(.train, _): return ModelTestGeneratedTrain.generationSchema
+        case .details(.cruise, _): return ModelTestGeneratedCruise.generationSchema
+        case .details(.parking, _): return ModelTestGeneratedParking.generationSchema
         }
     }
 
-    /// Apple's error as one of the test's own. One that isn't known here goes through as it is, and the run records its name.
+    func read(_ request: ModelTestRequest) async throws -> [ModelTestItem] {
+        switch request.kind {
+        case .bookings: return try await respond(request, ModelTestGeneratedBookings.self).bookings.map(\.item)
+        case .lounges: return try await respond(request, ModelTestGeneratedLounges.self).lounges.map(\.item)
+        case .whichBookings: return []
+        case .details(.flight, _): return [try await respond(request, ModelTestGeneratedFlight.self).item]
+        case .details(.hotel, _): return [try await respond(request, ModelTestGeneratedStay.self).item]
+        case .details(.car, _): return [try await respond(request, ModelTestGeneratedCar.self).item]
+        case .details(.train, _): return [try await respond(request, ModelTestGeneratedTrain.self).item]
+        case .details(.cruise, _): return [try await respond(request, ModelTestGeneratedCruise.self).item]
+        case .details(.parking, _): return [try await respond(request, ModelTestGeneratedParking.self).item]
+        }
+    }
+
+    func find(_ request: ModelTestRequest) async throws -> ModelTestFound {
+        try await respond(request, ModelTestGeneratedFound.self).found
+    }
+
+    /// One request in a session of its own. Apple ends an answer that reaches `maximumResponseTokens` without an error, and what is left of it may
+    /// or may not be readable, so an answer that used all its tokens counts as cut short either way.
+    private func respond<Answer: Generable>(_ request: ModelTestRequest, _ shape: Answer.Type) async throws -> Answer {
+        let session = LanguageModelSession(model: model, tools: [], instructions: request.instructions)
+        var options = GenerationOptions()
+        options.samplingMode = .greedy
+        options.maximumResponseTokens = request.answerLimit
+        let answer: Answer
+        do {
+            answer = try await session.respond(to: request.prompt, generating: shape, includeSchemaInPrompt: true, options: options).content
+        } catch {
+            if session.usage.output.totalTokenCount >= request.answerLimit { throw ModelTestFailure.cutShort(limit: request.answerLimit) }
+            throw Self.failure(for: error)
+        }
+        if session.usage.output.totalTokenCount >= request.answerLimit { throw ModelTestFailure.cutShort(limit: request.answerLimit) }
+        return answer
+    }
+
+    /// Apple's error as one of the test's own. One that isn't known here keeps its type, domain, code and the errors beneath it.
     static func failure(for error: any Error) -> any Error {
+        if error is CancellationError { return error }
         if let error = error as? LanguageModelError {
             switch error {
             case .contextSizeExceeded(let info): return ModelTestFailure.tooLong(tokens: info.tokenCount, limit: info.contextSize)
             case .guardrailViolation: return ModelTestFailure.guardrail
             case .refusal: return ModelTestFailure.refused
-            case .rateLimited: return ModelTestFailure.rateLimited
+            case .rateLimited(let info): return ModelTestFailure.rateLimited(wait: info.resetDate.map { max(0, Int($0.timeIntervalSinceNow.rounded(.up))) })
             case .timeout: return ModelTestFailure.modelTimedOut
             case .unsupportedLanguageOrLocale: return ModelTestFailure.unsupportedLanguage
-            default: return ModelTestFailure.other(error.localizedDescription)
+            default: return ModelTestFailure.unknown(error)
             }
         }
         if error is SystemLanguageModel.Error { return ModelTestFailure.modelMissing }
-        return error
+        if error is GeneratedContent.ParsingError { return ModelTestFailure.unreadable }
+        return ModelTestFailure.unknown(error)
     }
 }
+
+// MARK: Method A, as in round one
 
 @available(iOS 27.0, *)
 @Generable
@@ -125,6 +160,239 @@ extension ModelTestGeneratedBooking {
         ])
     }
 }
+
+// MARK: Method B, a shape for each step and each kind
+
+@available(iOS 27.0, *)
+@Generable
+enum ModelTestGeneratedMail: String {
+    case newBooking
+    case changedBooking
+    case reminder
+    case cancelledBooking
+    case advertisement
+    case accountStatement
+    case other
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedEntry {
+    var kind: ModelTestGeneratedKind
+    @Guide(description: "The one line of the email that shows this booking, copied")
+    var line: String
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedFound {
+    @Guide(description: "What the email is")
+    var mail: ModelTestGeneratedMail
+    @Guide(description: "Each booking the email confirms, once. Empty when it confirms none", .maximumCount(8))
+    var bookings: [ModelTestGeneratedEntry]
+}
+
+@available(iOS 27.0, *)
+extension ModelTestGeneratedFound {
+    var found: ModelTestFound {
+        ModelTestFound(mail: ModelTestMail(rawValue: mail.rawValue) ?? .other, bookings: bookings.compactMap { entry in
+            ModelTestKind(rawValue: entry.kind.rawValue).map { ModelTestFound.Booking(kind: $0, line: entry.line) }
+        })
+    }
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedFlight {
+    @Guide(description: "The airline's two characters and up to four digits, such as AB 123")
+    var flightNumber: String
+    @Guide(description: "The airline")
+    var airline: String
+    @Guide(description: "The booking or confirmation code as printed, or none")
+    var confirmation: String
+    @Guide(description: "3-letter code of the airport it leaves from")
+    var departureAirport: String
+    @Guide(description: "3-letter code of the airport it lands at")
+    var arrivalAirport: String
+    @Guide(description: "Day it leaves, YYYY-MM-DD")
+    var departureDate: String
+    @Guide(description: "HH:MM, 24-hour, or none")
+    var departureTime: String
+    @Guide(description: "Day it lands, YYYY-MM-DD")
+    var arrivalDate: String
+    @Guide(description: "HH:MM, 24-hour, or none")
+    var arrivalTime: String
+}
+
+@available(iOS 27.0, *)
+extension ModelTestGeneratedFlight {
+    var item: ModelTestItem {
+        ModelTestItem([
+            .kind: ["flight"], .company: [airline], .confirmation: [confirmation], .flightNumber: [flightNumber],
+            .from: [departureAirport], .to: [arrivalAirport],
+            .startDate: [departureDate], .startTime: [departureTime], .endDate: [arrivalDate], .endTime: [arrivalTime],
+        ])
+    }
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedStay {
+    @Guide(description: "The name of the hotel")
+    var name: String
+    @Guide(description: "The street address of the hotel on one line, or none")
+    var address: String
+    @Guide(description: "The booking or confirmation code as printed, or none")
+    var confirmation: String
+    @Guide(description: "Day of arrival, YYYY-MM-DD")
+    var checkInDate: String
+    @Guide(description: "Check-in time, HH:MM, 24-hour, or none")
+    var checkInTime: String
+    @Guide(description: "Day of departure, YYYY-MM-DD")
+    var checkOutDate: String
+    @Guide(description: "Check-out time, HH:MM, 24-hour, or none")
+    var checkOutTime: String
+}
+
+@available(iOS 27.0, *)
+extension ModelTestGeneratedStay {
+    var item: ModelTestItem {
+        ModelTestItem([
+            .kind: ["hotel"], .company: [name], .confirmation: [confirmation], .from: [name], .address: [address],
+            .startDate: [checkInDate], .startTime: [checkInTime], .endDate: [checkOutDate], .endTime: [checkOutTime],
+        ])
+    }
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedCar {
+    @Guide(description: "The rental company")
+    var company: String
+    @Guide(description: "The booking or confirmation code as printed, or none")
+    var confirmation: String
+    @Guide(description: "The name of the place where the car is picked up")
+    var pickUpPlace: String
+    @Guide(description: "The street address where the car is picked up, on one line, or none")
+    var pickUpAddress: String
+    @Guide(description: "Day, YYYY-MM-DD")
+    var pickUpDate: String
+    @Guide(description: "HH:MM, 24-hour, or none")
+    var pickUpTime: String
+    @Guide(description: "The name of the place where the car is returned")
+    var returnPlace: String
+    @Guide(description: "Day, YYYY-MM-DD")
+    var returnDate: String
+    @Guide(description: "HH:MM, 24-hour, or none")
+    var returnTime: String
+}
+
+@available(iOS 27.0, *)
+extension ModelTestGeneratedCar {
+    var item: ModelTestItem {
+        ModelTestItem([
+            .kind: ["car"], .company: [company], .confirmation: [confirmation], .from: [pickUpPlace], .to: [returnPlace], .address: [pickUpAddress],
+            .startDate: [pickUpDate], .startTime: [pickUpTime], .endDate: [returnDate], .endTime: [returnTime],
+        ])
+    }
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedTrain {
+    @Guide(description: "The railway company")
+    var company: String
+    @Guide(description: "The booking or confirmation code as printed, or none")
+    var confirmation: String
+    @Guide(description: "The station it leaves from")
+    var departureStation: String
+    @Guide(description: "The station where the ride ends")
+    var arrivalStation: String
+    @Guide(description: "Day it leaves, YYYY-MM-DD")
+    var departureDate: String
+    @Guide(description: "HH:MM, 24-hour, or none")
+    var departureTime: String
+    @Guide(description: "Day it arrives, YYYY-MM-DD")
+    var arrivalDate: String
+    @Guide(description: "HH:MM, 24-hour, or none")
+    var arrivalTime: String
+}
+
+@available(iOS 27.0, *)
+extension ModelTestGeneratedTrain {
+    var item: ModelTestItem {
+        ModelTestItem([
+            .kind: ["train"], .company: [company], .confirmation: [confirmation], .from: [departureStation], .to: [arrivalStation],
+            .startDate: [departureDate], .startTime: [departureTime], .endDate: [arrivalDate], .endTime: [arrivalTime],
+        ])
+    }
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedCruise {
+    @Guide(description: "The cruise line")
+    var company: String
+    @Guide(description: "The booking or confirmation code as printed, or none")
+    var confirmation: String
+    @Guide(description: "The port where the cruise starts")
+    var firstPort: String
+    @Guide(description: "The street address of that port on one line, or none")
+    var firstPortAddress: String
+    @Guide(description: "Day of boarding, YYYY-MM-DD")
+    var boardingDate: String
+    @Guide(description: "When boarding opens, HH:MM, 24-hour, or none")
+    var boardingTime: String
+    @Guide(description: "The port where the cruise ends")
+    var lastPort: String
+    @Guide(description: "Day the cruise ends, YYYY-MM-DD")
+    var endDate: String
+    @Guide(description: "HH:MM, 24-hour, or none")
+    var endTime: String
+}
+
+@available(iOS 27.0, *)
+extension ModelTestGeneratedCruise {
+    var item: ModelTestItem {
+        ModelTestItem([
+            .kind: ["cruise"], .company: [company], .confirmation: [confirmation], .from: [firstPort], .to: [lastPort], .address: [firstPortAddress],
+            .startDate: [boardingDate], .startTime: [boardingTime], .endDate: [endDate], .endTime: [endTime],
+        ])
+    }
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedParking {
+    @Guide(description: "The company the parking is booked with")
+    var company: String
+    @Guide(description: "The name of the parking lot")
+    var lot: String
+    @Guide(description: "The street address of the parking lot on one line, or none")
+    var address: String
+    @Guide(description: "The booking or confirmation code as printed, or none")
+    var confirmation: String
+    @Guide(description: "Day of entry, YYYY-MM-DD")
+    var entryDate: String
+    @Guide(description: "HH:MM, 24-hour, or none")
+    var entryTime: String
+    @Guide(description: "Day of exit, YYYY-MM-DD")
+    var exitDate: String
+    @Guide(description: "HH:MM, 24-hour, or none")
+    var exitTime: String
+}
+
+@available(iOS 27.0, *)
+extension ModelTestGeneratedParking {
+    var item: ModelTestItem {
+        ModelTestItem([
+            .kind: ["parking"], .company: [company], .confirmation: [confirmation], .from: [lot], .address: [address],
+            .startDate: [entryDate], .startTime: [entryTime], .endDate: [exitDate], .endTime: [exitTime],
+        ])
+    }
+}
+
+// MARK: Lounge pages
 
 @available(iOS 27.0, *)
 @Generable

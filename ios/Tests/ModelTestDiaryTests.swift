@@ -36,7 +36,6 @@ final class ModelTestDiaryTests: XCTestCase {
 
     func testAWakingReadsItsFewEmailsAndTheNextOneGoesOnFromThere() async {
         let keeper = ModelTestDiaryKeeper(file: file)
-        await keeper.change { $0.allowWakes() }
         let reading = ModelTestBackgroundReading(reader: model, keeper: keeper, asker: quick, cases: cases(5))
         for _ in 0..<2 {
             let id = await waking(keeper, .refresh)
@@ -46,13 +45,11 @@ final class ModelTestDiaryTests: XCTestCase {
         let diary = await keeper.diary
         XCTAssertEqual(diary.wakes.map { $0.reads.map(\.email) }, [["mail-0", "mail-1", "mail-2", "mail-3"], ["mail-4", "mail-0", "mail-1", "mail-2"]])
         XCTAssertEqual(diary.wakes.map(\.ending), ["finished", "finished"])
-        XCTAssertEqual(diary.left, ModelTestDiary.mostWakes - 2)
         XCTAssertTrue(diary.wakes.allSatisfy { $0.reads.allSatisfy(\.right) })
     }
 
     func testLeavingTheAppReadsEveryEmailFromTheFirstAndUsesUpNoWaking() async {
         let keeper = ModelTestDiaryKeeper(file: file), steps = FakeCount()
-        await keeper.change { $0.allowWakes() }
         let refresh = await waking(keeper, .refresh)
         let reading = ModelTestBackgroundReading(reader: model, keeper: keeper, asker: quick, cases: cases(9))
         _ = await reading.read(refresh, .refresh)
@@ -64,7 +61,7 @@ final class ModelTestDiaryTests: XCTestCase {
         XCTAssertTrue(done)
         let diary = await keeper.diary
         XCTAssertEqual(diary.wakes[1].reads.map(\.email), cases(9).map(\.id))
-        XCTAssertEqual([diary.wakes[1].planned, diary.left, diary.next], [9, ModelTestDiary.mostWakes - 1, 4])
+        XCTAssertEqual([diary.wakes[1].planned, diary.next], [9, 4])
         XCTAssertEqual(steps.next(), 11)
     }
 
@@ -82,7 +79,7 @@ final class ModelTestDiaryTests: XCTestCase {
         let reading = ModelTestBackgroundReading(reader: model, keeper: keeper, asker: quick, cases: cases(20))
         let run = Task { await reading.read(id, .processing) }
         await fulfillment(of: [reached], timeout: 10)
-        await keeper.change { $0.end(id, "iOS ended it", at: Date()) }
+        await keeper.change { $0.endRunning(.processing, "iOS ended it", at: Date()) }
         run.cancel()
         let done = await run.value
         XCTAssertFalse(done)
@@ -111,24 +108,47 @@ final class ModelTestDiaryTests: XCTestCase {
         XCTAssertTrue(text.contains("- iOS limited the requests: mail-0, mail-1, mail-2, mail-3"), text)
     }
 
-    func testTheWakingsStopByThemselvesAndCanBeTakenBack() {
+    func testTheWakingsStopByThemselves() {
         var diary = ModelTestDiary()
-        diary.allowWakes()
-        for _ in 0..<ModelTestDiary.mostWakes {
-            _ = diary.ask(.refresh, at: start)
+        XCTAssertEqual(diary.askForWakes(at: start), [.refresh: 1, .processing: 2])
+        XCTAssertNil(diary.askForWakes(at: start))
+        for count in 1...ModelTestDiary.mostWakes {
             XCTAssertNotNil(diary.wake(.refresh, at: start))
+            XCTAssertEqual(diary.left, ModelTestDiary.mostWakes - count)
+            _ = diary.ask(.refresh, at: start)
         }
+        let leave = diary.ask(.leave, at: start)
+        XCTAssertEqual(diary.wake(.leave, at: start), leave)
         XCTAssertEqual(diary.left, 0)
-        XCTAssertNil(diary.wake(.refresh, at: start))
-        diary.allowWakes()
-        let first = diary.ask(.refresh, at: start), second = diary.ask(.processing, at: start)
-        XCTAssertTrue(diary.isWaiting)
+    }
+
+    func testTheWakingsCanBeTakenBackAndOneThatComesAnywayIsNotCounted() {
+        var diary = ModelTestDiary()
+        _ = diary.askForWakes(at: start)
         diary.cancelWakes(at: start, "taken back")
         XCTAssertFalse(diary.isWaiting)
         XCTAssertEqual(diary.left, 0)
-        XCTAssertEqual(diary.wakes.filter { [first, second].contains($0.id) }.map(\.ending), ["taken back", "taken back"])
-        diary.end(first, "finished", at: start)
-        XCTAssertEqual(diary.wakes.first { $0.id == first }?.ending, "taken back")
+        XCTAssertEqual(diary.wakes.map(\.ending), ["taken back", "taken back"])
+        XCTAssertNil(diary.wake(.processing, at: start))
+        diary.end(1, "finished", at: start)
+        XCTAssertEqual(diary.wakes[0].ending, "taken back")
+        XCTAssertNotNil(diary.askForWakes(at: start))
+    }
+
+    func testWhatWasReadingWhenTheAppClosedIsSaidByTheNextStart() async {
+        let first = ModelTestDiaryKeeper(file: file)
+        let start = start
+        _ = await waking(first, .processing)
+        await first.change { diary in
+            _ = diary.ask(.leave, at: start)
+            _ = diary.ask(.refresh, at: start)
+        }
+        let running = await first.diary
+        XCTAssertTrue(running.isReading)
+        let diary = await ModelTestDiaryKeeper(file: file).diary
+        XCTAssertEqual(diary.wakes.map(\.ending), ["the app was closed while it read", "never started", nil])
+        XCTAssertFalse(diary.isReading)
+        XCTAssertTrue(diary.isWaiting)
     }
 
     func testClearingDeletesTheFileAndAnUnreadableFileIsAnEmptyDiary() async throws {
@@ -148,7 +168,6 @@ final class ModelTestDiaryTests: XCTestCase {
     func testTheReportTellsWhenItRanHowFarItGotAndWhatThePhoneWasDoing() {
         var diary = ModelTestDiary()
         XCTAssertEqual(ModelTestDiaryReport.text(diary, zone: zone), "")
-        diary.allowWakes()
         let moments: [ModelTestMoment.App] = [.active, .background, .background]
         let left = diary.ask(.leave, at: start)
         _ = diary.wake(.leave, at: start.addingTimeInterval(1))
@@ -160,8 +179,8 @@ final class ModelTestDiaryTests: XCTestCase {
             diary.add(ModelTestRead(ModelTestResult(test: cases(3)[index], method: .twoSteps, answer: answer)), to: left, of: 32)
         }
         diary.end(left, "iOS ended it", at: start.addingTimeInterval(20))
-        let refresh = diary.ask(.refresh, at: start), text = ModelTestDiaryReport.text(diary, zone: zone)
-        XCTAssertEqual(refresh, 2)
+        XCTAssertNotNil(diary.askForWakes(at: start))
+        let text = ModelTestDiaryReport.text(diary, zone: zone)
         for line in ["START, THEN LEAVE THE APP (method B)\nAsked 12-30 17:00:00 (after leaving the app): ran 12-30 17:00:01, read 3 of 32 emails in 19.0 s, iOS ended it.",
                      "3 all right, 1 in front (median 2.0 s), 2 in the background (median 3.5 s), asked again 1 times. "
                         + "At the end: app in the background, not charging, battery 68%, heat normal",
