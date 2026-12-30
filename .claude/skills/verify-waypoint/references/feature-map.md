@@ -1109,6 +1109,14 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Reach it:** a state of the trip page, not a route of its own: the route replay of a past trip, rested on its last stop so the whole route shows (`still` in `OPENED_PAGES`); open a past trip from `#trips` (filter by its year), then press End on the replay's slider; control `tools/control goto trips`, then `click` the trip and `press` End on the slider.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="replay"`.
 
+## tripmap (`tripmap`)
+
+- **What exists:** No docs page of its own.
+- **Reach it:** the page of a trip that is under way; open one from `#upcoming`; URL `#trip/<id>`; control `tools/control goto upcoming`, then `click` the trip.
+- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="tripmap"`.
+- **What usually breaks:**
+  - London is the demo trip under way on the frozen day. At desktop width a trip link on `#trips` opens the pane beside the list, so make verify opens this one from Upcoming to picture the page itself.
+
 ## design (`design`)
 
 - **What exists:** No docs page of its own.
