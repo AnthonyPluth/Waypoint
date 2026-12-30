@@ -2,3 +2,5 @@ WAYPOINT_BUNDLE_ID = com.anthonypluth.waypoint
 DEVELOPMENT_TEAM =
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
+// Empty in every ordinary build. MODEL_TEST compiles in the hidden test of Apple's on-device model (Waypoint/ModelTest, ios/README.md).
+WAYPOINT_MODEL_TEST =

@@ -17,6 +17,9 @@ Hand-edited. `tools/user_feature_map.py` merges these into [feature-map.md](feat
 - The page opens the road trip, which is over, so it is the completed trip page: a photo hero, the facts line and the photos day by day. Its booking cards sit below the days until the Bookings sheet lands.
 - The route replay plays on its own once it is on the page (the hero when there are no photos, or the replay that Replay trip opens); press `End` on "Position along the route" before a screenshot, as make verify does, so the picture is the same every time.
 
+## tripmap
+- London is the demo trip under way on the frozen day. At desktop width a trip link on `#trips` opens the pane beside the list, so make verify opens this one from Upcoming to picture the page itself.
+
 ## past-trip-page
 - A past trip with photos (the road trip), one with none (the Paris trip, whose hero is the route map with "No photos yet") and, with `fake_photo_limit`, one with two photos (the Lakeside Resort trip), then the Trip options menu, Show all days and a photo in the viewer. Needs `--signed-in jane` for `tools/control`.
 - The map hero plays the replay on its own; the flow presses `End` on "Position along the route" before those pictures, as make verify does for the trip page, so they are the same every time.

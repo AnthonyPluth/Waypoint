@@ -10,7 +10,7 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly data: Record<string, unknown> = {}) { super(message); }
 }
 
-export type Options = { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; keep?: boolean; background?: boolean; failed?: string; timeout?: number };
+export type Options = { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; keep?: boolean; background?: boolean; failed?: string; timeout?: number; last?: boolean };
 
 declare global {
   interface WindowEventMap { "waypoint:signed-out": CustomEvent<{ background: boolean }> }
@@ -31,7 +31,21 @@ const denied = (): Promise<unknown> => Promise.allSettled(whenDenied.map((fn) =>
 const OFFLINE = "Can’t reach Waypoint. Check your connection and try again.";
 const UNREACHABLE = "Waypoint is restarting or unreachable. Try again in a moment.";
 
-export async function api<T = unknown>(path: string, opts: Options = {}): Promise<T> {
+let ending: Promise<boolean> | null = null;
+
+async function waitForLast(): Promise<void> {
+  if (ending && await ending) throw new ApiError("You’re signed out.", 401);
+}
+
+export function api<T = unknown>(path: string, opts: Options = {}): Promise<T> {
+  if (!opts.last) return send<T>(path, opts);
+  const reply = send<T>(path, opts);
+  ending = reply.then(() => true, () => { ending = null; return false; });
+  return reply;
+}
+
+async function send<T>(path: string, opts: Options): Promise<T> {
+  if (ending) await waitForLast();
   const init: RequestInit = { method: opts.method ?? "GET", headers: {} };
   const headers = init.headers as Record<string, string>;
   if (init.method !== "GET") headers["X-Waypoint"] = "1";
@@ -78,6 +92,7 @@ async function finish<T>(path: string, init: RequestInit, opts: Options, page: A
 const NO_PICTURE = "That picture can’t be shown.";
 
 export async function apiImage(path: string): Promise<string> {
+  if (ending) await waitForLast();
   const res = await fetch(path);
   if (res.status === 401 || res.status === 403) await denied();
   if (!res.ok) throw new ApiError(NO_PICTURE, res.status);

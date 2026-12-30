@@ -14,7 +14,7 @@ The assistant is the member who approved it. It sees what that member sees in th
 Add Waypoint’s address, `<WAYPOINT_PUBLIC_URL>/mcp`, to the assistant. It is shown under **Settings → Connected assistants**.
 
 - Claude Code: `claude mcp add --transport http waypoint https://waypoint.example.com/mcp`
-- Claude on the web or desktop: **Settings → Connectors → Add custom connector**, with the same address.
+- Claude on the web or desktop: **Customize → Connectors → Add custom connector**, with the same address. If it asks how to identify itself, choose automatic registration. Claude [connects from Anthropic’s servers](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), so Waypoint has to be open to the internet on port 443.
 
 The assistant then sends you to Waypoint to approve it (sign in first if you aren’t). Tick what you want to allow and choose **Allow**, or **Deny**. Each approval is listed under **Connected assistants** with who approved it and when it was last used; **Disconnect** ends it at once.
 

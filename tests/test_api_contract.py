@@ -26,6 +26,7 @@ from waypoint.domain import trips
 from waypoint.domain.mail import review, scan
 from waypoint.domain.visibility import Viewer
 from waypoint.server import jobs
+from waypoint.server.api import account as account_api
 from waypoint.server.api import ai as ai_api
 from waypoint.server.api import backups, flight_import as flight_import_api, flightstatus as flightstatus_api, mailboxes, people, state, stats as stats_api
 from waypoint.server.api import driving_routes as driving_routes_api
@@ -141,6 +142,7 @@ class Replies(DbCase):
         self.test_assistant()
         self.test_photos()
         self.test_photo_sources()
+        self.test_account()
         self.assertEqual(self.checked, covered(), "check each route the contract covers here")
 
     def test_offline(self):
@@ -177,8 +179,8 @@ class Replies(DbCase):
         self.c.commit()
         with db.session() as conn:
             raw = backup.dump(conn)
-        self.check("POST /api/backup/inspect", backups.api_backup_inspect(None, {}, raw))
-        restored = backups.api_restore(None, {}, raw)
+        self.check("POST /api/backup/inspect", backups.api_backup_inspect(db.session, {}, raw))
+        restored = backups.api_restore(db.session, {}, raw)
         self.assertTrue(restored["ok"])
         self.check("POST /api/restore", restored)
 
@@ -231,7 +233,7 @@ class Replies(DbCase):
             made = trips.add_segment(self.c, me, {"kind": "hotel", "origin": "Seaside Inn", "start_local": "2026-11-21T15:00", "end_local": "2026-11-25T11:00",
                                            "start_zone": "Europe/London", "end_zone": "Europe/London"}, source="email")
             self.c.commit()
-            review_api.api_review_dismiss(self.c, {"segment": [str(made["id"])], **query}, {}, ids[domain])
+            review_api.api_review_dismiss(db.session, {"segment": [str(made["id"])], **query}, {}, ids[domain])
         self.assertFalse(review.trusted(self.c, box, "once.example"))
         self.assertTrue(review.trusted(self.c, box, "always.example"))
 
@@ -258,18 +260,18 @@ class Replies(DbCase):
         self.check("GET /api/review", listed)
         self.check("POST /api/review/who/{id}", review_api.api_review_who(self.c, {}, {"person_id": me.person_id}, str(listed["who"][0]["id"])))
         self.c.commit()
-        self.check("POST /api/review/share", review_api.api_review_share(self.c, {}, {"kind": "text", "text": "Hotel in Lisbon"}))
+        self.check("POST /api/review/share", review_api.api_review_share(db.session, {}, {"kind": "text", "text": "Hotel in Lisbon"}))
         self.check("POST /api/review/{id}/ignore", review_api.api_review_ignore(self.c, {}, {}, str(listed["items"][0]["id"])))
         self.c.commit()
         stored_mail.put(self.c, box, "m1", {"subject": "Your itinerary", "sender_domain": "air1.example", "received": "2026-10-17", "text": "Hello.",
                                             "html": "<p>Hello.</p>", "truncated": False}, 1.0)
         self.c.commit()
-        self.check("GET /api/review/{id}/preview", review_api.api_review_preview(None, {}, {}, str(listed["items"][1]["id"])))
+        self.check("GET /api/review/{id}/preview", review_api.api_review_preview(db.session, {}, {}, str(listed["items"][1]["id"])))
         with mock.patch.object(scan, "preview", return_value={"subject": None, "sender_domain": None, "received": None, "text": "Hello.",
                                                                   "html": "<p>Hello.</p>", "truncated": False, "original": True, "images": 0}):
-            self.check("GET /api/review/{id}/preview", review_api.api_review_preview(None, {}, {}, str(listed["items"][2]["id"])))
+            self.check("GET /api/review/{id}/preview", review_api.api_review_preview(db.session, {}, {}, str(listed["items"][2]["id"])))
         self.c.commit()
-        self.check("DELETE /api/review/{id}", review_api.api_review_dismiss(self.c, {}, {}, str(listed["items"][1]["id"])))
+        self.check("DELETE /api/review/{id}", review_api.api_review_dismiss(db.session, {}, {}, str(listed["items"][1]["id"])))
         stay = {"kind": "hotel", "origin": "Harbour Hotel", "destination": None, "start_local": "2026-11-21T15:00", "end_local": "2026-11-27T10:00",
                 "start_zone": "Europe/London", "end_zone": "Europe/London"}
         pair = [trips.add_segment(self.c, me, stay)["id"] for _ in range(2)]   # type: ignore[index]
@@ -278,7 +280,7 @@ class Replies(DbCase):
         self.assertEqual([len(m["candidates"]) for m in held["matches"]], [2])
         self.check("GET /api/review", held)
         self.c.commit()
-        self.check("POST /api/review/{id}/match", review_api.api_review_match(self.c, {}, {"entry": 1, "segment_id": pair[0]}, str(held["matches"][0]["item_id"])))
+        self.check("POST /api/review/{id}/match", review_api.api_review_match(db.session, {}, {"entry": 1, "segment_id": pair[0]}, str(held["matches"][0]["item_id"])))
         review.add(self.c, box, "m10", "hotel.example", "2026-10-19", "no_markup", 1.0)
         item = str(next(i["id"] for i in review_api.api_review(self.c, {}, {})["items"] if i["reason"] == "no_markup" and i["received"] == "2026-10-19"))
         same = {**stay, "confirmation": "H88231", "provider": "Example Hotels"}
@@ -287,7 +289,7 @@ class Replies(DbCase):
         self.check("POST /api/review/{id}/same", found)
         self.check("POST /api/review/{id}/same", review_api.api_review_same(self.c, {}, {**same, "confirmation": "OTHER1"}, item))
         self.c.commit()
-        self.check("POST /api/review/{id}/attach", review_api.api_review_attach(self.c, {}, same, item))
+        self.check("POST /api/review/{id}/attach", review_api.api_review_attach(db.session, {}, same, item))
 
     def test_ai(self):
         self.check("GET /api/ai", ai_api.api_ai(self.c, {}, {}))
@@ -428,10 +430,10 @@ class Replies(DbCase):
             self.check("GET /api/assistant/review/{id}", assistant_api.api_assistant_review_item(self.c, {}, {}, str(ids[reason])))
         self.check("GET /api/assistant/review/{id}/email", assistant_api.api_assistant_review_email(self.c, {}, {}, str(ids["match"])))
         self.c.commit()
-        self.check("POST /api/assistant/review/{id}/match", assistant_api.api_assistant_review_match(self.c, {}, {"segment_id": seg["id"]}, str(ids["match"])))
+        self.check("POST /api/assistant/review/{id}/match", assistant_api.api_assistant_review_match(db.session, {}, {"segment_id": seg["id"]}, str(ids["match"])))
         self.c.commit()
         self.check("POST /api/assistant/review/{id}/create", assistant_api.api_assistant_review_create(
-            self.c, {}, {"details": {"room": "204"}}, str(ids["generic"])))
+            db.session, {}, {"details": {"room": "204"}}, str(ids["generic"])))
         stored_mail.link(self.c, seg["id"], box, "a3")
         self.check("GET /api/assistant/segments/{id}/email", assistant_api.api_assistant_segment_emails(self.c, {}, {}, str(seg["id"])))
         self.check("POST /api/assistant/review/{id}/dismiss", assistant_api.api_assistant_review_dismiss(self.c, {}, {"reason": "other", "note": "x"}, str(ids["broken"])))
@@ -480,7 +482,7 @@ class Replies(DbCase):
             db.set_setting(self.c, key, value)
         self.c.commit()
         with mock.patch.object(trips_api.ai, "destination", return_value="Colorado & Texas"):
-            self.check("POST /api/trips/{id}/destination/suggest", trips_api.api_trip_destination_suggest(None, {}, {}, str(made["id"])))
+            self.check("POST /api/trips/{id}/destination/suggest", trips_api.api_trip_destination_suggest(db.session, {}, {}, str(made["id"])))
         self.check("POST /api/segments/{id}/move", trips_api.api_segment_move(self.c, {}, {"trip_id": made["id"]}, str(other["id"])))
         self.check("DELETE /api/segments/{id}", trips_api.api_segment_remove(self.c, {}, {}, str(other["id"])))
         self.check("DELETE /api/trips/{id}", trips_api.api_trip_remove(self.c, {}, {}, str(made["id"])))
@@ -562,6 +564,21 @@ class Replies(DbCase):
             self.check("GET /api/photo-sources/{id}/resume", photos_api.api_photo_source_resume(self.c, {}, {}, str(made["id"])))
         self.check("POST /api/photo-sources/{id}/sync", photos_api.api_photo_source_sync(self.c, {}, {}, str(made["id"])))
         self.check("DELETE /api/photo-sources/{id}", photos_api.api_photo_source_remove(self.c, {}, {}, str(made["id"])))
+
+    def test_account(self):
+        self.addCleanup(setattr, _current, "signed_out", getattr(_current, "signed_out", False))
+        for sub, name in (("u8", "Cam Example"), ("u9", "Dee Example")):
+            oidc.remember_user(self.c, sub, f"{sub}@example.com", name)
+        _current.user = {"sub": "u8", "name": "Cam Example", "email": "u8@example.com"}
+        me = people_domain.person_for_sub(self.c, "u8")
+        trips.add_segment(self.c, Viewer(me), {"kind": "hotel", "provider": "Example Inn", "start_local": "2026-10-01T15:00", "end_local": "2026-10-02T11:00",
+                                               "start_zone": "America/New_York", "end_zone": "America/New_York", "travelers": [{"person_id": me}]})
+        self.c.commit()
+        seen = account_api.api_account_deletion(self.c, {}, {})
+        self.assertEqual(len(seen["deleted_trips"]), 1)
+        self.check("GET /api/account/deletion", seen)
+        self.c.commit()
+        self.check("POST /api/account/deletion", account_api.api_account_delete(self.c, {}, {"confirm": True, "snapshot": seen["snapshot"]}))
 
     def test_stats(self):
         _current.user = {"name": None, "email": None, "local": True}
@@ -648,7 +665,7 @@ class Mismatches(unittest.TestCase):
 
 class Generated(unittest.TestCase):
     def test_only_routes_typed_with_the_contract_s_types_are_covered(self):
-        self.assertEqual(covered(), {"GET /api/state", "POST /api/show-costs", "POST /api/backup/inspect", "POST /api/restore", "GET /api/mailboxes",
+        self.assertEqual(covered(), {"GET /api/account/deletion", "POST /api/account/deletion", "GET /api/state", "POST /api/show-costs", "POST /api/backup/inspect", "POST /api/restore", "GET /api/mailboxes",
                                      "POST /api/mailboxes/connect", "DELETE /api/mailboxes/{id}", "POST /api/mailboxes/{id}/scan", "GET /api/mailboxes/{id}/labels", "POST /api/mailboxes/{id}/labels", "GET /api/mailboxes/{id}/ignored", "GET /api/mailboxes/{id}/review-glance", "POST /api/mailboxes/{id}/unignore",
                                      "POST /api/mailboxes/{id}/reread", "POST /api/mailboxes/{id}/backfill", "POST /api/mailboxes/{id}/share",
                                      "GET /api/ai",

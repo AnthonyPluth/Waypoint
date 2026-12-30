@@ -20,7 +20,7 @@ from ..domain import demo, flightkeys, flightstatus, maps, ownservers
 from ..storage import db, secretbox
 from .. import monitoring, oidc
 from . import feed, flight_hook, jobs, mcp_access, mcp_http, mcp_oauth, mcp_server, oauth_http, routes, static
-from .common import NOT_READ, ApiError, BadJson, Response, _current, header_value, host_allowed, server_error
+from .common import NOT_READ, SIGN_IN, SIGNED_OUT, ApiError, BadJson, Response, _current, header_value, host_allowed, server_error
 
 PUBLIC_FILES = {"/page.css", "/logo.svg", "/logo-180.png", "/fonts/Inter-Variable.woff2", "/fonts/GeistMono-Variable.woff2", "/manifest.webmanifest", "/sw.js",
                 "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png"}
@@ -262,9 +262,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("X-Waypoint") != "1":
             return self._json(403, {"error": NO_APP_HEADER})
         user = self._app_user()
-        if user is None:
-            return self._json(401, {"error": "Sign in to Waypoint again.", "login": "/auth/login"})
         with db.session() as conn:
+            if user is None or not oidc.has_account(conn, user["sub"]):
+                return self._json(401, {"error": "Sign in to Waypoint again.", **SIGN_IN})
             token, max_age = oidc.create_session(conn, user["sub"], user["email"], user["name"], APP_SESSION_SECONDS, user["grant_id"])
         self._json(200, {"name": "waypoint_session", "value": token, "max_age": max_age,
                          "secure": bool(oidc.config()["secure_cookie"])})
@@ -450,7 +450,7 @@ class Handler(BaseHTTPRequestHandler):
             self.user = self._app_user() if bearer else self._user(renew=api)
             if not self.user:
                 if url.path.startswith("/api/"):
-                    return self._json(401, {"error": "You've been signed out.", "login": "/auth/login"})
+                    return self._json(401, {"error": SIGNED_OUT, **SIGN_IN})
                 back = (url.path or "/") + ("?" + url.query if url.query else "")
                 return self._redirect("/auth/login?next=" + urllib.parse.quote(back, safe=""))
         if url.path == "/oauth/authorize":
@@ -483,6 +483,8 @@ class Handler(BaseHTTPRequestHandler):
         _current.user = getattr(self, "user", None)
         _current.host = self.headers.get("Host")
         _current.headers = self.headers
+        _current.session = self._cookie("waypoint_session")
+        _current.signed_out = False
         _current.assistant = False
         try:
             result = routes.dispatch(hit, q, body)
@@ -490,6 +492,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(e.status, {"error": str(e), **e.data})
         finally:
             _current.assistant = True
+        if _current.signed_out:
+            self._set_cookies = [self._cookie_header("waypoint_session", "", 0)]
         if isinstance(result, Response):
             return self._respond(result)
         return self._json(200, result)

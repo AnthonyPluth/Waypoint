@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { geoDistance } from "d3-geo";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Trip, TripPlaces } from "./api-types";
-import { MIN_ZOOM_SHARE, SINGLE_STOP_MS, activeStop, cameraAt, canReplay, legProgress, labelLit, legsOf, localRuns, markerNudges, maxStops, NUDGE_PX, planeAt, positions, reached, replayMs, routeProjection, stopDates, stopLine, stopsOf, worthLocating, worthMapping, type Stop } from "./route-replay";
+import { MIN_ZOOM_SHARE, SINGLE_STOP_MS, activeStop, cameraAt, canReplay, legProgress, labelLit, legsOf, localRuns, markerNudges, maxStops, momentText, NUDGE_PX, numberLabel, numberMarks, planeAt, positions, previewOf, previewTitle, reached, replayMs, routeProjection, stopDates, stopLine, stopsOf, worthLocating, worthMapping, worthPreviewing, type Preview, type Stop } from "./route-replay";
 import { segment, trip } from "../test/fixtures";
 import { isDrive } from "./driving-routes";
 
@@ -533,5 +533,173 @@ describe("a stay near its arrival airport on a long route", () => {
     expect(Math.hypot(markerNudges(near, spots, 1)[2].x, markerNudges(near, spots, 1)[2].y)).toBeCloseTo(NUDGE_PX);
     expect(markerNudges(near, spots, 4)[2]).toEqual({ x: 0, y: 0 });
     expect(kmBetween(spots[2], near[2])).toBeLessThan(1);
+  });
+});
+
+describe("the stops of a trip that isn't over, to check it by", () => {
+  beforeEach(() => { vi.useFakeTimers({ now: Date.parse("2025-11-20T12:00:00Z"), toFake: ["Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const ny = "America/New_York", la = "America/Los_Angeles", chicago = "America/Chicago";
+  const across: TripPlaces = {
+    ...places,
+    airports: [
+      ...places.airports,
+      { code: "JFK", city: "New York", latitude: 40.6413, longitude: -73.7781 },
+      { code: "LAX", city: "Los Angeles", latitude: 33.9416, longitude: -118.4085 },
+      { code: "SEA", city: "Seattle", latitude: 47.4502, longitude: -122.3088 },
+    ],
+  };
+  const read = (preview: Preview) => preview.stops.map((s) => [previewTitle(s), ...s.moments.map((m) => `${m.word} ${momentText(m)}`)]);
+  const flight = (id: number, origin: string, start: string, startZone: string, destination: string, end: string, endZone: string, extra = {}) =>
+    segment({ id, origin, destination, start_local: start, start_zone: startZone, end_local: end, end_zone: endZone, details: { flight_number: `ZZ ${id}` }, ...extra });
+
+  it("gives an arrival and a departure of their own at every stop, each at that place's clock", () => {
+    expect(read(previewOf(trip([back, stay, out]), places))).toEqual([
+      ["Minneapolis (MSP)", "Departs Fri, Dec 5, 8:00 AM"],
+      ["San Francisco (SFO)", "Arrives Fri, Dec 5, 10:30 AM"],
+      ["Bayview Inn, San Francisco", "Check-in Fri, Dec 5, 3:00 PM", "Check-out Thu, Dec 11, 11:00 AM"],
+      ["San Francisco (SFO)", "Departs Thu, Dec 11, 1:00 PM"],
+      ["Minneapolis (MSP)", "Arrives Thu, Dec 11, 6:50 PM"],
+    ]);
+  });
+
+  it("keeps an arrival after the next departure from the same airport as it is, where the replay's dates would swap them", () => {
+    const first = flight(1, "JFK", "2025-12-05T09:00", ny, "LAX", "2025-12-05T15:00", la);
+    const next = flight(2, "LAX", "2025-12-05T13:00", la, "SEA", "2025-12-05T15:55", la);
+    const [, la1, ...rest] = read(previewOf(trip([first, next]), across));
+    expect(la1).toEqual(["Los Angeles (LAX)", "Arrives Fri, Dec 5, 3:00 PM", "Departs Fri, Dec 5, 1:00 PM"]);
+    expect(rest).toHaveLength(1);
+    const replayed = stopsOf(trip([first, next]), across)[1];
+    expect([replayed.from, replayed.to]).toEqual(["2025-12-05T13:00", "2025-12-05T15:00"]);
+  });
+
+  it("shows a same-day overlap across time zones at each place's own clock", () => {
+    const first = flight(1, "JFK", "2025-12-05T09:00", ny, "LAX", "2025-12-05T12:10", la);
+    const next = flight(2, "LAX", "2025-12-05T11:20", la, "MSP", "2025-12-05T16:45", chicago);
+    expect(read(previewOf(trip([next, first]), across))).toEqual([
+      ["New York (JFK)", "Departs Fri, Dec 5, 9:00 AM"],
+      ["Los Angeles (LAX)", "Arrives Fri, Dec 5, 12:10 PM", "Departs Fri, Dec 5, 11:20 AM"],
+      ["Minneapolis (MSP)", "Arrives Fri, Dec 5, 4:45 PM"],
+    ]);
+  });
+
+  it("puts a flight that leaves before the one that brings you first, so the order shows it", () => {
+    const first = flight(1, "JFK", "2025-12-05T09:00", ny, "LAX", "2025-12-05T12:10", la);
+    const early = flight(2, "LAX", "2025-12-05T05:30", la, "MSP", "2025-12-05T11:00", chicago);
+    expect(read(previewOf(trip([first, early]), across)).map(([name]) => name)).toEqual(["Los Angeles (LAX)", "Minneapolis (MSP)", "New York (JFK)", "Los Angeles (LAX)"]);
+  });
+
+  it("keeps two stays in one city apart, where the replay joins them", () => {
+    const second = { ...stay, id: 4, origin: "Hillside Inn", start_local: "2025-12-11T15:00", end_local: "2025-12-12T11:00" };
+    expect(names(stopsOf(trip([stay, second]), places))).toHaveLength(1);
+    expect(read(previewOf(trip([stay, second]), places))).toEqual([
+      ["Bayview Inn, San Francisco", "Check-in Fri, Dec 5, 3:00 PM", "Check-out Thu, Dec 11, 11:00 AM"],
+      ["Hillside Inn, San Francisco", "Check-in Thu, Dec 11, 3:00 PM", "Check-out Fri, Dec 12, 11:00 AM"],
+    ]);
+  });
+
+  it("shows a flight that two people booked once, and both times when the bookings disagree", () => {
+    const hers = flight(1, "MSP", "2025-12-05T08:00", chicago, "SFO", "2025-12-05T10:30", la);
+    const his = { ...hers, id: 2, confirmation: "PL9K4T" };
+    expect(read(previewOf(trip([hers, his]), places))).toEqual([["Minneapolis (MSP)", "Departs Fri, Dec 5, 8:00 AM"], ["San Francisco (SFO)", "Arrives Fri, Dec 5, 10:30 AM"]]);
+    const later = { ...his, end_local: "2025-12-05T10:50" };
+    expect(read(previewOf(trip([hers, later]), places))).toEqual([["Minneapolis (MSP)", "Departs Fri, Dec 5, 8:00 AM"], ["San Francisco (SFO)", "Arrives Fri, Dec 5, 10:30 AM", "Arrives Fri, Dec 5, 10:50 AM"]]);
+  });
+
+  it("gives only the day where the time isn't known", () => {
+    const guess = { ...out, details: { ...out.details, time_unknown: "yes" } };
+    expect(read(previewOf(trip([guess]), places))).toEqual([["Minneapolis (MSP)", "Departs Fri, Dec 5"], ["San Francisco (SFO)", "Arrives Fri, Dec 5"]]);
+  });
+
+  it("gives a cruise's ports their arrival and departure, or the one that is known", () => {
+    const cruise = segment({ id: 4, kind: "cruise", origin: "San Francisco", destination: "San Francisco", start_local: "2025-12-06T16:00", start_zone: la, end_local: "2025-12-13T07:00", end_zone: la,
+      itinerary: [{ name: "Napa", zone: la, arrive_local: "2025-12-08T08:00", depart_local: "2025-12-08T17:00" }, { name: "Nowhere", zone: "UTC", arrive_local: "2025-12-09T08:00", depart_local: null }] });
+    const preview = previewOf(trip([cruise]), places);
+    expect(read(preview)).toEqual([
+      ["San Francisco", "Embarks Sat, Dec 6, 4:00 PM"],
+      ["Napa", "Arrives Mon, Dec 8, 8:00 AM", "Leaves Mon, Dec 8, 5:00 PM"],
+      ["San Francisco", "Disembarks Sat, Dec 13, 7:00 AM"],
+    ]);
+    expect(preview.missing).toEqual(["Nowhere"]);
+  });
+
+  it("starts and ends a road trip at Home, with no time there", () => {
+    const home = { city: "Oakland", latitude: 37.8044, longitude: -122.2712 };
+    const inn = segment({ id: 4, kind: "hotel", origin: "Vine Inn", destination: "Napa, CA", start_local: "2025-12-05T16:00", start_zone: la, end_local: "2025-12-11T11:00", end_zone: la });
+    expect(read(previewOf(trip([inn]), { ...places, home }))).toEqual([["Oakland"], ["Vine Inn, Napa", "Check-in Fri, Dec 5, 4:00 PM", "Check-out Thu, Dec 11, 11:00 AM"], ["Oakland"]]);
+  });
+
+  describe("what isn't on the map", () => {
+    const nowhere = segment({ id: 4, kind: "hotel", origin: "Nowhere Inn", destination: "Nowhereville", start_local: "2025-12-06T15:00", start_zone: la, end_local: "2025-12-07T11:00", end_zone: la });
+    const missing = (...segments: Parameters<typeof trip>[0]) => previewOf(trip(segments), places).missing;
+
+    it("names a stay, a car and a train the map can't place", () => {
+      const car = segment({ id: 5, kind: "car", provider: "Rent-a-Van", origin: "Depot One", destination: "Depot One", start_local: "2025-12-08T09:00", start_zone: la, end_local: "2025-12-08T18:00", end_zone: la });
+      const ride = segment({ id: 6, kind: "train", origin: "Hither", destination: "Yon", start_local: "2025-12-09T09:00", start_zone: la, end_local: "2025-12-09T11:00", end_zone: la });
+      expect(missing(stay, nowhere, car, ride)).toEqual(["Nowhere Inn", "Rent-a-Van · Depot One", "Hither to Yon"]);
+    });
+
+    it("names only the airport it can't place, and the whole flight when it can place neither", () => {
+      expect(missing(out, flight(7, "SFO", "2025-12-12T08:00", la, "ZZZ", "2025-12-12T09:00", la))).toEqual(["ZZZ"]);
+      expect(missing(out, flight(7, "YYY", "2025-12-12T08:00", la, "ZZZ", "2025-12-12T09:00", la))).toEqual(["YYY to ZZZ"]);
+    });
+
+    it("names a booking once, however many people have it", () => {
+      expect(missing(out, flight(7, "YYY", "2025-12-12T08:00", la, "ZZZ", "2025-12-12T09:00", la), flight(8, "YYY", "2025-12-12T08:00", la, "ZZZ", "2025-12-12T09:00", la, { details: { flight_number: "ZZ 7" } }))).toEqual(["YYY to ZZZ"]);
+    });
+
+    it("doesn't name what the map leaves out on purpose", () => {
+      const car = segment({ id: 5, kind: "car", origin: "Depot One", destination: "Depot One", start_local: "2025-12-05T12:00", start_zone: la, end_local: "2025-12-11T12:00", end_zone: la });
+      const parking = segment({ id: 6, kind: "parking", origin: "Lot 9", destination: null, start_local: "2025-12-05T06:00", start_zone: chicago, end_local: "2025-12-11T20:00", end_zone: chicago });
+      const visit = segment({ id: 7, kind: "visit", origin: null, destination: "CA", start_local: "2025-12-06T00:00", start_zone: la, end_local: "2025-12-07T00:00", end_zone: la });
+      expect(missing(out, stay, back, car, parking, visit, { ...nowhere, status: "cancelled" })).toEqual([]);
+    });
+
+    it("has nothing to say about a car parked at a place the trip already visits", () => {
+      const car = segment({ id: 5, kind: "car", origin: "San Francisco", destination: "San Francisco", start_local: "2025-12-05T16:00", start_zone: la, end_local: "2025-12-11T10:00", end_zone: la });
+      expect(previewOf(trip([stay, car]), places)).toMatchObject({ missing: [], stops: [{ name: "Bayview Inn" }] });
+    });
+  });
+
+  it("is for a trip under way or still to come, with two places or a stay to show", () => {
+    const whole = trip([out, stay, back]);
+    expect(["2025-11-01", "2025-12-05", "2025-12-08", "2025-12-11"].map((day) => worthPreviewing(whole, day))).toEqual([true, true, true, true]);
+    expect(worthPreviewing(whole, "2025-12-12")).toBe(false);
+    expect(["2025-12-11", "2025-12-12"].map((day) => worthMapping(whole, day))).toEqual([false, true]);
+    expect(worthPreviewing(trip([]), "2025-11-01")).toBe(false);
+    expect(worthPreviewing(trip([{ ...stay, status: "cancelled" }]), "2025-11-01")).toBe(false);
+  });
+
+  it("gives the replay the stops it always had, with nothing of the list's in them", () => {
+    for (const stop of stopsOf(trip([out, stay, back]), places)) expect(stop).not.toHaveProperty("moments");
+  });
+});
+
+describe("the numbers on the map", () => {
+  it("writes neighbours as a range and the rest one by one", () => {
+    expect(numberLabel([0])).toBe("1");
+    expect(numberLabel([5, 0])).toBe("1, 6");
+    expect(numberLabel([1, 2, 3, 4])).toBe("2–5");
+    expect(numberLabel([0, 3, 4, 7])).toBe("1, 4–5, 8");
+  });
+
+  it("gives stops that are apart a number each, where they are", () => {
+    const spots = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 40 }];
+    expect(numberMarks(spots, 1)).toEqual([{ label: "1", at: spots[0], stops: [0] }, { label: "2", at: spots[1], stops: [1] }, { label: "3", at: spots[2], stops: [2] }]);
+  });
+
+  it("puts stops whose numbers would cover each other under one mark between them, at the size it is drawn", () => {
+    const spots = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 300, y: 0 }];
+    expect(numberMarks(spots, 1).map((m) => m.label)).toEqual(["1", "2", "3"]);
+    const small = numberMarks(spots, 0.5);
+    expect(small.map((m) => m.label)).toEqual(["1–2", "3"]);
+    expect(small[0].at).toEqual({ x: 20, y: 0 });
+  });
+
+  it("joins a stop that a joined, wider mark now covers, and leaves none covering another", () => {
+    const marks = numberMarks([{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 34, y: 0 }, { x: 500, y: 0 }], 1);
+    expect(marks.map((m) => m.label)).toEqual(["1–3", "4"]);
+    expect(numberMarks([], 1)).toEqual([]);
   });
 });

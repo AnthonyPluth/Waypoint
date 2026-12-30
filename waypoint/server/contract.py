@@ -173,6 +173,30 @@ class Disconnected(TypedDict):
     revoked: bool
 
 
+class DeletedTrip(TypedDict):
+    id: int
+    name: str
+
+
+class AccountDeletion(TypedDict):
+    last_member: bool
+    deleted_trips: list[DeletedTrip]
+    kept_trips: int
+    deleted_bookings: int
+    snapshot: str
+
+
+class AccountDeletionBody(TypedDict):
+    confirm: bool
+    snapshot: str
+
+
+class AccountDeleted(TypedDict):
+    ok: bool
+    revoked: bool
+    redirect: str
+
+
 class AiTraveler(TypedDict):
     name: str
     seat: str

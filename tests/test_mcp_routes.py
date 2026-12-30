@@ -22,6 +22,7 @@ CHANGES = [
     "POST /api/assistant/review/{id}/match", "POST /api/assistant/review/{id}/create", "POST /api/assistant/review/{id}/dismiss",
 ]
 BLOCKED = [
+    "GET /api/account/deletion", "POST /api/account/deletion",
     "DELETE /api/loyalty/{id}", "GET /api/loyalty", "POST /api/loyalty", "POST /api/loyalty/{id}", "POST /api/loyalty/{id}/reveal",
     "DELETE /api/feed", "DELETE /api/mailboxes/{id}", "DELETE /api/mcp-settings/connections/{id}", "DELETE /api/reminders/devices/{id}", "DELETE /api/reminders/app/devices/{id}", "GET /api/reminders/app", "POST /api/reminders/app/devices",
     "DELETE /api/review/{id}", "GET /api/ai", "GET /api/backup", "GET /api/mailboxes", "GET /api/mailboxes/callback", "GET /api/mailboxes/{id}/ignored", "GET /api/mailboxes/{id}/review-glance", "GET /api/mailboxes/{id}/labels", "POST /api/mailboxes/{id}/labels", "POST /api/mailboxes/{id}/unignore", "GET /api/offline",
@@ -42,7 +43,7 @@ BLOCKED = [
     "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/refresh", "POST /api/lounges/corrections", "GET /api/segments/{id}/lounges",
     "GET /api/flightaware-settings", "POST /api/flightaware-settings", "GET /api/aerodatabox-settings", "POST /api/aerodatabox-settings",
 ]
-NEVER = re.compile(r"^/api/(mailboxes|review|ai|backup|restore|state|offline|feed|reminders|mcp-settings|import|loyalty|home|show-costs|photo-sources|mapkit|flightaware-settings|aerodatabox-settings)(/|$)|^/api/flight-status/|^/api/segments/\{id\}/emails(/|$)|^/api/segments/\{id\}/code(/|$)|^/api/trips/\{id\}/emails(/|$)|^/api/trips/\{id\}/destination(/|$)|^/api/trips/\{id\}/driving-routes(/|$)|^/api/driving-routes(/|$)|^/api/map-snapshots(/|$)|^/api/trip-summaries(/|$)|^/api/photos(/|$)|^/api/trips/\{id\}/photos(/|$)|^/api/trips/\{id\}/photo-(sharing|exclusions)(/|$)|^/api/photo-grants(/|$)|^/api/photo-sharing-prefs(/|$)")
+NEVER = re.compile(r"^/api/(account|mailboxes|review|ai|backup|restore|state|offline|feed|reminders|mcp-settings|import|loyalty|home|show-costs|photo-sources|mapkit|flightaware-settings|aerodatabox-settings)(/|$)|^/api/flight-status/|^/api/segments/\{id\}/emails(/|$)|^/api/segments/\{id\}/code(/|$)|^/api/trips/\{id\}/emails(/|$)|^/api/trips/\{id\}/destination(/|$)|^/api/trips/\{id\}/driving-routes(/|$)|^/api/driving-routes(/|$)|^/api/map-snapshots(/|$)|^/api/trip-summaries(/|$)|^/api/photos(/|$)|^/api/trips/\{id\}/photos(/|$)|^/api/trips/\{id\}/photo-(sharing|exclusions)(/|$)|^/api/photo-grants(/|$)|^/api/photo-sharing-prefs(/|$)")
 
 
 class RouteTests(unittest.TestCase):
@@ -75,7 +76,7 @@ class RouteTests(unittest.TestCase):
                     self.assertIsNone(mcp_http.needs(m, p))
 
     def test_blocked_areas_block_what_is_added_under_them_too(self):
-        for path in ("/api/mailboxes/{id}/anything", "/api/review/new/thing", "/api/ai/key", "/api/backup/x", "/api/feed/key",
+        for path in ("/api/account", "/api/account/deletion", "/api/account/anything", "/api/mailboxes/{id}/anything", "/api/review/new/thing", "/api/ai/key", "/api/backup/x", "/api/feed/key",
                      "/api/reminders/devices/{id}/x", "/api/review/{id}/images/{id}", "/api/segments/{id}/emails/{id}/images/{id}", "/api/segments/{id}/emails/0/images/1", "/api/segments/{id}/code", "/api/segments/{id}/code/anything", "/api/trips/{id}/emails/clear", "/api/trips/{id}/emails/anything", "/api/mcp-settings/x", "/api/flight-status/{id}/x", "/api/import/csv", "/api/loyalty", "/api/loyalty/{id}/reveal", "/api/home", "/api/home/anything",
                      "/api/photos", "/api/photos/{id}", "/api/photos/{id}/undo", "/api/photos/{id}/thumbnail", "/api/photos/review", "/api/photos/trip-covers", "/api/trips/{id}/photos", "/api/trips/{id}/photos/anything",
                      "/api/photo-sources", "/api/photo-sources/{id}", "/api/photo-sources/{id}/sync", "/api/photo-sources/anything",

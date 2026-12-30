@@ -1,3 +1,22 @@
+export interface AccountDeleted {
+  ok: boolean;
+  revoked: boolean;
+  redirect: string;
+}
+
+export interface AccountDeletion {
+  last_member: boolean;
+  deleted_trips: DeletedTrip[];
+  kept_trips: number;
+  deleted_bookings: number;
+  snapshot: string;
+}
+
+export interface AccountDeletionBody {
+  confirm: boolean;
+  snapshot: string;
+}
+
 export interface AeroDataBoxBody {
   limit?: number;
 }
@@ -254,6 +273,11 @@ export interface CruiseStop {
   arrive_local: string | null;
   depart_local: string | null;
   recorded: boolean;
+}
+
+export interface DeletedTrip {
+  id: number;
+  name: string;
 }
 
 export interface DestinationBody {
@@ -1655,6 +1679,8 @@ export interface WhoIsThis {
 }
 
 export interface Endpoints {
+  "GET /api/account/deletion": { body: never; reply: AccountDeletion };
+  "POST /api/account/deletion": { body: AccountDeletionBody; reply: AccountDeleted };
   "GET /api/ai": { body: never; reply: AiSettings };
   "POST /api/backup/inspect": { body: never; reply: BackupContents };
   "POST /api/restore": { body: never; reply: Restored };

@@ -17,7 +17,7 @@ from sqlalchemy import delete, func, insert, select, update
 from waypoint import oidc
 from waypoint.server import common, mcp_access, mcp_oauth, mcp_server
 from waypoint.storage import db
-from waypoint.storage.models import OAuthClient, OAuthCode, OAuthConsent, OAuthGrant, OAuthToken, Trip, User
+from waypoint.storage.models import AuthSession, OAuthClient, OAuthCode, OAuthConsent, OAuthGrant, OAuthToken, Trip, User
 from tests.shared import ServerCase, fetch, tag
 from tests.test_server import Provider
 
@@ -757,6 +757,24 @@ class SignInTests(SignedInServer):
         signed_out = self.answer(page)
         self.assertEqual(signed_out.status, 302)
         self.assertTrue(signed_out.location.startswith("/auth/login"))
+
+    def test_an_account_deleted_meanwhile_approves_nothing(self):
+        self.session = self.sign_in_as("me@example.com")
+        c = self.client()
+        page = self.authorize(c, cookies=self.session)
+        self.assertEqual(page.status, 200)
+        with db.session() as conn:
+            for column in (AuthSession.sub, User.sub):
+                conn.execute(delete(column.class_).where(column == "user-1"))
+        read_before_the_deletion = {"sub": "user-1", "email": "me@example.com", "name": "Me"}
+        with mock.patch.object(oidc, "session_user", return_value=read_before_the_deletion):
+            late = self.answer(page)
+            again = self.authorize(c, cookies=self.session)
+        self.assertEqual(late.status, 403)
+        self.assertIn(b"expired or was already answered", late.body)
+        self.assertEqual((again.status, again.location), (302, "/auth/login"))
+        self.assertEqual(self.mine(select(func.count()).select_from(OAuthGrant).where(OAuthGrant.client_id == c["client_id"])), 0)
+        self.assertEqual(self.mine(select(func.count()).select_from(OAuthConsent)), 0)
 
     def test_taken_off_the_sign_in_list_ends_their_assistants(self):
         self.session = self.sign_in_as("me@example.com")

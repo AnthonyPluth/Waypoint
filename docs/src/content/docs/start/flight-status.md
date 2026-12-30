@@ -15,6 +15,10 @@ The status comes from [FlightAware’s AeroAPI](https://www.flightaware.com/comm
 
 **Which one is asked.** AeroAPI gives gates, terminals and baggage claim hours ahead, including for US domestic flights where AeroDataBox often has none, but it only answers for flights leaving within about two days. So when both are set up, Waypoint asks AeroAPI for a flight that leaves within that window, and asks AeroDataBox when AeroAPI has no such flight or fails, and for every flight further out. With only one set up, only that one is asked, and a flight AeroAPI can’t answer yet is simply not checked. Each has its own monthly budget (see [The call budget](#the-call-budget)).
 
+:::caution[Before you set up both]
+FlightAware’s [Personal licence](https://www.flightaware.com/commercial/aeroapi/AeroAPI_Personal_License_Jul2026_v2.pdf) doesn’t allow its data to be used with, or as a backfill to, another live flight service without FlightAware’s written permission. Ask them first, or use one.
+:::
+
 ## Set it up with FlightAware
 
 1. Make an account at [flightaware.com/aeroapi](https://www.flightaware.com/commercial/aeroapi/) and create an AeroAPI key. AeroAPI is paid per request, with a monthly free allowance; check FlightAware’s current prices and its personal-use terms before you rely on it.
@@ -24,10 +28,10 @@ The status comes from [FlightAware’s AeroAPI](https://www.flightaware.com/comm
 ## Set it up with AeroDataBox
 
 1. Make an account at [rapidapi.com](https://rapidapi.com) and open the **AeroDataBox** API.
-2. Subscribe to a plan. Waypoint’s budget is built around the free plan’s allowance (400 calls a month by default); a bigger plan works too.
+2. Subscribe to a plan. At the time of writing the free **Basic** plan allows [400 units a month](https://aerodatabox.com/pricing); a bigger plan works too.
 3. Copy your key: the `X-RapidAPI-Key` value in the API’s code samples.
 4. Give Waypoint the key as `WAYPOINT_AERODATABOX_KEY` ([how](#where-the-keys-go)) and restart it.
-5. If your plan allows a different number of calls a month, change the **monthly limit** in **Settings → Account → Flight status** (the default is 400).
+5. Set the **monthly limit** in **Settings → Account → Flight status** (the default is 400). Waypoint counts calls, and one status check [takes two units](https://api.market/blog/aedbx/aerodatabox/aerodatabox-flight-data-api-tutorial), so set it to 200 on the free plan, or to half your plan’s units.
 
 This key turns on [flight alerts](#flight-alerts) too, when Waypoint has a public `https://` address. They use the same plan and the same monthly limit.
 

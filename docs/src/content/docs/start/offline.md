@@ -80,7 +80,7 @@ If the passkey is gone (a new device, or it was deleted), the saved trips can’
 
 Every saved copy is removed:
 
-- when you sign out (in the iPhone app, also when its sign-in is no longer valid and when you choose **Use another Waypoint**);
+- when you sign out (in the iPhone app, also when its sign-in is no longer valid and when you choose **Use another Waypoint**), and when you [delete your account](/Waypoint/start/people/#deleting-your-account);
 - when any request answers that you’re no longer signed in or allowed (401 or 403) while you’re online;
 - when you turn off **Save my upcoming trips on this device** or choose **Remove from this device** (in the iPhone app, only the switch **Save my upcoming trips** exists), in **Settings → Offline & notifications → Offline access**;
 - 3 days after its trip ends, on the device’s clock. In a browser that happens even if you never open it again; in the iPhone app the trip is dropped the next time the app reads the copy (opening Waypoint, Settings or the saved trips) or saves a new one, so its files can stay on the phone until then;

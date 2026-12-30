@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import threading
@@ -105,7 +106,9 @@ def scan(mailbox_id: int, now: float, today: date, again: bool = False, backfill
             _running.discard(mailbox_id)
             _reading.pop(mailbox_id, None)
     with _lock:
-        if result.state == "not_started" and result.error:
+        if result.state == "not_started" and result.error == GONE:
+            _notices.pop(mailbox_id, None)
+        elif result.state == "not_started" and result.error:
             _notices[mailbox_id] = result.error
         elif result.state != "busy":
             _notices.pop(mailbox_id, None)
@@ -158,6 +161,25 @@ def remember(mailbox_id: int, found: Summary) -> None:
         conn.execute(update(Mailbox).where(Mailbox.id == mailbox_id).values(scan_summary=encode(found)))
 
 
+class _Disconnected(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def _writing(mailbox_id: int) -> Iterator[db.Connection]:
+    with db.session() as conn:
+        held = select(Mailbox.id).where(Mailbox.id == mailbox_id).with_for_update(read=True, key_share=True)
+        if conn.execute(held).scalar() is None:
+            raise _Disconnected
+        yield conn
+
+
+@contextlib.contextmanager
+def paused() -> Iterator[None]:
+    with _filing:
+        yield
+
+
 def forget(mailbox_id: int) -> None:
     with _lock:
         _notices.pop(mailbox_id, None)
@@ -202,7 +224,7 @@ def _record(conn: db.Connection, mailbox_id: int, message_id: str, outcome: str,
 
 def keep_message(mailbox_id: int, message_id: str, raw: dict[str, Any], segments: list[int], now: float) -> Content:
     content, images = extract.keep(raw, mailimages.Fetcher())
-    with db.session() as conn:
+    with _writing(mailbox_id) as conn:
         stored_mail.put(conn, mailbox_id, message_id, content, now, images)
         for segment_id in segments:
             stored_mail.link(conn, segment_id, mailbox_id, message_id)
@@ -215,18 +237,18 @@ def _keep_quietly(mailbox_id: int, message_id: str, raw: dict[str, Any], segment
         keep_message(mailbox_id, message_id, raw, segments, now)
         _settle_message(mailbox_id, message_id, segments, now, started, parked)
     except Exception as e:
-        if db.is_busy(e):
+        if db.is_busy(e) or isinstance(e, _Disconnected):
             raise
         monitoring.report(e, values=False)
 
 
 def _retire_quietly(mailbox_id: int, message_id: str, sender_domain: str | None, refreshed: list[Refreshed]) -> None:
     try:
-        with db.session() as conn:
+        with _writing(mailbox_id) as conn:
             for segment_id, received in dict.fromkeys(refreshed):
                 stored_mail.drop_older(conn, segment_id, mailbox_id, sender_domain, received, message_id)
     except Exception as e:
-        if db.is_busy(e):
+        if db.is_busy(e) or isinstance(e, _Disconnected):
             raise
         monitoring.report(e, values=False)
 
@@ -236,7 +258,7 @@ def keep_code(mailbox_id: int, segment_id: int, raw: dict[str, Any], now: float,
         if not gate_codes.is_parking(conn, segment_id):
             return
     content, images = extract.keep(raw, mailimages.Fetcher())
-    with db.session() as conn:
+    with _writing(mailbox_id) as conn:
         opened = gate_codes.offer(conn, segment_id, mailbox_id, images, content["received"], now)
     left = _time_left(started)
     if opened and (left is None or left >= MIN_SETTLE):
@@ -247,7 +269,7 @@ def _keep_code_quietly(mailbox_id: int, segment_id: int, raw: dict[str, Any], no
     try:
         keep_code(mailbox_id, segment_id, raw, now, started)
     except Exception as e:
-        if db.is_busy(e):
+        if db.is_busy(e) or isinstance(e, _Disconnected):
             raise
         monitoring.report(e, values=False)
 
@@ -502,7 +524,7 @@ def _file_ai(conn: db.Connection, mailbox_id: int, message_id: str, suggestions:
         return Filed(added, 1, segments=tuple(touched))
 
 
-def _fill_gaps(token: Callable[[], str], started: float, viewer: Viewer, message_ids: list[str]) -> int:
+def _fill_gaps(mailbox_id: int, token: Callable[[], str], started: float, viewer: Viewer, message_ids: list[str]) -> int:
     asked = 0
     for message_id in message_ids:
         with db.session() as conn:
@@ -520,7 +542,7 @@ def _fill_gaps(token: Callable[[], str], started: float, viewer: Viewer, message
         read = _read(cfg, extract.plain_text(raw), left)
         if not read.suggestions:
             continue
-        with db.session() as conn:
+        with _writing(mailbox_id) as conn:
             for suggestion in read.suggestions:
                 fields = _ai_fields(conn, suggestion)
                 if fields is None:
@@ -598,7 +620,7 @@ def _ask_waiting(mailbox_id: int, token: Callable[[], str], started: float, know
             _keep_quietly(mailbox_id, message_id, raw, [], time.time(), started)
         subject, revises = extract.guard(raw)
         read = _read(cfg, extract.plain_text(raw), left, subject, revises)
-        with db.session() as conn:
+        with _filing, _writing(mailbox_id) as conn:
             before = autoask.tries_of(conn, mailbox_id, message_id)
             fixed = review.fixed_suggestions(conn, mailbox_id, message_id)
             said, held = review.keeping_fixed(fixed, read.suggestions)
@@ -623,12 +645,12 @@ def _fail(mailbox_id: int, text: str, partial: tuple[int, int, int]) -> Result:
     return Result("failed", text, *partial)
 
 
-def _rematch(viewer: Viewer, today: date) -> None:
+def _rematch(mailbox_id: int, viewer: Viewer, today: date) -> None:
     try:
-        with _filing, db.session() as conn:
+        with _filing, _writing(mailbox_id) as conn:
             trips.rematch_nearby(conn, viewer, today)
     except Exception as e:
-        if db.is_busy(e):
+        if db.is_busy(e) or isinstance(e, _Disconnected):
             raise
         monitoring.report(e, values=False)
 
@@ -729,11 +751,11 @@ def _scan(mailbox_id: int, now: float, today: date, again: bool = False, backfil
                     verdict = triage.decide(head)
                     strong, promotional = triage.strong(head), triage.dismissible(head)
                 except gmail.MessageGone:
-                    with db.session() as conn:
+                    with _writing(mailbox_id) as conn:
                         _record(conn, mailbox_id, message_id, IGNORED, now)
                     continue
                 if verdict == "skip":
-                    with db.session() as conn:
+                    with _writing(mailbox_id) as conn:
                         _record(conn, mailbox_id, message_id, SKIPPED, now)
                     skipped += 1
                     not_travel += triage.shopping(head)
@@ -744,20 +766,20 @@ def _scan(mailbox_id: int, now: float, today: date, again: bool = False, backfil
                 message = extract.read(raw)
             except gmail.MessageGone:
                 if not again:
-                    with db.session() as conn:
+                    with _writing(mailbox_id) as conn:
                         _record(conn, mailbox_id, message_id, IGNORED, now)
                 continue
             followed: list[followup.Followed] = []
             joined: list[int] = []
             refreshed: list[Refreshed] = []
             try:
-                with _filing, db.session() as conn:
+                with _filing, _writing(mailbox_id) as conn:
                     a, b, wanted, outcome = _file(conn, mailbox_id, viewer, message_id, message, ignored, now, why, again, backfill, strong, followed, joined, gaps if filling else None, refreshed, promotional=promotional)
             except Exception as e:
-                if db.is_busy(e):
+                if db.is_busy(e) or isinstance(e, _Disconnected):
                     raise
                 monitoring.report(e, values=False)
-                with db.session() as conn:
+                with _writing(mailbox_id) as conn:
                     review.add(conn, mailbox_id, message_id, message.sender_domain, message.received, "incomplete", now,
                                parking=_parking_in(message.bookings))
                 a, b, wanted, outcome = 0, 1, [], UNREADABLE
@@ -768,7 +790,7 @@ def _scan(mailbox_id: int, now: float, today: date, again: bool = False, backfil
             if followed:
                 _keep_code_quietly(mailbox_id, followed[0].segment_id, raw, now, started)
             if outcome is not None:
-                with db.session() as conn:
+                with _writing(mailbox_id) as conn:
                     _record(conn, mailbox_id, message_id, outcome, now, segment_id=followed[0].segment_id if followed else None)
             if outcome == SKIPPED:
                 skipped, not_travel, handled = skipped + 1, not_travel + 1, handled + 1
@@ -780,13 +802,15 @@ def _scan(mailbox_id: int, now: float, today: date, again: bool = False, backfil
         if not capped:
             _requeue(mailbox_id, current, started, forced, again)
             asked_by_ai, ai_made, ai_cleared = _ask_waiting(mailbox_id, current, started, known)
-            asked_by_ai += _fill_gaps(current, started, viewer, gaps)
+            asked_by_ai += _fill_gaps(mailbox_id, current, started, viewer, gaps)
             made, queued = made + ai_made, max(0, queued - ai_cleared)
-        _rematch(viewer, today)
+        _rematch(mailbox_id, viewer, today)
         if not again and not backfill:
             with db.session() as conn:
                 conn.execute(update(Mailbox).where(Mailbox.id == mailbox_id).values(
                     scan_error=None, **({} if capped else {"last_scan": now, **({"history_id": arrived} if arrived else {})})))
+    except _Disconnected:
+        return Result("not_started", GONE)
     except gmail.GmailError as e:
         return _fail(mailbox_id, str(e), (read, made, queued))
     except Exception as e:
@@ -809,8 +833,15 @@ class SharedResult(NamedTuple):
 
 
 def file_shared(mailbox_id: int, message_id: str, raw: dict[str, Any], message: extract.Message, now: float) -> SharedResult | None:
+    try:
+        return _file_shared(mailbox_id, message_id, raw, message, now)
+    except _Disconnected:
+        return None
+
+
+def _file_shared(mailbox_id: int, message_id: str, raw: dict[str, Any], message: extract.Message, now: float) -> SharedResult | None:
     followed: list[followup.Followed] = []
-    with _filing, db.session() as conn:
+    with _filing, _writing(mailbox_id) as conn:
         owner = conn.execute(select(Mailbox.owner_sub).where(Mailbox.id == mailbox_id)).scalar()
         viewer = None if owner is None else _viewer(owner, conn)
         if viewer is None:

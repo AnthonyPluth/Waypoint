@@ -70,4 +70,20 @@ describe("ConfirmDialog", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled());
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
+
+  it("gives focus back to the button that was pressed when it stays open", async () => {
+    let finish: (stay: boolean) => void = () => {};
+    render(ConfirmHarness, { onconfirm: () => new Promise((r) => { finish = r; }), open: true });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    (document.activeElement as HTMLElement).blur();
+    finish(false);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus());
+  });
+
+  it("shows one button when there is nothing to cancel", async () => {
+    render(ConfirmHarness, { onconfirm: vi.fn(), open: true, cancelLabel: null });
+    await screen.findByRole("button", { name: "Delete" });
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
 });

@@ -2,6 +2,38 @@
   "routes": [
     {
       "method": "GET",
+      "path": "/api/account/deletion",
+      "handler": "waypoint/server/api/account.py:api_account_deletion",
+      "web": [
+        "frontend/src/lib/components/settings/DeleteAccount.svelte"
+      ],
+      "tests": [
+        "tests/test_account_http.py",
+        "tests/test_api_contract.py",
+        "tests/test_mcp_routes.py"
+      ],
+      "docs": [
+        "start/people"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/account/deletion",
+      "handler": "waypoint/server/api/account.py:api_account_delete",
+      "web": [
+        "frontend/src/lib/components/settings/DeleteAccount.svelte"
+      ],
+      "tests": [
+        "tests/test_account_http.py",
+        "tests/test_api_contract.py",
+        "tests/test_mcp_routes.py"
+      ],
+      "docs": [
+        "start/people"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/ai",
       "handler": "waypoint/server/api/ai.py:api_ai",
       "web": [
@@ -37,6 +69,7 @@
         "frontend/src/lib/components/settings/DataSection.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_backup.py",
         "tests/test_http_pinned.py",
@@ -56,6 +89,7 @@
         "frontend/src/lib/components/settings/DataSection.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_backup.py",
         "tests/test_hardening.py",
@@ -222,6 +256,7 @@
         "frontend/src/pages/Upcoming.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_app_sign_in.py",
         "tests/test_flight_import.py",
@@ -246,6 +281,7 @@
         "frontend/src/lib/components/QuickTripForm.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_app_sign_in.py",
         "tests/test_hidden_cancelled.py",
@@ -497,6 +533,7 @@
         "frontend/src/lib/components/TripDetails.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_trip_destination.py",
         "tests/test_trips.py"
@@ -918,6 +955,7 @@
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
         "tests/test_lounges.py",
@@ -1492,6 +1530,7 @@
         "frontend/src/pages/People.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_loyalty.py",
         "tests/test_mcp.py",
@@ -1565,7 +1604,8 @@
         "tests/test_onboarding.py"
       ],
       "docs": [
-        "start/gmail"
+        "start/gmail",
+        "start/setup"
       ]
     },
     {
@@ -1577,6 +1617,7 @@
         "frontend/src/pages/Upcoming.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gmail.py"
       ],
@@ -1593,7 +1634,8 @@
         "tests/test_gmail.py"
       ],
       "docs": [
-        "start/gmail"
+        "start/gmail",
+        "start/setup"
       ]
     },
     {
@@ -1771,6 +1813,7 @@
         "frontend/src/lib/components/settings/RemindersSection.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_reminders.py"
       ],
@@ -1916,6 +1959,7 @@
         "frontend/src/lib/components/settings/RemindersSection.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_reminders.py"
       ],
@@ -1961,6 +2005,7 @@
       "handler": "waypoint/server/api/review.py:api_review_share",
       "web": [],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_review_share.py"
       ],
@@ -2007,6 +2052,7 @@
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
         "tests/test_mail_scan.py"
@@ -2037,6 +2083,7 @@
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py"
       ],
@@ -2080,6 +2127,7 @@
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
         "tests/test_mail_scan.py",
@@ -2196,6 +2244,7 @@
       "handler": "waypoint/server/api/assistant.py:api_assistant_review_match",
       "web": [],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
         "tests/test_mcp_review.py",
@@ -2211,6 +2260,7 @@
       "handler": "waypoint/server/api/assistant.py:api_assistant_review_create",
       "web": [],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
         "tests/test_mcp_review.py",

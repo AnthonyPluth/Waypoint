@@ -13,20 +13,20 @@ What a scan reads and keeps is on [Email scanning](/Waypoint/privacy/email-scann
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project (any name, such as “Waypoint”).
 2. **APIs & Services → Library**: enable the **Gmail API**.
-3. **APIs & Services → OAuth consent screen**: choose **External**, give it a name and your email, and add one scope, `https://www.googleapis.com/auth/gmail.readonly`. Waypoint asks for nothing else, so it can’t send, delete, label or change anything.
-4. Set the publishing status to **In production** (**Publish app**). Leave it unverified: Google doesn’t need to review an app only your household uses, and each member clicks through its “Google hasn’t verified this app” warning once.
+3. Open [**Google Auth Platform**](https://console.cloud.google.com/auth/overview), which replaced the OAuth consent screen, and choose **Get started**. Give the app a name and your email, choose **External** as the audience, add a contact email and finish. Then, under **Data Access → Add or remove scopes**, add one scope, `https://www.googleapis.com/auth/gmail.readonly`, and save. Waypoint asks for nothing else, so it can’t send, delete, label or change anything.
+4. Under **Audience**, choose **Publish app**, so the publishing status is **In production**. Leave it unverified: Google doesn’t need to review an app only your household uses, and each member clicks through its “Google hasn’t verified this app” warning once.
 
    :::caution[Don’t leave it in “Testing”]
    While an app is in **Testing**, Google expires its refresh tokens after 7 days, so every Gmail would turn to “Reconnect” weekly.
    :::
-5. **APIs & Services → Credentials → Create credentials → OAuth client ID**: choose **Web application** and add this **authorized redirect URI**, using the address you open Waypoint at (`WAYPOINT_PUBLIC_URL`):
+5. Under **Clients → Create client**, choose **Web application** and add this **authorized redirect URI**, using the address you open Waypoint at (`WAYPOINT_PUBLIC_URL`):
 
    ```
    https://waypoint.example.com/api/mailboxes/callback
    ```
 
-   Without sign-in, on your own machine, use the address you open Waypoint at instead, such as `http://localhost:8765/api/mailboxes/callback`.
-6. Copy the client ID and secret into `.env` and restart Waypoint:
+   Without sign-in, on your own machine, use the address you open Waypoint at instead, such as `http://localhost:8765/api/mailboxes/callback`. Google takes only `https://` names on a real domain, or `localhost`: not an IP address or a name such as `nas.local`.
+6. Copy the client ID and secret into `.env` (Google shows the whole secret only now) and run `docker compose up -d`:
 
    ```
    GOOGLE_CLIENT_ID=1234567890-example.apps.googleusercontent.com
@@ -42,6 +42,7 @@ Each member chooses **Connect Gmail** under **Settings → Mail & review → Gma
 - **Reconnect.** If Google stops honouring a connection (you removed Waypoint at [myaccount.google.com/permissions](https://myaccount.google.com/permissions), the grant expired, or Waypoint’s secret key changed), its row says **Reconnect**. Choosing it connects the same address again.
 - **Disconnect.** Waypoint tells Google to revoke its access, then deletes the connection. If Google can’t be reached it keeps the connection and says so; try again, or remove Waypoint at the Google permissions page.
 - **When someone loses access.** A connection ends when its owner can no longer sign in to Waypoint (taken off `OIDC_ALLOWED_EMAILS`, or past their sign-in with `OIDC_ALLOWED_GROUPS`). Waypoint checks before every use and once an hour, revokes the token at Google and deletes it.
+- **When you delete your account.** Your connections and the emails kept from them are deleted with [your account](/Waypoint/start/people/#deleting-your-account), then Waypoint tells Google to revoke its access. If Google can’t be reached, it says so; remove Waypoint at the Google permissions page.
 
 ## Scanning
 

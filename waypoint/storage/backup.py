@@ -21,7 +21,7 @@ from sqlalchemy.schema import CreateColumn
 from . import db, schema, secretbox
 from .. import monitoring
 from . import settings_keys as sk
-from .models import LoyaltyId, Mailbox, PhotoSource, Setting
+from .models import LoyaltyId, Mailbox, PhotoSource, Setting, User
 
 FORMAT = "waypoint-backup"
 VERSION = 1
@@ -374,7 +374,7 @@ class Busy(RuntimeError):
     pass
 
 
-def restore_all(data: dict, locks: Sequence[threading.Lock] = (), directory: str | None = None) -> dict:
+def restore_all(data: dict, locks: Sequence[threading.Lock] = (), directory: str | None = None, opened: db.Opener | None = None) -> dict:
     _check_revision(data)
     held: list[threading.Lock] = []
     try:
@@ -382,7 +382,8 @@ def restore_all(data: dict, locks: Sequence[threading.Lock] = (), directory: str
             if not lock.acquire(blocking=False):
                 raise Busy("Waypoint is busy in the background. Restore once it has finished.")
             held.append(lock)
-        with db.session() as conn:
+        with (opened or db.session)() as conn:
+            conn.execute(select(User.sub).order_by(User.sub).with_for_update()).fetchall()
             copy = safety_copy(conn, directory)
             restored = restore(conn, data)
             unreadable = unreadable_secrets(conn)

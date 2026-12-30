@@ -16,7 +16,7 @@ The [MapKit-only design](https://github.com/AnthonyPluth/Waypoint/blob/main/docs
 - **The static demo** ([anthonypluth.github.io/Waypoint/demo/](https://anthonypluth.github.io/Waypoint/demo/)) has no map and no route replay:
   - Past trip cards without photos show their kinds tile.
   - Stats has no map.
-  - A completed trip has no Replay trip.
+  - A completed trip has no Replay trip, and a trip that isn’t over has no Trip map.
   - The page makes no request to Apple or anyone else, and `demo/verify.mjs` checks that.
 - **The docs screenshots** (`docs/src/assets/screenshots/`, made by `make verify`) keep showing the grid stand-in. That stand-in is `frontend/verify/fake-mapkit.js`, run with a throwaway key made for each run. The images stay the same from run to run, need no network and never show a real tile or carry a token. `tools/control` uses the same stand-in.
 

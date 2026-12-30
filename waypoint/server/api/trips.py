@@ -254,10 +254,10 @@ def api_trip_split(conn, _q, body: SplitBody, trip_id) -> Trip:
 
 
 @own_session
-def api_trip_destination_suggest(_conn, _q, body: DestinationBody, trip_id) -> DestinationSuggestion:
+def api_trip_destination_suggest(session: db.Opener, _q, body: DestinationBody, trip_id) -> DestinationSuggestion:
     this = row_id(trip_id, NO_TRIP)
     draft = body_text(body, "name", "name", NAME_LIMIT)
-    with db.session() as conn:
+    with session() as conn:
         facts = trips.destination_facts(conn, viewer(conn), this, draft)
         cfg = ai.mail_config(conn)
         known = tuple(loyalty.known_numbers(conn)) if cfg else ()
