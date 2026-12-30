@@ -20,7 +20,7 @@ FAKED = {"layover": "the flight page with its lounges reply trimmed in the brows
 
 RESTED = {"replay": "a state of the trip page, not a route of its own: the route replay of a past trip, rested on its last stop so the whole route shows (`still` in `OPENED_PAGES`)"}
 
-TRIPS = {"tripmap": "the page of a trip that is under way"}
+TRIPS = {"tripmap": "the trip page of a trip that is under way, not a route of its own"}
 
 OPENED = {"bookings": "a state of the trip page, not a route of its own: a past trip's list of bookings (`tapIfPresent` in `OPENED_PAGES`)"}
 
@@ -80,7 +80,7 @@ def reach(page: str, labels: dict[str, str], tabs: list[str], more: list[str], i
                 f"control `tools/control goto {source}`, then `click` the trip (on a phone, `click` **Bookings**)")
     if step.get("open") and page in TRIPS:
         source = step["from"]
-        return (f"{TRIPS[page]}; open one from `#{source}`; URL `#trip/<id>`; "
+        return (f"{TRIPS[page]}; open one from `#{source}`; "
                 f"control `tools/control goto {source}`, then `click` the trip")
     section = section_page(page, opened)
     if section:

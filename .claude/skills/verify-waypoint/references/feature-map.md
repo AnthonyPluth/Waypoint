@@ -1136,7 +1136,7 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 ## tripmap (`tripmap`)
 
 - **What exists:** No docs page of its own.
-- **Reach it:** the page of a trip that is under way; open one from `#upcoming`; URL `#trip/<id>`; control `tools/control goto upcoming`, then `click` the trip.
+- **Reach it:** the trip page of a trip that is under way, not a route of its own; open one from `#upcoming`; control `tools/control goto upcoming`, then `click` the trip.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="tripmap"`.
 - **What usually breaks:**
   - London is the demo trip under way on the frozen day. At desktop width a trip link on `#trips` opens the pane beside the list, so make verify opens this one from Upcoming to picture the page itself.

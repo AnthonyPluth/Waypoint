@@ -83,8 +83,8 @@ class Followed(unittest.TestCase):
     def test_a_named_trip_is_opened_from_the_page_that_lists_it(self):
         opened = ufm.opened_pages('export const OPENED_PAGES = { tripmap: { from: "upcoming", open: "a:has-text(\'London\')", ready: ["li"] } };\n')
         text = ufm.reach("tripmap", ufm.nav_labels(NAV), ["upcoming"], [], ufm.nav_inside(NAV), [], (), opened)
-        self.assertIn("the page of a trip that is under way", text)
-        self.assertIn("URL `#trip/<id>`", text)
+        self.assertIn("the trip page of a trip that is under way, not a route of its own", text)
+        self.assertNotIn("URL `#", text)
         self.assertIn("`#upcoming`", text)
         with tempfile.TemporaryDirectory() as tmp:
             page = ufm.render(["tripmap"], {}, [], [], {}, [], [], {}, Path(tmp), (), opened)
