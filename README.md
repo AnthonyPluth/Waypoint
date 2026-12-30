@@ -44,6 +44,8 @@ Open `http://localhost:8765`. No account or API key is needed to start, only the
 
 The image is `ghcr.io/anthonypluth/waypoint` (Intel/AMD and ARM), tagged `latest` and by version (`2`, `2.131`, `2.131.5`). Every push to `main` that passes the tests becomes a release; update with `docker compose pull && docker compose up -d`.
 
+[Set up Waypoint, start to finish](https://anthonypluth.github.io/Waypoint/start/setup/) goes through every piece in order: HTTPS, sign-in, Gmail, the iPhone app, alerts, flight status, photos, maps and backups, with what each costs and how to tell it works.
+
 One deployment serves one household. Before you put it on the internet, read [Install with Docker](https://anthonypluth.github.io/Waypoint/start/docker/): HTTPS in front, sign-in limited to your household, a secret key you keep, and private backups.
 
 ## Privacy
@@ -52,7 +54,7 @@ Waypoint sends nothing about itself anywhere: no analytics, no error reporting, 
 
 ## Documentation
 
-- [Install with Docker](https://anthonypluth.github.io/Waypoint/start/docker/) and [Configuration](https://anthonypluth.github.io/Waypoint/reference/configuration/)
+- [Set up Waypoint, start to finish](https://anthonypluth.github.io/Waypoint/start/setup/), [Install with Docker](https://anthonypluth.github.io/Waypoint/start/docker/) and [Configuration](https://anthonypluth.github.io/Waypoint/reference/configuration/)
 - [Trips](https://anthonypluth.github.io/Waypoint/start/trips/), [People](https://anthonypluth.github.io/Waypoint/start/people/), [Loyalty numbers](https://anthonypluth.github.io/Waypoint/start/loyalty/) and [Stats](https://anthonypluth.github.io/Waypoint/start/stats/)
 - [Gmail](https://anthonypluth.github.io/Waypoint/start/gmail/), [Review](https://anthonypluth.github.io/Waypoint/start/review/) and [AI suggestions](https://anthonypluth.github.io/Waypoint/start/ai/)
 - [Live flight status](https://anthonypluth.github.io/Waypoint/start/flight-status/), [Reminders and calendar](https://anthonypluth.github.io/Waypoint/start/reminders/), [Offline](https://anthonypluth.github.io/Waypoint/start/offline/) and [AI assistants (MCP)](https://anthonypluth.github.io/Waypoint/start/mcp/)
