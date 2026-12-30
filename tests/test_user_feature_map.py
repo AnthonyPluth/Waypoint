@@ -80,6 +80,17 @@ class Followed(unittest.TestCase):
         self.assertIn("open a trip from `#trips` and click its return flight card (LHR → JFK), which opens the flight page in one tap", text)
         self.assertNotIn("goto flight", text)
 
+    def test_a_named_trip_is_opened_from_the_page_that_lists_it(self):
+        opened = ufm.opened_pages('export const OPENED_PAGES = { tripmap: { from: "upcoming", open: "a:has-text(\'London\')", ready: ["li"] } };\n')
+        text = ufm.reach("tripmap", ufm.nav_labels(NAV), ["upcoming"], [], ufm.nav_inside(NAV), [], (), opened)
+        self.assertIn("the trip page of a trip that is under way, not a route of its own", text)
+        self.assertNotIn("URL `#", text)
+        self.assertIn("`#upcoming`", text)
+        with tempfile.TemporaryDirectory() as tmp:
+            page = ufm.render(["tripmap"], {}, [], [], {}, [], [], {}, Path(tmp), (), opened)
+        self.assertNotIn("goto tripmap", page)
+        self.assertIn('make verify PAGES="tripmap"', page)
+
     def test_a_section_page_is_reached_through_the_page_it_is_part_of_and_has_no_url_of_its_own(self):
         labels, inside = ufm.nav_labels(NAV), ufm.nav_inside(NAV)
         text = ufm.reach("lounges", labels, ["trips"], [], inside, [], (), ufm.opened_pages(VERIFY))

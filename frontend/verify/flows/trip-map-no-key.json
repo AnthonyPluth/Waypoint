@@ -1,0 +1,15 @@
+{
+  "name": "trip-map-no-key",
+  "page": "trips",
+  "mapkit": "none",
+  "steps": [
+    { "expect_text": { "selector": "h1", "text": "Trips" } },
+    { "click": "a[href^='#trip/']:has-text('San Francisco'):has-text('Jul') >> visible=true" },
+    { "wait_for": "h1:has-text('San Francisco')" },
+    { "wait_for": "[data-testid='trip-summary']" },
+    { "expect_absent": "section[aria-labelledby='trip-map-title']" },
+    { "expect_absent": "[data-testid='trip-stops']" },
+    { "expect_absent": "p[role='status']:has-text('The map couldn’t load')" },
+    { "screenshot": "no-map" }
+  ]
+}

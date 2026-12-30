@@ -4,6 +4,7 @@
   import { Button } from "$lib/components/ui/button";
   import type { Maps } from "$lib/mapkit";
   import { viewport } from "$lib/phone.svelte";
+  import { RING } from "$lib/replay-mapkit";
   import { activeStop, labelLit, LABEL_HOLD_MS, SCRUB_STEPS, replayMs, stopDates, stopLine, stopTitle, type Stop } from "$lib/route-replay";
   import Pause from "@lucide/svelte/icons/pause";
   import Play from "@lucide/svelte/icons/play";
@@ -77,7 +78,6 @@
   const scrub = (e: Event) => { ran = true; touched = true; playing = false; tail = 0; progress = Number((e.currentTarget as HTMLInputElement).value) / SCRUB_STEPS; };
 
   const lit = (i: number) => calm || (i === stops.length - 1 ? progress >= 1 && playing && tail < LABEL_HOLD_MS : labelLit(i, stops.length, progress, !playing));
-  const RING: Record<Stop["kind"], string> = { airport: "border-map-airport", stay: "border-map-stay", home: "border-map-visited", place: "border-map-visited" };
   const following = $derived(!calm && (playing || progress > 0));
   let listBox = $state<HTMLElement | null>(null);
   let quietUntil = 0;
