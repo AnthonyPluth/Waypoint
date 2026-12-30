@@ -177,7 +177,7 @@ This changes who you trust and what leaves your devices, so read it before you a
 - **Not changed.** Assistants can’t reach the token route or the snapshot route, the private key never leaves your server and is never logged, and the offline copy has no route replay and no Trip map (MapKit has no offline tiles).
 - **Limits.** Apple allows each developer membership 250,000 map views and 25,000 service calls (a drive’s directions is one) a day, which is far more than a household uses; Waypoint asks once per drive and then remembers the answer on your server, so a reload or a second device doesn’t ask again; its terms and any change to them are Apple’s. Apple’s own attribution shows on the map.
 
-Setting it up: in your Apple developer account create a Maps ID, then a key with MapKit JS and the Maps Server API enabled for it, download the `.p8` file once, copy it to your server (or put its text in `WAYPOINT_MAPKIT_KEY`) and set the values in [Configuration](/Waypoint/reference/configuration/).
+Setting it up: in your Apple developer account create a Maps ID, then a key with **MapKit JS** enabled for it (that one key also covers Apple’s Maps Server API; [Apple’s steps](https://developer.apple.com/help/account/capabilities/create-a-maps-identifier-and-private-key/)), download the `.p8` file once, copy it to your server (or put its text in `WAYPOINT_MAPKIT_KEY`) and set the values in [Configuration](/Waypoint/reference/configuration/).
 
 ### Starting and ending a road trip at home
 
