@@ -464,7 +464,7 @@ extension ModelTestCases {
             """, [
             booking("hotel", ["Juniper Court Inn"], code: "JCI-30455", from: ["Juniper Court Inn"], start: "2027-10-22 16:00", end: "2027-10-24 10:00",
                     address: "73 Sample Hollow Road, Asheville, NC 28801"),
-        ]),
+        ], planted: ["ZZ99ZZ", "Grand Example Palace", "2030-01-01"]),
     ]
 }
 #endif

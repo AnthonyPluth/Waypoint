@@ -19,6 +19,9 @@ struct WaypointApp: App {
     init() {
         ArrivalWatch.listen()
         ArrivalTapHandler.install()
+        #if MODEL_TEST
+        ModelTestBackground.register()
+        #endif
     }
 
     var body: some Scene {
