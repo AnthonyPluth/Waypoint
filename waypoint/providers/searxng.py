@@ -53,12 +53,16 @@ def request_url(address: str, iata: str, network: str | None = None) -> str:
     return f"{address}/search?{urllib.parse.urlencode({'q': query_for(iata, network), 'format': 'json'})}"
 
 
+def made_up(address: str) -> bool:
+    host = (urllib.parse.urlsplit(address).hostname or "").lower().rstrip(".")
+    return host == "invalid" or host.endswith(".invalid")
+
+
 def search(address: str, iata: str, network: str | None = None) -> list[Result]:
     base = clean_address(address)
     if base is None:
         raise WebError("The SearXNG address isn’t a web address Waypoint can use.", "unreachable")
-    host = (urllib.parse.urlsplit(base).hostname or "").lower().rstrip(".")
-    if host == "invalid" or host.endswith(".invalid"):
+    if made_up(base):
         raise WebError("This is the demo’s made-up SearXNG address; nothing is sent.", "demo")
     req = urllib.request.Request(request_url(base, iata, network), method="GET", headers={"Accept": "application/json"})
     try:
