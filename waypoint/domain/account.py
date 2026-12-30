@@ -191,7 +191,9 @@ def _going(conn: db.Connection, sub: str, last_member: bool) -> list[int]:
 
 def _lock(conn: db.Connection, sub: str, now: float) -> list[int]:
     conn.execute(select(func.set_config("lock_timeout", LOCK_WAIT, True)))
-    conn.execute(select(User.sub).where(User.sub == sub).with_for_update()).fetchall()
+    own_row = select(User.sub).where(User.sub == sub).with_for_update()
+    if conn.execute(own_row).fetchone() is None:
+        conn.execute(own_row).fetchall()
     last_member = _nobody_else(conn, sub, now)
     gmail.hold(conn, _owners(conn, sub, last_member))
     photogrants.lock_home(conn)

@@ -83,6 +83,7 @@
         "frontend/src/lib/components/settings/DataSection.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_backup.py",
         "tests/test_http_pinned.py",
@@ -102,6 +103,7 @@
         "frontend/src/lib/components/settings/DataSection.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_backup.py",
         "tests/test_hardening.py",
@@ -545,6 +547,7 @@
         "frontend/src/lib/components/TripDetails.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_trip_destination.py",
         "tests/test_trips.py"
@@ -2011,6 +2014,7 @@
       "handler": "waypoint/server/api/review.py:api_review_share",
       "web": [],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_review_share.py"
       ],
@@ -2057,6 +2061,7 @@
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
         "tests/test_mail_scan.py"
@@ -2087,6 +2092,7 @@
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py"
       ],
@@ -2130,6 +2136,7 @@
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
         "tests/test_mail_scan.py",
@@ -2246,6 +2253,7 @@
       "handler": "waypoint/server/api/assistant.py:api_assistant_review_match",
       "web": [],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
         "tests/test_mcp_review.py",
@@ -2261,6 +2269,7 @@
       "handler": "waypoint/server/api/assistant.py:api_assistant_review_create",
       "web": [],
       "tests": [
+        "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
         "tests/test_mcp_review.py",

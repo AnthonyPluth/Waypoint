@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
+import functools
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -253,14 +255,21 @@ def _account_gone() -> bool:
         return False
 
 
+@contextlib.contextmanager
+def _account_session(method: str) -> Iterator[db.Connection]:
+    with db.session() as conn:
+        if method != "GET":
+            oidc.require_account(conn, _signed_in_as())
+        yield conn
+
+
 def dispatch(found: Match, query: dict, body) -> Any:
     r = found.route
+    opened = functools.partial(_account_session, r.method)
     try:
         if r.own_session:
-            return r.fn(None, query, body, *found.params)
-        with db.session() as conn:
-            if r.method != "GET":
-                oidc.require_account(conn, _signed_in_as())
+            return r.fn(opened, query, body, *found.params)
+        with opened() as conn:
             return r.fn(conn, query, body, *found.params)
     except ApiError:
         raise

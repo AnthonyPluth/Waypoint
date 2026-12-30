@@ -1,4 +1,6 @@
 import base64
+import contextlib
+import inspect
 import json
 import os
 import secrets
@@ -17,11 +19,11 @@ from tests.test_photosync import KEY, SOHO, SyncCase, asset
 from tests.test_trips import HOTEL, OUT
 from waypoint import monitoring, oidc
 from waypoint.domain import account, loungealerts, people, reminders, trips
-from waypoint.domain.mail import extract, scan
+from waypoint.domain.mail import extract, scan, shared
 from waypoint.providers import gmail
 from waypoint.server import mcp_access, mcp_oauth, routes
 from waypoint.server.common import ApiError, _current
-from waypoint.storage import db, photo_sources, schema, secretbox
+from waypoint.storage import backup, db, photo_sources, schema, secretbox
 from waypoint.storage.models import (AuthSession, LoyaltyId, Mailbox, OAuthClient, OAuthConsent, OAuthGrant, OAuthToken, Person, Photo, PhotoSource, PushDevice, ReminderPrefs,
                                      ReminderSent, ReviewItem, ScannedMessage, Segment, Setting, StoredMessage, Trip, User)
 
@@ -58,6 +60,18 @@ class AccountCase(GoogleCase):
     def count(self, table):
         with db.session() as conn:
             return conn.execute(select(func.count()).select_from(table)).scalar()
+
+    def as_ana(self, run):
+        _current.user, _current.assistant = {"sub": "sub-ana", "email": "ana@example.com", "name": "Ana"}, False
+        try:
+            return run()
+        finally:
+            _current.user, _current.assistant = None, True
+
+    def assertSignedOut(self, method, path, body):
+        with self.assertRaises(ApiError) as caught:
+            self.as_ana(lambda: routes.dispatch(routes.match(method, path), {}, body))
+        self.assertEqual((caught.exception.status, caught.exception.data), (401, {"login": "/auth/login"}))
 
 
 class RouteTests(AccountCase):
@@ -218,18 +232,6 @@ class RouteTests(AccountCase):
                 self.as_ana(lambda: routes.dispatch(hit, {}, {}))
             self.assertEqual(caught.exception.status, 500)
 
-    def as_ana(self, run):
-        _current.user, _current.assistant = {"sub": "sub-ana", "email": "ana@example.com", "name": "Ana"}, False
-        try:
-            return run()
-        finally:
-            _current.user, _current.assistant = None, True
-
-    def assertSignedOut(self, method, path, body):
-        with self.assertRaises(ApiError) as caught:
-            self.as_ana(lambda: routes.dispatch(routes.match(method, path), {}, body))
-        self.assertEqual((caught.exception.status, caught.exception.data), (401, {"login": "/auth/login"}))
-
     def test_two_deletions_at_once_leave_one_done_and_one_signed_out(self):
         self.book("ana", OUT, "ana")
         body = {"confirm": True, "snapshot": self.preview()["snapshot"]}
@@ -274,6 +276,164 @@ class RouteTests(AccountCase):
             self.delete()
             self.assertEqual(self.req("POST", "/auth/app-session", {})[0], 401)
         self.assertEqual(self.count(AuthSession), 1)
+
+
+class UnderWay(AccountCase):
+    def setUp(self):
+        super().setUp()
+        self.connect()
+        self.threads = []
+        self.addCleanup(self.finish)
+
+    def backup(self):
+        with db.session() as conn:
+            return backup.dump(conn)
+
+    def restore(self, who, raw):
+        status, _, got = fetch(self.base, "POST", "/api/restore", raw, {"Content-Type": "application/gzip", "X-Waypoint": "1", **self.who[who]})
+        return status, json.loads(got)
+
+    def once(self, module, name, then):
+        real, done = getattr(module, name), []
+
+        def hooked(*args, **kwargs):
+            got = real(*args, **kwargs)
+            if not done:
+                done.append(1)
+                then()
+            return got
+        return mock.patch.object(module, name, hooked)
+
+    def start(self, work):
+        self.threads.append(threading.Thread(target=work))
+        self.threads[-1].start()
+        return self.threads[-1]
+
+    def finish(self):
+        for t in self.threads:
+            t.join(30)
+
+    def leftovers(self):
+        with db.session() as conn:
+            rows = {t.__table__.name: conn.execute(select(func.count()).select_from(t)).scalar() for t in (Mailbox, StoredMessage, ReviewItem, Segment, Trip)}
+            rows["users"] = sorted(conn.execute(select(User.sub)).scalars())
+        return {k: v for k, v in rows.items() if v}
+
+
+class OwnSessionTests(UnderWay):
+    BODIES = {("POST", "/api/account/deletion"): {"confirm": True, "snapshot": "x"}, ("DELETE", "/api/review/{id}"): None,
+              ("POST", "/api/review/{id}/match"): {"entry": 1, "segment_id": 1}, ("POST", "/api/review/{id}/attach"): OUT,
+              ("POST", "/api/review/share"): {"kind": "text", "text": "Hotel in Lisbon, no times yet"},
+              ("POST", "/api/assistant/review/{id}/match"): {"entry": 1, "segment_id": 1}, ("POST", "/api/assistant/review/{id}/create"): OUT,
+              ("POST", "/api/trips/{id}/destination/suggest"): {}}
+    UPLOADS = {("POST", "/api/backup/inspect"), ("POST", "/api/restore")}
+    LOCKS_IT_FOR_ITSELF = {("POST", "/api/account/deletion")}
+
+    def own(self):
+        return {(m, pattern): fn for m, pattern, fn in routes.ROUTES if m != "GET" and getattr(fn, "own_session", False)}
+
+    def test_every_route_that_opens_its_own_session_is_refused_once_the_account_is_gone(self):
+        raw = self.backup()
+        self.assertEqual(set(self.own()), set(self.BODIES) | self.UPLOADS, "give the new route a body here that reaches its database session")
+        self.assertEqual(self.delete()[0], 200)
+        left = self.leftovers()
+        for method, pattern in self.own():
+            with self.subTest(route=f"{method} {pattern}"):
+                self.assertSignedOut(method, pattern.replace("{id}", "1"), raw if (method, pattern) in self.UPLOADS else self.BODIES[method, pattern])
+        self.assertEqual(self.leftovers(), left)
+
+    def test_they_open_the_session_they_are_given_and_no_other(self):
+        for route, fn in self.own().items():
+            with self.subTest(route=route):
+                self.assertEqual("db.session(" in inspect.getsource(fn), route in self.LOCKS_IT_FOR_ITSELF)
+
+    def test_no_route_waits_for_the_mail_filing_lock_with_a_session_open(self):
+        waits = {f"{m} {pattern}" for m, pattern, fn in routes.ROUTES if any(name in inspect.getsource(fn) for name in ("file_into(", "scan.paused("))}
+        self.assertEqual(waits, {"POST /api/review/share", "POST /api/account/deletion"})
+        self.assertLessEqual(waits, {f"{m} {pattern}" for m, pattern in self.own()})
+
+
+class RestoreUnderWayTests(UnderWay):
+    def test_a_restore_that_finishes_uploading_after_the_deletion_restores_nothing(self):
+        raw = self.backup()
+        with self.once(backup, "load", lambda: self.assertEqual(self.delete()[0], 200)):
+            status, got = self.restore("ana", raw)
+        self.assertEqual((status, got.get("login")), (401, "/auth/login"))
+        self.assertEqual(self.leftovers(), {"users": ["sub-ben"]})
+
+    def test_a_deletion_waits_for_the_persons_own_restore_and_then_deletes_what_it_brought_back(self):
+        self.book("ana", OUT, "ana")
+        raw, body, order = self.backup(), {"confirm": True, "snapshot": self.preview()["snapshot"]}, []
+
+        def leave():
+            order.append(("deleted", self.call("ana", "POST", PATH, body)[0]))
+
+        def overlap():
+            self.start(leave)
+            time.sleep(0.4)
+            order.append(("restoring", len(order)))
+
+        with self.once(backup, "safety_copy", overlap):
+            order.append(("restored", self.restore("ana", raw)[0]))
+        self.finish()
+        self.assertEqual(order[0], ("restoring", 0))
+        self.assertEqual(sorted(order[1:]), [("deleted", 200), ("restored", 200)])
+        self.assertEqual(self.leftovers(), {"users": ["sub-ben"]})
+
+    def test_another_members_restore_and_a_deletion_at_once_both_finish(self):
+        self.book("ana", OUT, "ana")
+        raw, body, got = self.backup(), {"confirm": True, "snapshot": self.preview()["snapshot"]}, {}
+        with self.once(backup, "safety_copy", lambda: (self.start(lambda: got.update(ana=self.call("ana", "POST", PATH, body)[0])), time.sleep(0.4))):
+            got["ben"] = self.restore("ben", raw)[0]
+        self.finish()
+        self.assertEqual(got, {"ana": 200, "ben": 200})
+        self.assertEqual(self.leftovers(), {"users": ["sub-ben"]})
+
+
+class ShareUnderWayTests(UnderWay):
+    SHARE = "/api/review/share"
+
+    def both(self, patch, before_deleting):
+        body, got, started = {"confirm": True, "snapshot": self.preview()["snapshot"]}, {}, time.monotonic()
+        with patch:
+            self.start(lambda: got.update(share=self.call("ana", "POST", self.SHARE, {"kind": "text", "text": "Hotel in Lisbon, no times yet"})))
+            before_deleting()
+            got["delete"] = self.call("ana", "POST", PATH, body)
+            self.finish()
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(got["delete"][0], 200, got)
+        self.assertEqual(self.leftovers(), {"users": ["sub-ben"]})
+        return got["share"]
+
+    def test_a_deletion_that_overtakes_a_shared_message_finishes_and_the_message_is_not_filed(self):
+        waiting, paused, real_file, real_pause = threading.Event(), threading.Event(), shared.file_into, scan.paused
+
+        def file_into(*args, **kwargs):
+            waiting.set()
+            paused.wait(5)
+            return real_file(*args, **kwargs)
+
+        @contextlib.contextmanager
+        def pause():
+            with real_pause():
+                paused.set()
+                time.sleep(0.2)
+                yield
+
+        with mock.patch.object(scan, "paused", pause):
+            status, got = self.both(mock.patch.object(shared, "file_into", file_into), lambda: self.assertTrue(waiting.wait(5)))
+        self.assertEqual((status, got.get("login")), (401, "/auth/login"))
+
+    def test_a_deletion_waits_for_a_shared_message_being_filed_and_takes_it_too(self):
+        filing, real = threading.Event(), scan._file
+
+        def slow(*args, **kwargs):
+            filing.set()
+            time.sleep(0.4)
+            return real(*args, **kwargs)
+
+        status, _ = self.both(mock.patch.object(scan, "_file", slow), lambda: self.assertTrue(filing.wait(5)))
+        self.assertIn(status, (200, 401))
 
 
 class NoSignInTests(ServerCase):

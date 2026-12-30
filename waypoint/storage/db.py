@@ -6,7 +6,7 @@ import os
 import re
 import threading
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -253,6 +253,9 @@ def session(path: str | None = None):
         raise
     finally:
         conn.close()
+
+
+Opener = Callable[[], AbstractContextManager[Connection]]
 
 
 def dialect_insert(conn: Connection, entity):
