@@ -8,6 +8,8 @@ protocol ModelTestReader: Sendable {
     /// Nil when the count could not be made.
     func tokens(_ request: ModelTestRequest) async -> ModelTestTokens?
     func read(_ request: ModelTestRequest) async throws -> [ModelTestItem]
+    /// The first of the two steps: what kind of email it is, and which bookings are in it.
+    func find(_ request: ModelTestRequest) async throws -> ModelTestFound
 }
 
 enum ModelTestStatus: Equatable, Sendable {
@@ -43,8 +45,11 @@ struct ModelTestTokens: Equatable, Sendable {
 
 struct ModelTestRequest: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
+        /// Round one's request: every booking of the email at once.
         case bookings
         case lounges(airport: String)
+        case whichBookings
+        case details(ModelTestKind, line: String)
     }
 
     let kind: Kind
@@ -54,6 +59,17 @@ struct ModelTestRequest: Equatable, Sendable {
         switch kind {
         case .bookings: return ModelTestPrompt.bookings
         case .lounges: return ModelTestPrompt.lounges
+        case .whichBookings: return ModelTestTwoSteps.findInstructions
+        case .details(let kind, _): return ModelTestTwoSteps.detailInstructions(kind)
+        }
+    }
+
+    /// The most tokens the answer may have. The model stops there, so an answer that runs on can't fill the context.
+    var answerLimit: Int {
+        switch kind {
+        case .bookings, .lounges: return 1_200
+        case .whichBookings: return 450
+        case .details: return 300
         }
     }
 
@@ -61,11 +77,13 @@ struct ModelTestRequest: Equatable, Sendable {
         switch kind {
         case .bookings: return "The email:\n<<<\n\(text)\n>>>"
         case .lounges(let airport): return "The airport: \(airport)\nThe web page:\n<<<\n\(text)\n>>>"
+        case .whichBookings: return ModelTestTwoSteps.findPrompt(text)
+        case .details(let kind, let line): return ModelTestTwoSteps.detailPrompt(text, kind, line: line)
         }
     }
 }
 
-/// The server's instructions for the same work (`SYSTEM` in `waypoint/domain/mail/ai.py` and `waypoint/domain/lounges.py`), shortened: the
+/// Round one's instructions, unchanged: the server's for the same work (`SYSTEM` in `waypoint/domain/mail/ai.py` and `waypoint/domain/lounges.py`), shortened: the
 /// phone's model has a small context, and Apple advises one to three short paragraphs.
 enum ModelTestPrompt {
     /// Kept free for the answer when an email is cut into parts.
@@ -96,9 +114,13 @@ enum ModelTestPrompt {
 /// Why a request gave no answer, in words for the report.
 enum ModelTestFailure: Error, Equatable, Sendable {
     case tooLong(tokens: Int?, limit: Int?)
+    /// The answer ran on to the limit on its length.
+    case cutShort(limit: Int)
+    case unreadable
     case guardrail
     case refused
-    case rateLimited
+    /// With the seconds until iOS takes requests again, when it says.
+    case rateLimited(wait: Int?)
     case modelTimedOut
     case tookTooLong(seconds: Int)
     case unsupportedLanguage
@@ -109,23 +131,52 @@ enum ModelTestFailure: Error, Equatable, Sendable {
         switch self {
         case .tooLong(let tokens?, let limit?): return "too long for the model (\(tokens) tokens, limit \(limit))"
         case .tooLong: return "too long for the model"
+        case .cutShort(let limit): return "the answer ran on and was cut off at \(limit) tokens"
+        case .unreadable: return "the answer could not be read, perhaps because it was cut off"
         case .guardrail: return "stopped by Apple’s safety check"
         case .refused: return "the model refused"
-        case .rateLimited: return "iOS limited the requests"
+        case .rateLimited(let wait): return "iOS limited the requests" + (wait.map { ", for \($0) more seconds" } ?? "")
         case .modelTimedOut: return "the model timed out"
         case .tookTooLong(let seconds): return "no answer in \(seconds) seconds"
         case .unsupportedLanguage: return "language not supported"
         case .modelMissing: return "the model’s files aren’t available"
-        case .other(let what): return "error: \(what.prefix(160))"
+        case .other(let what): return "error: \(what.prefix(400))"
         }
     }
 
     /// The whole email was more than the model could take, so reading it in parts is worth a try.
     var callsForParts: Bool {
         switch self {
-        case .tooLong, .modelTimedOut, .tookTooLong: return true
+        case .tooLong, .cutShort, .modelTimedOut, .tookTooLong: return true
         default: return false
         }
+    }
+
+    /// An error of no kind above: its type, domain and code, what it says, and the errors beneath it.
+    static func unknown(_ error: any Error) -> ModelTestFailure {
+        var said = "\(type(of: error)), \(describe(error))"
+        var beneath = under(error)
+        var depth = 0
+        while !beneath.isEmpty, depth < 4 {
+            said += "; under it: " + beneath.map(describe).joined(separator: " and ")
+            beneath = beneath.flatMap(under)
+            depth += 1
+        }
+        return .other(said)
+    }
+
+    private static func describe(_ error: any Error) -> String {
+        let plain = error as NSError
+        let detail = String(describing: error)
+        let words = plain.localizedDescription
+        let extra = detail.contains(words) || words.contains(detail) ? "" : " [\(detail.prefix(120))]"
+        return "\(plain.domain) \(plain.code): \(words.prefix(160))\(extra)"
+    }
+
+    private static func under(_ error: any Error) -> [any Error] {
+        let info = (error as NSError).userInfo
+        let several = info["NSMultipleUnderlyingErrorsKey"] as? [any Error] ?? []
+        return (info[NSUnderlyingErrorKey] as? any Error).map { [$0] + several } ?? several
     }
 }
 #endif

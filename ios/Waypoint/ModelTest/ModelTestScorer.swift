@@ -11,6 +11,8 @@ struct ModelTestTally: Equatable, Sendable {
     /// Of the wrong and invented codes: written somewhere in the email, so an app would believe them.
     var silent = 0
 
+    var total: Int { right + wrong + missed + invented }
+
     static func + (one: ModelTestTally, two: ModelTestTally) -> ModelTestTally {
         ModelTestTally(right: one.right + two.right, wrong: one.wrong + two.wrong, missed: one.missed + two.missed,
                        invented: one.invented + two.invented, catchable: one.catchable + two.catchable, silent: one.silent + two.silent)

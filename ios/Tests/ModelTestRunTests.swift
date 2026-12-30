@@ -3,29 +3,6 @@ import Foundation
 import XCTest
 @testable import Waypoint
 
-/// A made-up model: answers from a closure, and remembers what it was asked.
-private final class FakeModel: ModelTestReader, @unchecked Sendable {
-    private let lock = NSLock()
-    private var texts: [String] = []
-    var state = ModelTestStatus.available
-    var contextSize = 4_096
-    var charactersPerToken: Int? = 4
-    var answer: @Sendable (ModelTestRequest) async throws -> [ModelTestItem] = { _ in [] }
-
-    var asked: [String] { lock.withLock { texts } }
-
-    func status() async -> ModelTestStatus { state }
-    func facts() async -> ModelTestFacts { ModelTestFacts(variant: "Made-up model", contextSize: contextSize) }
-    func tokens(_ request: ModelTestRequest) async -> ModelTestTokens? {
-        charactersPerToken.map { ModelTestTokens(fixed: 700, text: request.text.count / $0) }
-    }
-
-    func read(_ request: ModelTestRequest) async throws -> [ModelTestItem] {
-        lock.withLock { texts.append(request.text) }
-        return try await answer(request)
-    }
-}
-
 private actor Steps {
     private(set) var all: [ModelTestProgress] = []
     func add(_ step: ModelTestProgress) { all.append(step) }
@@ -38,41 +15,57 @@ final class ModelTestRunTests: XCTestCase {
     override func setUp() {
         super.setUp()
         model = FakeModel()
+        let stay = stay
+        model.answer = { _ in [stay] }
+        model.found = { _ in ModelTestFound(mail: .newBooking, bookings: [.init(kind: .hotel, line: "Lamp Inn")]) }
     }
 
-    private func test(_ id: String, _ set: ModelTestSet = .bookings, text: String = "Lamp Inn AB12") -> ModelTestCase {
+    private func test(_ id: String, _ set: ModelTestSet = .bookings, text: String = "Lamp Inn AB12, 1 May 2027") -> ModelTestCase {
         ModelTestCase(id: id, set: set, title: id, request: ModelTestRequest(kind: .bookings, text: text), expected: [stay])
     }
 
     private func runner(_ cases: [ModelTestCase], limit: Duration = .seconds(30)) -> ModelTestRunner {
-        ModelTestRunner(reader: model, limit: limit, cases: cases) {
+        ModelTestRunner(reader: model, asker: ModelTestAsker(limit: limit, pauses: []), cases: cases) {
             ModelTestDevice(model: "iPhone0,0", system: "27.0", app: "1.0.0 (1)", lowPower: false, heat: "normal")
         }
     }
 
-    func testEachCaseOfTheChosenSetsIsReadAndScored() async {
-        let stay = stay
-        model.answer = { _ in [stay] }
+    func testABookingEmailIsReadByBothMethodsAndTheRulesAskNothing() async {
         let steps = Steps()
         let done = await runner([test("a"), test("b"), test("c", .lounges)]).run([.bookings]) { await steps.add($0) }
-        XCTAssertEqual(done.results.map(\.id), ["a", "b"])
+        XCTAssertEqual(done.results.map(\.id), ["a-A", "a-A+", "a-B", "a-C", "b-A", "b-A+", "b-B", "b-C"])
         XCTAssertTrue(done.results.allSatisfy(\.allRight))
         XCTAssertFalse(done.stoppedEarly)
-        let texts = await steps.all.map(\.text)
-        XCTAssertEqual(texts, ["1 of 2", "2 of 2"])
+        let details = await steps.all.map { "\($0.text): \($0.detail)" }
+        XCTAssertEqual(details, ["1 of 2: a, method A", "1 of 2: a, method B", "2 of 2: b, method A", "2 of 2: b, method B"])
+        XCTAssertEqual(model.asked.prefix(3).map(\.kind), [.bookings, .whichBookings, .details(.hotel, line: "Lamp Inn")])
+        XCTAssertEqual(done.asked.count, model.asked.count)
+        XCTAssertEqual(done.asked.map(\.what).prefix(3), ["whole", "which bookings", "hotel stay 1"])
+    }
+
+    func testTheRulesWorkOnTheAnswersOfTheMethodBeforeThem() async {
+        let stay = stay
+        let madeUp = ModelTestItem([.kind: ["parking"], .confirmation: ["AB12"], .startDate: ["2030-01-01"]])
+        model.answer = { request in request.kind == .bookings ? [stay, madeUp] : [stay] }
+        let done = await runner([test("a")]).run([.bookings]) { _ in }
+        XCTAssertEqual(done.results.map { $0.answered?.count }, [2, 1, 1, 1])
+        XCTAssertEqual(done.results.map(\.allRight), [false, true, true, true])
+        XCTAssertEqual(done.results[1].rules.map(\.effect), [.helped])
+        XCTAssertTrue(done.results[3].rules.isEmpty)
     }
 
     func testAFailedCaseIsRecordedAndTheRunGoesOn() async {
         struct Odd: Error {}
         let stay = stay
-        model.answer = { request in
+        let answer: @Sendable (ModelTestRequest) async throws -> [ModelTestItem] = { request in
             switch request.text {
             case "1": throw ModelTestFailure.guardrail
             case "2": throw Odd()
             default: return [stay]
             }
         }
-        let done = await runner([test("a", text: "1"), test("b", text: "2"), test("c", text: "3")]).run([.bookings]) { _ in }
+        model.answer = answer
+        let done = await runner([test("a", .lounges, text: "1"), test("b", .lounges, text: "2"), test("c", .lounges)]).run([.lounges]) { _ in }
         XCTAssertEqual(done.results[0].failure, .guardrail)
         XCTAssertNil(done.results[0].score)
         XCTAssertTrue(done.results[1].verdict.hasPrefix("error: Odd"), done.results[1].verdict)
@@ -86,7 +79,7 @@ final class ModelTestRunTests: XCTestCase {
             if request.text == "stuck" { return await withUnsafeContinuation { (_: UnsafeContinuation<[ModelTestItem], Never>) in } }
             return [stay]
         }
-        let done = await runner([test("a", text: "stuck"), test("b")], limit: .seconds(1)).run([.bookings]) { _ in }
+        let done = await runner([test("a", .lounges, text: "stuck"), test("b", .lounges)], limit: .seconds(1)).run([.lounges]) { _ in }
         XCTAssertEqual(done.results.map(\.failure), [.tookTooLong(seconds: 1), nil])
         XCTAssertGreaterThanOrEqual(done.results[0].seconds, 0.9)
         XCTAssertTrue(done.results[1].allRight)
@@ -107,7 +100,7 @@ final class ModelTestRunTests: XCTestCase {
         await fulfillment(of: [reached], timeout: 10)
         run.cancel()
         let done = await run.value
-        XCTAssertEqual(done.results.map(\.id), ["a"])
+        XCTAssertEqual(done.results.map(\.id), ["a-A", "a-A+", "a-B", "a-C"])
         XCTAssertTrue(done.stoppedEarly)
         XCTAssertEqual([done.finished, done.planned], [1, 3])
         XCTAssertTrue(ModelTestReport.text(done).contains("PARTIAL: stopped after 1 of 3 cases"))
@@ -131,7 +124,7 @@ final class ModelTestRunTests: XCTestCase {
         }
         let steps = Steps()
         let done = await runner([test("long", .longEmails, text: long)]).run([.longEmails]) { await steps.add($0) }
-        XCTAssertEqual(done.results.map(\.id), ["long", "long-parts"])
+        XCTAssertEqual(done.results.map(\.id), ["long-A", "long-A-parts"])
         XCTAssertEqual(done.results[0].failure, .tooLong(tokens: 7_500, limit: 4_096))
         let parts = try? XCTUnwrap(done.results[1].parts)
         XCTAssertEqual(model.asked.count, (parts ?? 0) + 1)
@@ -143,7 +136,7 @@ final class ModelTestRunTests: XCTestCase {
 
     func testAnEmailThatFitsIsReadOnce() async {
         let done = await runner([test("short", .longEmails, text: String(repeating: "x", count: 8_000))]).run([.longEmails]) { _ in }
-        XCTAssertEqual(done.results.map(\.id), ["short"])
+        XCTAssertEqual(done.results.map(\.id), ["short-A"])
         XCTAssertEqual(done.results[0].tokens, 2_000)
     }
 
@@ -163,13 +156,13 @@ final class ModelTestRunTests: XCTestCase {
         let text = "Lamp Inn AB12\n" + String(repeating: "A line of small print that says nothing.\n", count: 700)
         model.answer = { request in
             if request.text.count > 20_000 { throw ModelTestFailure.tooLong(tokens: nil, limit: nil) }
-            guard request.text.contains("AB12") else { throw ModelTestFailure.rateLimited }
+            guard request.text.contains("AB12") else { throw ModelTestFailure.rateLimited(wait: nil) }
             return [stay]
         }
         let done = await runner([test("long", .longEmails, text: text)]).run([.longEmails]) { _ in }
         let inParts = done.results[1]
-        XCTAssertEqual(inParts.failedParts, (inParts.parts ?? 0) - 1)
-        XCTAssertEqual(inParts.failure, .rateLimited)
+        XCTAssertEqual(inParts.answer.failed, (inParts.parts ?? 0) - 1)
+        XCTAssertEqual(inParts.failure, .rateLimited(wait: nil))
         XCTAssertEqual(inParts.score?.allRight, true)
         XCTAssertFalse(inParts.allRight)
         XCTAssertTrue(inParts.verdict.contains("parts failed: iOS limited the requests"), inParts.verdict)
