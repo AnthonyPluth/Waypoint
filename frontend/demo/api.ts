@@ -10,7 +10,6 @@ export class ApiError extends Error {
 export function newPage(): void {}
 export function onDenied(_fn: () => Promise<void>): void {}
 export function signInUrl(): string { return "#settings/account"; }
-export async function endAppSession(): Promise<void> {}
 export async function apiImage(_path: string): Promise<string> { throw new ApiError("Images are unavailable in the read-only demo",403); }
 export async function api<T = unknown>(path: string, options: Options = {}): Promise<T> {
   const url = new URL(path,"https://static-demo.invalid");

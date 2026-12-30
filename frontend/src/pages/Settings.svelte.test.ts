@@ -1,14 +1,10 @@
 // @vitest-environment jsdom
 import { render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
-import { readFileSync } from "node:fs";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("$lib/api", async (importOriginal) => {
-  const { endAppSession } = await importOriginal<typeof import("$lib/api")>();
-  return { api: vi.fn(), endAppSession, newPage: vi.fn(), signInUrl: () => "/auth/login" };
-});
+vi.mock("$lib/api", () => ({ api: vi.fn(), newPage: vi.fn(), signInUrl: () => "/auth/login" }));
 vi.mock("svelte-sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 import { toast } from "svelte-sonner";
@@ -92,15 +88,12 @@ describe("Settings account", () => {
 
   it("signs out, then goes where the server says", async () => {
     const fake = { href: "" };
-    const fetched = vi.fn();
     vi.stubGlobal("location", fake);
-    vi.stubGlobal("fetch", fetched);
     vi.mocked(api).mockResolvedValue({ redirect: "/auth/signed-out" });
     render(Settings);
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(api).toHaveBeenCalledWith("/auth/logout", { method: "POST" });
     await waitFor(() => expect(fake.href).toBe("/auth/signed-out"));
-    expect(fetched).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
 
@@ -167,13 +160,7 @@ describe("Settings account", () => {
 });
 
 describe("Settings sign out in the iPhone app", () => {
-  const swift = readFileSync("../ios/Waypoint/UnauthorizedReport.swift", "utf8");
-  const appScript = swift.split('static let script = """')[1].split('"""')[0].replace("\\(handlerName)", "waypointUnauthorized");
   const PAGE = "https://waypoint.example.com/#settings/account";
-  const NOT_FINISHED = "The app couldn’t finish signing out. Check your connection, then tap Sign out again.";
-  const answer = (status: number) => Object.defineProperty(new Response("{}", { status }), "url", { value: "https://waypoint.example.com/api/state" });
-  const send = XMLHttpRequest.prototype.send;
-  let server: ReturnType<typeof vi.fn>;
   let reported: ReturnType<typeof vi.fn>;
   let page: { href: string };
   let order: string[];
@@ -181,29 +168,26 @@ describe("Settings sign out in the iPhone app", () => {
   beforeEach(() => {
     route.sub = "account";
     order = [];
-    page = { href: PAGE, origin: "https://waypoint.example.com", pathname: "/", search: "", hash: "#settings/account" } as { href: string };
-    server = vi.fn(async (path: string) => { order.push(path); return answer(401); });
-    reported = vi.fn();
+    page = { href: PAGE };
+    reported = vi.fn(() => { order.push("told the app"); });
     vi.mocked(toast.error).mockClear();
     vi.spyOn(offlineModule, "clearSaved").mockImplementation(async () => { order.push("cleared"); });
     vi.mocked(api).mockImplementation((async (path: string) => { if (path === "/auth/logout") order.push(path); return { redirect: "https://id.example.com/logout" }; }) as never);
     vi.stubGlobal("location", page);
-    vi.stubGlobal("fetch", server);
     vi.stubGlobal("webkit", { messageHandlers: { waypointUnauthorized: { postMessage: reported } } });
-    (0, eval)(appScript);
   });
-  afterEach(() => { vi.unstubAllGlobals(); XMLHttpRequest.prototype.send = send; });
+  afterEach(() => { vi.unstubAllGlobals(); });
 
   const signOut = async () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled());
   };
 
-  it("makes the one request whose 401 the app takes as the end of its own session, and leaves the page to the app", async () => {
+  it("tells the app its session is over once the server has ended it, and leaves the page to the app", async () => {
     render(Settings);
     await signOut();
-    expect(order).toEqual(["cleared", "/auth/logout", "/api/state"]);
-    expect(reported.mock.calls).toEqual([[{ status: 401, path: "/api/state" }]]);
+    expect(order).toEqual(["cleared", "/auth/logout", "told the app"]);
+    expect(reported.mock.calls).toEqual([[{ status: 401, path: "/api/account" }]]);
     expect(page.href).toBe(PAGE);
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -213,23 +197,8 @@ describe("Settings sign out in the iPhone app", () => {
     render(Settings);
     await signOut();
     expect(toast.error).toHaveBeenCalledWith("Can’t reach Waypoint. Check your connection and try again.");
-    expect(server).not.toHaveBeenCalled();
     expect(reported).not.toHaveBeenCalled();
     expect(page.href).toBe(PAGE);
-  });
-
-  it("says so when the app can’t be told, and signing out again finishes it", async () => {
-    server.mockRejectedValueOnce(new TypeError("Load failed")).mockResolvedValueOnce(answer(502)).mockResolvedValueOnce(answer(200));
-    render(Settings);
-    for (const times of [1, 2, 3]) {
-      await signOut();
-      expect(vi.mocked(toast.error).mock.calls).toEqual(Array(times).fill([NOT_FINISHED]));
-      expect(reported).not.toHaveBeenCalled();
-      expect(page.href).toBe(PAGE);
-    }
-    await signOut();
-    expect(reported).toHaveBeenCalledOnce();
-    expect(toast.error).toHaveBeenCalledTimes(3);
   });
 });
 

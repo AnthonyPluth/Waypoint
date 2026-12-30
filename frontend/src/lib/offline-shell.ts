@@ -17,12 +17,10 @@ export function shellBridge(scope: unknown = globalThis): Bridge | null {
 
 export const inShell = (): boolean => shellBridge() !== null;
 
-export const endsSessionOn401 = (scope: unknown = globalThis): boolean =>
-  (scope as { webkit?: { messageHandlers?: Record<string, unknown> } }).webkit?.messageHandlers?.[UNAUTHORIZED_HANDLER] !== undefined;
-
 export function inOldShell(scope: unknown = globalThis): boolean {
   if (shellBridge(scope) !== null) return false;
-  return endsSessionOn401(scope) || (scope as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() === true;
+  const found = scope as { webkit?: { messageHandlers?: Record<string, unknown> }; Capacitor?: { isNativePlatform?: () => boolean } };
+  return found.webkit?.messageHandlers?.[UNAUTHORIZED_HANDLER] !== undefined || found.Capacitor?.isNativePlatform?.() === true;
 }
 
 export function endShellSession(scope: unknown = globalThis): boolean {

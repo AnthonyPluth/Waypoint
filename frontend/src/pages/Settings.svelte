@@ -1,6 +1,6 @@
 <script lang="ts">
   import { act } from "$lib/act";
-  import { api, endAppSession } from "$lib/api";
+  import { api } from "$lib/api";
   import { app, route } from "$lib/app.svelte";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
@@ -19,7 +19,7 @@
   import { clearRouteCache } from "$lib/driving-routes";
   import { clearSnapshots } from "$lib/map-snapshots";
   import { clearSaved } from "$lib/offline";
-  import { endsSessionOn401 } from "$lib/offline-shell";
+  import { endShellSession } from "$lib/offline-shell";
   import OfflineSection from "$lib/components/settings/OfflineSection.svelte";
   import PhotoSharingSettings from "$lib/components/settings/PhotoSharingSettings.svelte";
   import PhotosSection from "$lib/components/settings/PhotosSection.svelte";
@@ -82,8 +82,7 @@
     clearSnapshots();
     await clearSaved();
     const r = await api<{ redirect: string }>("/auth/logout", { method: "POST" });
-    if (endsSessionOn401()) return endAppSession();
-    location.href = r.redirect;
+    if (!endShellSession()) location.href = r.redirect;
   }, { busy: (on) => (signingOut = on) });
 </script>
 
