@@ -82,7 +82,9 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertIn("include:\n  - project.yml\n", SPEC)
         self.assertEqual(re.findall(r"(?m)^      - path: (.+)$", SPEC), ["PhoneBackend/build/backend"])
         self.assertEqual(SPEC.count("WAYPOINT_PHONE_BACKEND: PHONE_BACKEND"), 1)
-        self.assertIsNone(re.search(r"(?i)info\.?plist|entitlements|bundle_?id", SPEC[: SPEC.index("  WaypointTests:")]))
+        before, tests = SPEC.split("  WaypointTests:\n")
+        self.assertIsNone(re.search(r"(?i)info\.?plist|entitlements|bundle_?id", before))
+        self.assertEqual(re.sub(r"(?m)^ *#.*\n", "", tests), '    settings:\n      base: *phone\n      configs:\n        Debug:\n          GENERATE_INFOPLIST_FILE: "YES"\n')
         self.assertEqual(set(plistlib.loads((IOS / "Waypoint/Info.plist").read_bytes())) & {"UIBackgroundModes", "NSBonjourServices"}, set())
 
     def test_it_opens_no_listening_socket(self):
@@ -125,9 +127,6 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertIsNone(re.search(r"altool|secrets\.|environment:|exportArchive|DEVELOPMENT_TEAM", CI))
         self.assertEqual(re.findall(r"CODE_SIGNING_ALLOWED=(\w+)", CI), ["YES", "NO"])
         self.assertEqual(re.findall(r"CODE_SIGN_IDENTITY=(\S*)", CI), ["-", '""'])
-
-    def test_the_tests_have_an_info_plist_because_they_are_signed(self):
-        self.assertIn('GENERATE_INFOPLIST_FILE: "YES"', SPEC[SPEC.index("  WaypointTests:") :])
 
     def test_the_build_for_a_real_iphone_is_looked_through_for_what_apple_refuses(self):
         self.assertIn('-destination "generic/platform=iOS"', CI)
