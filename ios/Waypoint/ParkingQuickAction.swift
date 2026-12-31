@@ -43,6 +43,9 @@ final class WaypointSceneDelegate: NSObject, UIWindowSceneDelegate {
         #if MODEL_TEST
         if type == ModelTestWindow.shortcut { return ModelTestWindow.open() }
         #endif
+        #if PHONE_BACKEND
+        if type == PhoneBackendWindow.shortcut { return PhoneBackendWindow.open() }
+        #endif
         Task { await ParkingQuickAction.handle(type: type) }
     }
 }
