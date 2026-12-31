@@ -94,13 +94,43 @@ What was read is written down after every email, so a reading that iOS cuts off 
 
 ## The backend inside the app
 
-A proof that Waypoint's Python backend can run inside the iPhone app with no server. It is an experiment for the owner to decide on, not a feature: ordinary builds don't contain it, nothing in the app uses it, and no build with it is uploaded. The "iOS phone backend" workflow (`.github/workflows/ios-phone.yml`) builds it and runs it in an iPhone simulator, on pull requests that change its own files and by hand.
+A proof that Waypoint's Python backend can run inside the iPhone app with no server. It is an experiment for the owner to decide on, not a feature: nothing in the app uses it.
 
-**Limits** (held by `tests/test_ios_phone_backend.py`): the code is in `Waypoint/PhoneBackend/` and `Tests/PhoneBackend*.swift`, each file whole inside `#if PHONE_BACKEND`, a condition that is empty in `Config.xcconfig`. Only `phone.yml` sets it, and only that project has Python: `project.yml`, `Info.plist` and the app's files stay as they are. The app opens no listening socket, not even on localhost: the web view's requests reach Python through a custom scheme (`waypoint-local://waypoint.local/`) in the app's own process, and Python is refused when it tries to bind one.
+**How it is kept out of ordinary builds** (held by `tests/test_ios_phone_backend.py`): the code is in `Waypoint/PhoneBackend/` and `Tests/PhoneBackend*.swift`, each file whole inside `#if PHONE_BACKEND`, a condition that is empty in `Config.xcconfig`. Only `phone.yml` sets it, and only that project has Python: `project.yml` gains one empty setting, and `Info.plist` and the app's files stay as they are. No build with it is uploaded. The app opens no listening socket, not even on localhost: the web view's requests reach Python through a custom scheme (`waypoint-local://waypoint.local/`) in the app's own process, and Python is refused when it tries to bind one.
 
-**How it works:** `PhoneBackend/prepare.py` downloads CPython for iOS (BeeWare's [Python-Apple-support](https://github.com/beeware/Python-Apple-support), pinned by version and SHA-256), leaves out the parts of its library that Waypoint doesn't use, installs the backend's packages from `poetry.lock` by hash as pure Python, copies in `waypoint/` with the built web app and compiles it all to bytecode. `phone.yml` is `project.yml` plus those files. While Xcode builds, `PhoneBackend/embed.sh` puts Python's library in the app and turns each of its compiled modules into a framework, which iOS requires. In the app, `PhonePython.swift` starts Python on threads of its own, `PhoneBackend.swift` calls `waypoint/server/phone.py`, and `PhoneBackendPages.swift` answers the web view.
+**How it works:** `PhoneBackend/prepare.py` puts together CPython for iOS (BeeWare's [Python-Apple-support](https://github.com/beeware/Python-Apple-support), pinned by version and SHA-256), the backend's packages (from `poetry.lock` by hash, as pure Python), `waypoint/` and the built web app, all compiled to bytecode. While Xcode builds, `PhoneBackend/embed.sh` turns each of Python's compiled modules into a framework, which iOS requires. In the app, `PhonePython.swift` runs Python on four threads of its own, `PhoneBackend.swift` calls `waypoint/server/phone.py` and `PhoneBackendPages.swift` answers the web view. WebKit drops a file on its way to a custom scheme, so a script in the phone's page sends files as bytes.
 
-**Run it on a Mac:** build the web app (`npm ci` and `npm run build` in `frontend/`), then, in `ios/` with Python 3.14, `python3 PhoneBackend/prepare.py`, `xcodegen --spec phone.yml`, and run the `PhoneBackend` tests in Xcode. Run `xcodegen` alone to go back to the ordinary project.
+**Run it:** the "iOS phone backend" workflow does, by hand and on pull requests that change its files. On a Mac: build the web app (`npm ci` and `npm run build` in `frontend/`), then, in `ios/` with Python 3.14, `python3 PhoneBackend/prepare.py`, `xcodegen --spec phone.yml`, and run the `PhoneBackend` tests in Xcode, `PhoneBackendLaterLaunchTests` last. Run `xcodegen` alone to go back to the ordinary project.
+
+**Measured** in an iPhone simulator on GitHub's Mac, on demo data ([run 52878875846](https://github.com/AnthonyPluth/Waypoint/actions/runs/52878875846)). A real iPhone will differ.
+
+| What | Result |
+| --- | --- |
+| Start Python | 0.01 to 0.1 s |
+| Start the backend, making its database | 2.5 s |
+| Start the backend on a saved database | 2.1 to 2.6 s |
+| From starting Python to the saved trips on the page | 4.6 to 5.3 s |
+| Open the page once the backend runs | 1.6 s |
+| 200 requests sent at once | 1.8 s for all of them |
+| Memory: before Python, backend on saved data, with the page open | 21 MB, 86 MB, 98 MB |
+| Memory on the first launch, which also adds the demo data and runs the other tests | up to 188 MB |
+| Size for a real iPhone, unsigned | 90.4 MB installed and 32.3 MB compressed, of which today's app is 4.4 and 1.4 |
+
+Memory is the app's own process, without WebKit's. The size leaves room to trim: the packages and Python's library are 50 MB of it.
+
+**Before it runs on a real iPhone:**
+
+- Sign Python and every module framework with the app's own identity. `embed.sh` does it, but has only run with the simulator's ad hoc signature.
+- Measure start time and memory there, and check that iOS keeps the app alive with them.
+- Make the key in the Keychain and choose the database file's protection and whether it is backed up. The tests use a made-up key.
+- Decide what replaces the background jobs (mailbox scans, reminders, flight status checks). `phone.py` only answers requests.
+- Make restoring a backup work: on the phone's database it fails with an error and changes nothing.
+
+**Before an App Store or TestFlight upload:**
+
+- Python's `_ssl` and `_hashlib` contain OpenSSL, which is on [Apple's list](https://developer.apple.com/support/third-party-SDK-requirements) of code that needs a privacy manifest and a signature, and they come without a manifest. Add one, or leave the two modules out.
+- `PrivacyInfo.xcprivacy` declares only `UserDefaults`. Python also calls the file timestamp, disk space and system boot time APIs, which need their reasons declared.
+- [Guideline 2.5.2](https://developer.apple.com/app-store/review/guidelines/) allows an interpreter inside the app but not downloading code that changes its features, so the backend can only change with an app update. App Review has the last word. Python's own [App Store compliance patch](https://docs.python.org/3/using/ios.html) is applied in builds for iOS.
 
 ## What is here
 

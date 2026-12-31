@@ -96,7 +96,8 @@
         "tests/test_hardening.py",
         "tests/test_http_pinned.py",
         "tests/test_http_server.py",
-        "tests/test_monitoring.py"
+        "tests/test_monitoring.py",
+        "tests/test_phone.py"
       ],
       "docs": [
         "start/docker"

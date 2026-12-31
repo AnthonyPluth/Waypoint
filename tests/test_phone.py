@@ -362,13 +362,13 @@ class StartTests(PhoneCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 dbapi_conn.execute("INSERT INTO trips (name, auto, done_at) VALUES ('Typed', 0, 'not a number')")
 
-    def test_a_restore_is_refused_and_changes_nothing(self):
+    def test_a_restore_does_not_work_yet_and_changes_nothing(self):
         app = self.opened(self.folder)
         self.ok(app, "POST", "/api/trips", {"name": "Kept"})
         saved = app.handle("GET", "/api/backup")[2]
         self.ok(app, "POST", "/api/trips", {"name": "Later"})
-        status, _, _ = app.handle("POST", "/api/backup/restore", {"Origin": "waypoint-local://waypoint.local", "X-Waypoint": "1"}, saved)
-        self.assertNotEqual(status, 200)
+        status, _, _ = app.handle("POST", "/api/restore", {"Origin": "waypoint-local://waypoint.local", "X-Waypoint": "1"}, saved)
+        self.assertEqual(status, 500)
         self.assertEqual(sorted(trip["name"] for trip in self.ok(app, "GET", "/api/trips")["trips"]), ["Kept", "Later"])
 
 
