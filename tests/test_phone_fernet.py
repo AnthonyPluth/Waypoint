@@ -1,7 +1,6 @@
 import base64
 import builtins
 import importlib
-import sys
 import unittest
 from unittest import mock
 
@@ -119,9 +118,10 @@ class ChoiceTests(unittest.TestCase):
         with self.assertRaises(ModuleNotFoundError):
             self.reloaded(ModuleNotFoundError("none", name="_cffi_backend"))
 
-    @unittest.skipIf(sys.platform in ("darwin", "ios"), "CommonCrypto is part of the system here")
     def test_with_neither_there_it_raises(self):
-        with self.assertRaisesRegex(ours.NoCipher, "can’t encrypt here"):
+        ours._common_crypto.cache_clear()
+        self.addCleanup(ours._common_crypto.cache_clear)
+        with mock.patch.object(ours.ctypes, "CDLL", return_value=object()), self.assertRaisesRegex(ours.NoCipher, "can’t encrypt here"):
             ours.Fernet(KEY).encrypt(b"x")
 
     def test_a_cipher_that_reports_a_failure_raises(self):
