@@ -247,15 +247,15 @@ class SharedMailTests(PhoneCase):
     def kept(self) -> int:
         return rows(self.folder, "SELECT count(*) FROM stored_messages")[0][0]
 
-    def test_a_booking_email_becomes_the_booking_and_its_message_is_sealed(self):
+    def test_a_booking_email_becomes_the_booking_and_is_not_kept(self):
         self.ok(self.app, "POST", "/api/people", {"display_name": "Jane Doe"})
         done = self.share("Booking.eml", eml("flight_jsonld"))
         self.assertEqual((done["ok"], done["bookings"], done["review"]), (True, 1, 0))
         [trip] = self.ok(self.app, "GET", "/api/trips")["trips"]
         [flight] = trip["segments"]
         self.assertEqual((flight["kind"], flight["origin"], flight["destination"], flight["confirmation"]), ("flight", "JFK", "LHR", CODE))
-        [message] = self.ok(self.app, "GET", f"/api/segments/{flight['id']}/emails")["emails"]
-        self.assertIn(BODY, json.dumps(message))
+        self.assertIn(BODY, done["on_phone"]["email"]["text"])
+        self.assertEqual((flight["has_email"], self.ok(self.app, "GET", f"/api/segments/{flight['id']}/emails")), (False, {"emails": []}))
         self.assertEqual(self.kept(), 1)
         self.assertNotIn(BODY.encode(), on_disk(self.folder))
         self.assertEqual(self.app.ask("sockets"), [])
@@ -274,6 +274,20 @@ class SharedMailTests(PhoneCase):
         self.assertNotIn(TEXT.encode(), on_disk(self.folder))
         self.ok(self.app, "DELETE", f"/api/review/{item['id']}")
         self.assertEqual((self.ok(self.app, "GET", "/api/review")["items"], self.kept()), ([], 0))
+        self.assertNotIn(TEXT, self.shut(self.app))
+
+    def test_what_apples_model_finds_waits_in_review_without_the_email(self):
+        self.ok(self.app, "POST", "/api/people", {"display_name": "Jane Doe"})
+        found = {"kind": "hotel", "origin": "Harbour Hotel", "start_local": "2027-03-04T15:00", "confirmation": "HB4471X"}
+        self.app.ask("read_as", {"bookings": [found]})
+        text = f"{TEXT} Harbour Hotel HB4471X"
+        done = self.ok(self.app, "POST", SHARE, {"kind": "text", "text": text})
+        self.assertEqual((done["bookings"], done["review"], len(self.app.ask("given"))), (0, 1, 1))
+        [item] = self.ok(self.app, "GET", "/api/review")["items"]
+        self.assertEqual(item["suggestions"], [{**found, "end_local": ""}])
+        self.assertEqual(self.ok(self.app, "GET", "/api/trips")["trips"], [])
+        self.assertNotIn(TEXT.encode(), on_disk(self.folder))
+        self.assertEqual(self.app.ask("sockets"), [])
         self.assertNotIn(TEXT, self.shut(self.app))
 
     def test_what_a_server_refuses_is_refused_with_the_same_words(self):

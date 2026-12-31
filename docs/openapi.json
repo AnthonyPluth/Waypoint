@@ -4800,6 +4800,12 @@
           "end_local": {
             "type": "string"
           },
+          "start_date": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": "string"
+          },
           "provider": {
             "type": "string"
           },
@@ -10193,6 +10199,110 @@
         ],
         "additionalProperties": false
       },
+      "SharedEmail": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sender_domain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "received": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharedPicture"
+            }
+          }
+        },
+        "required": [
+          "subject",
+          "sender_domain",
+          "received",
+          "text",
+          "html",
+          "truncated",
+          "images"
+        ],
+        "additionalProperties": false
+      },
+      "SharedOnPhone": {
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiSuggestion"
+            }
+          },
+          "suggestion_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "in_parts": {
+            "type": "boolean"
+          },
+          "email": {
+            "$ref": "#/components/schemas/SharedEmail"
+          }
+        },
+        "required": [
+          "item_id",
+          "suggestions",
+          "suggestion_error",
+          "in_parts",
+          "email"
+        ],
+        "additionalProperties": false
+      },
+      "SharedPicture": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "data"
+        ],
+        "additionalProperties": false
+      },
       "SharedToReview": {
         "type": "object",
         "properties": {
@@ -10207,6 +10317,9 @@
           },
           "attached": {
             "type": "boolean"
+          },
+          "on_phone": {
+            "$ref": "#/components/schemas/SharedOnPhone"
           }
         },
         "required": [

@@ -142,6 +142,14 @@ def _answers(sockets):
             t.join()
         return out
 
+    given = []
+
+    def read_as(answer):
+        def reader(text):
+            given.append(text)
+            return json.dumps(answer)
+        phone.use_reader(reader)
+
     def push_to_a_browser():
         with db.session() as conn:
             jobs.push_sender(conn)(reminders.Device(1, "https://push.example.com/a", "a", "b"), {"title": "Waypoint"})
@@ -149,7 +157,7 @@ def _answers(sockets):
     def loaded():
         found = {m.__name__.split(".")[0]: getattr(m, "__file__", None) or "" for m in list(sys.modules.values()) if m is not None}
         return sorted(name for name, file in found.items() if "site-packages" in file)
-    return {"start": phone.start, "seed_demo": phone.seed_demo, "handle": handle, "at_once": at_once, "sockets": lambda: list(sockets), "on_phone": db.on_phone, "push_to_a_browser": push_to_a_browser,
+    return {"start": phone.start, "seed_demo": phone.seed_demo, "handle": handle, "at_once": at_once, "sockets": lambda: list(sockets), "on_phone": db.on_phone, "read_as": read_as, "given": lambda: list(given), "push_to_a_browser": push_to_a_browser,
             "threads": lambda: [t.name for t in threading.enumerate()], "loaded": loaded}
 
 

@@ -45,6 +45,8 @@ class Suggestion(TypedDict, total=False):
     destination: str
     start_local: str
     end_local: str
+    start_date: str
+    end_date: str
     start_zone: str
     end_zone: str
     address: str
@@ -83,6 +85,8 @@ class OnServer:
 
 
 def mail_config(conn: db.Connection) -> Config | None:
+    if db.on_phone():
+        return None
     url, model = on_server(conn, sk.AI_OLLAMA_URL).value, on_server(conn, sk.AI_OLLAMA_MODEL).value
     return Config(model, url) if url and model else None
 
@@ -197,6 +201,7 @@ def request(cfg: Config, text: str, system: str = SYSTEM, thinking: bool = False
 
 
 NO_BOOKING = "The AI didn’t find a booking in this message."
+NONE_USED = "None of the AI’s {} bookings could be used."
 TOO_LONG = f"The AI suggested a flight longer than {MAX_HOURS} hours, so it was left out."
 BAD_REPLY = "The AI’s answer wasn’t a booking Waypoint could use, so it was left out."
 UNREACHABLE = "Waypoint couldn’t reach the AI service."
@@ -206,6 +211,7 @@ FAILED = "The AI service couldn’t answer."
 ASK_FAILED = "The AI couldn’t be asked just now. The details are in Waypoint’s log."
 
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?")
+DAY = re.compile(r"\d{4}-\d\d-\d\d")
 FIELDS = ("kind", "provider", "confirmation", "origin", "destination", "start_local", "end_local", "start_zone", "end_zone")
 LIMITS = {"provider": 100, "confirmation": 50, "origin": 100, "destination": 100, "start_zone": 64, "end_zone": 64}
 IATA = re.compile(r"[A-Z]{3}")
@@ -358,7 +364,22 @@ def _flight_hours(start: str, end: str, origin: str, destination: str) -> float:
     return (ended - began) / timedelta(hours=1)
 
 
-def booking(found: dict[str, Any], sent: str, seats: bool = False) -> Suggestion:
+def _prints_airport(value: str, sent: str, gaps: bool) -> bool:
+    if gaps and not IATA.fullmatch(value):
+        return not value or _in(sent, value)
+    return bool(IATA.fullmatch(value) and re.search(rf"\b{value}\b", sent))
+
+
+def _moment(value: str | None, gaps: bool) -> tuple[str, str]:
+    if gaps and not value:
+        return "", ""
+    if not gaps or not DAY.fullmatch(value or ""):
+        return _time(value), ""
+    _time(f"{value}T00:00")
+    return "", value or ""
+
+
+def booking(found: dict[str, Any], sent: str, seats: bool = False, gaps: bool = False) -> Suggestion:
     if not found:
         raise AiError(NO_BOOKING)
     if any(k in FIELDS and not isinstance(v, str) for k, v in found.items()):
@@ -368,22 +389,23 @@ def booking(found: dict[str, Any], sent: str, seats: bool = False) -> Suggestion
     if any(REMOVED in v or EMAIL_REMOVED in v for v in values.values()):
         raise AiError(BAD_REPLY)
     kind = values.get("kind")
-    if kind not in KINDS or not values.get("origin"):
+    if kind not in KINDS or not (gaps or values.get("origin")):
         raise AiError(BAD_REPLY)
     if any(len(v) > LIMITS[k] for k, v in values.items() if k in LIMITS):
         raise AiError(BAD_REPLY)
-    start, end = _time(values.get("start_local")), _time(values.get("end_local"))
+    (start, start_date), (end, end_date) = _moment(values.get("start_local"), gaps), _moment(values.get("end_local"), gaps)
     if "confirmation" in values and not _in(sent, values["confirmation"]):
         raise AiError(BAD_REPLY)
     if kind == "flight":
-        codes = [values["origin"], values.get("destination", "")]
-        if not all(IATA.fullmatch(c) and re.search(rf"\b{c}\b", sent) for c in codes) or codes[0] == codes[1]:
+        codes = [values.get("origin", ""), values.get("destination", "")]
+        if not all(_prints_airport(c, sent, gaps) for c in codes) or codes[0] == codes[1] != "":
             raise AiError(BAD_REPLY)
-        hours = _flight_hours(start, end, codes[0], codes[1])
-        if hours <= 0:
-            raise AiError(BAD_REPLY)
-        if hours > MAX_HOURS:
-            raise AiError(TOO_LONG)
+        if start and end and all(IATA.fullmatch(c) for c in codes):
+            hours = _flight_hours(start, end, codes[0], codes[1])
+            if hours <= 0:
+                raise AiError(BAD_REPLY)
+            if hours > MAX_HOURS:
+                raise AiError(TOO_LONG)
     zones: dict[str, ZoneInfo] = {}
     for zone in ("start_zone", "end_zone"):
         if zone in values and kind != "flight":
@@ -391,12 +413,18 @@ def booking(found: dict[str, Any], sent: str, seats: bool = False) -> Suggestion
                 zones[zone] = ZoneInfo(values[zone])
             except (ZoneInfoNotFoundError, ValueError, OSError):
                 raise AiError(BAD_REPLY) from None
-    if len(zones) == 2 and datetime.fromisoformat(end).replace(tzinfo=zones["end_zone"]) \
+    if len(zones) == 2 and start and end and datetime.fromisoformat(end).replace(tzinfo=zones["end_zone"]) \
             < datetime.fromisoformat(start).replace(tzinfo=zones["start_zone"]):
         raise AiError(BAD_REPLY)
     for name in FIELDS:
         if name in values and not (kind == "flight" and name in ("start_zone", "end_zone")):
             out[name] = values[name]   # type: ignore[literal-required]
+    if gaps:
+        out.update({"origin": values.get("origin", ""), "start_local": start, "end_local": end})
+        if start_date:
+            out["start_date"] = start_date
+        if end_date:
+            out["end_date"] = end_date
     if kind == "car" and "destination" not in out:
         out["destination"] = out["origin"]
     out.update(_details(kind, values, sent))
@@ -453,6 +481,23 @@ def parse(content: Any, sent: str, seats: bool = False) -> Reading:
         raise dropped[0]
     parking = sum(1 for each in listed if isinstance(each.get("kind"), str) and each["kind"].strip().lower() == "parking")
     return Reading(kept, _left_out(len(kept), len(listed), dropped[0]) if dropped else None, parking=parking)
+
+
+def with_gaps(listed: list[dict[str, Any]], sent: str, lost: int = 0) -> Reading:
+    kept: list[Suggestion] = []
+    dropped = [AiError(BAD_REPLY)] * (lost + max(0, len(listed) - MAX_BOOKINGS))
+    for each in listed[:MAX_BOOKINGS]:
+        try:
+            one = booking(each, sent, gaps=True)
+        except AiError as e:
+            dropped.append(e)
+            continue
+        if one not in kept:
+            kept.append(one)
+    if not dropped:
+        return Reading(kept)
+    total = len(listed) + lost
+    return Reading(kept, _left_out(len(kept), total, dropped[0]) if kept else str(dropped[0]) if total == 1 else f"{NONE_USED.format(total)} {dropped[0]}")
 
 
 def _answer(body: Any) -> Any:

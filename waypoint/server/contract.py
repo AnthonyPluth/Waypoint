@@ -207,6 +207,8 @@ class AiSuggestion(TypedDict):
     origin: str
     start_local: str
     end_local: str
+    start_date: NotRequired[str]
+    end_date: NotRequired[str]
     provider: NotRequired[str]
     confirmation: NotRequired[str]
     destination: NotRequired[str]
@@ -400,11 +402,35 @@ class ShareToReviewBody(TypedDict):
     file: NotRequired[str]
 
 
+class SharedPicture(TypedDict):
+    type: str
+    data: str
+
+
+class SharedEmail(TypedDict):
+    subject: str | None
+    sender_domain: str | None
+    received: str | None
+    text: str
+    html: str | None
+    truncated: bool
+    images: list[SharedPicture]
+
+
+class SharedOnPhone(TypedDict):
+    item_id: int | None
+    suggestions: list[AiSuggestion]
+    suggestion_error: str | None
+    in_parts: bool
+    email: SharedEmail
+
+
 class SharedToReview(TypedDict):
     ok: bool
     bookings: int
     review: int
     attached: bool
+    on_phone: NotRequired[SharedOnPhone]
 
 
 class Matched(TypedDict):

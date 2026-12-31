@@ -77,3 +77,28 @@ from .ai import (
     Config,
     suggest_later,
 )
+
+# scan._ask_apples_model is the one caller of applemodel.read, and holds no connection.
+def _ask_apples_model(raw: dict) -> applemodel.Reading:
+    # ok: waypoint-apple-model-caller-in-scan
+    return applemodel.read(extract.plain_text(raw))
+
+
+def _share_on_phone(conn, raw):
+    # ruleid: waypoint-apple-model-caller-in-scan
+    return applemodel.read(extract.plain_text(raw))
+
+
+# ruleid: waypoint-apple-model-reader
+applemodel.use(reader)
+# ruleid: waypoint-apple-model-import
+from .applemodel import read
+# ruleid: waypoint-apple-model-import
+from . import applemodel as model
+# ruleid: waypoint-apple-model-import
+from . import (
+    ai,
+    applemodel as model,
+)
+# ok: waypoint-apple-model-import
+from . import ai, applemodel

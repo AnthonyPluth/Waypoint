@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, NamedTuple, TypedDict, cast
 
 from sqlalchemy import and_, delete, or_, select, update
 
@@ -124,6 +124,23 @@ def _marked(fixed: list[ai.Suggestion], said: list[ai.Suggestion], held: list[ai
             out[theirs[0]] = cast(ai.Suggestion, {**held[theirs[0]], "alternative": number})
             out[len(held) + ours[0]] = cast(ai.Suggestion, {**left[ours[0]], "alternative": number})
     return out
+
+
+class Waiting(NamedTuple):
+    id: int
+    suggestions: list[ai.Suggestion]
+    problem: str | None
+    kinds: frozenset[str]
+
+
+def waiting(conn: db.Connection, mailbox_id: int, message_id: str) -> Waiting | None:
+    row = conn.execute(select(ReviewItem.id, ReviewItem.suggestion, ReviewItem.suggestion_error, ReviewItem.matches)
+                       .where(ReviewItem.mailbox_id == mailbox_id, ReviewItem.message_id == message_id)).fetchone()
+    if row is None:
+        return None
+    suggested = suggestions_of(row["suggestion"])
+    kinds = [s.get("kind") for s in suggested] + [e["booking"].get("kind") for e in entries_of(row)]
+    return Waiting(int(row["id"]), suggested, row["suggestion_error"], frozenset(str(k) for k in kinds if k))
 
 
 def suggestions_of(stored: str | None) -> list[ai.Suggestion]:

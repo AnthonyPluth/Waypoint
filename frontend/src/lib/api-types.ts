@@ -40,6 +40,8 @@ export interface AiSuggestion {
   origin: string;
   start_local: string;
   end_local: string;
+  start_date?: string;
+  end_date?: string;
   provider?: string;
   confirmation?: string;
   destination?: string;
@@ -1262,11 +1264,35 @@ export interface ShareToReviewBody {
   file?: string;
 }
 
+export interface SharedEmail {
+  subject: string | null;
+  sender_domain: string | null;
+  received: string | null;
+  text: string;
+  html: string | null;
+  truncated: boolean;
+  images: SharedPicture[];
+}
+
+export interface SharedOnPhone {
+  item_id: number | null;
+  suggestions: AiSuggestion[];
+  suggestion_error: string | null;
+  in_parts: boolean;
+  email: SharedEmail;
+}
+
+export interface SharedPicture {
+  type: string;
+  data: string;
+}
+
 export interface SharedToReview {
   ok: boolean;
   bookings: number;
   review: number;
   attached: boolean;
+  on_phone?: SharedOnPhone;
 }
 
 export interface ShowCosts {

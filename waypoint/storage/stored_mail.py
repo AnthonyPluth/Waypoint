@@ -8,7 +8,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, TypedDict
 
-from sqlalchemy import ColumnElement, delete, exists, select
+from sqlalchemy import ColumnElement, delete, exists, select, update
 
 from . import db, secretbox
 from .models import ReviewItem, SegmentMessage, StoredMessage
@@ -28,6 +28,10 @@ class Content(TypedDict):
 class Image(TypedDict):
     type: str
     data: bytes
+
+
+UNKEPT = "unkept-"
+IS_AN_EMAIL = ~StoredMessage.message_id.startswith(UNKEPT)
 
 
 def _images(found: object) -> list[Image]:
@@ -68,8 +72,19 @@ def _sealed(content: Mapping[str, Any], images: Sequence[Image]) -> str:
     return secretbox.encrypt(json.dumps(kept, separators=(",", ":"))) or ""
 
 
+def note(conn: db.Connection, mailbox_id: int, message_id: str, sender_domain: str | None, received: str | None, now: float,
+         code: Sequence[Image] = ()) -> None:
+    if not message_id.startswith(UNKEPT):
+        raise ValueError("Only a message that isn't kept is noted by its sender's domain and its day.")
+    sealed = _sealed({"sender_domain": sender_domain, "received": received}, code)
+    db.upsert(conn, StoredMessage, {"mailbox_id": mailbox_id, "message_id": message_id, "content": sealed, "created": now, "subject": None},
+              key=["mailbox_id", "message_id"], update=["content"])
+
+
 def put(conn: db.Connection, mailbox_id: int, message_id: str, content: Mapping[str, Any], now: float,
         images: Sequence[Image] = ()) -> int:
+    if message_id.startswith(UNKEPT):
+        raise ValueError("A message that isn't kept has no copy.")
     sealed = _sealed(content, images)
     subject = content.get("subject")
     db.upsert(conn, StoredMessage, {"mailbox_id": mailbox_id, "message_id": message_id, "content": sealed, "created": now,
@@ -81,7 +96,7 @@ def put(conn: db.Connection, mailbox_id: int, message_id: str, content: Mapping[
 
 def get(conn: db.Connection, mailbox_id: int, message_id: str) -> Content | None:
     value = conn.execute(select(StoredMessage.content).where(StoredMessage.mailbox_id == mailbox_id,
-                                                              StoredMessage.message_id == message_id)).scalar()
+                                                              StoredMessage.message_id == message_id, IS_AN_EMAIL)).scalar()
     return _open(value) if value else None
 
 
@@ -93,13 +108,14 @@ def _image_in(found: dict[str, Any] | None, index: int) -> Image | None:
 
 def image_of(conn: db.Connection, mailbox_id: int, message_id: str, index: int) -> Image | None:
     value = conn.execute(select(StoredMessage.content).where(StoredMessage.mailbox_id == mailbox_id,
-                                                              StoredMessage.message_id == message_id)).scalar()
+                                                              StoredMessage.message_id == message_id, IS_AN_EMAIL)).scalar()
     return _image_in(_parsed(value), index)
 
 
 def image_for_segment(conn: db.Connection, segment_id: int, email: int, index: int) -> Image | None:
     rows = conn.execute(select(StoredMessage.content).join(SegmentMessage, SegmentMessage.stored_message_id == StoredMessage.id)
-                        .where(SegmentMessage.segment_id == segment_id).order_by(StoredMessage.created.desc(), StoredMessage.id.desc())).scalars()
+                        .where(SegmentMessage.segment_id == segment_id, IS_AN_EMAIL)
+                        .order_by(StoredMessage.created.desc(), StoredMessage.id.desc())).scalars()
     opened = [found for found in (_parsed(v) for v in rows) if found is not None]
     return _image_in(opened[email], index) if 0 <= email < len(opened) else None
 
@@ -110,7 +126,7 @@ def subjects(conn: db.Connection, mailbox_ids: Iterable[int]) -> dict[tuple[int,
         return {}
     found: dict[tuple[int, str], str | None] = {}
     for r in conn.execute(select(StoredMessage.mailbox_id, StoredMessage.message_id, StoredMessage.subject)
-                          .where(StoredMessage.mailbox_id.in_(ids))).fetchall():
+                          .where(StoredMessage.mailbox_id.in_(ids), IS_AN_EMAIL)).fetchall():
         try:
             found[(int(r["mailbox_id"]), str(r["message_id"]))] = secretbox.decrypt(r["subject"]) if r["subject"] else None
         except secretbox.SecretError:
@@ -123,7 +139,7 @@ def held(conn: db.Connection, mailbox_ids: Iterable[int]) -> set[tuple[int, str]
     if not ids:
         return set()
     return {(int(r["mailbox_id"]), str(r["message_id"])) for r in
-            conn.execute(select(StoredMessage.mailbox_id, StoredMessage.message_id).where(StoredMessage.mailbox_id.in_(ids))).fetchall()}
+            conn.execute(select(StoredMessage.mailbox_id, StoredMessage.message_id).where(StoredMessage.mailbox_id.in_(ids), IS_AN_EMAIL)).fetchall()}
 
 
 def reference_key(code: str) -> str:
@@ -180,7 +196,8 @@ def drop_older(conn: db.Connection, segment_id: int, mailbox_id: int, sender_dom
 
 def for_segment(conn: db.Connection, segment_id: int) -> list[Content]:
     rows = conn.execute(select(StoredMessage.content).join(SegmentMessage, SegmentMessage.stored_message_id == StoredMessage.id)
-                        .where(SegmentMessage.segment_id == segment_id).order_by(StoredMessage.created.desc(), StoredMessage.id.desc())).scalars()
+                        .where(SegmentMessage.segment_id == segment_id, IS_AN_EMAIL)
+                        .order_by(StoredMessage.created.desc(), StoredMessage.id.desc())).scalars()
     return [c for c in (_open(v) for v in rows) if c is not None]
 
 
@@ -188,7 +205,8 @@ def with_messages(conn: db.Connection, segment_ids: Iterable[int]) -> set[int]:
     ids = sorted(set(segment_ids))
     if not ids:
         return set()
-    return set(conn.execute(select(SegmentMessage.segment_id).where(SegmentMessage.segment_id.in_(ids)).distinct()).scalars())
+    return set(conn.execute(select(SegmentMessage.segment_id).join(StoredMessage, StoredMessage.id == SegmentMessage.stored_message_id)
+                            .where(SegmentMessage.segment_id.in_(ids), IS_AN_EMAIL).distinct()).scalars())
 
 
 def _needed(letting_go: Sequence[int] = ()) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
@@ -197,7 +215,16 @@ def _needed(letting_go: Sequence[int] = ()) -> tuple[ColumnElement[bool], Column
     return ~held_by_item, ~held_by_booking
 
 
+def _let_go_of_codes(conn: db.Connection) -> None:
+    for row in conn.execute(select(StoredMessage.id, StoredMessage.content).where(~IS_AN_EMAIL, _needed()[0])).fetchall():
+        found = _parsed(row["content"])
+        if found is not None and found.get("images"):
+            conn.execute(update(StoredMessage).where(StoredMessage.id == row["id"]).values(content=_sealed(found, ())))
+
+
 def prune(conn: db.Connection) -> int:
+    if db.on_phone():
+        _let_go_of_codes(conn)
     return int(conn.execute(delete(StoredMessage).where(*_needed())).rowcount)
 
 
@@ -216,7 +243,7 @@ def deletable_by_group(conn: db.Connection, groups: Mapping[int, Sequence[int]])
     linked = sorted({m for found in kept.values() for m in found})
     if not linked:
         return {g: set() for g in groups}
-    free = set(conn.execute(select(StoredMessage.id).where(StoredMessage.id.in_(linked), _needed()[0])).scalars())
+    free = set(conn.execute(select(StoredMessage.id).where(StoredMessage.id.in_(linked), IS_AN_EMAIL, _needed()[0])).scalars())
     linkers: dict[int, set[int]] = {}
     for r in conn.execute(select(SegmentMessage.stored_message_id, SegmentMessage.segment_id)
                           .where(SegmentMessage.stored_message_id.in_(sorted(free)))).fetchall():
@@ -238,6 +265,8 @@ def clear_for_segments(conn: db.Connection, segment_ids: Iterable[int]) -> int:
         return 0
     gone = deletable_for_segments(conn, ids)
     conn.execute(delete(SegmentMessage).where(SegmentMessage.segment_id.in_(ids)))
+    if db.on_phone():
+        conn.execute(delete(StoredMessage).where(~IS_AN_EMAIL, *_needed()))
     if not gone:
         return 0
     return int(conn.execute(delete(StoredMessage).where(StoredMessage.id.in_(sorted(gone)), *_needed())).rowcount)

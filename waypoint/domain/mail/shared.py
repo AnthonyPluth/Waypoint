@@ -10,7 +10,7 @@ import time
 from sqlalchemy import select
 
 from ...providers import gmail
-from ...storage import db
+from ...storage import db, stored_mail
 from ...storage.models import Mailbox
 from . import extract, scan
 
@@ -90,7 +90,8 @@ def mailbox_for(conn: db.Connection, owner: str) -> int:
 def file_into(mailbox_id: int, raw: bytes, now: float | None = None, item: str | None = None) -> scan.SharedResult:
     now = time.time() if now is None else now
     envelope = extract.envelope(raw, now)
-    message_id = f"shared-{hashlib.sha256(item.encode()).hexdigest()[:24]}" if item else f"shared-{secrets.token_hex(12)}"
+    prefix = stored_mail.UNKEPT if db.on_phone() else "shared-"
+    message_id = prefix + (hashlib.sha256(item.encode()).hexdigest()[:24] if item else secrets.token_hex(12))
     done = scan.file_shared(mailbox_id, message_id, envelope, extract.read(envelope), now)
     if done is None:
         raise NoPerson
