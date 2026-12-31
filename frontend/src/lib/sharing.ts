@@ -3,7 +3,7 @@ import { errMsg, ignoreFailure } from "./act";
 import type { ShareToReviewBody } from "./api-types";
 import { app, refreshState, route } from "./app.svelte";
 import { apiCall } from "./contract";
-import { leave } from "./drafts.svelte";
+import { leaveOnceSaved } from "./drafts.svelte";
 import { phoneBridge, phonePendingShare } from "./offline-shell";
 import { forgetShare, holdShare, openShare, SHARED_PAGE, SharedEmail } from "./shared-email.svelte";
 
@@ -28,7 +28,7 @@ export function showShare(body: ShareToReviewBody): void {
   if (app.state?.on_phone !== true) return;
   const share = new SharedEmail(body);
   void read(share, body);
-  leave(() => {
+  leaveOnceSaved(() => {
     holdShare(share);
     location.hash = `#${SHARED_PAGE}`;
   });
@@ -40,7 +40,7 @@ export async function readAgain(share: SharedEmail): Promise<void> {
   await read(share, { ...share.body, id: undefined });
   if (share.outcome.state !== "read" || share.item === before) return;
   try {
-    await apiCall<"DELETE /api/review/{id}">(`/api/review/${before}`, { method: "DELETE" });
+    await apiCall<"DELETE /api/review/{id}">(`/api/review/${before}?only=1`, { method: "DELETE" });
     await refreshState();
   } catch { return; }
 }
@@ -78,23 +78,24 @@ export const skipsSettled = (): Promise<unknown> | null => untrack(() => {
   return going.size ? Promise.all(going) : null;
 });
 
-export type Hold = { id: () => number | null; drop: (picks: number[]) => Promise<void>; finish: (segments: number[]) => Promise<void> };
+export type Hold = { id: () => number | null; drop: (picks: number[], segments?: number[]) => Promise<void>; finish: (segments: number[]) => Promise<void> };
 
 export function holdOn(item: number | null, suggestions: number): Hold {
   let id = item;
   let left = Array.from({ length: suggestions }, (_, n) => n + 1);
-  const take = (query: string) => apiCall<"DELETE /api/review/{id}">(`/api/review/${id}${query}`, { method: "DELETE" });
+  const made = (segments: number[]) => segments.map((n) => `segment=${n}`);
+  const take = (query: string[]) => apiCall<"DELETE /api/review/{id}">(`/api/review/${id}${query.length ? `?${query.join("&")}` : ""}`, { method: "DELETE" });
   return {
     id: () => id,
-    async drop(picks) {
+    async drop(picks, segments = []) {
       const gone = left.filter((pick) => picks.includes(pick));
       if (id === null || !gone.length) return;
-      await take(`?${gone.map((pick) => `suggestion=${left.indexOf(pick) + 1}`).join("&")}`);
+      await take([...gone.map((pick) => `suggestion=${left.indexOf(pick) + 1}`), ...made(segments)]);
       left = left.filter((pick) => !gone.includes(pick));
     },
     async finish(segments) {
       if (id === null) return;
-      await take(segments.length ? `?${segments.map((n) => `segment=${n}`).join("&")}` : "");
+      await take(made(segments));
       id = null;
     },
   };

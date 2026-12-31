@@ -8,7 +8,7 @@ vi.mock("./offline.svelte", () => ({ syncSavedTrip: vi.fn() }));
 vi.mock("./early", () => ({ startEarly: vi.fn(), dropEarly: vi.fn() }));
 
 import { route } from "./app.svelte";
-import { anyDirty, leave } from "./drafts.svelte";
+import { anyDirty, leave, leaveOnceSaved } from "./drafts.svelte";
 import Harness from "./components/ui/discard-dialog/DraftHarness.test.svelte";
 
 const visit = (hash: string) => { location.hash = hash; };
@@ -57,6 +57,42 @@ describe("leaving a changed form", () => {
     expect(route.page).toBe("trips");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(leave(() => { throw new Error("must not run"); })).toBe(false);
+  });
+
+  it("waits for the save that is running, and for one that follows at once, then goes by itself", async () => {
+    const go = vi.fn();
+    const later = () => new Promise((done) => setTimeout(done, 5));
+    const view = render(Harness, { dirty: false, saving: true });
+    leaveOnceSaved(go);
+    await later();
+    expect(go).not.toHaveBeenCalled();
+    await view.rerender({ saving: false });
+    await view.rerender({ saving: true });
+    await later();
+    expect(go).not.toHaveBeenCalled();
+    await view.rerender({ saving: false });
+    await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
+    await view.rerender({ saving: true });
+    await view.rerender({ saving: false });
+    await later();
+    expect(go).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks about what is changed once the save has ended, as when none was running", async () => {
+    const go = vi.fn();
+    const view = render(Harness, { dirty: true, saving: true });
+    leaveOnceSaved(go);
+    await view.rerender({ saving: false });
+    await userEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
+  });
+
+  it("goes when the form that was saving is gone", async () => {
+    const go = vi.fn();
+    const view = render(Harness, { dirty: true, saving: true });
+    leaveOnceSaved(go);
+    view.unmount();
+    await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
   });
 
   it("warns before the tab is closed or reloaded only while a form is changed", () => {

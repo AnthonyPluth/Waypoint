@@ -42,6 +42,17 @@ export function leave(proceed: () => void, among: DraftGuard[] = [...guards]): b
   return false;
 }
 
+export function leaveOnceSaved(proceed: () => void): void {
+  if (!anySaving()) { leave(proceed); return; }
+  const stop = $effect.root(() => {
+    $effect(() => {
+      if (anySaving()) return;
+      const next = setTimeout(() => { stop(); leaveOnceSaved(proceed); });
+      return () => clearTimeout(next);
+    });
+  });
+}
+
 export function dropDrafts(): void {
   [...guards].filter((g) => g.dirty()).forEach((g) => g.discard());
 }

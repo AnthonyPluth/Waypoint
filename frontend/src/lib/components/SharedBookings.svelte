@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { act, actGet } from "$lib/act";
+  import { act, actGet, ignoreFailure } from "$lib/act";
   import type { Person, Segment, SharedOnPhone, Trip } from "$lib/api-types";
   import { refreshState } from "$lib/app.svelte";
   import { bodyOf, type Confirming, confirming, fingerprint, handDraft, missingIn, readings, suggestedDraft } from "$lib/booking-draft";
@@ -32,7 +32,7 @@
   const held = readings(suggestions);
   const read = held.length;
   let cards = $state<Confirming[]>(held.map(({ main, other }) => confirming(suggestedDraft(NO_GUESS, main.s, main.pick), other && suggestedDraft(NO_GUESS, other.s, other.pick))));
-  let people = $state<Person[]>([]);
+  let people: Promise<Person[]> | null = null;
   let trips = $state<Trip[] | null>(null);
   let asks = $state<boolean | null>(null);
   let saving = $state(false);
@@ -45,7 +45,7 @@
   let footer = $state<HTMLElement | null>(null);
 
   onMount(() => {
-    void act(async () => { people = (await apiCall<"GET /api/people">("/api/people")).people; });
+    void everyone().catch(ignoreFailure);
     if (unsettled) void act(async () => { asks = (await apiCall<"GET /api/review">("/api/review")).matches.some((m) => m.item_id === item); }, { onError: () => (asks = false) });
     if (touched.length) void act(async () => { trips = (await apiCall<"GET /api/trips">("/api/trips")).trips; });
   });
@@ -75,8 +75,9 @@
 
   async function takeOff(leaving = false) {
     const undecided = cards.some((c) => picksOf(c).length && (c.state === "open" || (c.state === "skipped" && !leaving)));
-    if (undecided) await hold.drop(cards.filter((c) => c.state === "added" || (c.state === "skipped" && leaving)).flatMap(picksOf));
-    else await hold.finish(cards.flatMap((c) => c.segmentId ?? []));
+    const made = cards.flatMap((c) => c.segmentId ?? []);
+    if (undecided) await hold.drop(cards.filter((c) => c.state === "added" || (c.state === "skipped" && leaving)).flatMap(picksOf), made);
+    else await hold.finish(made);
     waits &&= hold.id() !== null;
     await refreshState();
   }
@@ -87,12 +88,19 @@
   });
   $effect(() => leaveSkips);
 
+  function everyone(): Promise<Person[]> {
+    const asked = people ?? apiCall<"GET /api/people">("/api/people").then((reply) => reply.people);
+    people = asked;
+    asked.catch(() => { if (people === asked) people = null; });
+    return asked;
+  }
+
   async function add(card: Confirming, how: "ask" | "join" | "apart"): Promise<void> {
-    const body = bodyOf(card.draft, people);
-    if (typeof body === "string") { card.error = body; return; }
     card.error = "";
     const asked = hold.id();
     const saved = await actGet(async () => {
+      const body = bodyOf(card.draft, await everyone());
+      if (typeof body === "string") throw new Error(body);
       if (how === "ask" && asked !== null) {
         card.same = (await apiCall<"POST /api/review/{id}/same">(`/api/review/${asked}/same`, { method: "POST", body })).booking;
         if (card.same) return null;

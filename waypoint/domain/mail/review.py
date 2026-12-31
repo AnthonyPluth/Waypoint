@@ -263,6 +263,13 @@ def unlinked(conn: db.Connection, segments: Collection[int], mailbox_id: int, me
     return [n for n in dict.fromkeys(segments) if n not in had]
 
 
+def _link_made(conn: db.Connection, row: Any, bookings: tuple[Viewer, list[int]] | None) -> list[int]:
+    made = [n for n in bookings[1] if visibility.visible_segment(conn, bookings[0], n) is not None] if bookings is not None else []
+    for n in made:
+        stored_mail.link(conn, n, int(row["mailbox_id"]), str(row["message_id"]))
+    return made
+
+
 def dismiss(conn: db.Connection, owner: str, item_id: int, bookings: tuple[Viewer, list[int]] | None = None, trust: bool = False,
             only_this: bool = False) -> Linked | None:
     lock(conn, item_id)
@@ -272,9 +279,7 @@ def dismiss(conn: db.Connection, owner: str, item_id: int, bookings: tuple[Viewe
                         .where(ReviewItem.id == item_id, _seen_by(owner))).fetchone()
     if seen is None:
         return None
-    made = [n for n in bookings[1] if visibility.visible_segment(conn, bookings[0], n) is not None] if bookings is not None else []
-    for n in made:
-        stored_mail.link(conn, n, int(seen["mailbox_id"]), str(seen["message_id"]))
+    made = _link_made(conn, seen, bookings)
     if trust and made and seen["reason"] == "generic" and seen["sender_domain"] != UNKNOWN_SENDER:
         db.insert_ignore(conn, TrustedSender, {"mailbox_id": seen["mailbox_id"], "domain": seen["sender_domain"]}, key=["mailbox_id", "domain"])
     same = [ReviewItem.id == item_id]
@@ -286,15 +291,16 @@ def dismiss(conn: db.Connection, owner: str, item_id: int, bookings: tuple[Viewe
     return linked(conn, seen, made)
 
 
-def drop_suggestions(conn: db.Connection, owner: str, item_id: int, picks: list[int]) -> bool:
+def drop_suggestions(conn: db.Connection, owner: str, item_id: int, picks: list[int], bookings: tuple[Viewer, list[int]] | None = None) -> Linked | None:
     row = visible(conn, owner, item_id)
     if row is None:
-        return False
+        return None
     stored = suggestions_of(row["suggestion"])
     if not all(1 <= n <= len(stored) for n in picks):
-        return False
+        return None
+    made = _link_made(conn, row, bookings)
     set_suggestions(conn, int(row["mailbox_id"]), str(row["message_id"]), [x for n, x in enumerate(stored, 1) if n not in picks], row["suggestion_error"])
-    return True
+    return linked(conn, row, made)
 
 
 def ignore_sender(conn: db.Connection, owner: str, item_id: int) -> int | None:

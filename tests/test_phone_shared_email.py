@@ -356,6 +356,18 @@ class WhenTheModelCannotReadTests(InTheApp):
                 self.reads({"reason": reason})
                 self.waits_with(says)
 
+    def test_another_try_takes_the_place_of_the_first_alone(self):
+        labelled = email(f"Confirmation code: {CODE}")
+        self.reads({"reason": "slow"})
+        first, other = (self.share(labelled, f"11111111-2222-3333-4444-55555555555{n}")["on_phone"]["item_id"] for n in range(2))
+        self.reads({"bookings": [STAY]})
+        second = self.share(labelled)["on_phone"]["item_id"]
+        self.assertEqual([i["id"] for i in self.items()], [second], "Emails about one reservation show as one row.")
+        self.ok("DELETE", f"/api/review/{first}?only=1")
+        self.assertEqual([(i["id"], len(i["suggestions"])) for i in self.items()], [(second, 1)])
+        self.ok("DELETE", f"/api/review/{second}?only=1")
+        self.assertEqual([i["id"] for i in self.items()], [other])
+
     def test_an_answer_that_is_not_one_is_never_repeated(self):
         def fails(text):
             raise RuntimeError(text)
@@ -609,6 +621,20 @@ class GateCodeTests(InTheApp):
     def test_a_picture_that_is_no_code_is_not_kept(self):
         self.parked(jpeg(900, 300))
         self.assertNotIn(base64.b64encode(jpeg(900, 300)).decode()[:40], self.opened())
+
+    def add(self, found):
+        return self.ok("POST", "/api/segments", {**{k: v for k, v in found.items() if k in ("kind", "provider", "origin", "confirmation", "start_local", "end_local")},
+                                                 "start_zone": "Europe/Lisbon", "end_zone": "Europe/Lisbon"})["id"]
+
+    def test_the_code_goes_with_the_parking_added_while_the_rest_of_the_email_waits(self):
+        self.reads({"bookings": [PARKING, STAY]})
+        item = self.share(email(pictures=[QR]))["on_phone"]["item_id"]
+        parking = self.add(PARKING)
+        self.ok("DELETE", f"/api/review/{item}?suggestion=1&segment={parking}")
+        self.assertEqual([[s["kind"] for s in i["suggestions"]] for i in self.items()], [["hotel"]])
+        self.ok("DELETE", f"/api/review/{item}")
+        self.assertEqual((self.items(), [c["segment_id"] for c in self.codes()]), ([], [parking]))
+        self.assertEqual(phone.handle("GET", f"/api/segments/{parking}/code", {}, b"")[2], QR)
 
     def test_a_reminder_brings_the_code_to_a_booking_already_there(self):
         self.confirm(self.parked(), PARKING)

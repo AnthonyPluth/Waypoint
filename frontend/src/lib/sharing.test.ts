@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { render, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./contract", () => ({ apiCall: vi.fn() }));
@@ -7,7 +8,8 @@ import type { SharedOnPhone, SharedToReview } from "./api-types";
 import { app, route } from "./app.svelte";
 import { apiCall } from "./contract";
 import { navFor, pageFor } from "./nav";
-import { forgetShare, openShare } from "./shared-email.svelte";
+import { forgetShare, openShare, type SharedEmail } from "./shared-email.svelte";
+import Harness from "./components/ui/discard-dialog/DraftHarness.test.svelte";
 import { holdOn, listenForShares, readAgain, SHARE_EVENT, showShare, skipsSettled, takePendingShare, whenLeft } from "./sharing";
 import { installPhone, type FakePhone } from "../test/fake-shell";
 import { state } from "../test/fixtures";
@@ -32,6 +34,7 @@ beforeEach(() => {
   }) as never);
   app.state = state({ on_phone: true });
   location.hash = "#upcoming";
+  route.page = "upcoming";
   phone = installPhone();
 });
 afterEach(() => { const share = openShare(); if (share) forgetShare(share); app.state = null; vi.unstubAllGlobals(); });
@@ -47,6 +50,23 @@ describe("showing a shared email", () => {
     finish(reply({ bookings: 1 }));
     await settle();
     expect(openShare()?.outcome).toEqual({ state: "read", bookings: 1, found: found() });
+  });
+
+  it("waits for a save that is running, reading the email meanwhile, then opens with what was found or went wrong", async () => {
+    for (const [next, state] of [[reply(), "read"], [new Error("Waypoint was closed."), "failed"]] as const) {
+      shares = [next];
+      location.hash = "#people";
+      const page = render(Harness, { saving: true });
+      showShare(BODY);
+      await settle();
+      expect([location.hash, openShare(), sent("POST").length]).toEqual(["#people", null, 1]);
+      await page.rerender({ saving: false });
+      await waitFor(() => expect(location.hash).toBe("#shared"));
+      expect(openShare()?.outcome.state).toBe(state);
+      forgetShare(openShare() as SharedEmail);
+      page.unmount();
+      calls = [];
+    }
   });
 
   it("does nothing for a person with a server: no page, no request, whatever asks", async () => {
@@ -82,7 +102,7 @@ describe("reading it again", () => {
     shares = [reply({ on_phone: found({ item_id: 6 }) })];
     const share = openShare();
     if (share) await readAgain(share);
-    expect(calls.filter(([p]) => p !== "/api/state").slice(1)).toEqual([["/api/review/share", "POST", { ...BODY, id: undefined }], ["/api/review/5", "DELETE", undefined]]);
+    expect(calls.filter(([p]) => p !== "/api/state").slice(1)).toEqual([["/api/review/share", "POST", { ...BODY, id: undefined }], ["/api/review/5?only=1", "DELETE", undefined]]);
     expect(share?.item).toBe(6);
   });
 
@@ -122,13 +142,13 @@ describe("the share the app hands over", () => {
 });
 
 describe("what is taken off Review", () => {
-  it("counts from what is left there, so the right reading goes each time", async () => {
+  it("counts from what is left there, so the right reading goes each time, and names the bookings made so far", async () => {
     const hold = holdOn(5, 4);
     await hold.drop([1]);
     await hold.drop([1, 3]);
     await hold.drop([1, 3]);
-    await hold.drop([4, 2]);
-    expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?suggestion=1", "/api/review/5?suggestion=2", "/api/review/5?suggestion=1&suggestion=2"]);
+    await hold.drop([4, 2], [7, 8]);
+    expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?suggestion=1", "/api/review/5?suggestion=2", "/api/review/5?suggestion=1&suggestion=2&segment=7&segment=8"]);
   });
 
   it("is the whole email at the end, with the bookings made from it, and only once", async () => {

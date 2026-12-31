@@ -35,6 +35,10 @@ def _pick(linked: gatecode.Linked | None) -> None:
     gatecode.settle_linked(linked, time.time())
 
 
+def _asked(q: Mapping[str, Any], name: str) -> bool:
+    return bool((q.get(name) or [""])[0] == "1")
+
+
 @own_session
 def api_review_dismiss(session: db.Opener, _q, _b, item_id: str) -> Ok:
     held = (_q.get("entry") or [""])[0]
@@ -45,12 +49,11 @@ def api_review_dismiss(session: db.Opener, _q, _b, item_id: str) -> Ok:
             if not review.drop(conn, owner(), row_id(item_id, NO_ITEM), row_id(held, "No such booking", 400)):
                 raise ApiError(NO_ITEM, 404)
             return {"ok": True}
-        if made:
-            if not review.drop_suggestions(conn, owner(), row_id(item_id, NO_ITEM), [row_id(a, "No such suggestion", 400) for a in made]):
-                raise ApiError(NO_ITEM, 404)
-            return {"ok": True}
         bookings = (viewer(conn), [row_id(a, "No such segment", 400) for a in added]) if added else None
-        linked = review.dismiss(conn, owner(), row_id(item_id, NO_ITEM), bookings, trust=(_q.get("trust") or [""])[0] == "1")
+        if made:
+            linked = review.drop_suggestions(conn, owner(), row_id(item_id, NO_ITEM), [row_id(a, "No such suggestion", 400) for a in made], bookings)
+        else:
+            linked = review.dismiss(conn, owner(), row_id(item_id, NO_ITEM), bookings, trust=_asked(_q, "trust"), only_this=_asked(_q, "only"))
         if linked is None:
             raise ApiError(NO_ITEM, 404)
     _pick(linked)
