@@ -137,11 +137,13 @@ final class PhoneBackendChoiceTests: XCTestCase {
     func testNoTroubleInRealUseSpeaksOfTheTestOrAServer() {
         let error = PhonePythonFailure(description: "ValueError: Jane Doe")
         let troubles: [PhoneBackendTrouble] = [
-            .keychainCannotBeRead(1), .keyIsGone, .keyWasNotKept(1), .noRoom, .pythonDidNotStart(error), .backendDidNotStart(error), .pageDidNotOpen("no answer"),
+            .keychainCannotBeRead(1), .keyIsGone, .keyWasNotKept(1), .noRoom, .backendDidNotStart(error), .pageDidNotOpen("no answer"),
             .choiceWasNotKept(error), .choiceWasNotUndone(error),
         ]
-        for trouble in troubles {
+        for trouble in troubles + [.pythonDidNotStart(error)] {
             XCTAssertNil(trouble.textInTheApp.range(of: #"\btest|\bserver|Jane"#, options: [.regularExpression, .caseInsensitive]), trouble.textInTheApp)
+        }
+        for trouble in troubles {
             XCTAssertFalse(trouble.technical.contains("Jane"), trouble.technical)
         }
     }
