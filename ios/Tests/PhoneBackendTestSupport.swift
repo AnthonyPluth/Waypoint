@@ -1,4 +1,6 @@
 #if PHONE_BACKEND
+import UIKit
+import WebKit
 import XCTest
 @testable import Waypoint
 
@@ -13,7 +15,118 @@ enum PhoneBackendUnderTest {
         return PhoneBackend.shared
     }
 
+    private static let newDatabase = Task { () -> PhoneBackend in
+        try? FileManager.default.removeItem(at: folder)
+        let phone = try await python()
+        try await PhoneBackendMeasures.time("start the backend, making its database") { try await phone.startServer(folder: folder, key: key) }
+        try await PhoneBackendMeasures.time("first answer") { _ = try await phone.handle(PhoneBackendRequest(target: "/healthz")) }
+        try await PhoneBackendMeasures.time("add the demo data") { try await phone.seedDemo() }
+        PhoneBackendMeasures.memory("memory with the backend and demo data")
+        return phone
+    }
+
+    private static let keptDatabase = Task { () -> PhoneBackend in
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("waypoint.sqlite3").path) else {
+            throw PhonePythonFailure(description: "An earlier launch left no database. Run PhoneBackendFirstLaunchTests before this.")
+        }
+        let phone = try await python()
+        try await PhoneBackendMeasures.time("start the backend on the database an earlier launch left") { try await phone.startServer(folder: folder, key: key) }
+        try await PhoneBackendMeasures.time("first answer") { _ = try await phone.handle(PhoneBackendRequest(target: "/healthz")) }
+        PhoneBackendMeasures.memory("memory with the backend")
+        return phone
+    }
+
     static func python() async throws -> PhoneBackend { try await pythonStarted.value }
+    static func onANewDatabase() async throws -> PhoneBackend { try await newDatabase.value }
+    static func onTheKeptDatabase() async throws -> PhoneBackend { try await keptDatabase.value }
+}
+
+extension PhoneBackend {
+    func json(_ target: String) async throws -> [String: Any] {
+        let answer = try await handle(PhoneBackendRequest(target: target))
+        guard answer.status == 200, let value = try JSONSerialization.jsonObject(with: answer.body) as? [String: Any] else {
+            throw PhonePythonFailure(description: "\(target) answered \(answer.status): \(String(decoding: answer.body.prefix(500), as: UTF8.self))")
+        }
+        return value
+    }
+
+    func tripNames() async throws -> [String] {
+        (try await json("/api/trips")["trips"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+    }
+}
+
+@MainActor
+final class PhoneBackendPage {
+    let view: WKWebView
+    private let window: UIWindow
+
+    private static let watch = """
+    window.phoneBackendProblems = [];
+    const phoneBackendNote = (kind, text) => window.phoneBackendProblems.push(kind + ": " + String(text).slice(0, 300));
+    addEventListener("error", (e) => phoneBackendNote("error", e.message || (e.target && (e.target.src || e.target.href))), true);
+    addEventListener("unhandledrejection", (e) => phoneBackendNote("rejection", e.reason));
+    addEventListener("securitypolicyviolation", (e) => phoneBackendNote("policy", e.violatedDirective + " " + e.blockedURI));
+    const phoneBackendError = console.error;
+    console.error = (...all) => { phoneBackendNote("console", all.join(" ")); phoneBackendError(...all); };
+    """
+
+    init(_ pages: PhoneBackendPages) throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.setURLSchemeHandler(pages, forURLScheme: PhoneBackendAddress.scheme)
+        configuration.userContentController.addUserScript(WKUserScript(source: Self.watch, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert
+        view = WKWebView(frame: window.bounds, configuration: configuration)
+        let controller = UIViewController()
+        controller.view = view
+        window.rootViewController = controller
+        window.isHidden = false
+    }
+
+    func open(_ place: String = "") { view.load(URLRequest(url: URL(string: place, relativeTo: PhoneBackendAddress.home)!.absoluteURL)) }
+
+    func close() { window.isHidden = true }
+
+    func run(_ script: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
+        try await view.callAsyncJavaScript(script, arguments: arguments, in: nil, contentWorld: .page)
+    }
+
+    func text() async -> String { (try? await run("return document.body ? document.body.innerText : '';")) as? String ?? "" }
+
+    func waitForText(_ wanted: String, seconds: Double = 60) async throws {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if await text().contains(wanted) { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let problems = try? await run("return (window.phoneBackendProblems || []).join('\\n') + '\\n' + location.href + ' ' + document.readyState;")
+        throw PhonePythonFailure(description: "The page never showed “\(wanted)”. It shows: \(await text().prefix(1500)) Problems: \(problems ?? "unknown")")
+    }
+
+    func problems() async throws -> [String] { try await run("return window.phoneBackendProblems;") as? [String] ?? [] }
+
+    func fetch(_ method: String, _ target: String, _ body: [String: Any]? = nil) async throws -> (status: Int, reply: [String: Any]) {
+        var arguments: [String: Any] = ["method": method, "target": target, "body": NSNull()]
+        if let body { arguments["body"] = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self) }
+        let said = try await run("""
+        const options = { method, headers: { "X-Waypoint": "1" } };
+        if (body !== null) { options.body = body; options.headers["Content-Type"] = "application/json"; }
+        const reply = await fetch(target, options);
+        return { status: reply.status, text: await reply.text() };
+        """, arguments) as? [String: Any]
+        let text = said?["text"] as? String ?? ""
+        return ((said?["status"] as? NSNumber)?.intValue ?? 0, (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? ["text": text])
+    }
+
+    func picture(_ name: String) async throws -> XCTAttachment {
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let attachment = XCTAttachment(image: try await view.takeSnapshot(configuration: nil), quality: .original)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        return attachment
+    }
 }
 
 enum PhoneBackendMeasures {

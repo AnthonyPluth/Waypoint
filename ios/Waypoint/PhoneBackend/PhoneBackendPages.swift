@@ -30,17 +30,21 @@ enum PhoneBackendAddress {
 
 @MainActor
 final class PhoneBackendPages: NSObject, WKURLSchemeHandler {
-    private let backend: PhoneBackend
+    typealias Answering = @Sendable (PhoneBackendRequest) async throws -> PhoneBackendAnswer
+
+    private let answering: Answering
     private var open: Set<ObjectIdentifier> = []
 
-    init(backend: PhoneBackend) { self.backend = backend }
+    init(answering: @escaping Answering) { self.answering = answering }
+
+    convenience init(backend: PhoneBackend) { self.init { try await backend.handle($0) } }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         let id = ObjectIdentifier(urlSchemeTask)
         let asked = urlSchemeTask.request
         open.insert(id)
         Task {
-            let answer = await Self.answer(asked, from: backend)
+            let answer = await Self.answer(asked, by: answering)
             guard open.remove(id) != nil else { return }
             guard let answer, let url = asked.url,
                   let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: Dictionary(answer.headers.map { ($0.name, $0.value) }) { "\($0), \($1)" }) else {
@@ -55,9 +59,9 @@ final class PhoneBackendPages: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) { open.remove(ObjectIdentifier(urlSchemeTask)) }
 
-    nonisolated private static func answer(_ asked: URLRequest, from backend: PhoneBackend) async -> PhoneBackendAnswer? {
+    nonisolated private static func answer(_ asked: URLRequest, by answering: Answering) async -> PhoneBackendAnswer? {
         guard let request = PhoneBackendAddress.request(for: asked) else { return nil }
-        return try? await backend.handle(request)
+        return try? await answering(request)
     }
 }
 #endif

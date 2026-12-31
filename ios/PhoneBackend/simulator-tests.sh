@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs test classes of the built app in one launch of it, in the simulator SIMULATOR_UDID names, and keeps what they
 # attached (measurements, screenshots): simulator-tests.sh <a name for the launch> <test class>...
-# The app's data stays in the simulator, so a second call finds what the first one saved, in a new process.
+# The app's data stays in the simulator, so a second call finds what the first one saved, in a new process. LAUNCHES runs
+# them that many times, each in a new process.
 set -eo pipefail
 launch=$1
 shift
@@ -11,6 +12,7 @@ log="$RUNNER_TEMP/$launch.log"
 mkdir -p "$results"
 only=()
 for class in "$@"; do only+=("-only-testing:WaypointTests/$class"); done
+if [ -n "${LAUNCHES:-}" ]; then only+=(-test-iterations "$LAUNCHES" -test-repetition-relaunch-enabled YES); fi
 status=0
 xcodebuild test-without-building \
   -project Waypoint.xcodeproj \
