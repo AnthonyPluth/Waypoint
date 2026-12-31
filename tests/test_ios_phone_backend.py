@@ -18,6 +18,7 @@ CI = (WORKFLOWS / "ios-phone.yml").read_text(encoding="utf-8")
 ORDINARY = (WORKFLOWS / "ios.yml").read_text(encoding="utf-8")
 SPEC = (IOS / "phone.yml").read_text(encoding="utf-8")
 SHARED_WITH_THE_MODEL_TEST = "#if MODEL_TEST || PHONE_BACKEND\n"
+MODEL_TEST_FILES = "ios/Waypoint/ModelTest/**"
 LISTENS = re.compile(r"\b(NWListener|CFSocket\w*|NetService|bind|listen|accept)\b\s*\(|\bNWListener\b|\bGCDWebServer\w*")
 
 
@@ -105,8 +106,9 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertNotIn("push:", triggers)
         paths = re.findall(r"(?m)^      - (.+)$", triggers)
         self.assertGreater(len(paths), 5)
+        self.assertIn(MODEL_TEST_FILES, paths)
         for path in paths:
-            self.assertRegex(path, r"(?i)phone")
+            self.assertRegex(path, r"(?i)phone|^" + re.escape(MODEL_TEST_FILES) + "$")
         self.assertNotIn("iOS phone backend", (WORKFLOWS / "merge-gate.yml").read_text(encoding="utf-8"))
 
     def test_the_mac_is_set_up_as_for_the_ordinary_build(self):
