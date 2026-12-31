@@ -1160,6 +1160,18 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **What usually breaks:**
   - London is the demo trip under way on the frozen day. At desktop width a trip link on `#trips` opens the pane beside the list, so make verify opens this one from Upcoming to picture the page itself.
 
+## shared (`shared`)
+
+- **What exists:** No docs page of its own.
+- **Reach it:** the page that confirms a shared email (`#shared`), only in the iPhone app's test build with no server; make verify stands in for the app (`shared` in `OPENED_PAGES`); control `tools/control flow shared-email` or `shared-email-missing-details`.
+- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="shared"`.
+
+## sharedmissing (`sharedmissing`)
+
+- **What exists:** No docs page of its own.
+- **Reach it:** the page that confirms a shared email (`#shared`), only in the iPhone app's test build with no server; make verify stands in for the app (`shared` in `OPENED_PAGES`); control `tools/control flow shared-email` or `shared-email-missing-details`.
+- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="sharedmissing"`.
+
 ## design (`design`)
 
 - **What exists:** No docs page of its own.

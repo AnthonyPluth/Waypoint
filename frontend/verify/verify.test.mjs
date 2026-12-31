@@ -196,7 +196,7 @@ describe("flowProblems", () => {
     expect(flowProblems(ok)).toEqual([]);
   });
 
-  it("has the app's pages", () => expect(PAGES).toEqual(["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "reminders", "layover", "bookings", "replay", "tripmap", "design", "oauth-approve"]));
+  it("has the app's pages", () => expect(PAGES).toEqual(["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "reminders", "layover", "bookings", "replay", "tripmap", "shared", "sharedmissing", "design", "oauth-approve"]));
 
   it("opens the trip page on the signed-in server, from the trips list", () => {
     expect(SIGNED_PAGES).toEqual(["trip"]);
@@ -213,6 +213,7 @@ describe("flowProblems", () => {
     expect(OPENED_PAGES.trip.ready).toContain("[data-testid='trip-hero'] img");
     expect(OPENED_PAGES.tripmap.from).toBe("upcoming");
     expect(OPENED_PAGES.tripmap.ready).toContain("[data-testid='trip-map'] [data-stops] span");
+    expect([OPENED_PAGES.shared.shared, OPENED_PAGES.sharedmissing.shared]).toEqual(["found", "missing"]);
     expect(OPENED_PAGES.flight.from).toBe("trips");
     expect(OPENED_PAGES.flight.tap).toBe("a[data-flight-link]:has-text('LHR → JFK')");
     expect(OPENED_PAGES.flight.expand).toBeUndefined();

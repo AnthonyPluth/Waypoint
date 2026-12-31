@@ -18,7 +18,7 @@ export const contextOptions = (viewport, { reducedMotion = "no-preference", phon
 export const prepareContext = (ctx, now) => ctx.clock.setFixedTime(now);
 export const SETTLE_MS = 300;
 export const FROZEN_NOW = "2026-06-15T12:00:00Z";
-export const PAGES = ["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "reminders", "layover", "bookings", "replay", "tripmap", "design", "oauth-approve"];
+export const PAGES = ["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "reminders", "layover", "bookings", "replay", "tripmap", "shared", "sharedmissing", "design", "oauth-approve"];
 export const OWN_PAGES = ["oauth-approve"];
 export const SIGNED_PAGES = ["trip"];
 export const OPENED_PAGES = { settings: { from: "settings", tapIfPresent: "button[aria-controls='settings-sections'] >> visible=true", ready: ["#flightstatus-title", "[data-testid='flightaware-usage']", "[data-testid='aerodatabox-usage']", "#settings-sections >> visible=true"] },
@@ -28,6 +28,8 @@ export const OPENED_PAGES = { settings: { from: "settings", tapIfPresent: "butto
   trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='trip-hero'] img", "[data-testid='trip-summary']", "[data-testid='photo-days'] [data-photo] img"] },
   bookings: { from: "trips", open: "a[href^='#trip/']:has-text('San Francisco'):has-text('May 11') >> visible=true", phone: true, tapIfPresent: "button[aria-haspopup=dialog]:has-text('Bookings') >> visible=true", ready: ["[data-testid='past-trip']", "[data-testid='past-bookings']"] },
   flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", airborne: { at: "2026-06-19T14:35:00Z", tap: "article[data-state='in-the-air'] a[data-live-link]" }, ready: ["[data-testid='flight-live']", "[data-testid='flight-booking']", "[aria-label='Flight timeline'] li", "[data-tracker][aria-label^='Flight progress']", "[data-testid='lounges'][data-airport='LHR'] li"] },
+  shared: { from: "upcoming", shared: "found", ready: ["[data-testid='shared-booking'] >> nth=1", "button:has-text('Add all 2')"] },
+  sharedmissing: { from: "upcoming", shared: "missing", ready: ["[data-testid='shared-booking']", "button:has-text('Fill in what’s missing')"] },
   layover: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", airborne: { at: "2026-06-19T14:35:00Z", tap: "article[data-state='in-the-air'] a[data-live-link]" }, fake: "connection", phone: true, ready: ["[data-testid='lounges'][data-airport='JFK'] li", "[data-testid='lounge-actions']"] },
   tripmap: { from: "upcoming", open: "a[href^='#trip/']:not([href*='segment']):has-text('London') >> visible=true", ready: ["[data-testid='trip-bookings'] section[aria-label='Then'] ul", "[data-testid='trip-summary']", "[data-testid='trip-map'] [data-stops] span"] },
   replay: { from: "trips?year=2025", open: "a[href^='#trip/']:has-text('San Francisco') >> visible=true", still: "input[aria-label='Position along the route']", ready: ["section[aria-label='Route replay'] [data-testid='replay-map'] [data-mapkit]", "[data-mapkit] [data-stop='San Francisco'] svg"] } };
@@ -560,6 +562,7 @@ async function openPage(page, base, name) {
   const airborne = opened?.airborne;
   if (airborne) for (const step of [{ clock: airborne.at }, { fake_flight_status: "in-the-air" }]) await runStep(page, step);
   if (opened?.fake) await runStep(page, { fake_lounges: opened.fake });
+  if (opened?.shared) await runStep(page, { fake_shared_email: opened.shared });
   await page.goto(`${base}/#${opened ? opened.from : name}`, { waitUntil: "networkidle" });
   if (!opened) return;
   if (opened.open) await page.locator(opened.open).first().click();
