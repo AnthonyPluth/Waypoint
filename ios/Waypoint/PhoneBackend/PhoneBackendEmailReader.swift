@@ -53,13 +53,25 @@ struct PhoneBackendEmailReader: Sendable {
     /// Nil before iOS 27, which has no such model.
     let model: (any ModelTestReader)?
     var asker = ModelTestAsker()
+    /// Told what became of each email that was read, for the test screen. Python isn't.
+    var tells: @Sendable (PhoneBackendReading) -> Void = { _ in }
 
     static var onThisPhone: PhoneBackendEmailReader {
-        guard #available(iOS 27.0, *) else { return PhoneBackendEmailReader(model: nil) }
-        return PhoneBackendEmailReader(model: AppleModelReader())
+        guard #available(iOS 27.0, *) else { return PhoneBackendEmailReader(model: nil, tells: PhoneBackendReadings.shared.add) }
+        return PhoneBackendEmailReader(model: AppleModelReader(), tells: PhoneBackendReadings.shared.add)
     }
 
     func answer(_ text: String) async -> Answer {
+        let clock = ContinuousClock(), began = clock.now
+        var reading = PhoneBackendReading()
+        let answer = await read(text, &reading)
+        reading.reason = answer.reason
+        reading.took = clock.now - began
+        tells(reading)
+        return answer
+    }
+
+    private func read(_ text: String, _ reading: inout PhoneBackendReading) async -> Answer {
         guard let model, await model.status() == .available else { return Answer(reason: .unavailable) }
         let contextSize = await model.facts().contextSize
         let frame = await ModelTestLongText.largestFrame(with: model, asker: asker)
@@ -67,8 +79,11 @@ struct PhoneBackendEmailReader: Sendable {
         guard let read = reads.last(where: { $0.answer.items != nil }) ?? reads.last, let items = read.answer.items else {
             return Answer(reason: Reason(reads.last?.answer.failure))
         }
-        let ruled = ModelTestRules.apply(items, text: text), taken = Set(read.answer.listed.compactMap { TakenFor($0.takenFor) })
-        return Answer(bookings: ruled.items.map(Self.booking), leftOut: Self.leftOut(read.answer, ruled), inParts: read.parts != nil,
+        reading.parts = read.parts
+        let ruled = ModelTestRules.apply(items, text: text), left = Self.left(read.answer, ruled), taken = Set(read.answer.listed.compactMap { TakenFor($0.takenFor) })
+        reading.leftOut = left.out
+        reading.dropped = left.dropped
+        return Answer(bookings: ruled.items.map(Self.booking), leftOut: left.out.count, inParts: read.parts != nil,
                       takenFor: taken.isEmpty ? nil : TakenFor.allCases.filter(taken.contains))
     }
 
@@ -91,26 +106,39 @@ struct PhoneBackendEmailReader: Sendable {
         return !digits.isEmpty && digits.allSatisfy(\.isNumber) ? "\(plain.prefix(2)) \(digits)" : value
     }
 
-    /// A booking that two parts listed counts once, and not at all when one of them read it. What the rules take for a second copy of another
-    /// booking, or for an offer, is no booking that was lost.
-    private static func leftOut(_ answer: ModelTestAnswer, _ ruled: ModelTestRuled) -> Int {
-        var read: Set<[String]> = [], lost: Set<[String]> = []
+    /// Why each booking that the model listed is not in the answer. A booking that two parts listed counts once, and not at all when one of them read
+    /// it. What the rules take for a second copy of another booking, or for an offer, is no booking that was lost, so it is told apart.
+    private static func left(_ answer: ModelTestAnswer, _ ruled: ModelTestRuled) -> (out: [String], dropped: [String]) {
+        var read: Set<[String]> = [], lost: [(name: [String], why: String)] = []
         var failedDetails = 0
         for each in answer.listed {
             let name = [each.booking.kind.rawValue] + ModelTestCompare.words(each.booking.line)
+            func lose(_ why: String) {
+                if !lost.contains(where: { $0.name == name }) { lost.append((name, "\(each.booking.kind.words), “\(each.booking.line.prefix(120))”: \(why)")) }
+            }
             switch each.fate {
             case .read(let items):
-                if items.isEmpty { lost.insert(name) } else { read.insert(name) }
-            case .failed:
+                if items.isEmpty { lose("the model gave no details") } else { read.insert(name) }
+            case .failed(let failure):
                 failedDetails += 1
-                lost.insert(name)
-            case .notWritten, .tooMany: lost.insert(name)
+                lose(words(failure))
+            case .notWritten: lose("this line isn’t in the email")
+            case .tooMany: lose("too many bookings were listed for one reading")
             case .repeated, .setAside: break
             }
         }
         let partsNotListed = answer.asked.filter { $0.failure != nil }.count - failedDetails
-        let dropped = ruled.actions.filter { $0.field == nil && ![.sameFlight, .sharedCode, .offer].contains($0.rule) }.count
-        return lost.subtracting(read).count + partsNotListed + dropped
+        let whole = ruled.actions.filter { $0.field == nil }, isOther = Set([ModelTestRule.sameFlight, .sharedCode, .offer])
+        func said(_ action: ModelTestRuleAction) -> String { "\(action.before ?? "a booking"): \(action.rule.rawValue)" }
+        return (lost.filter { !read.contains($0.name) }.map(\.why) + Array(repeating: "a part of the email that the model couldn’t read", count: partsNotListed)
+                    + whole.filter { !isOther.contains($0.rule) }.map(said),
+                whole.filter { isOther.contains($0.rule) }.map(said))
+    }
+
+    /// An error that has no words of its own may quote the email, so it isn't repeated.
+    private static func words(_ failure: ModelTestFailure) -> String {
+        if case .other = failure { return "the model gave an error" }
+        return failure.text
     }
 }
 #endif

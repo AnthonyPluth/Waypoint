@@ -284,6 +284,59 @@ final class PhoneBackendReaderTests: XCTestCase {
         XCTAssertEqual(gaveUp.next(), 1, "The other requests waited for the model.")
     }
 
+    /// Says when it is gone.
+    private final class Canary: @unchecked Sendable {
+        let gone: FakeCount
+        init(_ gone: FakeCount) { self.gone = gone }
+        deinit { _ = gone.next() }
+    }
+
+    func testTheReaderSurvivesEveryStopAndStartAndTheOldOnesAreLetGo() async throws {
+        let phone = try await PhoneBackendUnderTest.onANewDatabase()
+        let gone = FakeCount()
+        for _ in 0..<5 {
+            let canary = Canary(gone)
+            try await use({ _ in withExtendedLifetime(canary) { #"{"bookings":[],"left_out":0,"in_parts":false}"# } }, in: phone)
+            try await phone.stopServer()
+            try await phone.startServer(folder: PhoneBackendUnderTest.folder, key: PhoneBackendUnderTest.key)
+        }
+        XCTAssertEqual(gone.next(), 6, "A reader that was replaced is still kept.")
+        let said = try await phone.threads.run {
+            let reader = try PhonePythonObject.module("waypoint.domain.mail.applemodel").attribute("_reader")
+            return try reader.call(PhonePythonObject(text: "")).text()
+        }
+        XCTAssertNotNil(try JSONSerialization.jsonObject(with: Data(said.utf8)) as? [String: Any], said)
+        let reader = PhoneBackendEmailReader(model: model([(.flight, Self.out)]) { _ in [Self.first] })
+        try await use({ await reader.answer($0).json }, in: phone)
+        let found = try await share(Self.email, with: phone)
+        XCTAssertEqual(found.reply["review"] as? Int, 1, "\(found.reply)")
+    }
+
+    func testAShareThatAStopOvertakesEndsWithFixedWordsAndIsNotInTheDatabaseOpenedSince() async throws {
+        let phone = try await PhoneBackendUnderTest.onANewDatabase()
+        for reopens in [true, false] {
+            let before = try await phone.json("/api/review")["items"] as? [[String: Any]]
+            let (asked, ask) = AsyncStream<Void>.makeStream(), (allowed, allow) = AsyncStream<Void>.makeStream()
+            let reader = PhoneBackendEmailReader(model: model([(.flight, Self.out)]) { _ in [Self.first] })
+            try await use({ text in
+                ask.finish()
+                for await _ in allowed {}
+                return await reader.answer(text).json
+            }, in: phone)
+            async let shared = share(Self.email, with: phone)
+            for await _ in asked {}
+            try await phone.stopServer()
+            if reopens { try await phone.startServer(folder: PhoneBackendUnderTest.folder, key: PhoneBackendUnderTest.key) }
+            allow.finish()
+            let answer = try await shared
+            XCTAssertEqual(answer.status, 503)
+            XCTAssertEqual(answer.reply["error"] as? String, "Waypoint was closed on this iPhone while it read this email, so nothing of it was saved. Share it again.")
+            if !reopens { try await phone.startServer(folder: PhoneBackendUnderTest.folder, key: PhoneBackendUnderTest.key) }
+            let after = try await phone.json("/api/review")["items"] as? [[String: Any]]
+            XCTAssertEqual(after?.compactMap { $0["id"] as? Int }, before?.compactMap { $0["id"] as? Int })
+        }
+    }
+
     func testWhatTheModelFindsWaitsInReviewAndAReaderThatFailsSaysWhy() async throws {
         let phone = try await PhoneBackendUnderTest.onANewDatabase()
         let reader = PhoneBackendEmailReader(model: model([(.flight, Self.out)]) { _ in [Self.first] })

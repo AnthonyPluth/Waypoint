@@ -233,14 +233,14 @@ When a contract breaks, move the code to where its import is allowed rather than
 
 ### The backend inside the iPhone app
 
-A server always runs on Postgres. The same code can also run inside the iPhone app’s own process, which is an experiment that no released build contains ([`ios/README.md`](https://github.com/AnthonyPluth/Waypoint/blob/main/ios/README.md) has the app’s half).
+A server always runs on Postgres. The same code can also run inside the iPhone app’s own process, which is an experiment that only a test build of the app contains ([`ios/README.md`](https://github.com/AnthonyPluth/Waypoint/blob/main/ios/README.md) has the app’s half).
 
-- **The way in** is `waypoint/server/phone.py`: `start(data_dir, secret_key)` opens the database, and `handle(method, target, headers, body)` answers one request through the same handler a server uses. It opens no socket and starts no thread.
+- **The way in** is `waypoint/server/phone.py`: `start(data_dir, secret_key)` opens the database, and `handle(method, target, headers, body)` answers one request through the same handler a server uses. It opens no socket and starts no thread. `stop()` closes the database, so the app can delete it, and `has_room(data_dir)` says whether a new one fits.
 - **The database** is one SQLite file, made from the same schema and migrations. A migration therefore has to run on both: `tests/test_phone.py` creates the database and upgrades it. `DATABASE_URL` still takes a Postgres address only, and a process that uses one database refuses to open the other.
 - **The cipher:** the `cryptography` package isn’t available on iOS, so there `fernet.py` uses `phone_fernet.py`, the same Fernet format over Apple’s CommonCrypto. Everywhere else a missing or broken `cryptography` is an error when Waypoint starts, as it always was.
 - **A shared email** in which the readers find no complete booking is read by Apple’s model on the phone. The app hands `use_reader` a function (the email’s text in, JSON out), `waypoint/domain/mail/applemodel.py` checks what it answers, and `scan.py` asks it outside any database session, because every session holds the database’s lock. The email isn’t kept ([Email scanning](/Waypoint/privacy/email-scanning/#emails-shared-to-the-iphone-app-without-a-server)).
 
-Its tests are `tests/test_phone.py`, `tests/test_phone_shared_email.py`, `tests/test_phone_fernet.py` and `tests/test_ios_phone_backend.py`. They run without a Mac.
+Its tests are `tests/test_phone.py`, `tests/test_phone_shared_email.py`, `tests/test_phone_fernet.py`, `tests/test_ios_phone_backend.py` and `tests/test_ios_phone_testflight.py`. They run without a Mac.
 
 ## API handlers
 

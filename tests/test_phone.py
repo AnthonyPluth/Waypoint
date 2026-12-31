@@ -347,6 +347,40 @@ class StartTests(PhoneCase):
         self.assertTrue(app.ask("on_phone"))
         self.assertEqual(self.ok(app, "GET", "/api/trips")["trips"], [])
 
+    def test_after_a_stop_nothing_answers_and_another_folder_and_key_can_be_opened(self):
+        app = self.opened(self.folder)
+        self.ok(app, "POST", "/api/trips", {"name": "Before the stop"})
+        app.ask("stop")
+        self.assertFalse(app.ask("on_phone"))
+        for what in (lambda: app.handle("GET", "/api/state"), lambda: app.ask("seed_demo")):
+            with self.assertRaisesRegex(PhoneError, phone.NOT_STARTED):
+                what()
+        shutil.rmtree(self.folder)
+        app.ask("stop")
+        app.ask("start", self.folder, "another-made-up-key-for-the-phone-tests")
+        self.assertEqual(self.ok(app, "GET", "/api/trips")["trips"], [])
+        self.ok(app, "POST", "/api/trips", {"name": "After the stop"})
+        self.assertNotIn(b"Before the stop", on_disk(self.folder))
+
+    def test_the_made_up_trips_are_added_once(self):
+        app = self.opened(self.folder)
+        mine = self.ok(app, "POST", "/api/trips", {"name": "Mine"})
+        self.assertTrue(app.ask("seed_demo"))
+        trips = self.ok(app, "GET", "/api/trips")["trips"]
+        self.assertGreater(len(trips), 5)
+        self.assertIn(mine["id"], [trip["id"] for trip in trips])
+        self.assertFalse(app.ask("seed_demo"))
+        self.assertEqual(self.ok(app, "GET", "/api/trips")["trips"], trips)
+
+    def test_a_new_database_needs_room_and_a_saved_one_opens_without_it(self):
+        app = self.opened(self.folder, start=False)
+        os.makedirs(self.folder)
+        self.assertTrue(app.ask("has_room", self.folder))
+        self.assertEqual(app.ask("room_with", phone.ROOM - 1, self.folder), [False, [self.folder]])
+        self.assertEqual(app.ask("room_with", phone.ROOM, self.folder), [True, [self.folder]])
+        app.ask("start", self.folder, KEY)
+        self.assertEqual(app.ask("room_with", 0, self.folder), [True, []])
+
     def test_a_file_that_is_not_waypoints_is_left_alone(self):
         os.makedirs(self.folder)
         with closing(sqlite3.connect(os.path.join(self.folder, FILE))) as dbapi_conn:

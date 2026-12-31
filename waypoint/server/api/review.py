@@ -141,6 +141,7 @@ GONE = "That message is no longer in Gmail."
 
 
 NOT_KEPT = "This message wasn’t kept. Its owner can open it in Gmail."
+CLOSED_ON_PHONE = "Waypoint was closed on this iPhone while it read this email, so nothing of it was saved. Share it again."
 NOT_KEPT_ON_PHONE = "Waypoint doesn’t keep emails on this iPhone, only what it found in them. Open this one in your mail app."
 
 
@@ -240,6 +241,8 @@ def api_review_share(session: db.Opener, _q, body: ShareToReviewBody) -> SharedT
         raise ApiError(NO_MAILBOX, 409) from None
     try:
         done = shared.file_into(mailbox_id, raw, now, _shared_id(body))
+    except scan.ClosedOnPhone:
+        raise ApiError(CLOSED_ON_PHONE, 503) from None
     except shared.NoPerson:
         with session():
             raise ApiError(scan.NO_PERSON, 409) from None

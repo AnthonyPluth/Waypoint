@@ -14,13 +14,15 @@ SCREEN = sorted(FOLDER.rglob("*.swift"))
 SCREEN_TESTS = sorted((IOS / "Tests").glob("ModelTest*.swift"))
 SHARED_FLAG = "#if MODEL_TEST || PHONE_BACKEND"
 SHARED = [
-    "AppleModelReader.swift", "ModelTestAnswer.swift", "ModelTestAsker.swift", "ModelTestByType.swift", "ModelTestCompare.swift", "ModelTestDeadline.swift",
-    "ModelTestFakeModel.swift", "ModelTestLongText.swift", "ModelTestMeter.swift", "ModelTestParts.swift", "ModelTestReader.swift", "ModelTestRules.swift",
-    "ModelTestTwoSteps.swift", "ModelTestWording.swift", "ModelTestWritten.swift",
+    "AppleModelReader.swift", "ModelTestAnswer.swift", "ModelTestAsker.swift", "ModelTestByType.swift", "ModelTestCases.swift", "ModelTestCompare.swift",
+    "ModelTestDeadline.swift", "ModelTestEmails.swift", "ModelTestFakeModel.swift", "ModelTestLongText.swift", "ModelTestMeter.swift",
+    "ModelTestParts.swift", "ModelTestReader.swift", "ModelTestRules.swift", "ModelTestTwoSteps.swift", "ModelTestWording.swift", "ModelTestWritten.swift",
 ]
 PHONE_READER = IOS / "Waypoint" / "PhoneBackend" / "PhoneBackendEmailReader.swift"
 PHONE_READER_CALL = PHONE_READER.with_name("PhoneBackendReaderCall.swift")
 PHONE_READER_TESTS = IOS / "Tests" / "PhoneBackendReaderTests.swift"
+PHONE_SAMPLES = PHONE_READER.with_name("PhoneBackendSampleEmails.swift")
+PHONE_USERS = [PHONE_READER, PHONE_SAMPLES, PHONE_READER_TESTS, PHONE_READER_TESTS.with_name("PhoneBackendReadEmailTests.swift")]
 OWN_TYPE = re.compile(r"\b(ModelTest\w+|AppleModelReader)\b")
 DECLARED = re.compile(r"(?m)^(?:@\w+(?:\([^()\n]*\))? )*(?:final )?(?:struct|enum|class|actor|protocol) (\w+)")
 HOOKS = {
@@ -77,13 +79,13 @@ def script(name: str) -> str:
     return "".join(line[10:] or "\n" for line in step(name).split("        run: |\n", 1)[1].splitlines(keepends=True))
 
 
-def commands(name: str, model_test: str) -> tuple[list[str], dict[str, object]]:
+def commands(name: str, model_test: str, phone_backend: str = "") -> tuple[list[str], dict[str, object]]:
     with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as tmp:
         fake = Path(tmp) / "xcodebuild"
         fake.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$RUNNER_TEMP/said"\n', encoding="utf-8")
         fake.chmod(0o755)
         names = ("DEVELOPMENT_TEAM", "WAYPOINT_BUNDLE_ID", "MARKETING_VERSION", "BUILD_NUMBER", "PROFILE_NAME", "SHARE_PROFILE_NAME", "WIDGETS_PROFILE_NAME")
-        env = {"PATH": f"{tmp}:{os.environ['PATH']}", "RUNNER_TEMP": tmp, "MODEL_TEST": model_test, **{n: f"a {n.lower()}" for n in names}}
+        env = {"PATH": f"{tmp}:{os.environ['PATH']}", "RUNNER_TEMP": tmp, "MODEL_TEST": model_test, "PHONE_BACKEND": phone_backend, **{n: f"a {n.lower()}" for n in names}}
         subprocess.run(["bash", "-eo", "pipefail", "-c", script(name)], env=env, check=True, capture_output=True, cwd=tmp)
         options = Path(tmp) / "ExportOptions.plist"
         said = (Path(tmp) / "said").read_text(encoding="utf-8").replace(tmp, "TEMP").splitlines()
@@ -120,8 +122,7 @@ class ModelTestLimitsTests(unittest.TestCase):
         self.assertEqual(sorted(name for name, text in texts.items() if text.startswith(SHARED_FLAG)), SHARED)
         types = {name for each in SHARED for name in DECLARED.findall(texts[each])}
         self.assertLessEqual({"ModelTestTwoSteps", "ModelTestRules", "ModelTestLongText", "AppleModelReader"}, types)
-        for name, text in (*((name, texts[name]) for name in SHARED), (PHONE_READER.name, PHONE_READER.read_text(encoding="utf-8")),
-                           (PHONE_READER_TESTS.name, PHONE_READER_TESTS.read_text(encoding="utf-8"))):
+        for name, text in (*((name, texts[name]) for name in SHARED), *((path.name, path.read_text(encoding="utf-8")) for path in PHONE_USERS)):
             self.assertLessEqual(set(OWN_TYPE.findall(text)), types, name)
 
     def test_the_phones_reader_asks_as_method_d_does_with_the_tests_own_code(self):
@@ -136,6 +137,14 @@ class ModelTestLimitsTests(unittest.TestCase):
         self.assertIn("var asker = ModelTestAsker()", reader)
         self.assertEqual((FOLDER / "ModelTestLongText.swift").read_text(encoding="utf-8").count("first: .everyBooking"), 3)
 
+    def test_the_phones_backend_offers_only_emails_the_model_has_already_seen(self):
+        samples = PHONE_SAMPLES.read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"ModelTest\w+(?:\.\w+)?", samples)), {"ModelTestCases.roundOne"})
+        offered = re.findall(r'"([\w-]+)"', re.findall(r"seenIds = \[(.+)\]", samples)[0])
+        self.assertLessEqual({"round-trip", *offered}, set(re.findall(r'email\("([\w-]+)"', (FOLDER / "ModelTestEmails.swift").read_text(encoding="utf-8"))))
+        for path in PHONE_USERS:
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?i)unseen", path.name)
+
     def test_only_the_phones_reader_reads_what_an_email_that_confirms_nothing_lists(self):
         told = {p.name: re.findall(r"setsAside: (?!setsAside)([^,)]+)", p.read_text(encoding="utf-8")) for p in (IOS / "Waypoint").rglob("*.swift")}
         self.assertEqual({name: values for name, values in told.items() if values},
@@ -143,7 +152,7 @@ class ModelTestLimitsTests(unittest.TestCase):
 
     def test_the_rest_of_the_app_names_the_test_in_two_lines_behind_the_flag(self):
         for path in sorted(IOS.rglob("*.swift")):
-            if path not in (*SCREEN, *SCREEN_TESTS, *HOOKS, PHONE_READER, PHONE_READER_TESTS) and "node_modules" not in path.parts:
+            if path not in (*SCREEN, *SCREEN_TESTS, *HOOKS, *PHONE_USERS) and "node_modules" not in path.parts:
                 self.assertIsNone(re.search(r"MODEL_TEST|ModelTest|AppleModelReader", path.read_text(encoding="utf-8")), path.name)
         for path, line in HOOKS.items():
             text = path.read_text(encoding="utf-8")
@@ -234,7 +243,10 @@ class ModelTestWorkflowTests(unittest.TestCase):
 
     def test_the_input_reaches_the_scripts_only_through_the_environment(self):
         lines = [line.strip() for line in TESTFLIGHT.splitlines() if "inputs." in line]
-        self.assertEqual(lines, ["if: inputs.model_test", "MODEL_TEST: ${{ inputs.model_test }}", "MODEL_TEST: ${{ inputs.model_test }}"])
+        self.assertEqual(lines, [
+            "if: inputs.phone_backend && github.ref == 'refs/heads/main'", *["if: inputs.phone_backend"] * 3, "if: inputs.model_test", "if: inputs.phone_backend",
+            "MODEL_TEST: ${{ inputs.model_test }}", "MODEL_TEST: ${{ inputs.model_test }}", "PHONE_BACKEND: ${{ inputs.phone_backend }}", "if: inputs.phone_backend",
+        ])
 
     def test_info_plist_changes_only_for_a_test_build_and_only_by_the_menu_item_and_the_background_tasks(self):
         self.assertIn("        if: inputs.model_test\n", step(INFO_STEP))

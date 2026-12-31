@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, NamedTuple
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import Engine, delete, select, update
 
 from ... import dates, monitoring
 from ...providers import gmail, mailimages
@@ -854,29 +854,46 @@ class _NeedsApplesModel(Exception):
     pass
 
 
+class ClosedOnPhone(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def _while_open(opened: Engine) -> Iterator[None]:
+    try:
+        if not db.is_phones(opened):
+            raise ClosedOnPhone
+        yield
+    except Exception:
+        if db.is_phones(opened):
+            raise
+        raise ClosedOnPhone from None
+
+
 def _ask_apples_model(raw: dict[str, Any]) -> applemodel.Reading:
     return applemodel.read(extract.plain_text(raw))
 
 
 def _share_on_phone(mailbox_id: int, message_id: str, raw: dict[str, Any], message: extract.Message, now: float) -> SharedResult | None:
+    opened = db.engine()
     email = extract.keep(raw)
     try:
-        return _file_on_phone(mailbox_id, message_id, email, message, now, None)
+        return _file_on_phone(opened, mailbox_id, message_id, email, message, now, None)
     except _NeedsApplesModel:
         reading = _ask_apples_model(raw)
     if reading.found_nothing and not (message.bookings or message.unread or message.markup):
         monitoring.log("Read a shared message: no booking in it.")
         return SharedResult(0, 0, False, OnPhone(None, reading.in_parts, *email))
-    return _file_on_phone(mailbox_id, message_id, email, message, now, reading)
+    return _file_on_phone(opened, mailbox_id, message_id, email, message, now, reading)
 
 
-def _file_on_phone(mailbox_id: int, message_id: str, email: tuple[Content, list[stored_mail.Image]], message: extract.Message, now: float,
+def _file_on_phone(opened: Engine, mailbox_id: int, message_id: str, email: tuple[Content, list[stored_mail.Image]], message: extract.Message, now: float,
                    reading: applemodel.Reading | None) -> SharedResult | None:
     content, images = email
     in_parts = reading is not None and reading.in_parts
     followed: list[followup.Followed] = []
     lacking: list[extract.Booking] = []
-    with _filing, _writing(mailbox_id) as conn:
+    with _while_open(opened), _filing, _writing(mailbox_id) as conn:
         owner = conn.execute(select(Mailbox.owner_sub).where(Mailbox.id == mailbox_id)).scalar()
         viewer = None if owner is None else _viewer(owner, conn)
         if viewer is None:
@@ -893,6 +910,8 @@ def _file_on_phone(mailbox_id: int, message_id: str, email: tuple[Content, list[
         _note_unkept(conn, mailbox_id, message_id, content, images, now, waiting, wanted)
         if followed:
             _keep_the_one_code(conn, followed[0].segment_id, mailbox_id, content, images, now)
+        if not db.commit_on_phone(conn, opened):
+            raise ClosedOnPhone
     monitoring.log(f"Read a shared message: {made} booking(s) added or changed, {queued} to review.")
     return SharedResult(made, queued, bool(followed), OnPhone(waiting, in_parts, content, images))
 

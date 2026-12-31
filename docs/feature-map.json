@@ -2043,6 +2043,7 @@
       "tests": [
         "tests/test_account_http.py",
         "tests/test_api_contract.py",
+        "tests/test_ios_phone_backend.py",
         "tests/test_phone.py",
         "tests/test_phone_shared_email.py",
         "tests/test_review_share.py"
@@ -2170,6 +2171,7 @@
         "tests/test_account_http.py",
         "tests/test_api_contract.py",
         "tests/test_gate_codes.py",
+        "tests/test_ios_phone_backend.py",
         "tests/test_mail_scan.py",
         "tests/test_phone.py",
         "tests/test_phone_shared_email.py",
