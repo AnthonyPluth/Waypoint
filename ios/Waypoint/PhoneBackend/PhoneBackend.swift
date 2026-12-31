@@ -57,6 +57,7 @@ final class PhoneBackend: @unchecked Sendable {
     }
 
     func stopServer() async throws {
+        PhoneBackendHandover.shared.drop()
         try await threads.run { _ = try Self.phone("stop").call() }
     }
 

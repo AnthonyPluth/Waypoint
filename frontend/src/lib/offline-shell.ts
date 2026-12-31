@@ -1,21 +1,28 @@
 import type { ShareToReviewBody } from "./api-types";
 
 export const BRIDGE_HANDLER = "waypointOffline";
+export const PHONE_HANDLER = "waypointPhone";
 export const BRIDGE_VERSION = 1;
 const UNAUTHORIZED_HANDLER = "waypointUnauthorized";
 
-export type ShellRequest = { type: "status" } | { type: "load" } | { type: "setSaving"; on: boolean } | { type: "remove" } | { type: "sync" } | { type: "pendingArrival" } | { type: "arrivalHere" } | { type: "pendingShare" } | { type: "brightness"; full: boolean };
+export type ShellRequest = { type: "status" } | { type: "load" } | { type: "setSaving"; on: boolean } | { type: "remove" } | { type: "sync" } | { type: "pendingArrival" } | { type: "arrivalHere" } | { type: "brightness"; full: boolean };
 export type ShellTrip = { id: number; name: string };
 export type ShellStatus = { version: typeof BRIDGE_VERSION; saving: boolean; syncing: boolean; lastSaveFailed: boolean; savedAt: number | null; trips: ShellTrip[] };
 export type ShellLoad = { version: typeof BRIDGE_VERSION; trips: unknown[] };
 
-type Bridge = { postMessage: (message: ShellRequest) => Promise<unknown> };
+export type PhoneRequest = { type: "pendingShare" };
 
-export function shellBridge(scope: unknown = globalThis): Bridge | null {
+type Bridge = { postMessage: (message: ShellRequest) => Promise<unknown> };
+type PhoneBridge = { postMessage: (message: PhoneRequest) => Promise<unknown> };
+
+function handlerNamed<T extends { postMessage: unknown }>(name: string, scope: unknown): T | null {
   const handlers = (scope as { webkit?: { messageHandlers?: Record<string, unknown> } }).webkit?.messageHandlers;
-  const found = handlers?.[BRIDGE_HANDLER] as Partial<Bridge> | undefined;
-  return typeof found?.postMessage === "function" ? (found as Bridge) : null;
+  const found = handlers?.[name] as Partial<T> | undefined;
+  return typeof found?.postMessage === "function" ? (found as T) : null;
 }
+
+export const shellBridge = (scope: unknown = globalThis): Bridge | null => handlerNamed<Bridge>(BRIDGE_HANDLER, scope);
+export const phoneBridge = (scope: unknown = globalThis): PhoneBridge | null => handlerNamed<PhoneBridge>(PHONE_HANDLER, scope);
 
 export const inShell = (): boolean => shellBridge() !== null;
 
@@ -85,7 +92,7 @@ function readShare(reply: unknown): ShareToReviewBody | null {
   return body;
 }
 
-export const shellPendingShare = async (): Promise<ShareToReviewBody | null> => readShare(await ask({ type: "pendingShare" }));
+export const phonePendingShare = async (): Promise<ShareToReviewBody | null> => readShare(await phoneBridge()?.postMessage({ type: "pendingShare" }));
 
 export async function shellBrightness(full: boolean): Promise<boolean> {
   const r = (await ask({ type: "brightness", full })) as { version?: unknown; full?: unknown } | null;

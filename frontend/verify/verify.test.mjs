@@ -122,6 +122,8 @@ describe("flowProblems", () => {
     expect(flowProblems({ ...ok, steps: [{ fake_photo_limit: "2" }] })).toEqual(["step 1: fake_photo_limit takes a number"]);
     expect(flowProblems({ ...ok, steps: [{ fake_shell: "saved" }] })).toEqual([]);
     expect(flowProblems({ ...ok, steps: [{ fake_shell: true }] })).toEqual(["step 1: fake_shell takes a string"]);
+    expect(flowProblems({ ...ok, steps: [{ fake_shared_email: "found" }] })).toEqual([]);
+    expect(flowProblems({ ...ok, steps: [{ fake_shared_email: true }] })).toEqual(["step 1: fake_shared_email takes a string"]);
   });
 
   it("makes a delayed flight status one of a flight six minutes late that is in the air, fetched a minute before now", () => {

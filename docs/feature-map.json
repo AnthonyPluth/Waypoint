@@ -2377,7 +2377,7 @@
         "tests/test_verify_identity.py"
       ],
       "docs": [
-        "start/docker"
+        "contributing/development"
       ]
     },
     {

@@ -152,6 +152,25 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Expects to see:** `Leave by`.
 - **Drive it:** `tools/control flow parking-card-actions`; or `poetry run python run.py verify --flow parking-card-actions`.
 
+#### `shared-email-missing-details`
+
+- **Starts at:** `#upcoming`.
+- **Widths:** phone, desktop.
+- **Expects to see:** `but not every detail`.
+- **Fakes (the demo server can't):** `fake_shared_email`.
+- **Drive it:** `tools/control flow shared-email-missing-details`; or `poetry run python run.py verify --flow shared-email-missing-details`.
+
+#### `shared-email`
+
+- **Starts at:** `#upcoming`.
+- **Widths:** phone, desktop.
+- **Touches:** `Add all 2`.
+- **Expects to see:** `Shared email`, `Waypoint found 2 bookings`.
+- **Fakes (the demo server can't):** `fake_shared_email`.
+- **Drive it:** `tools/control flow shared-email`; or `poetry run python run.py verify --flow shared-email`.
+- **What usually breaks:**
+  - The page is only for the iPhone app's test build with no server. `fake_shared_email` stands in for the app and for the backend's `on_phone` replies; without it `#shared` shows Upcoming. Nothing it adds is written to the demo data.
+
 #### `upcoming-earlier-days`
 
 - **Starts at:** `#upcoming`.

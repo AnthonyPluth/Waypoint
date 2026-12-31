@@ -15,6 +15,7 @@ final class PhoneBackendWeb: NSObject, WKNavigationDelegate, WKUIDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         PhoneBackendPages(backend: phone).serve(in: configuration)
+        PhoneBackendBridge().serve(in: configuration)
         view = WKWebView(frame: .zero, configuration: configuration)
         self.openOutside = openOutside
         super.init()

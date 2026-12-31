@@ -145,7 +145,7 @@ jobs:
           ls "$app/python/lib/python3.14/lib-dynload" | head -5
       - name: Test Python in the app
         working-directory: ios
-        run: PhoneBackend/simulator-tests.sh python PhoneBackendPythonTests PhoneBackendRulesTests
+        run: PhoneBackend/simulator-tests.sh python PhoneBackendPythonTests PhoneBackendRulesTests PhoneBackendHandoverTests
       - name: Test the reading of a shared email, with a made-up model
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
@@ -173,6 +173,10 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
         run: PhoneBackend/simulator-tests.sh read-email-screen PhoneBackendReadEmailScreenTests
+      - name: Test that a made-up email becomes a booking through the confirm screen, with a made-up model
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: ios
+        run: PhoneBackend/simulator-tests.sh confirm-screen PhoneBackendConfirmScreenTests
       - name: What went wrong
         if: failure()
         run: |

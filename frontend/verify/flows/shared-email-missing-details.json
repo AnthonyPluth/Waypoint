@@ -1,0 +1,27 @@
+{
+  "name": "shared-email-missing-details",
+  "page": "upcoming",
+  "steps": [
+    {
+      "fake_shared_email": "missing"
+    },
+    {
+      "reload": true
+    },
+    {
+      "wait_for": "[data-testid='shared-booking']"
+    },
+    {
+      "expect_text": {
+        "selector": "[role='status']",
+        "text": "but not every detail"
+      }
+    },
+    {
+      "audit": true
+    },
+    {
+      "screenshot": "what-is-missing"
+    }
+  ]
+}

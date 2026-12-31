@@ -9,7 +9,7 @@ import { apiCall } from "./contract";
 import { navFor, pageFor } from "./nav";
 import { forgetShare, openShare } from "./shared-email.svelte";
 import { holdOn, listenForShares, readAgain, SHARE_EVENT, showShare, skipsSettled, takePendingShare, whenLeft } from "./sharing";
-import { installShell, type FakeShell } from "../test/fake-shell";
+import { installPhone, type FakePhone } from "../test/fake-shell";
 import { state } from "../test/fixtures";
 
 const BODY = { kind: "text" as const, id: "made-up-share", text: "Your flight" };
@@ -17,7 +17,7 @@ const found = (extra: Partial<SharedOnPhone> = {}): SharedOnPhone => ({ item_id:
 const reply = (extra: Partial<SharedToReview> = {}): SharedToReview => ({ ok: true, bookings: 0, review: 1, attached: false, on_phone: found(), ...extra });
 let calls: [string, unknown, unknown][];
 let shares: (SharedToReview | Error | Promise<SharedToReview>)[];
-let shell: FakeShell;
+let phone: FakePhone;
 const sent = (method: string) => calls.filter(([, m]) => m === method);
 const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
@@ -32,7 +32,7 @@ beforeEach(() => {
   }) as never);
   app.state = state({ on_phone: true });
   location.hash = "#upcoming";
-  shell = installShell();
+  phone = installPhone();
 });
 afterEach(() => { const share = openShare(); if (share) forgetShare(share); app.state = null; vi.unstubAllGlobals(); });
 
@@ -52,11 +52,11 @@ describe("showing a shared email", () => {
   it("does nothing for a person with a server: no page, no request, whatever asks", async () => {
     app.state = state();
     showShare(BODY);
-    shell.replies.set("pendingShare", { version: 1, share: BODY });
+    phone.reply = { version: 1, share: BODY };
     await takePendingShare();
     location.hash = "#shared";
     expect(calls).toEqual([]);
-    expect(shell.posts).toEqual([]);
+    expect(phone.posts).toEqual([]);
     expect([openShare(), pageFor("shared"), navFor("shared")]).toEqual([null, "upcoming", "upcoming"]);
   });
 
@@ -99,21 +99,21 @@ describe("reading it again", () => {
 
 describe("the share the app hands over", () => {
   it("is asked for once at the start and again each time the app says there is one", async () => {
-    shell.replies.set("pendingShare", { version: 1, share: null });
+    phone.reply = { version: 1, share: null };
     const stop = listenForShares();
     await settle();
     expect(openShare()).toBeNull();
-    shell.replies.set("pendingShare", { version: 1, share: BODY });
+    phone.reply = { version: 1, share: BODY };
     window.dispatchEvent(new Event(SHARE_EVENT));
     await settle();
     expect(openShare()?.body).toEqual(BODY);
     stop();
     window.dispatchEvent(new Event(SHARE_EVENT));
-    expect(shell.posts).toEqual([{ type: "pendingShare" }, { type: "pendingShare" }]);
+    expect(phone.posts).toEqual([{ type: "pendingShare" }, { type: "pendingShare" }]);
   });
 
   it("is ignored when the app can't answer, and never asked for in a browser", async () => {
-    shell.replies.set("pendingShare", { version: 2 });
+    phone.reply = { version: 2 };
     await takePendingShare();
     vi.unstubAllGlobals();
     listenForShares()();

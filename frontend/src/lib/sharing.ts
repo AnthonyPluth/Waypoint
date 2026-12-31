@@ -4,7 +4,7 @@ import type { ShareToReviewBody } from "./api-types";
 import { app, refreshState, route } from "./app.svelte";
 import { apiCall } from "./contract";
 import { leave } from "./drafts.svelte";
-import { inShell, shellPendingShare } from "./offline-shell";
+import { phoneBridge, phonePendingShare } from "./offline-shell";
 import { forgetShare, holdShare, openShare, SHARED_PAGE, SharedEmail } from "./shared-email.svelte";
 
 export const SHARE_EVENT = "waypointshare";
@@ -46,14 +46,14 @@ export async function readAgain(share: SharedEmail): Promise<void> {
 }
 
 export async function takePendingShare(): Promise<void> {
-  if (!inShell() || app.state?.on_phone !== true) return;
+  if (!phoneBridge() || app.state?.on_phone !== true) return;
   let body: ShareToReviewBody | null;
-  try { body = await shellPendingShare(); } catch { return; }
+  try { body = await phonePendingShare(); } catch { return; }
   if (body) showShare(body);
 }
 
 export function listenForShares(): () => void {
-  if (!inShell()) return () => {};
+  if (!phoneBridge()) return () => {};
   const asked = () => untrack(() => void takePendingShare());
   window.addEventListener(SHARE_EVENT, asked);
   asked();

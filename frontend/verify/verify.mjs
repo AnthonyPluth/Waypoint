@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { animationsRunning, auditPage } from "./a11y.mjs";
+import { fakePhone } from "./fake-phone.mjs";
 import { fakeShellScript, SHELL_STATES } from "./fake-shell.mjs";
 import { planVisits, runPool, summarize, urlsOf } from "./jobs.mjs";
 
@@ -52,7 +53,7 @@ export const MAPKIT_MODES = ["none", "error", "blocked"];
 export const APPLE_MAPS_URLS = "https://*.apple-mapkit.com/**";
 export const OFFLINE_SAVED = "[data-testid='offline-saved']:text-matches('^\\s*Saved [0-9]|^\\s*Saved just now')";
 
-const ACTIONS = { goto: "string", click: "string", click_if_present: "string", hover: "string", select: "object", fill: "object", press: "object", upload: "object", download: "object", scroll_to: "string", scroll_under_bar: "string", audit: "boolean", authenticator: "string", offline: "boolean", reload: "boolean", clock: "string", long_names: "string", fake_labels: "string", fake_ignored: "string", fake_ignore: "string", fake_dismiss: "boolean", fake_destination: "string", fake_first_run: "string", fake_merge_warning: "string", fake_archive: "number", fake_bookings: "string", fake_flight_status: "string", fake_lounges: "string", fake_photo_limit: "number", fake_immich: "string", fake_resume: "number", fake_shell: "string", wait_for: "string", expect_absent: "string", expect_text: "object", screenshot: "string" };
+const ACTIONS = { goto: "string", click: "string", click_if_present: "string", hover: "string", select: "object", fill: "object", press: "object", upload: "object", download: "object", scroll_to: "string", scroll_under_bar: "string", audit: "boolean", authenticator: "string", offline: "boolean", reload: "boolean", clock: "string", long_names: "string", fake_labels: "string", fake_ignored: "string", fake_ignore: "string", fake_dismiss: "boolean", fake_destination: "string", fake_first_run: "string", fake_merge_warning: "string", fake_archive: "number", fake_bookings: "string", fake_flight_status: "string", fake_lounges: "string", fake_photo_limit: "number", fake_immich: "string", fake_resume: "number", fake_shell: "string", fake_shared_email: "string", wait_for: "string", expect_absent: "string", expect_text: "object", screenshot: "string" };
 const LONG_NAME_KEYS = new Set(["name", "city", "hotel"]);
 
 export function lengthenNames(value, suffix) {
@@ -331,6 +332,8 @@ export async function runStep(page, step, shot, saveDownload, audit = undefined)
   } else if ("fake_shell" in step) {
     if (!SHELL_STATES.includes(step.fake_shell)) throw new Error(`fake_shell takes one of ${SHELL_STATES.join(", ")}`);
     await page.addInitScript(fakeShellScript, step.fake_shell);
+  } else if ("fake_shared_email" in step) {
+    await fakePhone(page, step.fake_shared_email);
   } else if ("fake_photo_limit" in step) {
     const limit = step.fake_photo_limit;
     await page.route(/\/api\/trips\/\d+\/photos$/, async (route) => {
