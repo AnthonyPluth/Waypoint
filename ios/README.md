@@ -111,8 +111,8 @@ Waypoint's Python backend running inside the iPhone app with no server. For now 
 **Open it:** long-press the app's icon, then "On this iPhone". Waypoint opens in a window of its own above the app, which goes on as usual underneath, on a database that is empty at first. Close takes it away. The menu at the top right has:
 
 - **Add made-up trips**: the demo's trips and people, once.
-- **Report**: how long each start took, the app's memory, the iPhone model, the iOS version and, if something failed, where in the code and what kind of error, to copy or share. It never has anything from trips or emails, or the words of an error, which could.
-- **Delete this test's data**: its trips, emails and key. "Start again" then makes a new, empty database.
+- **Report**: how long each start took, the app's memory, the iPhone model, the iOS version and, if something failed, where in the code and what kind of error, to copy or share. It never has anything from trips or emails, or the words of an error, which could; only when Python itself didn't start, before any data is opened, does it have that error's words.
+- **Delete this test's data**: its trips, emails and key. "Start again" then makes a new, empty database. Do this before you install an ordinary build: that one has no screen that can delete them.
 
 **What it keeps, and where:** the database is in `PhoneBackendTest` in the app's Application Support folder, left out of iCloud and computer backups, with file protection `completeUnlessOpen`: closed files can't be read while the iPhone is locked, and SQLite can finish with the ones it has open. Its key is random, made on first use and kept in the Keychain on this iPhone only, under a name of its own. When the Keychain can't be read, or the key is gone while there is data, the screen says so and changes nothing: it never makes a new key over existing data. Deleting the app deletes the database; iOS may keep the key, which then opens nothing.
 

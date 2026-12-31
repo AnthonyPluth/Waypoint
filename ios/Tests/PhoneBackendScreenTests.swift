@@ -133,6 +133,17 @@ final class PhoneBackendScreenTests: XCTestCase {
         XCTAssertNotNil(session.web)
         try await PhoneBackendScreen.waitForText("Upcoming")
 
+        let adding = Task { await session.addMadeUpTrips() }
+        for _ in 0..<1_000 where !session.isBusy { await Task.yield() }
+        XCTAssertTrue(session.isBusy)
+        session.leave()
+        await session.appear()
+        XCTAssertNil(session.web)
+        await adding.value
+        XCTAssertEqual(session.state, .open, session.report.text)
+        XCTAssertNotNil(session.web)
+        session.note = nil
+
         XCTAssertEqual(PhoneBackendSockets.listening(), [])
         let missing = await PhoneBackendAppsOwn.missing()
         XCTAssertEqual(missing, [])
