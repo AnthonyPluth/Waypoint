@@ -86,46 +86,6 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      },
-      "post": {
-        "operationId": "api_ai_save",
-        "x-handler": "waypoint/server/api/ai.py:api_ai_save",
-        "parameters": [
-          {
-            "name": "X-Waypoint",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "const": "1"
-            },
-            "description": "Sent with every request that isn't a GET; Waypoint refuses one without it (CSRF)."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AiSettings"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
       }
     },
     "/api/backup/inspect": {
@@ -4789,32 +4749,32 @@
         ],
         "additionalProperties": false
       },
-      "AiBody": {
-        "type": "object",
-        "properties": {
-          "ollama_url": {
-            "type": "string"
-          },
-          "ollama_model": {
-            "type": "string"
-          }
-        },
-        "required": [],
-        "additionalProperties": false
-      },
       "AiSettings": {
         "type": "object",
         "properties": {
-          "ollama_url": {
-            "type": "string"
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          "ollama_model": {
-            "type": "string"
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "invalid": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvalidVariable"
+            }
           }
         },
         "required": [
-          "ollama_url",
-          "ollama_model"
+          "model",
+          "missing",
+          "invalid"
         ],
         "additionalProperties": false
       },
@@ -6930,6 +6890,22 @@
         ],
         "additionalProperties": false
       },
+      "InvalidVariable": {
+        "type": "object",
+        "properties": {
+          "variable": {
+            "type": "string"
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "variable",
+          "problem"
+        ],
+        "additionalProperties": false
+      },
       "LabelsBody": {
         "type": "object",
         "properties": {
@@ -7112,14 +7088,20 @@
       "LoungeSettings": {
         "type": "object",
         "properties": {
-          "ollama_ready": {
-            "type": "boolean"
-          },
-          "searxng_url": {
-            "type": "string"
-          },
           "enabled": {
             "type": "boolean"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "invalid": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvalidVariable"
+            }
           },
           "known": {
             "type": "array",
@@ -7135,9 +7117,9 @@
           }
         },
         "required": [
-          "ollama_ready",
-          "searxng_url",
           "enabled",
+          "missing",
+          "invalid",
           "known",
           "networks"
         ],
@@ -7146,9 +7128,6 @@
       "LoungeSettingsBody": {
         "type": "object",
         "properties": {
-          "searxng_url": {
-            "type": "string"
-          },
           "networks": {
             "type": "array",
             "items": {

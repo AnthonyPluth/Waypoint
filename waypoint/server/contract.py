@@ -412,26 +412,26 @@ class Matched(TypedDict):
     matched: int
 
 
+class InvalidVariable(TypedDict):
+    variable: str
+    problem: str
+
+
 class AiSettings(TypedDict):
-    ollama_url: str
-    ollama_model: str
-
-
-class AiBody(TypedDict):
-    ollama_url: NotRequired[str]
-    ollama_model: NotRequired[str]
+    model: str | None
+    missing: list[str]
+    invalid: list[InvalidVariable]
 
 
 class LoungeSettings(TypedDict):
-    ollama_ready: bool
-    searxng_url: str
     enabled: bool
+    missing: list[str]
+    invalid: list[InvalidVariable]
     known: list[str]
     networks: list[str]
 
 
 class LoungeSettingsBody(TypedDict):
-    searxng_url: NotRequired[str]
     networks: NotRequired[list[str]]
 
 

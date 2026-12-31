@@ -17,7 +17,7 @@ from ..providers import searxng, web, webpage
 from ..storage import db
 from ..storage import settings_keys as sk
 from ..storage.models import AirportLounges, LoungeCheck, LoungeCorrection, Segment
-from . import flightstatus, trips, visibility
+from . import flightstatus, ownservers, trips, visibility
 from .mail import ai
 
 NETWORKS = ("Amex Centurion", "Admirals Club", "Chase Sapphire Lounge", "Priority Pass", "Capital One Lounge", "Delta Sky Club", "United Club")
@@ -272,7 +272,7 @@ def save_household(conn: db.Connection, chosen: list[str]) -> list[str]:
 
 
 def searxng_url(conn: db.Connection) -> str | None:
-    return db.get_setting(conn, sk.LOUNGES_SEARXNG_URL) or None
+    return ai.on_server(conn, sk.LOUNGES_SEARXNG_URL).value
 
 
 def ready(conn: db.Connection) -> tuple[ai.Config, str] | None:
@@ -723,15 +723,11 @@ def for_segment(conn: db.Connection, viewer: visibility.Viewer, segment_id: int,
     return {"enabled": True, "priority_pass": "Priority Pass" in chosen, "terminal": terminal, "gate": gate, "airports": airports, "nearest": near}
 
 
-class Settings(TypedDict):
-    ollama_ready: bool
-    searxng_url: str
+class Settings(ownservers.Gaps):
     enabled: bool
     known: list[str]
     networks: list[str]
 
 
 def settings(conn: db.Connection) -> Settings:
-    cfg, address = ai.mail_config(conn), searxng_url(conn)
-    return {"ollama_ready": cfg is not None, "searxng_url": address or "", "enabled": bool(cfg and address),
-            "known": list(NETWORKS), "networks": household(conn)}
+    return {**ownservers.gaps(conn, ownservers.LOUNGES), "enabled": ready(conn) is not None, "known": list(NETWORKS), "networks": household(conn)}

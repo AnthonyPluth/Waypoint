@@ -152,20 +152,36 @@ jobs:
           fi
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
           echo "TestFlight version ${tag#v}, build $GITHUB_RUN_NUMBER"
-      - name: Add the model test to the app icon's menu
-        # Only in a test build (ios/README.md, "Test of Apple's on-device model"): the committed Info.plist never names it.
+      - name: Add the model test to the app's Info.plist
+        # Only in a test build (ios/README.md, "Test of Apple's on-device model"): the committed Info.plist never names it. Xcode puts the
+        # app's own id in the place of $(PRODUCT_BUNDLE_IDENTIFIER), so the shell must leave it as it is.
         if: inputs.model_test
         working-directory: ios
         run: |
           item=:UIApplicationShortcutItems:1
+          tasks=:BGTaskSchedulerPermittedIdentifiers
+          id='$(PRODUCT_BUNDLE_IDENTIFIER).model-test'
           /usr/libexec/PlistBuddy \
             -c "Add $item dict" \
             -c "Add $item:UIApplicationShortcutItemType string ModelTest" \
             -c "Add $item:UIApplicationShortcutItemTitle string 'Model test'" \
             -c "Add $item:UIApplicationShortcutItemIconSymbolName string testtube.2" \
+            -c "Add $tasks array" \
+            -c "Add $tasks:0 string $id.refresh" \
+            -c "Add $tasks:1 string $id.processing" \
+            -c "Add $tasks:2 string $id.leave.*" \
+            -c "Add :UIBackgroundModes array" \
+            -c "Add :UIBackgroundModes:0 string fetch" \
+            -c "Add :UIBackgroundModes:1 string processing" \
             Waypoint/Info.plist
-          title=$(/usr/libexec/PlistBuddy -c "Print $item:UIApplicationShortcutItemTitle" Waypoint/Info.plist)
-          [ "$title" = "Model test" ] || { echo "::error::The menu item's title is '$title', not 'Model test'."; exit 1; }
+          check() {
+            local value
+            value=$(/usr/libexec/PlistBuddy -c "Print $1" Waypoint/Info.plist)
+            [ "$value" = "$2" ] || { echo "::error::$1 is '$value', not '$2'."; exit 1; }
+          }
+          check "$item:UIApplicationShortcutItemTitle" "Model test"
+          check "$tasks:2" "$id.leave.*"
+          check ":UIBackgroundModes:1" processing
       - name: Archive the app
         working-directory: ios
         env:

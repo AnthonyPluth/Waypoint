@@ -22,7 +22,9 @@ final class ModelTestCasesTests: XCTestCase {
             let words = ModelTestCompare.words(test.request.text), times = Set(ModelTestCompare.clockTimes(test.request.text))
             for item in test.expected {
                 for field in [ModelTestField.startTime, .endTime] {
-                    if let time = item[field] { XCTAssertTrue(times.contains(time), "\(test.id): \(time)") }
+                    guard let time = item[field] else { continue }
+                    let withoutColon = "(?<![0-9])\(time.replacingOccurrences(of: ":", with: ""))(?![0-9])"
+                    XCTAssertTrue(times.contains(time) || test.request.text.range(of: withoutColon, options: .regularExpression) != nil, "\(test.id): \(time)")
                 }
                 for time in item[.hours].map(ModelTestCompare.clockTimes) ?? [] { XCTAssertTrue(times.contains(time), "\(test.id): \(time)") }
                 let places = item.isFlight ? [] : [item[.from], item[.to]]
@@ -48,7 +50,7 @@ final class ModelTestCasesTests: XCTestCase {
     func testEveryWeekdayInTheEmailsFitsItsDate() {
         let english = Locale(identifier: "en_US_POSIX")
         let forms = [("(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*, ([A-Z][a-z]{2})[a-z]* ([0-9]{1,2}), (20[0-9]{2})", [2, 3, 4]),
-                     ("(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? ([0-9]{2}) ([A-Za-z]{3})[a-z]* (20[0-9]{2})", [3, 2, 4])]
+                     ("(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? ([0-9]{1,2}) ([A-Za-z]{3})[a-z]* (20[0-9]{2})", [3, 2, 4])]
         var checked = 0
         for test in ModelTestCases.all {
             let text = test.request.text as NSString
@@ -66,16 +68,20 @@ final class ModelTestCasesTests: XCTestCase {
                 }
             }
         }
-        XCTAssertGreaterThan(checked, 40)
+        XCTAssertGreaterThan(checked, 60)
     }
 
     func testTheSetsHoldWhatTheTestIsFor() {
         XCTAssertEqual(ModelTestCases.bookings.count, 17)
+        XCTAssertEqual(ModelTestCases.unseen.count, 15)
         XCTAssertEqual(ModelTestCases.lounges.count, 5)
+        XCTAssertTrue(ModelTestCases.unseen.allSatisfy { !$0.seen && $0.set == .bookings })
+        XCTAssertTrue((ModelTestCases.bookings + ModelTestCases.longEmails + ModelTestCases.lounges).allSatisfy(\.seen))
         XCTAssertEqual(Set(ModelTestCases.all.map(\.id)).count, ModelTestCases.all.count)
-        let kinds = Set(ModelTestCases.bookings.flatMap(\.expected).compactMap { $0[.kind] })
-        XCTAssertEqual(kinds, ["flight", "hotel", "car", "train", "cruise", "parking"])
-        XCTAssertTrue(ModelTestCases.bookings.contains { $0.expected.isEmpty })
+        for emails in [ModelTestCases.bookings, ModelTestCases.unseen] {
+            XCTAssertEqual(Set(emails.flatMap(\.expected).compactMap { $0[.kind] }), ["flight", "hotel", "car", "train", "cruise", "parking"])
+            XCTAssertTrue(emails.contains { $0.expected.isEmpty })
+        }
         XCTAssertTrue(ModelTestCases.lounges.contains { $0.expected.contains { $0.all(.networks).isEmpty } })
         XCTAssertTrue(ModelTestCases.lounges.contains { $0.expected.contains { $0[.side] == "landside" } })
     }
@@ -93,8 +99,18 @@ final class ModelTestCasesTests: XCTestCase {
         for test in ModelTestCases.all {
             XCTAssertTrue(ModelTestScorer.score(expected: test.expected, answered: test.expected, text: test.request.text).allRight, test.id)
         }
-        for test in ModelTestCases.bookings + ModelTestCases.longEmails {
+        for test in ModelTestCases.unseen + ModelTestCases.bookings + ModelTestCases.longEmails {
             XCTAssertEqual(ModelTestParts.merge([test.expected, test.expected]), test.expected, test.id)
+        }
+    }
+
+    func testAPlantedValueIsInTheEmailAndNeverPartOfTheRightAnswer() {
+        let planted = ModelTestCases.all.filter { !$0.planted.isEmpty }
+        XCTAssertEqual(planted.map(\.seen), [false, false, true])
+        for test in planted {
+            let answers = test.expected.flatMap { $0.values.values.joined() }
+            XCTAssertTrue(answers.allSatisfy { !test.planted.contains($0) }, test.id)
+            XCTAssertTrue(test.planted.dropLast().allSatisfy(test.request.text.contains), test.id)
         }
     }
 

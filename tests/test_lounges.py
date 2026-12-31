@@ -9,6 +9,7 @@ import unittest
 import urllib.error
 import urllib.parse
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from unittest import mock
 
 from sqlalchemy import delete, select, update
@@ -313,6 +314,16 @@ class QueryTests(unittest.TestCase):
             "Chase Sapphire Lounge at DFW airport", "Priority Pass lounges at DFW airport", "Capital One Lounge at DFW airport",
             "Delta Sky Club at DFW airport", "United Club at DFW airport"])
         self.assertEqual(tuple(searxng.NETWORKS), lounges.NETWORKS)
+
+    def test_what_people_are_told_is_sent_matches_the_searches_and_pages_the_code_makes(self):
+        words = {8: "eight", 10: "ten"}
+        searches, pages = words[len(searxng.queries_for("ORD"))], words[lounges.MAX_SOURCES]
+        for path in ("docs/src/content/docs/start/lounges.md", "docs/src/content/docs/privacy/email-scanning.md", "SECURITY.md",
+                     ".github/agent-review/invariants.md"):
+            with self.subTest(path=path):
+                text = (Path(__file__).parent.parent / path).read_text()
+                self.assertRegex(text, rf"\b{searches} (?:fixed )?(?:searches|sentences|queries)\b")
+                self.assertRegex(text, rf"\b(?:up to|at most) {pages}\b")
 
     def test_a_network_that_is_not_known_is_refused(self):
         for bad in ("Trip to Paris", "priority pass", "", "Priority Pass lounges", CANARY):
@@ -1415,12 +1426,12 @@ class SettingsTests(Household):
         self.assertEqual(lounges.household(self.c), [])
 
     def test_it_is_on_only_with_both_an_ollama_address_and_model_and_the_searxng_address(self):
-        self.assertEqual(lounges.settings(self.c), {"ollama_ready": False, "searxng_url": "", "enabled": False,
-                                                    "known": list(lounges.NETWORKS), "networks": []})
+        self.assertEqual(lounges.settings(self.c), {"enabled": False, "missing": ["WAYPOINT_OLLAMA_URL", "WAYPOINT_OLLAMA_MODEL", "WAYPOINT_SEARXNG_URL"],
+                                                    "invalid": [], "known": list(lounges.NETWORKS), "networks": []})
         turn_on(self.c, address=None)
-        self.assertEqual((lounges.settings(self.c)["ollama_ready"], lounges.settings(self.c)["enabled"]), (True, False))
+        self.assertEqual((lounges.settings(self.c)["missing"], lounges.settings(self.c)["enabled"]), (["WAYPOINT_SEARXNG_URL"], False))
         turn_on(self.c)
-        self.assertEqual((lounges.settings(self.c)["searxng_url"], lounges.settings(self.c)["enabled"]), (SEARX, True))
+        self.assertEqual((lounges.settings(self.c)["missing"], lounges.settings(self.c)["enabled"]), ([], True))
 
 
 class LoungeRouteTests(RouteCase):
@@ -1432,30 +1443,25 @@ class LoungeRouteTests(RouteCase):
             for key in (sk.AI_OLLAMA_URL, sk.AI_OLLAMA_MODEL, sk.LOUNGES_SEARXNG_URL, sk.LOUNGES_NETWORKS):
                 db.set_setting(conn, key, None)
 
-    def test_the_settings_return_the_searxng_address_and_save_it_cleaned(self):
-        self.assertEqual(self.ok("ana", "GET", "/api/lounge-settings")["enabled"], False)
-        saved = self.ok("ana", "POST", "/api/lounge-settings", {"searxng_url": f"  {SEARX}:8080/ ", "networks": ["Priority Pass", "Amex Centurion"]})
-        self.assertEqual(saved, {"ollama_ready": False, "searxng_url": f"{SEARX}:8080", "enabled": False, "known": list(lounges.NETWORKS),
-                                 "networks": ["Amex Centurion", "Priority Pass"]})
-        self.assertEqual(self.ok("ana", "GET", "/api/lounge-settings")["searxng_url"], f"{SEARX}:8080")
-        with db.session() as conn:
-            self.assertEqual(db.get_setting(conn, sk.LOUNGES_SEARXNG_URL), f"{SEARX}:8080")
-
-    def test_the_address_is_kept_when_only_the_networks_are_sent_and_cleared_by_an_empty_one(self):
-        self.ok("ana", "POST", "/api/lounge-settings", {"searxng_url": SEARX})
-        self.assertEqual(self.ok("ana", "POST", "/api/lounge-settings", {"networks": ["United Club"]})["searxng_url"], SEARX)
-        self.assertEqual(self.ok("ana", "POST", "/api/lounge-settings", {"searxng_url": ""})["searxng_url"], "")
-        self.assertEqual(self.ok("ana", "POST", "/api/lounge-settings", {"networks": []})["networks"], [])
+    def test_the_networks_are_saved_whether_lounges_are_on_or_off(self):
+        for on in (False, True):
+            with self.subTest(on=on):
+                if on:
+                    self.turn_on()
+                saved = self.ok("ana", "POST", "/api/lounge-settings", {"networks": ["Priority Pass", "Amex Centurion"]})
+                self.assertEqual((saved["enabled"], saved["networks"]), (on, ["Amex Centurion", "Priority Pass"]))
+                self.assertEqual(self.ok("ana", "GET", "/api/lounge-settings"), saved)
+                self.assertEqual(self.ok("ana", "POST", "/api/lounge-settings", {"networks": []})["networks"], [])
 
     def test_bad_settings_are_a_400_and_change_nothing(self):
-        for body, why in (({"searxng_url": 5}, "as text"), ({"searxng_url": "searxng.local"}, "web address"), ({"searxng_url": "http://u:p@x.local"}, "web address"),
-                          ({"searxng_url": "http://x.local/?q=1"}, "web address"), ({"searxng_url": "http://" + "a" * 200}, "too long"),
+        for body, why in (({"searxng_url": SEARX}, "WAYPOINT_SEARXNG_URL"), ({"searxng_url": ""}, "WAYPOINT_SEARXNG_URL"),
                           ({"networks": ["Made Up"]}, "from the list"), ({"networks": "Priority Pass"}, "from the list"), ({"networks": [5]}, "from the list")):
             with self.subTest(body=str(body)[:30]):
                 status, got = self.call("ana", "POST", "/api/lounge-settings", body)
                 self.assertEqual(status, 400, got)
                 self.assertIn(why, got["error"])
-        self.assertEqual(self.ok("ana", "GET", "/api/lounge-settings")["searxng_url"], "")
+        with db.session() as conn:
+            self.assertEqual([db.get_setting(conn, key) for key in (sk.LOUNGES_SEARXNG_URL, sk.LOUNGES_NETWORKS)], [None, None])
 
     def turn_on(self):
         with db.session() as conn:
@@ -1674,7 +1680,7 @@ class DemoTests(Household):
 
 class BackupTests(Household):
 
-    def test_the_cache_is_not_in_a_backup_and_the_address_is(self):
+    def test_the_cache_is_not_in_a_backup_and_an_address_an_earlier_version_saved_is(self):
         turn_on(self.c)
         self.c.orm.add(AirportLounges(iata="ORD", fetched_at=NOW, attempted_at=NOW, failed=False, sources="[]", lounges="[]"))
         self.c.commit()

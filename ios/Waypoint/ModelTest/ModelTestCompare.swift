@@ -84,6 +84,11 @@ enum ModelTestCompare {
         return (0...(outer.count - inner.count)).contains { Array(outer[$0..<($0 + inner.count)]) == inner }
     }
 
+    /// Whether most of the words of `said` are in `written`, in any order: a copy with a word left out or added still counts.
+    static func isMostly(_ said: [String], in written: Set<String>) -> Bool {
+        !said.isEmpty && said.filter(written.contains).count * 4 >= said.count * 3
+    }
+
     /// A longer answer that holds the expected words is right; a shorter one is right when it keeps at least half of them.
     private static func place(expected: String, answered: String) -> Bool {
         let wanted = words(expected), given = words(answered)

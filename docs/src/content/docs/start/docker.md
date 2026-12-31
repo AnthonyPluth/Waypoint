@@ -141,7 +141,7 @@ You need a machine identity in Infisical with Universal Auth, a client secret fo
 
 3. **Start it** with `docker compose up -d`. The log says how many secrets were read, never which or what.
 
-A secret in Infisical has the name of the [variable](/Waypoint/reference/configuration/) it sets and wins over a variable of the same name on the container. `PATH`, `HOME` and names starting with `PYTHON`, `LD_` or `INFISICAL_` are ignored. Keep `WAYPOINT_PORT` and `WAYPOINT_HOST` as ordinary variables: the container’s health check reads the port and doesn’t see what came from Infisical. A secret you change in Infisical takes effect at the next restart. An Infisical secret is a value, never a file, so an Apple `.p8` key goes in as its text, in `WAYPOINT_APNS_KEY` or `WAYPOINT_MAPKIT_KEY`. Secrets a folder imports are read too: the folder’s own win, then those of the import listed last.
+A secret in Infisical has the name of the [variable](/Waypoint/reference/configuration/) it sets and wins over a variable of the same name on the container, even when the secret is empty, so set each one in one place only. A variable set only on the container still reaches Waypoint. `PATH`, `HOME` and names starting with `PYTHON`, `LD_` or `INFISICAL_` are ignored. Keep `WAYPOINT_PORT` and `WAYPOINT_HOST` as ordinary variables: the container’s health check reads the port and doesn’t see what came from Infisical. A secret you change in Infisical takes effect at the next restart. An Infisical secret is a value, never a file, so an Apple `.p8` key goes in as its text, in `WAYPOINT_APNS_KEY` or `WAYPOINT_MAPKIT_KEY`. Secrets a folder imports are read too: the folder’s own win, then those of the import listed last.
 
 ### https or http
 

@@ -222,7 +222,7 @@ rules:
   - id: waypoint-ai-hosts
     message: >-
       Only waypoint/domain/mail/ai.py may send anything to an AI service, and only to the household's own Ollama server
-      once they saved its address (AGENTS.md, "Email stays on the server").
+      once its address is set (AGENTS.md, "Email stays on the server").
     severity: ERROR
     languages: [python]
     pattern-regex: (openrouter\.ai|api\.anthropic\.com|api\.openai\.com|/api/chat\b|/api/generate\b|11434)
@@ -233,7 +233,7 @@ rules:
   - id: waypoint-lounge-search-host
     message: >-
       The household's SearXNG search request (/search?q=...&format=json) is built only in waypoint/providers/searxng.py (AGENTS.md,
-      "Airport lounges": the only thing sent to SearXNG is an airport's IATA code in a fixed query).
+      "Airport lounges": the only thing sent to SearXNG is an airport's IATA code in fixed queries).
     severity: ERROR
     languages: [python]
     pattern-regex: /search\?

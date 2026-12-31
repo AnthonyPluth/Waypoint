@@ -11,6 +11,7 @@ from typing import NotRequired, TextIO, TypedDict
 from .. import monitoring
 from ..providers import searxng
 from ..storage import db
+from . import ownservers
 from .lounges import Failed, Failure, Lounge, Search, read, ready, search_leaving_out
 from .mail import ai
 
@@ -55,13 +56,17 @@ def chosen_airports(codes: list[str]) -> list[str]:
     return chosen or list(AIRPORTS)
 
 
-def saved_settings() -> tuple[ai.Config, str]:
+def what_is_wrong(gaps: ownservers.Gaps) -> str:
+    return " ".join([*(f"{each['variable']} {each['problem']}." for each in gaps["invalid"]), *(f"{variable} isn’t set." for variable in gaps["missing"])])
+
+
+def servers() -> tuple[ai.Config, str]:
     with db.session() as conn:
-        found = ready(conn)
+        found, gaps = ready(conn), ownservers.gaps(conn, ownservers.LOUNGES)
     if found is None:
-        sys.exit("The lounge trial needs an Ollama address and model and a SearXNG address saved in Waypoint’s Settings. Nothing was read.")
+        sys.exit(f"The lounge trial can’t run. {what_is_wrong(gaps)} Nothing was read.")
     if searxng.made_up(found[1]):
-        sys.exit("The SearXNG address saved in Waypoint’s Settings is the demo’s made-up one. Nothing was read.")
+        sys.exit("The SearXNG address is the demo’s made-up one. Nothing was read.")
     return found
 
 
@@ -94,7 +99,7 @@ def read_once(method: str, iata: str, address: str, cfg: ai.Config, search: Sear
 
 def main(codes: list[str]) -> None:
     airports = chosen_airports(codes)
-    cfg, address = saved_settings()
+    cfg, address = servers()
     readings: list[tuple[str, str, Search]] = [("search", iata, search_leaving_out(skipped)) for iata in airports]
     readings += [("airport page", iata, only_page(AIRPORT_PAGES[iata])) for iata in airports if iata in AIRPORT_PAGES]
     with new_results_file() as results:

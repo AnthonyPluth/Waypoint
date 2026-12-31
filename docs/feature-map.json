@@ -41,22 +41,8 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
-        "tests/test_mail_ai.py"
-      ],
-      "docs": [
-        "start/ai"
-      ]
-    },
-    {
-      "method": "POST",
-      "path": "/api/ai",
-      "handler": "waypoint/server/api/ai.py:api_ai_save",
-      "web": [
-        "frontend/src/lib/components/settings/AiSection.svelte"
-      ],
-      "tests": [
-        "tests/test_api_contract.py",
-        "tests/test_mail_ai.py"
+        "tests/test_mail_ai.py",
+        "tests/test_own_servers.py"
       ],
       "docs": [
         "start/ai"
@@ -1177,7 +1163,8 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
-        "tests/test_lounges.py"
+        "tests/test_lounges.py",
+        "tests/test_own_servers.py"
       ],
       "docs": [
         "start/lounges"
@@ -1192,7 +1179,8 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
-        "tests/test_lounges.py"
+        "tests/test_lounges.py",
+        "tests/test_own_servers.py"
       ],
       "docs": [
         "start/lounges"
@@ -1207,7 +1195,8 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
-        "tests/test_lounges.py"
+        "tests/test_lounges.py",
+        "tests/test_own_servers.py"
       ],
       "docs": [
         "start/lounges"
@@ -2325,6 +2314,7 @@
         "tests/test_mail_scan.py",
         "tests/test_monitoring.py",
         "tests/test_onboarding.py",
+        "tests/test_own_servers.py",
         "tests/test_security.py",
         "tests/test_server.py",
         "tests/test_server_errors.py",

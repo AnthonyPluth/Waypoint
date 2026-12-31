@@ -8,12 +8,17 @@ enum ModelTestParts {
     static let largest = 12_000
     static let smallest = 3_000
 
-    /// How many characters fit beside the instructions, the answer's schema and the answer itself.
-    static func size(characters: Int, tokens: ModelTestTokens?, contextSize: Int) -> Int {
-        guard let tokens, tokens.text > 0, contextSize > 0 else { return smallest }
-        let room = contextSize - tokens.fixed - ModelTestPrompt.answerTokens
-        let fits = Int(Double(room) * Double(characters) / Double(tokens.text) * 0.9)
+    /// How many characters fit beside `frame`, the tokens that the largest request takes without the text.
+    static func size(characters: Int, tokens: Int?, frame: Int?, contextSize: Int) -> Int {
+        guard let tokens, let frame, tokens > 0, contextSize > 0 else { return smallest }
+        let fits = Int(Double(contextSize - frame) * Double(characters) / Double(tokens) * 0.9)
         return min(largest, max(smallest, fits))
+    }
+
+    /// True too when the tokens are not known: then only a try can tell.
+    static func fits(tokens: Int?, frame: Int?, contextSize: Int) -> Bool {
+        guard let tokens, let frame, contextSize > 0 else { return true }
+        return tokens + frame <= contextSize
     }
 
     static func split(_ text: String, size: Int, overlap: Int = overlap) -> [String] {
@@ -45,6 +50,13 @@ enum ModelTestParts {
             }
         }
         return kept
+    }
+
+    /// One answer from the parts' own. A part that failed is counted, and there is no answer only when no part gave one.
+    static func merge(_ answers: [ModelTestAnswer]) -> ModelTestAnswer {
+        let given = answers.compactMap(\.items), failures = answers.compactMap(\.failure)
+        return ModelTestAnswer(items: given.isEmpty ? nil : merge(given), asked: answers.flatMap(\.asked), failure: failures.first, failed: failures.count,
+                               pieces: answers.count, unproved: answers.flatMap(\.unproved))
     }
 
     /// The same kind, nothing that tells bookings apart in conflict, and at least one such thing the same.
