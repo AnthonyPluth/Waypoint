@@ -58,6 +58,21 @@ final class ModelTestLossesTests: XCTestCase {
         XCTAssertEqual(losses.map(\.why), [.rule(.startNotWritten)])
     }
 
+    func testWhenEveryDetailsRequestFailsTheListingStillSaysWhereEachWasLost() async throws {
+        let model = FakeModel(), right = package.expected, out = out, stay = stay
+        model.found = { _ in ModelTestFound(mail: .newBooking, bookings: [out, stay]) }
+        model.answer = { _ in throw ModelTestFailure.refused }
+        let read = await ModelTestTwoSteps.read(package.text, first: .everyBooking, with: model, asker: quick)
+        let answer = try XCTUnwrap(read)
+        XCTAssertNil(answer.items)
+        let losses = ModelTestLoss.of(ModelTestResult(test: package, method: .everyFlight, answer: answer))
+        XCTAssertEqual(losses, [ModelTestLoss(item: right[0], why: .detailsFailed(out.line)), ModelTestLoss(item: right[1], why: .detailsFailed(stay.line)),
+                                ModelTestLoss(item: right[2], why: .notListed)])
+        let noPass = ModelTestAnswer(items: nil, asked: [], failure: .refused, failed: 1, pieces: 1, mail: .newBooking, leftOut: [.stays], failedPasses: [.flights])
+        XCTAssertEqual(ModelTestLoss.of(ModelTestResult(test: package, method: .byType, answer: noPass)).map(\.why),
+                       [.passFailed(.flights), .passLeftOut(.stays), .passFailed(.flights)])
+    }
+
     /// The model lists one line of the email for each booking, most often the one with the number or the places.
     func testTheLineWithAFlightsNumberBelongsToThatFlight() {
         for test in ModelTestCases.seen {

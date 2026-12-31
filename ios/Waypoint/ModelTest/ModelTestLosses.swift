@@ -4,6 +4,7 @@ import Foundation
 /// Where a booking that is missing from an answer was lost on the way.
 struct ModelTestLoss: Equatable, Sendable {
     enum Why: Equatable, Sendable {
+        /// Not even the first request was answered.
         case noAnswer
         /// The email was taken for one that holds no booking.
         case takenFor(ModelTestMail)
@@ -70,11 +71,14 @@ struct ModelTestLoss: Equatable, Sendable {
     /// Every booking that is missing from a booking email's result.
     static func of(_ result: ModelTestResult) -> [ModelTestLoss] {
         guard result.method != nil else { return [] }
-        guard let answered = result.answer.items, let score = result.score else { return result.test.expected.map { ModelTestLoss(item: $0, why: .noAnswer) } }
         let expected = result.test.expected
+        // When every details request failed there is no answer either, but the email was sorted or a booking was listed.
+        guard result.answer.items != nil || result.answer.mail != nil || !result.answer.listed.isEmpty else {
+            return expected.map { ModelTestLoss(item: $0, why: .noAnswer) }
+        }
+        let answered = result.answer.items ?? []
         let after = ModelTestScorer.pairing(expected: expected, answered: result.answered ?? []), before = ModelTestScorer.pairing(expected: expected, answered: answered)
         let places = result.answer.listed.map { place(of: $0.booking, among: expected) }
-        guard !score.missing.isEmpty else { return [] }
         return expected.indices.filter { after[$0] == nil }.map { index in
             let item = expected[index]
             func why() -> Why {
