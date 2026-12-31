@@ -3,13 +3,17 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import threading
 import time
+
+from sqlalchemy import select
 
 from .. import monitoring
 from ..domain import demo
 from ..domain.mail import shared
 from ..storage import db, phone_database, secretbox
+from ..storage.models import User
 from .handler import Handler, settle_saved_data
 
 HOST = "waypoint.local"
@@ -17,6 +21,7 @@ NO_KEY = "Waypoint needs its key from the iPhone's Keychain to open its data."
 NOT_STARTED = "Start Waypoint before asking it for anything."
 ANOTHER = "Waypoint is already open in this process with another folder or key."
 OURS = frozenset({"host", "content-length", "transfer-encoding", "connection", "expect"})
+ROOM = 100 * 1024 * 1024
 _starting = threading.Lock()
 _open: tuple[str, str] | None = None
 
@@ -48,10 +53,25 @@ def start(data_dir: str, secret_key: str) -> None:
         _open = wanted
 
 
-def seed_demo() -> None:
+def stop() -> None:
+    global _open
+    with _starting:
+        db.leave_phone()
+        _open = None
+        os.environ.pop("WAYPOINT_SECRET_KEY", None)
+
+
+def has_room(data_dir: str) -> bool:
+    return os.path.exists(os.path.join(data_dir, phone_database.FILE)) or shutil.disk_usage(data_dir).free >= ROOM
+
+
+def seed_demo() -> bool:
     _started()
     with db.session() as conn:
+        if conn.execute(select(User.sub).where(User.sub == demo.MEMBERS[0][0])).fetchone():
+            return False
         demo.seed(conn)
+    return True
 
 
 def _started() -> None:
