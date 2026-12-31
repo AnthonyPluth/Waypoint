@@ -20,7 +20,7 @@ CI = (WORKFLOWS / "ios-phone.yml").read_text(encoding="utf-8")
 ORDINARY = (WORKFLOWS / "ios.yml").read_text(encoding="utf-8")
 SPEC = (IOS / "phone.yml").read_text(encoding="utf-8")
 SHARED_WITH_THE_MODEL_TEST = "#if MODEL_TEST || PHONE_BACKEND\n"
-MODEL_TEST_FILES = "ios/Waypoint/ModelTest/**"
+MODEL_TEST_FILES = {"ios/Waypoint/ModelTest/**", "ios/Tests/ModelTestFakeModel.swift"}
 LISTENS = re.compile(r"\b(NWListener|CFSocket\w*|NetService|bind|listen|accept)\b\s*\(|\bNWListener\b|\bGCDWebServer\w*")
 THE_APPS_OWN = re.compile(
     r"\bKeychain\.|\b(LiveKeychainReader|Tokens|Server(?:Session|Client|API|Sync)\w*|UserDefaults|AppStorage|Offline[A-Z]\w+|SavedTrips\w*|Trip[A-Z]\w+|IntentRuntime|Widget\w+|Activity\w*|Arrival\w+"
@@ -162,9 +162,11 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertNotIn("push:", triggers)
         paths = re.findall(r"(?m)^      - (.+)$", triggers)
         self.assertGreater(len(paths), 5)
-        self.assertIn(MODEL_TEST_FILES, paths)
-        for path in paths:
-            self.assertRegex(path, r"(?i)phone|^" + re.escape(MODEL_TEST_FILES) + "$")
+        for path in set(paths) - MODEL_TEST_FILES:
+            self.assertRegex(path, r"(?i)phone")
+        compiled = [path.relative_to(ROOT) for path in IOS.rglob("*.swift") if path.read_text(encoding="utf-8").startswith(SHARED_WITH_THE_MODEL_TEST)]
+        self.assertGreater(len(compiled), 10)
+        self.assertEqual([path for path in compiled if not any(path.full_match(trigger) for trigger in paths)], [])
         self.assertNotIn("iOS phone backend", (WORKFLOWS / "merge-gate.yml").read_text(encoding="utf-8"))
 
     def test_the_mac_is_set_up_as_for_the_ordinary_build(self):

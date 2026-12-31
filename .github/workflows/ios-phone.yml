@@ -14,6 +14,7 @@ on:
       - ios/Waypoint/PhoneBackend/**
       - ios/Waypoint/ModelTest/**
       - ios/Tests/PhoneBackend*.swift
+      - ios/Tests/ModelTestFakeModel.swift
       - waypoint/server/phone.py
       - waypoint/storage/phone_*.py
       - .github/workflows/ios-phone.yml
