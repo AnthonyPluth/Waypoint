@@ -1,4 +1,4 @@
-#if MODEL_TEST
+#if MODEL_TEST || PHONE_BACKEND
 import Foundation
 
 /// One listing request of method E: it looks for its own types of booking and for nothing else.

@@ -1,4 +1,4 @@
-#if MODEL_TEST
+#if MODEL_TEST || PHONE_BACKEND
 import Foundation
 
 enum ModelTestKind: String, CaseIterable, Sendable {

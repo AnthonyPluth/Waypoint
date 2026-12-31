@@ -1,4 +1,4 @@
-#if MODEL_TEST
+#if MODEL_TEST || PHONE_BACKEND
 import Foundation
 
 /// Whether two values say the same thing. A difference only in how a value is written ("9:05" and "09:05", "k7 pq2m" and "K7PQ2M") is not a mistake.

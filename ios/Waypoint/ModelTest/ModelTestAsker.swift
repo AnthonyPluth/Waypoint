@@ -1,4 +1,4 @@
-#if MODEL_TEST
+#if MODEL_TEST || PHONE_BACKEND
 import Foundation
 
 /// The state of the app and the phone at one moment, because iOS treats a request from an app that isn't in front differently.

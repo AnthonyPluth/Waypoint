@@ -1,4 +1,4 @@
-#if MODEL_TEST
+#if MODEL_TEST || PHONE_BACKEND
 import Foundation
 
 /// What the screen needs from a model. The phone's is `AppleModelReader`; the tests use a made-up one.

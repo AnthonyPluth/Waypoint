@@ -12,6 +12,17 @@ IOS = ROOT / "ios"
 FOLDER = IOS / "Waypoint" / "ModelTest"
 SCREEN = sorted(FOLDER.rglob("*.swift"))
 SCREEN_TESTS = sorted((IOS / "Tests").glob("ModelTest*.swift"))
+SHARED_FLAG = "#if MODEL_TEST || PHONE_BACKEND"
+SHARED = [
+    "AppleModelReader.swift", "ModelTestAnswer.swift", "ModelTestAsker.swift", "ModelTestByType.swift", "ModelTestCompare.swift", "ModelTestDeadline.swift",
+    "ModelTestFakeModel.swift", "ModelTestLongText.swift", "ModelTestMeter.swift", "ModelTestParts.swift", "ModelTestReader.swift", "ModelTestRules.swift",
+    "ModelTestTwoSteps.swift", "ModelTestWording.swift", "ModelTestWritten.swift",
+]
+PHONE_READER = IOS / "Waypoint" / "PhoneBackend" / "PhoneBackendEmailReader.swift"
+PHONE_READER_CALL = PHONE_READER.with_name("PhoneBackendReaderCall.swift")
+PHONE_READER_TESTS = IOS / "Tests" / "PhoneBackendReaderTests.swift"
+OWN_TYPE = re.compile(r"\b(ModelTest\w+|AppleModelReader)\b")
+DECLARED = re.compile(r"(?m)^(?:@\w+(?:\(.*?\))? )*(?:final )?(?:struct|enum|class|actor|protocol) (\w+)")
 HOOKS = {
     IOS / "Waypoint" / "ParkingQuickAction.swift": "if type == ModelTestWindow.shortcut { return ModelTestWindow.open() }",
     IOS / "Waypoint" / "WaypointApp.swift": "ModelTestBackground.register()",
@@ -26,7 +37,7 @@ REACHES_OUT = re.compile(
 OTHER_MODELS = re.compile(r"PrivateCloudCompute|\bLanguageModelProvider\b|\bCoreAI\w*|\bMLX\w*|\blogFeedbackAttachment\b")
 PRIVATE = re.compile(
     r"\b(Keychain|SecItem\w*|Tokens|accessToken|refreshToken|UserDefaults|Offline\w+|SavedTrips\w*|Trip[A-Z]\w+|IntentRuntime|Widget\w+|Arrival\w+|Share[A-Z]\w*Delivery"
-    r"|CL[A-Z]\w+|CN[A-Z]\w+|EK[A-Z]\w+|PH[A-Z]\w+|MessageUI|MFMail\w*)\b"
+    r"|CL[A-Z]\w+|CN[A-Z]\w+|EK[A-Z]\w+|PH(?!ONE_BACKEND\b)[A-Z]\w+|MessageUI|MFMail\w*)\b"
 )
 LOGGING = re.compile(r"\b(os_log|Logger|NSLog|OSLog|OSSignposter)\b|\bprint\s*\(|\bdebugPrint\s*\(|\bdump\s*\(")
 ARCHIVE = "Archive the app"
@@ -96,7 +107,7 @@ class ModelTestLimitsTests(unittest.TestCase):
         self.assertGreater(len(SCREEN_TESTS), 3)
         for path in (*SCREEN, *SCREEN_TESTS):
             lines = path.read_text(encoding="utf-8").strip().splitlines()
-            self.assertEqual((lines[0], lines[-1]), ("#if MODEL_TEST", "#endif"), path.name)
+            self.assertEqual((lines[0], lines[-1]), (SHARED_FLAG if path.name in SHARED else "#if MODEL_TEST", "#endif"), path.name)
             depth = 0
             for number, line in enumerate(lines[:-1]):
                 word = line.strip().split(" ")[0]
@@ -104,9 +115,30 @@ class ModelTestLimitsTests(unittest.TestCase):
                 self.assertGreater(depth, 0, f"{path.name}:{number + 1} is outside the flag")
                 self.assertFalse(depth == 1 and word in ("#else", "#elseif"), f"{path.name}:{number + 1}")
 
+    def test_the_files_the_phones_backend_shares_name_nothing_it_does_not_have(self):
+        texts = {path.name: path.read_text(encoding="utf-8") for path in (*SCREEN, *SCREEN_TESTS)}
+        self.assertEqual(sorted(name for name, text in texts.items() if text.startswith(SHARED_FLAG)), SHARED)
+        types = {name for each in SHARED for name in DECLARED.findall(texts[each])}
+        self.assertLessEqual({"ModelTestTwoSteps", "ModelTestRules", "ModelTestLongText", "AppleModelReader"}, types)
+        for name, text in (*((name, texts[name]) for name in SHARED), (PHONE_READER.name, PHONE_READER.read_text(encoding="utf-8")),
+                           (PHONE_READER_TESTS.name, PHONE_READER_TESTS.read_text(encoding="utf-8"))):
+            self.assertLessEqual(set(OWN_TYPE.findall(text)), types, name)
+
+    def test_the_phones_reader_asks_as_method_d_does_with_the_tests_own_code(self):
+        for path in (PHONE_READER, PHONE_READER_CALL):
+            text = path.read_text(encoding="utf-8")
+            for pattern in (REACHES_OUT, OTHER_MODELS, PRIVATE, LOGGING, re.compile(r"<<<|\binstructions\b|LanguageModelSession|\bstreams\b|ModelTestGrowth|ModelTestMeter|round:")):
+                self.assertIsNone(pattern.search(text), f"{path.name}: {pattern.pattern[:60]}")
+        reader = PHONE_READER.read_text(encoding="utf-8")
+        self.assertEqual(reader.count("ModelTestLongText.read("), 1)
+        self.assertEqual(reader.count("ModelTestRules.apply(items, text: text)"), 1)
+        self.assertNotRegex(reader, r"ModelTestTwoSteps\.|ModelTestByType\.")
+        self.assertIn("var asker = ModelTestAsker()", reader)
+        self.assertEqual((FOLDER / "ModelTestLongText.swift").read_text(encoding="utf-8").count("first: .everyBooking"), 3)
+
     def test_the_rest_of_the_app_names_the_test_in_two_lines_behind_the_flag(self):
         for path in sorted(IOS.rglob("*.swift")):
-            if path not in SCREEN and path not in SCREEN_TESTS and path not in HOOKS and "node_modules" not in path.parts:
+            if path not in (*SCREEN, *SCREEN_TESTS, *HOOKS, PHONE_READER, PHONE_READER_TESTS) and "node_modules" not in path.parts:
                 self.assertIsNone(re.search(r"MODEL_TEST|ModelTest|AppleModelReader", path.read_text(encoding="utf-8")), path.name)
         for path, line in HOOKS.items():
             text = path.read_text(encoding="utf-8")

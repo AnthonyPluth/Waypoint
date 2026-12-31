@@ -51,6 +51,7 @@ final class PhoneBackend: @unchecked Sendable {
     func startServer(folder: URL, key: String) async throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try await threads.run {
+            _ = try Self.phone("use_reader").call(PhoneBackendReaderCall.function { await PhoneBackendEmailReader.onThisPhone.answer($0).json })
             _ = try Self.phone("start").call(PhonePythonObject(text: folder.path), PhonePythonObject(text: key))
         }
     }

@@ -17,6 +17,7 @@ WORKFLOWS = ROOT / ".github/workflows"
 CI = (WORKFLOWS / "ios-phone.yml").read_text(encoding="utf-8")
 ORDINARY = (WORKFLOWS / "ios.yml").read_text(encoding="utf-8")
 SPEC = (IOS / "phone.yml").read_text(encoding="utf-8")
+SHARED_WITH_THE_MODEL_TEST = "#if MODEL_TEST || PHONE_BACKEND\n"
 LISTENS = re.compile(r"\b(NWListener|CFSocket\w*|NetService|bind|listen|accept)\b\s*\(|\bNWListener\b|\bGCDWebServer\w*")
 
 
@@ -52,7 +53,10 @@ class PhoneBackendLimitsTests(unittest.TestCase):
     def test_the_rest_of_the_app_never_names_it(self):
         for path in sorted(IOS.rglob("*.swift")):
             if path not in CODE and path not in CODE_TESTS and not {"node_modules", "build", "device"} & set(path.parts):
-                self.assertIsNone(re.search(r"PHONE_BACKEND|PhoneBackend|PhonePython|import Python", path.read_text(encoding="utf-8")), path.name)
+                text = path.read_text(encoding="utf-8")
+                if path.name.startswith("ModelTest") or path.name == "AppleModelReader.swift":
+                    text = text.removeprefix(SHARED_WITH_THE_MODEL_TEST)
+                self.assertIsNone(re.search(r"PHONE_BACKEND|PhoneBackend|PhonePython|import Python", text), path.name)
 
     def test_every_type_it_declares_has_a_name_the_check_above_looks_for(self):
         for path in (*CODE, *CODE_TESTS):
@@ -82,6 +86,15 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         python = (FOLDER / "PhonePython.swift").read_text(encoding="utf-8")
         self.assertIn('strcmp(event, "socket.bind") == 0', python)
         self.assertLess(python.index("PySys_AddAuditHook(refuseListening, nil)"), python.index("Py_InitializeFromInitConfig("))
+
+    def test_python_is_given_the_reader_before_the_backend_starts_and_its_lock_back_while_the_model_works(self):
+        start = (FOLDER / "PhoneBackend.swift").read_text(encoding="utf-8")
+        self.assertEqual(start.count("use_reader"), 1)
+        self.assertLess(start.index('Self.phone("use_reader")'), start.index('Self.phone("start")'))
+        call = (FOLDER / "PhoneBackendReaderCall.swift").read_text(encoding="utf-8")
+        order = [call.index(each) for each in ("PyUnicode_AsUTF8AndSize(argument", "PyEval_SaveThread()", "await read(text)", "reply.given.wait()", "PyEval_RestoreThread(state)", "PyUnicode_FromStringAndSize(")]
+        self.assertEqual(order, sorted(order))
+        self.assertNotRegex(call, r"\btry!|fatalError|precondition")
 
     def test_it_is_never_uploaded_or_signed(self):
         self.assertIsNone(re.search(r"altool|secrets\.|environment:|exportArchive|DEVELOPMENT_TEAM", CI))

@@ -142,6 +142,10 @@ jobs:
       - name: Test Python in the app
         working-directory: ios
         run: PhoneBackend/simulator-tests.sh python PhoneBackendPythonTests
+      - name: Test the reading of a shared email, with a made-up model
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: ios
+        run: PhoneBackend/simulator-tests.sh reader PhoneBackendReaderTests
       - name: Test the backend and the web app in it, on a new database
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios

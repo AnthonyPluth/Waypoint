@@ -1,4 +1,4 @@
-#if MODEL_TEST
+#if MODEL_TEST || PHONE_BACKEND
 import Foundation
 
 /// The days, times of day and flight numbers that an email prints, in the forms emails print them. Finding a value that isn't one ("24.10" in a

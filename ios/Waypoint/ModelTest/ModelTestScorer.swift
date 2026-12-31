@@ -157,4 +157,41 @@ enum ModelTestScorer {
         }
     }
 }
+
+/// Whether what a rule did made the answer better, by the right answer.
+enum ModelTestEffect: String, Sendable {
+    case helped, hurt, neither
+}
+
+struct ModelTestJudged: Equatable, Sendable {
+    let action: ModelTestRuleAction
+    let effect: ModelTestEffect
+
+    /// Which right booking an answered one stands for is read from the answer after the rules. Dropping one is right when its booking is still found.
+    static func judge(_ ruled: ModelTestRuled, answered: [ModelTestItem], expected: [ModelTestItem]) -> [ModelTestJudged] {
+        let first = ModelTestScorer.pairing(expected: expected, answered: answered)
+        let last = ModelTestScorer.pairing(expected: expected, answered: ruled.items).map { $0.map { ruled.kept[$0] } }
+        return ruled.actions.map { action in
+            let place = last.firstIndex { $0 == action.item } ?? first.indices.first { first[$0] == action.item && last[$0] == nil }
+            return ModelTestJudged(action: action, effect: effect(action, answered[action.item], place.map { expected[$0] }))
+        }
+    }
+
+    private static func effect(_ action: ModelTestRuleAction, _ given: ModelTestItem, _ wanted: ModelTestItem?) -> ModelTestEffect {
+        guard let wanted else { return action.field == nil ? .helped : .neither }
+        func isRight(_ field: ModelTestField, _ value: String?) -> Bool {
+            guard let value, let right = wanted.values[field] else { return value == nil && wanted[field] == nil }
+            return right.contains { ModelTestCompare.same(.of(field, flight: wanted.isFlight), expected: $0, answered: value) }
+        }
+        guard let field = action.field else {
+            let isReal = isRight(.startDate, given[.startDate]) || (given[.confirmation] != nil && isRight(.confirmation, given[.confirmation]) && isRight(.kind, given[.kind]))
+            return isReal ? .hurt : .neither
+        }
+        switch (isRight(field, action.before), isRight(field, action.after)) {
+        case (false, true): return .helped
+        case (true, false): return .hurt
+        default: return .neither
+        }
+    }
+}
 #endif
