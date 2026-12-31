@@ -162,6 +162,24 @@ final class WebLaunchTests: XCTestCase {
         XCTAssertEqual(launch, .failed(FakeServerAPI.noConnection.localizedDescription))
     }
 
+    func testSigningOutLeavesTheServersAddressForTheConnectScreenUntilTheAppIsClosed() async {
+        let session = makeSession()
+        let signedIn = await session.previousServer
+        XCTAssertNil(signedIn)
+        await session.signOut()
+        let server = await session.server
+        XCTAssertNil(server)
+        let left = await session.previousServer
+        XCTAssertEqual(left, home)
+        await session.signOut()
+        let kept = await session.previousServer
+        XCTAssertEqual(kept, home, "signing out again, with no server left, keeps the address")
+        let nextRun = ServerSession(offline: OfflineSync(store: store, settings: OfflineSettings(defaults: defaults), pages: pages,
+                                                         server: { nil }, bearer: { nil }), api: api)
+        let forgotten = await nextRun.previousServer
+        XCTAssertNil(forgotten)
+    }
+
     func testA401FromTheCookieRequestPurgesTheSavedTripsAndSignsOut() async throws {
         try saveTripsAndPage()
         api.cookie = { _ in throw ServerError.signedOut }

@@ -32,6 +32,7 @@ actor ServerSession {
         }
     }
 
+    private(set) var previousServer: URL?
     private var tokens: Tokens?
     private var open = false
     private var webSessionExpiresAt: Date?
@@ -224,6 +225,7 @@ actor ServerSession {
             savePending(PendingRevocation.adding(PendingRevocation(server: server.absoluteString, refreshToken: current.refreshToken), to: pendingRevocations()))
         }
         let host = server?.host
+        previousServer = server ?? previousServer
         loaded = true
         server = nil
         open = false

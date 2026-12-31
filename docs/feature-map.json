@@ -2332,6 +2332,7 @@
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_api_state.py",
+        "tests/test_app_sign_in.py",
         "tests/test_backup.py",
         "tests/test_http_pinned.py",
         "tests/test_http_server.py",

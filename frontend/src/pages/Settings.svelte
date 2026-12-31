@@ -19,6 +19,7 @@
   import { clearRouteCache } from "$lib/driving-routes";
   import { clearSnapshots } from "$lib/map-snapshots";
   import { clearSaved } from "$lib/offline";
+  import { endShellSession } from "$lib/offline-shell";
   import OfflineSection from "$lib/components/settings/OfflineSection.svelte";
   import PhotoSharingSettings from "$lib/components/settings/PhotoSharingSettings.svelte";
   import PhotosSection from "$lib/components/settings/PhotosSection.svelte";
@@ -81,7 +82,7 @@
     clearSnapshots();
     await clearSaved();
     const r = await api<{ redirect: string }>("/auth/logout", { method: "POST" });
-    location.href = r.redirect;
+    if (!endShellSession()) location.href = r.redirect;
   }, { busy: (on) => (signingOut = on) });
 </script>
 
@@ -131,6 +132,16 @@
         <div class="row"><p class="font-medium">Not signed in</p></div>
       {/if}
     </div>
+  </section>
+
+  <section aria-labelledby="privacy-title" class="space-y-2">
+    <h2 id="privacy-title" class="eyebrow px-1">Privacy</h2>
+    <dl class="rows">
+      <div class="row">
+        <dt class="text-muted-foreground">Privacy policy</dt>
+        <dd class="font-medium"><a class="-my-1.5 flex min-h-11 items-center underline underline-offset-2" href="https://anthonypluth.github.io/Waypoint/privacy/policy/" target="_blank" rel="noopener noreferrer">Read the policy</a></dd>
+      </div>
+    </dl>
   </section>
 
   <section aria-labelledby="about-title" class="space-y-2">
