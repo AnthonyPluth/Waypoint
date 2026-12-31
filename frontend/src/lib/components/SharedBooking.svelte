@@ -13,7 +13,7 @@
 
   type Props = {
     booking: Confirming; saving: boolean; prominent: boolean;
-    onadd: (how: "ask" | "join" | "apart") => Promise<void>; onskip: () => Promise<void>; onundo: () => void; onswap: () => void;
+    onadd: (how: "ask" | "join" | "apart") => Promise<void>; onskip: () => void; onundo: () => void; onswap: () => void;
   };
   let { booking: b = $bindable(), saving, prominent, onadd, onskip, onundo, onswap }: Props = $props();
 
@@ -55,7 +55,7 @@
     if (b.state === "added") await focus("[data-open-trip]");
   }
   async function skip() {
-    await onskip();
+    onskip();
     if (b.state === "skipped") await focus("[data-undo]");
   }
   async function undo() {

@@ -636,6 +636,31 @@ class WhatTheConfirmPageIsToldTests(InTheApp):
         later = self.share(email(f"Your stay {CODE} is coming up. Reservation {CODE}", day="Tue, 03 Feb 2026 10:00:00 +0000"))
         self.assertEqual((first["segments"], later["attached"], later["on_phone"]["segments"]), ([], True, [segment]))
 
+    def test_it_counts_what_could_not_be_read_and_never_says_the_ai(self):
+        wrong, flying = {**STAY, "confirmation": "NOTTHERE9"}, {**FLIGHT, "end_local": "2027-03-06T10:05"}
+        caution = applemodel.TAKEN_FOR["cancellation"]
+        for answer, says, left_out in (({"bookings": [STAY]}, None, 0), ({"bookings": [STAY, wrong]}, None, 1), ({"bookings": [STAY, STAY, wrong]}, None, 1),
+                                       ({"bookings": [STAY, wrong], "left_out": 2}, None, 3), ({"bookings": [flying]}, None, 1), ({"bookings": [STAY, flying]}, None, 1),
+                                       ({"bookings": [wrong]}, None, 1), ({"bookings": [wrong], "left_out": 1}, None, 2), ({"bookings": [], "left_out": 1}, None, 1),
+                                       ({"bookings": [STAY, wrong], "taken_for": ["cancellation"]}, caution, 1), ({"bookings": [], "left_out": 2, "taken_for": ["cancellation"]}, caution, 2),
+                                       ({"bookings": [STAY], "taken_for": ["cancellation"]}, caution, 0)):
+            with self.subTest(str(answer)[-60:]):
+                self.reads(answer)
+                done = self.share(item="11111111-2222-3333-4444-555555555555")["on_phone"]
+                again = self.share(item="11111111-2222-3333-4444-555555555555")["on_phone"]
+                for shown in (done, again):
+                    self.assertEqual((shown["says"], shown["left_out"], shown["try_again"]), (says, left_out, True))
+                self.ok("DELETE", f"/api/review/{done['item_id']}")
+
+    def test_only_a_missing_model_is_not_worth_another_try(self):
+        for reason, says in applemodel.REASONS.items():
+            with self.subTest(reason):
+                self.reads({"reason": reason})
+                shown = self.share()["on_phone"]
+                self.assertEqual((shown["says"], shown["left_out"], shown["try_again"]), (says, 0, reason != "unavailable"))
+                self.ok("DELETE", f"/api/review/{shown['item_id']}")
+        self.assertEqual(applemodel.told(ai.NO_BOOKING), (None, 0, True))
+
     def test_it_names_none_while_everything_waits_or_nothing_was_found(self):
         for answer in ({"bookings": [STAY]}, {"bookings": []}, {"reason": "slow"}):
             with self.subTest(str(answer)[:20]):

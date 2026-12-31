@@ -422,6 +422,9 @@ class SharedOnPhone(TypedDict):
     item_id: int | None
     suggestions: list[AiSuggestion]
     suggestion_error: str | None
+    says: str | None
+    left_out: int
+    try_again: bool
     in_parts: bool
     segments: list[int]
     email: SharedEmail

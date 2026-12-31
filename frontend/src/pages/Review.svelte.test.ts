@@ -13,6 +13,7 @@ import { forgetAirportZones } from "$lib/airport-zones";
 import type { Person, Review, ReviewCandidate, ReviewItem, ReviewMatch, WhoIsThis } from "$lib/api-types";
 import { setQuery } from "$lib/app.svelte";
 import { viewport } from "$lib/phone.svelte";
+import { whenLeft } from "$lib/sharing";
 import { toast } from "svelte-sonner";
 import ReviewPage, { providerFrom, REASONS } from "./Review.svelte";
 
@@ -89,6 +90,16 @@ describe("Review", () => {
     expect(within(list).getByText(REASONS.no_markup)).toBeInTheDocument();
     expect(within(list).queryByRole("link")).toBeNull();
     expect(within(list).getByRole("button", { name: /View email: .Mail from example-air.example on 2026-10-17./ })).toBeInTheDocument();
+  });
+
+  it("lists only once what was skipped on the shared email's page is taken off", async () => {
+    let end = () => {};
+    whenLeft(() => new Promise<void>((done) => { end = done; }));
+    render(ReviewPage);
+    await flush();
+    expect(calls).toEqual([]);
+    end();
+    expect(await screen.findByRole("list", { name: "Add missing details" })).toBeInTheDocument();
   });
 
   it("names an item by its message's subject, and says who it came from beside it", async () => {

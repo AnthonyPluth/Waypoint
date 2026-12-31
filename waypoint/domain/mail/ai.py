@@ -496,7 +496,7 @@ def with_gaps(listed: list[dict[str, Any]], sent: str, lost: int = 0) -> Reading
             kept.append(one)
     if not dropped:
         return Reading(kept)
-    total = len(listed) + lost
+    total = len(kept) + len(dropped)
     return Reading(kept, _left_out(len(kept), total, dropped[0]) if kept else str(dropped[0]) if total == 1 else f"{NONE_USED.format(total)} {dropped[0]}")
 
 

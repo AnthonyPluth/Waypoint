@@ -158,7 +158,7 @@ describe("a shared email", () => {
   afterEach(() => { const share = openShare(); if (share) forgetShare(share); vi.unstubAllGlobals(); });
 
   it("opens its page in the app that has no server, with Review lit, and is gone once you leave", async () => {
-    vi.mocked(api).mockImplementation((async (path: string) => path === "/api/review/share" ? { ok: true, bookings: 0, review: 0, attached: false, on_phone: { item_id: null, suggestions: [], suggestion_error: null, in_parts: false, segments: [], email } } : { trips: [], people: [], loyalty: [], guests: [] }) as never);
+    vi.mocked(api).mockImplementation((async (path: string) => path === "/api/review/share" ? { ok: true, bookings: 0, review: 0, attached: false, on_phone: { item_id: null, suggestions: [], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], email } } : { trips: [], people: [], loyalty: [], guests: [] }) as never);
     installShell().replies.set("pendingShare", SHARE);
     app.state = state({ on_phone: true });
     render(App);
@@ -172,6 +172,29 @@ describe("a shared email", () => {
     await go("#shared");
     expect(screen.queryByRole("heading", { name: "Shared email" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Upcoming" })).toBeInTheDocument();
+  });
+
+  it.each([["skipped", ["DELETE /api/review/5", "GET /api/review"]], ["brought back", ["GET /api/review"]]])("tells Review about a booking that was %s before it lists what waits", async (what, expected) => {
+    const flight = { kind: "flight", provider: "Example Air", origin: "BOS", destination: "DEN", start_local: "2027-03-02T07:15", end_local: "2027-03-02T10:05" };
+    const asks: string[] = [];
+    vi.mocked(api).mockImplementation((async (path: string, opts?: { method?: string }) => {
+      if (path.startsWith("/api/review") && path !== "/api/review/share") asks.push(`${opts?.method ?? "GET"} ${path}`);
+      if (path === "/api/review/share") return { ok: true, bookings: 0, review: 1, attached: false, on_phone: { item_id: 5, suggestions: [flight], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], email } };
+      return { ...state({ on_phone: true }), trips: [], people: [], loyalty: [], guests: [], items: [], matches: [], who: [] };
+    }) as never);
+    const shell = installShell();
+    shell.replies.set("pendingShare", SHARE);
+    app.state = state({ on_phone: true });
+    render(App);
+    await waitFor(() => expect(location.hash).toBe("#shared"));
+    await go("#shared");
+    await userEvent.click(await screen.findByRole("button", { name: "Skip BOS → DEN" }));
+    if (what === "brought back") await userEvent.click(screen.getByRole("button", { name: "Undo skipping BOS → DEN" }));
+    expect(asks).toEqual([]);
+    await go("#review");
+    expect(await screen.findByRole("heading", { name: "Review" })).toBeInTheDocument();
+    await waitFor(() => expect(asks).toEqual(expected));
+    expect(asked(shell.posts)).toBe(1);
   });
 
   it("is never asked for or shown to a person with a server, in the app or a browser, at any address", async () => {

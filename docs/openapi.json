@@ -10271,6 +10271,18 @@
               "null"
             ]
           },
+          "says": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "left_out": {
+            "type": "integer"
+          },
+          "try_again": {
+            "type": "boolean"
+          },
           "in_parts": {
             "type": "boolean"
           },
@@ -10288,6 +10300,9 @@
           "item_id",
           "suggestions",
           "suggestion_error",
+          "says",
+          "left_out",
+          "try_again",
           "in_parts",
           "segments",
           "email"

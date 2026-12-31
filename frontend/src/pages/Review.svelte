@@ -31,6 +31,7 @@
   import { Sheet } from "$lib/components/ui/sheet";
   import { bodyOf, type BookingDraft, clearedFor, fingerprint, handDraft as byHand, readings as readingsOf, suggestedDraft as suggestedFrom } from "$lib/booking-draft";
   import { apiCall } from "$lib/contract";
+  import { skipsSettled } from "$lib/sharing";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import { toast } from "svelte-sonner";
 
@@ -43,6 +44,8 @@
   async function load() {
     const seq = ++loadSeq;
     loadError = "";
+    const leaving = skipsSettled();
+    if (leaving) await leaving;
     try {
       const [r, p] = await Promise.all([apiCall<"GET /api/review">("/api/review"), apiCall<"GET /api/people">("/api/people")]);
       if (seq !== loadSeq) return;

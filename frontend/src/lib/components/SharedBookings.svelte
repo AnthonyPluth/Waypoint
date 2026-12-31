@@ -12,18 +12,20 @@
   import { apiCall } from "$lib/contract";
   import { draftGuard } from "$lib/drafts.svelte";
   import { viewport } from "$lib/phone.svelte";
-  import { holdOn } from "$lib/sharing";
+  import { holdOn, whenLeft } from "$lib/sharing";
   import { cardFacts, dayLabel, headline } from "$lib/trips";
   import { toast } from "svelte-sonner";
 
   type Props = { found: SharedOnPhone; bookings: number; onagain: () => void };
   let { found, bookings, onagain }: Props = $props();
 
-  const IN_PARTS = "This is a long email, so it was read in parts. Check that nothing is left out or listed twice.";
+  const IN_PARTS = "It’s a long email, so check that nothing is left out or listed twice.";
   // svelte-ignore state_referenced_locally
-  const { suggestions, suggestion_error: said, segments: touched, item_id: item, in_parts: inParts, email } = found;
+  const { suggestions, says, left_out: leftOut, try_again: mayRetry, segments: touched, item_id: item, in_parts: inParts, email } = found;
   const NO_GUESS = "";
   const hold = holdOn(item, suggestions.length);
+  const lost = leftOut === 1 ? "One booking in this email couldn’t be read." : leftOut ? `${leftOut} bookings in this email couldn’t be read.` : "";
+  const said = [says, lost].filter(Boolean).join(" ");
   const some = (n: number) => (n === 1 ? "1 booking" : `${n} bookings`);
   const inTrips = (n: number, only = false) => !bookings ? `This email is about ${n === 1 ? "a booking" : some(n)} you already have` : n === 1 ? `${only ? "This email’s booking" : "1 booking from this email"} is now in your trips` : `${some(n)} from this email are now in your trips`;
 
@@ -34,7 +36,7 @@
   let trips = $state<Trip[] | null>(null);
   let asks = $state<boolean | null>(null);
   let saving = $state(false);
-  let waits = $state(item !== null);
+  let waits = $state(item !== null && !read);
   const unread = !read && !!said;
   const unsettled = !read && !said && item !== null;
   const nothing = !read && !said && item === null && !touched.length;
@@ -54,7 +56,7 @@
   const ready = $derived(open.filter((c) => !lacks(c) && !c.same));
   const added = $derived(cards.filter((c) => c.state === "added"));
   const bulk = $derived(ready.length > 1 && !open.some((c) => c.editing));
-  const warning = [read ? said : null, inParts && read ? IN_PARTS : null].filter(Boolean).join(" ");
+  const warning = [read ? said : "", inParts && read ? IN_PARTS : ""].filter(Boolean).join(" ");
   const changed = (c: Confirming) => fingerprint(c.draft) !== c.draft.base || (!!c.draft.other && fingerprint(c.draft.other) !== c.draft.other.base);
 
   const heading = $derived.by(() => {
@@ -71,12 +73,19 @@
 
   const picksOf = (c: Confirming): number[] => [c.draft.pick, c.draft.other?.pick ?? 0].filter(Boolean);
 
-  async function takeOff() {
-    if (open.some((c) => picksOf(c).length)) await hold.drop(cards.filter((c) => c.state !== "open").flatMap(picksOf));
-    else await hold.finish(added.flatMap((c) => c.segmentId ?? []));
-    waits = hold.id() !== null;
+  async function takeOff(leaving = false) {
+    const undecided = cards.some((c) => picksOf(c).length && (c.state === "open" || (c.state === "skipped" && !leaving)));
+    if (undecided) await hold.drop(cards.filter((c) => c.state === "added" || (c.state === "skipped" && leaving)).flatMap(picksOf));
+    else await hold.finish(cards.flatMap((c) => c.segmentId ?? []));
+    waits &&= hold.id() !== null;
     await refreshState();
   }
+
+  const leaveSkips = whenLeft(async () => {
+    if (hold.id() === null || !cards.some((c) => c.state === "skipped")) return;
+    await act(() => takeOff(true), { onError: (m) => toast.error(`Couldn’t take what you skipped off Review: ${m}`) });
+  });
+  $effect(() => leaveSkips);
 
   async function add(card: Confirming, how: "ask" | "join" | "apart"): Promise<void> {
     const body = bodyOf(card.draft, people);
@@ -93,7 +102,7 @@
     }, { busy: (on) => { card.busy = on; saving = on; }, onError: (m) => { card.error = m; card.same = null; } });
     if (!saved) return;
     Object.assign(card, { state: "added", editing: false, joined: how === "join", segmentId: saved.id, tripId: saved.trip_id, same: null });
-    await act(takeOff, { busy: (on) => (saving = on), onError: (m) => toast.error(`Added, but couldn’t take it off Review: ${m}`) });
+    await act(() => takeOff(), { busy: (on) => (saving = on), onError: (m) => toast.error(`Added, but couldn’t take it off Review: ${m}`) });
   }
 
   async function addAll() {
@@ -102,19 +111,12 @@
     if (!open.length) footer?.querySelector<HTMLElement>("a, button")?.focus();
   }
 
-  async function skip(card: Confirming) {
+  function skip(card: Confirming) {
     if (!card.draft.suggested) { cards = cards.filter((c) => c !== card); return; }
-    card.state = "skipped";
-    const gone = await act(takeOff, { busy: (on) => (saving = on) });
-    if (!gone) card.state = "open";
-    else card.editing = false;
+    Object.assign(card, { state: "skipped", editing: false });
   }
 
-  function undo(card: Confirming) {
-    Object.assign(card, { state: "open" });
-    Object.assign(card.draft, { pick: 0, base: "" });
-    if (card.draft.other) card.draft.other.pick = 0;
-  }
+  const undo = (card: Confirming) => Object.assign(card, { state: "open" });
 
   function swap(card: Confirming) {
     const { other, ...draft } = card.draft;
@@ -155,7 +157,7 @@
   <div class="flex max-w-3xl flex-col gap-1.5" role="status">
     {#if unread && !cards.length}
       <p class="text-lg">{said}</p>
-      <p class="text-muted-foreground">Try again, or add the booking yourself from the email below. If you leave, a reminder waits in Review.</p>
+      <p class="text-muted-foreground">{mayRetry ? "Try again, or add" : "Add"} the booking yourself from the email below. If you leave, a reminder waits in Review.</p>
     {:else if nothing && !cards.length}
       <p class="text-lg">Waypoint found no booking in this email.</p>
       <p class="text-muted-foreground">If there is one, add it yourself from the email below. Nothing was added, and nothing waits in Review.</p>
@@ -174,9 +176,9 @@
   {#if warning && open.length}<p class="max-w-3xl rounded-lg bg-signal-soft p-3 text-sm text-signal-ink" role="note" data-testid="shared-warning">{warning}</p>{/if}
   {#if (unread || nothing || asks !== null) && !cards.length}
     <div class="flex flex-wrap gap-2">
-      {#if unread}<Button onclick={onagain}>Try again</Button>{/if}
+      {#if unread && mayRetry}<Button onclick={onagain}>Try again</Button>{/if}
       {#if asks}<Button href="#review">Open Review</Button>
-      {:else}<Button variant={unread ? "outline" : "default"} onclick={byHand}>Add by hand</Button>{/if}
+      {:else}<Button variant={unread && mayRetry ? "outline" : "default"} onclick={byHand}>Add by hand</Button>{/if}
     </div>
   {/if}
   {#if already.length}

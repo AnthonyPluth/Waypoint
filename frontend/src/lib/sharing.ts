@@ -1,6 +1,7 @@
+import { untrack } from "svelte";
 import { errMsg, ignoreFailure } from "./act";
 import type { ShareToReviewBody } from "./api-types";
-import { app, refreshState } from "./app.svelte";
+import { app, refreshState, route } from "./app.svelte";
 import { apiCall } from "./contract";
 import { leave } from "./drafts.svelte";
 import { inShell, shellPendingShare } from "./offline-shell";
@@ -53,11 +54,29 @@ export async function takePendingShare(): Promise<void> {
 
 export function listenForShares(): () => void {
   if (!inShell()) return () => {};
-  const asked = () => void takePendingShare();
+  const asked = () => untrack(() => void takePendingShare());
   window.addEventListener(SHARE_EVENT, asked);
   asked();
   return () => window.removeEventListener(SHARE_EVENT, asked);
 }
+
+const parting = new Set<() => void>();
+const going = new Set<Promise<void>>();
+
+export function whenLeft(finish: () => Promise<void>): () => void {
+  const once = () => {
+    if (!parting.delete(once)) return;
+    const run = finish().finally(() => going.delete(run));
+    going.add(run);
+  };
+  parting.add(once);
+  return once;
+}
+
+export const skipsSettled = (): Promise<unknown> | null => untrack(() => {
+  if (route.page !== SHARED_PAGE) [...parting].forEach((once) => once());
+  return going.size ? Promise.all(going) : null;
+});
 
 export type Hold = { id: () => number | null; drop: (picks: number[]) => Promise<void>; finish: (segments: number[]) => Promise<void> };
 

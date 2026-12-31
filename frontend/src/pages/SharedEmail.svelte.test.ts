@@ -23,7 +23,7 @@ const STAY = { kind: "hotel", provider: "Sample Lodge", confirmation: "SL1", ori
 const GAPS = { kind: "hotel", provider: "Marlow Inn", origin: "Marlow Inn", start_local: "", end_local: "", start_date: "2027-04-09", end_date: "2027-04-12" } as AiSuggestion;
 const EMAIL = { subject: "Your trip", sender_domain: "mail.example", received: "2026-12-29", text: "Your trip to Denver", html: "<p>Your trip to <b>Denver</b></p>", truncated: false, images: [] };
 
-const found = (suggestions: AiSuggestion[], extra: Partial<SharedOnPhone> = {}): SharedOnPhone => ({ item_id: 5, suggestions, suggestion_error: null, in_parts: false, segments: [], email: EMAIL, ...extra });
+const found = (suggestions: AiSuggestion[], extra: Partial<SharedOnPhone> = {}): SharedOnPhone => ({ item_id: 5, suggestions, suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], email: EMAIL, ...extra });
 let share: SharedToReview;
 let calls: [string, string, unknown][];
 let same: ReviewCandidate | null;
@@ -66,6 +66,7 @@ async function shows(what: SharedOnPhone, bookings = 0) {
   return page;
 }
 const card = (n: number) => screen.getAllByTestId("shared-booking")[n];
+const settled = () => new Promise((done) => setTimeout(done, 20));
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
 const posted = (path: string) => calls.filter(([method, p]) => method === "POST" && p === path);
 const mailPage = () => screen.getByTestId("preview-html").shadowRoot?.innerHTML ?? "";
@@ -171,42 +172,74 @@ describe("several bookings", () => {
   });
 
   it("adds one, skips one and leaves the third in Review in its right place", async () => {
-    await shows(found([OUT, BACK, STAY]));
+    const page = await shows(found([OUT, BACK, STAY]));
     await press("Add to my trips: DEN → BOS");
     await screen.findByText("Added to your trips");
     await press("Skip Sample Lodge");
     expect(await screen.findByText("Skipped")).toBeInTheDocument();
-    expect(review).toEqual(["/api/review/5?suggestion=2", "/api/review/5?suggestion=2"]);
+    expect(review).toEqual(["/api/review/5?suggestion=2"]);
     expect(screen.getByText(/Anything you haven’t added or skipped waits in Review/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Decide later" })).toHaveAttribute("href", "#review");
     expect(anyDirty()).toBe(false);
+    page.unmount();
+    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=2", "/api/review/5?suggestion=2"]));
   });
 
-  it("brings a skipped booking back, warns that it is only on this page and still adds it", async () => {
-    await shows(found([OUT, BACK]));
+  it("leaves a skipped booking in Review as it was when the skip is undone, whatever came before", async () => {
+    const page = await shows(found([OUT, BACK]));
     await press("Skip BOS → DEN");
-    await userEvent.click(await screen.findByRole("button", { name: "Undo skipping BOS → DEN" }));
+    await press("Undo skipping BOS → DEN");
     expect(card(0).dataset.state).toBe("open");
-    expect(anyDirty()).toBe(true);
+    expect([anyDirty(), review]).toEqual([false, []]);
+    expect(screen.getByText(/Anything you haven’t added or skipped waits in Review/)).toBeInTheDocument();
+    await press("Skip BOS → DEN");
     await press("Skip DEN → BOS");
-    await screen.findByText("Skipped");
-    expect(screen.getByText("Anything you haven’t added is gone once you leave this page.")).toBeInTheDocument();
+    await press("Undo skipping DEN → BOS");
+    await press("Undo skipping BOS → DEN");
+    page.unmount();
+    await settled();
+    expect(calls).toEqual([]);
+  });
+
+  it("takes what was skipped off Review only once the page is left, so closing the app loses nothing", async () => {
+    const page = await shows(found([OUT, BACK]));
+    await press("Skip DEN → BOS");
+    await press("Skip BOS → DEN");
+    expect(screen.getByRole("status")).toHaveTextContent("All done. You skipped everything in this email.");
+    await settled();
+    expect(calls).toEqual([]);
+    page.unmount();
+    await waitFor(() => expect(review).toEqual(["/api/review/5"]));
+    expect(posted("/api/segments")).toEqual([]);
+  });
+
+  it("still ties the email to what was added when the rest was skipped", async () => {
+    const page = await shows(found([OUT, BACK]));
+    await press("Skip DEN → BOS");
+    await press("Add to my trips: BOS → DEN");
+    await screen.findByText("Added to your trips");
+    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1"]));
+    expect(screen.getByRole("link", { name: "Done" })).toBeInTheDocument();
+    page.unmount();
+    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1", "/api/review/5?segment=41"]));
+  });
+
+  it("adds a booking whose skip was undone like any other", async () => {
+    await shows(found([OUT]));
+    await press("Skip BOS → DEN");
+    await press("Undo skipping BOS → DEN");
     await press("Add to my trips: BOS → DEN");
     expect(await screen.findByText("Added to your trips")).toBeInTheDocument();
-    expect(posted("/api/review/5/same")).toEqual([]);
+    expect(posted("/api/review/5/same")).toHaveLength(1);
+    expect(review).toEqual(["/api/review/5?segment=41"]);
   });
 
-  it("says that nothing was added when every one is skipped, and keeps one whose skip failed", async () => {
-    await shows(found([OUT]));
+  it("says so when what was skipped couldn't be taken off Review", async () => {
     refuse = { "DELETE /api/review": "No" };
+    const page = await shows(found([OUT]));
     await press("Skip BOS → DEN");
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No"));
-    expect(card(0).dataset.state).toBe("open");
-    refuse = {};
-    await press("Skip BOS → DEN");
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("All done. You skipped everything in this email."));
-    expect(posted("/api/segments")).toEqual([]);
-    expect(review).toEqual(["/api/review/5"]);
+    page.unmount();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith("Couldn’t take what you skipped off Review: No"));
   });
 
   it("adds only the ones with every detail when another lacks one", async () => {
@@ -280,16 +313,26 @@ describe("the email", () => {
 describe("a warning", () => {
   it("is shown once, above the bookings, until each is decided", async () => {
     const said = "Apple’s model took this email for a cancellation. Check that a booking still stands before you add it.";
-    await shows(found([OUT], { suggestion_error: said }));
+    await shows(found([OUT], { suggestion_error: said, says: said }));
     expect(screen.getByRole("note")).toHaveTextContent(said);
     await press("Skip BOS → DEN");
     await screen.findByText("Skipped");
     expect(screen.queryByRole("note")).toBeNull();
   });
 
-  it("says when a long email was read in parts", async () => {
-    await shows(found([OUT], { in_parts: true }));
-    expect(screen.getByRole("note")).toHaveTextContent("This is a long email, so it was read in parts. Check that nothing is left out or listed twice.");
+  it.each([
+    [1, false, "One booking in this email couldn’t be read."], [2, false, "2 bookings in this email couldn’t be read."],
+    [0, true, "It’s a long email, so check that nothing is left out or listed twice."],
+    [1, true, "One booking in this email couldn’t be read. It’s a long email, so check that nothing is left out or listed twice."],
+  ])("says plainly that %i couldn't be read, in parts %s", async (left_out, in_parts, says) => {
+    await shows(found([OUT], { suggestion_error: "Only 1 of the AI’s 2 bookings could be used.", left_out, in_parts }));
+    expect(screen.getByRole("note").textContent).toBe(says);
+  });
+
+  it("says so in the heading when none of them could be", async () => {
+    await shows(found([], { suggestion_error: "None of the AI’s 2 bookings could be used.", left_out: 2 }));
+    expect(screen.getByRole("status")).toHaveTextContent("2 bookings in this email couldn’t be read. Try again, or add the booking yourself from the email below. If you leave, a reminder waits in Review.");
+    expect(document.body.textContent).not.toContain("the AI");
   });
 });
 
@@ -310,8 +353,16 @@ describe("no booking to check", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Waypoint found no booking in this email.");
   });
 
-  it.each(["Apple’s model isn’t available on this iPhone, so this email wasn’t read.", "Apple’s model is busy or over its limit, so this email wasn’t read.", "Apple’s model took too long, so this email wasn’t read."])("says “%s” and what to do next", async (said) => {
-    await shows(found([], { suggestion_error: said }));
+  it("doesn't offer to try again where Apple's model isn't available", async () => {
+    const says = "Apple’s model isn’t available on this iPhone, so this email wasn’t read.";
+    await shows(found([], { suggestion_error: says, says, try_again: false }));
+    expect(screen.getByRole("status").textContent?.replace(/\s+/g, " ").trim()).toBe(`${says} Add the booking yourself from the email below. If you leave, a reminder waits in Review.`);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add by hand" }).className).toContain("bg-action");
+  });
+
+  it.each(["Apple’s model is busy or over its limit, so this email wasn’t read.", "Apple’s model took too long, so this email wasn’t read."])("says “%s” and what to do next", async (said) => {
+    await shows(found([], { suggestion_error: said, says: said }));
     expect(screen.getByRole("status")).toHaveTextContent(`${said} Try again, or add the booking yourself from the email below. If you leave, a reminder waits in Review.`);
     expect(screen.queryByRole("note")).toBeNull();
     await press("Add by hand");

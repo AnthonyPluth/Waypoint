@@ -1278,6 +1278,9 @@ export interface SharedOnPhone {
   item_id: number | null;
   suggestions: AiSuggestion[];
   suggestion_error: string | null;
+  says: string | null;
+  left_out: number;
+  try_again: boolean;
   in_parts: boolean;
   segments: number[];
   email: SharedEmail;

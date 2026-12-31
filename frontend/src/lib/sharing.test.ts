@@ -4,16 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./contract", () => ({ apiCall: vi.fn() }));
 
 import type { SharedOnPhone, SharedToReview } from "./api-types";
-import { app } from "./app.svelte";
+import { app, route } from "./app.svelte";
 import { apiCall } from "./contract";
 import { navFor, pageFor } from "./nav";
 import { forgetShare, openShare } from "./shared-email.svelte";
-import { holdOn, listenForShares, readAgain, SHARE_EVENT, showShare, takePendingShare } from "./sharing";
+import { holdOn, listenForShares, readAgain, SHARE_EVENT, showShare, skipsSettled, takePendingShare, whenLeft } from "./sharing";
 import { installShell, type FakeShell } from "../test/fake-shell";
 import { state } from "../test/fixtures";
 
 const BODY = { kind: "text" as const, id: "made-up-share", text: "Your flight" };
-const found = (extra: Partial<SharedOnPhone> = {}): SharedOnPhone => ({ item_id: 5, suggestions: [], suggestion_error: null, in_parts: false, segments: [], email: { subject: null, sender_domain: null, received: null, text: "Your flight", html: null, truncated: false, images: [] }, ...extra });
+const found = (extra: Partial<SharedOnPhone> = {}): SharedOnPhone => ({ item_id: 5, suggestions: [], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], email: { subject: null, sender_domain: null, received: null, text: "Your flight", html: null, truncated: false, images: [] }, ...extra });
 const reply = (extra: Partial<SharedToReview> = {}): SharedToReview => ({ ok: true, bookings: 0, review: 1, attached: false, on_phone: found(), ...extra });
 let calls: [string, unknown, unknown][];
 let shares: (SharedToReview | Error | Promise<SharedToReview>)[];
@@ -147,5 +147,37 @@ describe("what is taken off Review", () => {
     await expect(hold.drop([1])).rejects.toThrow("No");
     await hold.drop([1]);
     expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?suggestion=1"]);
+  });
+});
+
+describe("what is put off until the page is left", () => {
+  afterEach(() => { route.page = "upcoming"; });
+
+  it("happens once, whether the page goes first or Review opens first, and Review waits for it", async () => {
+    for (const first of ["page", "review"]) {
+      let end = () => {};
+      const finish = vi.fn(() => new Promise<void>((done) => { end = done; }));
+      const gone = whenLeft(finish);
+      if (first === "page") gone();
+      const waiting = skipsSettled();
+      gone();
+      expect(finish).toHaveBeenCalledTimes(1);
+      let ready = false;
+      void waiting?.then(() => { ready = true; });
+      await settle();
+      expect(ready).toBe(false);
+      end();
+      await settle();
+      expect([ready, skipsSettled()]).toEqual([true, null]);
+    }
+  });
+
+  it("doesn't happen while the page is still open", () => {
+    route.page = "shared";
+    const finish = vi.fn(async () => {});
+    const gone = whenLeft(finish);
+    expect(skipsSettled()).toBeNull();
+    expect(finish).not.toHaveBeenCalled();
+    gone();
   });
 });
