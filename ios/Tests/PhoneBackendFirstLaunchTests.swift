@@ -14,6 +14,21 @@ final class PhoneBackendFirstLaunchTests: XCTestCase {
         XCTAssertEqual(PhoneBackendSockets.listening(), [])
     }
 
+    func testManyRequestsLikeThePagesAtTheSameTimeAreAllAnswered() async throws {
+        let phone = try await PhoneBackendUnderTest.onANewDatabase()
+        let headers = ["Accept": "application/json", "Content-Type": "application/json", "Referer": PhoneBackendAddress.home.absoluteString, "User-Agent": "Mozilla/5.0 (iPhone)"]
+        let targets = ["/", "/api/state", "/api/trips", "/api/people", "/api/loyalty", "/api/stats", "/api/review", "/api/reminders", "/healthz", "/api/flight-status"]
+        let started = DispatchTime.now().uptimeNanoseconds
+        let answers = try await withThrowingTaskGroup(of: String.self) { group in
+            for target in Array(repeating: targets, count: 20).joined() {
+                group.addTask { "\(target) \(try await phone.handle(PhoneBackendRequest(target: target, headers: headers)).status)" }
+            }
+            return try await group.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+        }
+        XCTAssertEqual(answers, Dictionary(uniqueKeysWithValues: targets.map { ("\($0) 200", 20) }))
+        PhoneBackendMeasures.add("200 requests at the same time: \((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000) ms")
+    }
+
     @MainActor
     func testTheRealWebAppShowsTheDemoTrips() async throws {
         let phone = try await PhoneBackendUnderTest.onANewDatabase()
@@ -60,6 +75,10 @@ final class PhoneBackendFirstLaunchTests: XCTestCase {
         let trips = try await phone.handle(PhoneBackendRequest(target: "/api/trips"))
         XCTAssertTrue(String(decoding: trips.body, as: UTF8.self).contains(PhoneBackendEmails.code))
 
+        let file = "Date,From,To,Flight_Number,Airline,Distance,Duration,Seat,Seat_Type,Class,Reason,Plane,Registration,Trip,Note,From_OID,To_OID,Airline_OID,Plane_OID\n2024-03-01,JFK,LHR,EX101,Example Air,3451,07:10,1A,W,Y,L,,,,,,,,\n"
+        let read = try await page.run("const reply = await fetch('/api/import/preview', { method: 'POST', headers: { 'X-Waypoint': '1', 'Content-Type': 'application/octet-stream' }, body: new File([file], 'flights.csv') }); return reply.status + ' ' + await reply.text();", ["file": file]) as? String
+        XCTAssertTrue(read?.contains("\"JFK\"") == true, read ?? "nothing")
+
         page.open("#review")
         try await page.waitForText("These emails need your help")
         add(try await page.picture("review"))
@@ -75,24 +94,38 @@ final class PhoneBackendFirstLaunchTests: XCTestCase {
         defer { page.close() }
         page.open()
         try await page.waitForText("{}")
-        let kinds = [
-            "text": "'x'.repeat(5000)", "json": "JSON.stringify({ a: 'é'.repeat(100) })", "blob": "new Blob(['x'.repeat(5000)])",
-            "big blob": "new Blob([new Uint8Array(3000000)])", "bytes": "new Uint8Array(70000)", "form": "new URLSearchParams({ a: 'b' })",
-            "file in a form": "(() => { const f = new FormData(); f.append('file', new Blob(['x'.repeat(5000)]), 'a.eml'); return f; })()",
+        let long = String(repeating: "x", count: 5000)
+        let kinds: [(name: String, source: String, type: String, arrived: (Data) -> Bool)] = [
+            ("text", "'x'.repeat(5000)", "text/plain", { $0 == Data(long.utf8) }),
+            ("json", "JSON.stringify({ a: 'é'.repeat(100) })", "text/plain", { $0 == Data("{\"a\":\"\(String(repeating: "é", count: 100))\"}".utf8) }),
+            ("bytes", "new Uint8Array(70000).fill(7)", "", { $0 == Data(repeating: 7, count: 70000) }),
+            ("form", "new URLSearchParams({ a: 'b' })", "application/x-www-form-urlencoded", { $0 == Data("a=b".utf8) }),
+            ("blob", "new Blob(['x'.repeat(5000)])", "", { $0 == Data(long.utf8) }),
+            ("blob with a type", "new Blob(['x'.repeat(5000)], { type: 'text/csv' })", "text/csv", { $0 == Data(long.utf8) }),
+            ("big file", "new File([new Uint8Array(3000000).fill(7)], 'a.gz')", "", { $0 == Data(repeating: 7, count: 3_000_000) }),
+            ("empty blob", "new Blob([])", "", { $0.isEmpty }),
+            ("file in a form", "(() => { const f = new FormData(); f.append('file', new Blob(['x'.repeat(5000)]), 'a.eml'); return f; })()", "multipart/form-data; boundary=", {
+                let sent = String(decoding: $0, as: UTF8.self)
+                return sent.contains("filename=\"a.eml\"") && sent.contains(long)
+            }),
         ]
-        let wanted = ["text": 5000, "json": 208, "blob": 5000, "big blob": 3_000_000, "bytes": 70000, "form": 3]
         var lost: [String] = []
         for method in ["POST", "PUT"] {
-            for (kind, source) in kinds.sorted(by: { $0.key < $1.key }) {
-                _ = try await page.run("await fetch('/api/body', { method: '\(method)', body: \(source) });")
-                let count = await seen.last?.body.count ?? -1
-                if wanted[kind].map({ $0 != count }) ?? (count < 5000) { lost.append("\(method) \(kind): \(count) bytes") }
+            for kind in kinds {
+                for own in ["", "application/octet-stream"] {
+                    let headers = own.isEmpty ? "{ 'X-Waypoint': '1' }" : "{ 'X-Waypoint': '1', 'Content-Type': '\(own)' }"
+                    _ = try await page.run("await fetch('/api/body', { method: '\(method)', headers: \(headers), body: \(kind.source) });")
+                    let request = await seen.last
+                    let type = request?.header("Content-Type") ?? "", body = request?.body ?? Data()
+                    guard request?.method == method, request?.header("X-Waypoint") == "1", type.lowercased().hasPrefix(own.isEmpty ? kind.type : own), kind.arrived(body) else {
+                        lost.append("\(method) \(kind.name): \(body.count) bytes as “\(type)”")
+                        continue
+                    }
+                }
             }
         }
         PhoneBackendMeasures.add("request bodies that did not arrive whole: \(lost.isEmpty ? "none" : lost.joined(separator: ", "))")
         XCTAssertEqual(lost, [])
-        let headers = await seen.last?.headers ?? [:]
-        PhoneBackendMeasures.add("a request's headers: \(headers.keys.sorted().joined(separator: ", ")); Origin: \(headers["Origin"] ?? "none")")
     }
 
     func testSecretsAreSealedWithApplesCommonCrypto() async throws {
@@ -124,6 +157,10 @@ final class PhoneBackendFirstLaunchTests: XCTestCase {
         """)
         XCTAssertEqual(kept, "[0, 1, 15, 16, 17, 100000]")
     }
+}
+
+extension PhoneBackendRequest {
+    func header(_ name: String) -> String? { headers.first { $0.key.lowercased() == name.lowercased() }?.value }
 }
 
 actor PhoneBackendSeen {

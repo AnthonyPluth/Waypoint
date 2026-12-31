@@ -6,27 +6,39 @@ struct PhonePythonFailure: Error, CustomStringConvertible {
     let description: String
 
     static func raised() -> PhonePythonFailure {
-        guard let error = PyErr_GetRaisedException() else { return PhonePythonFailure(description: "Python gave no result and no error") }
-        defer { Py_DecRef(error) }
-        guard let traceback = PyImport_ImportModule("traceback"), let format = PyObject_GetAttrString(traceback, "format_exception"),
-              let arguments = PyTuple_New(1) else { return PhonePythonFailure(description: "Python raised an error that could not be read") }
-        Py_IncRef(error)
-        PyTuple_SetItem(arguments, 0, error)
-        guard let lines = PyObject_CallObject(format, arguments), let empty = PyUnicode_FromString(""), let text = PyUnicode_Join(empty, lines),
-              let characters = PyUnicode_AsUTF8AndSize(text, nil) else { return PhonePythonFailure(description: "Python raised an error that could not be read") }
-        return PhonePythonFailure(description: String(cString: characters))
+        guard let error = PhonePythonObject(ifMade: PyErr_GetRaisedException()) else {
+            return PhonePythonFailure(description: "Python gave no result and no error")
+        }
+        guard let format = PhonePythonObject(ifMade: PyImport_ImportModule("traceback"))?.lend({ PhonePythonObject(ifMade: PyObject_GetAttrString($0, "format_exception")) }),
+              let lines = error.lend({ error in format.lend { PhonePythonObject(ifMade: PyObject_CallOneArg($0, error)) } }),
+              let nothing = PhonePythonObject(ifMade: PyUnicode_FromString("")),
+              let text = lines.lend({ lines in nothing.lend { PhonePythonObject(ifMade: PyUnicode_Join($0, lines)) } }),
+              let description = text.lend({ PyUnicode_AsUTF8AndSize($0, nil).map { String(cString: $0) } }) else {
+            PyErr_Clear()
+            return PhonePythonFailure(description: "Python raised an error that could not be read")
+        }
+        return PhonePythonFailure(description: description)
     }
 }
 
 final class PhonePythonObject {
-    let pointer: UnsafeMutablePointer<PyObject>
+    typealias Pointer = UnsafeMutablePointer<PyObject>
 
-    init(_ owned: UnsafeMutablePointer<PyObject>?) throws {
+    private let pointer: Pointer
+
+    init?(ifMade owned: Pointer?) {
+        guard let owned else { return nil }
+        pointer = owned
+    }
+
+    init(_ owned: Pointer?) throws {
         guard let owned else { throw PhonePythonFailure.raised() }
         pointer = owned
     }
 
     deinit { Py_DecRef(pointer) }
+
+    func lend<T>(_ body: (Pointer) throws -> T) rethrows -> T { try withExtendedLifetime(self) { try body(pointer) } }
 
     convenience init(text: String) throws {
         var text = text
@@ -42,48 +54,57 @@ final class PhonePythonObject {
     convenience init(pairs: [String: String]) throws {
         try self.init(PyDict_New())
         for (name, value) in pairs {
-            guard PyDict_SetItem(pointer, try PhonePythonObject(text: name).pointer, try PhonePythonObject(text: value).pointer) == 0 else {
-                throw PhonePythonFailure.raised()
-            }
+            let name = try PhonePythonObject(text: name), value = try PhonePythonObject(text: value)
+            let kept = lend { pairs in name.lend { name in value.lend { value in PyDict_SetItem(pairs, name, value) } } }
+            guard kept == 0 else { throw PhonePythonFailure.raised() }
         }
     }
 
     static func module(_ name: String) throws -> PhonePythonObject { try PhonePythonObject(PyImport_ImportModule(name)) }
 
-    func attribute(_ name: String) throws -> PhonePythonObject { try PhonePythonObject(PyObject_GetAttrString(pointer, name)) }
+    func attribute(_ name: String) throws -> PhonePythonObject { try PhonePythonObject(lend { PyObject_GetAttrString($0, name) }) }
 
     func call(_ arguments: PhonePythonObject...) throws -> PhonePythonObject {
         let tuple = try PhonePythonObject(PyTuple_New(arguments.count))
         for (index, argument) in arguments.enumerated() {
-            Py_IncRef(argument.pointer)
-            guard PyTuple_SetItem(tuple.pointer, index, argument.pointer) == 0 else { throw PhonePythonFailure.raised() }
+            let kept = tuple.lend { tuple in
+                argument.lend { argument in
+                    Py_IncRef(argument)
+                    return PyTuple_SetItem(tuple, index, argument)
+                }
+            }
+            guard kept == 0 else { throw PhonePythonFailure.raised() }
         }
-        return try PhonePythonObject(PyObject_CallObject(pointer, tuple.pointer))
+        return try PhonePythonObject(lend { called in tuple.lend { PyObject_CallObject(called, $0) } })
     }
 
     func items() throws -> [PhonePythonObject] {
-        let count = PyObject_Size(pointer)
+        let count = lend { PyObject_Size($0) }
         guard count >= 0 else { throw PhonePythonFailure.raised() }
-        return try (0..<count).map { try PhonePythonObject(PySequence_GetItem(pointer, $0)) }
+        return try (0..<count).map { index in try PhonePythonObject(lend { PySequence_GetItem($0, index) }) }
     }
 
     func number() throws -> Int {
-        let value = PyLong_AsLong(pointer)
+        let value = lend { PyLong_AsLong($0) }
         guard value != -1 || PyErr_Occurred() == nil else { throw PhonePythonFailure.raised() }
         return value
     }
 
     func text() throws -> String {
-        var count = 0
-        guard let characters = PyUnicode_AsUTF8AndSize(pointer, &count) else { throw PhonePythonFailure.raised() }
-        return characters.withMemoryRebound(to: UInt8.self, capacity: count) { String(decoding: UnsafeBufferPointer(start: $0, count: count), as: UTF8.self) }
+        try lend {
+            var count = 0
+            guard let characters = PyUnicode_AsUTF8AndSize($0, &count) else { throw PhonePythonFailure.raised() }
+            return characters.withMemoryRebound(to: UInt8.self, capacity: count) { String(decoding: UnsafeBufferPointer(start: $0, count: count), as: UTF8.self) }
+        }
     }
 
     func data() throws -> Data {
-        var bytes: UnsafeMutablePointer<CChar>?
-        var count = 0
-        guard PyBytes_AsStringAndSize(pointer, &bytes, &count) == 0 else { throw PhonePythonFailure.raised() }
-        return bytes.map { Data(bytes: $0, count: count) } ?? Data()
+        try lend {
+            var bytes: UnsafeMutablePointer<CChar>?
+            var count = 0
+            guard PyBytes_AsStringAndSize($0, &bytes, &count) == 0 else { throw PhonePythonFailure.raised() }
+            return bytes.map { Data(bytes: $0, count: count) } ?? Data()
+        }
     }
 }
 
@@ -111,9 +132,11 @@ enum PhonePython {
 
     static func run(_ source: String) throws -> String {
         let names = try PhonePythonObject(PyDict_New())
-        _ = try PhonePythonObject(PyRun_StringFlags(source, 257, names.pointer, names.pointer, nil))
-        guard let answer = PyDict_GetItemString(names.pointer, "answer") else { return "" }
-        return try PhonePythonObject(PyObject_Str(answer)).text()
+        return try names.lend { names in
+            _ = try PhonePythonObject(PyRun_StringFlags(source, 257, names, names, nil))
+            guard let answer = PyDict_GetItemString(names, "answer") else { return "" }
+            return try PhonePythonObject(PyObject_Str(answer)).text()
+        }
     }
 
     private static let refuseListening: Py_AuditHookFunction = { event, _, _ in
@@ -146,7 +169,7 @@ final class PhonePythonThreads: @unchecked Sendable {
         }
     }
 
-    func run<T>(_ job: @escaping () throws -> T) async throws -> T {
+    func run<T: Sendable>(_ job: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { done in
             turn.lock()
             jobs.append { done.resume(with: Result(catching: job)) }
@@ -168,10 +191,13 @@ final class PhonePythonThreads: @unchecked Sendable {
         while true {
             turn.lock()
             while jobs.isEmpty { turn.wait() }
-            let job = jobs.removeFirst()
+            var job: (() -> Void)? = jobs.removeFirst()
             turn.unlock()
             PyEval_RestoreThread(state)
-            autoreleasepool { job() }
+            autoreleasepool {
+                job?()
+                job = nil
+            }
             state = PyEval_SaveThread()
         }
     }

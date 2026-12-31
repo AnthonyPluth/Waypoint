@@ -77,6 +77,18 @@ final class PhoneBackendPythonTests: XCTestCase {
         XCTAssertLessThanOrEqual(threads.count, 4)
     }
 
+    func testWhatSwiftHandsToPythonIsStillThereWhenPythonReadsIt() async throws {
+        let python = try await PhoneBackendUnderTest.python()
+        for size in [1, 20, 200, 5000] {
+            let sent = ["Accept": String(repeating: "a", count: size), "Referer": String(repeating: "’", count: size), "X": ""]
+            let said = try await withThrowingTaskGroup(of: [String: String].self) { group in
+                for _ in 0..<40 { group.addTask { try await python.echo(sent) } }
+                return try await group.reduce(into: [[String: String]]()) { $0.append($1) }
+            }
+            XCTAssertEqual(said, Array(repeating: sent, count: 40))
+        }
+    }
+
     func testAnErrorInPythonIsAnErrorHereAndNotACrash() async throws {
         let python = try await PhoneBackendUnderTest.python()
         do {

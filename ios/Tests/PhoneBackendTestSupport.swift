@@ -42,6 +42,13 @@ enum PhoneBackendUnderTest {
 }
 
 extension PhoneBackend {
+    func echo(_ pairs: [String: String]) async throws -> [String: String] {
+        try await threads.run {
+            let said = try PhonePythonObject.module("json").attribute("dumps").call(PhonePythonObject(pairs: pairs)).text()
+            return try JSONDecoder().decode([String: String].self, from: Data(said.utf8))
+        }
+    }
+
     func json(_ target: String) async throws -> [String: Any] {
         let answer = try await handle(PhoneBackendRequest(target: target))
         guard answer.status == 200, let value = try JSONSerialization.jsonObject(with: answer.body) as? [String: Any] else {
@@ -73,7 +80,7 @@ final class PhoneBackendPage {
     init(_ pages: PhoneBackendPages) throws {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        configuration.setURLSchemeHandler(pages, forURLScheme: PhoneBackendAddress.scheme)
+        pages.serve(in: configuration)
         configuration.userContentController.addUserScript(WKUserScript(source: Self.watch, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         window = UIWindow(windowScene: scene)

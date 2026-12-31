@@ -156,7 +156,7 @@ jobs:
         if: failure()
         run: |
           xcrun simctl spawn "$SIMULATOR_UDID" log show --last 15m --style compact --predicate 'process == "Waypoint" AND (messageType == error OR messageType == fault)' | tail -80 || true
-          find "$HOME/Library/Logs/DiagnosticReports" -name "Waypoint*.ips" -print -exec head -c 6000 {} \; || true
+          python3 -I ios/PhoneBackend/crashes.py "$HOME/Library/Logs/DiagnosticReports" || true
       - name: Build it for a real iPhone, unsigned, to measure it
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios

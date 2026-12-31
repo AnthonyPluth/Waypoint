@@ -39,6 +39,28 @@ final class PhoneBackendPages: NSObject, WKURLSchemeHandler {
 
     convenience init(backend: PhoneBackend) { self.init { try await backend.handle($0) } }
 
+    func serve(in configuration: WKWebViewConfiguration) {
+        configuration.setURLSchemeHandler(self, forURLScheme: PhoneBackendAddress.scheme)
+        configuration.userContentController.addUserScript(WKUserScript(source: Self.filesAsBytes, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
+    private static let filesAsBytes = """
+    (() => {
+      const send = window.fetch;
+      window.fetch = async (place, options) => {
+        const body = options && options.body;
+        const form = body instanceof FormData;
+        if (!form && !(body instanceof Blob)) return send.call(window, place, options);
+        const whole = form ? new Response(body) : body;
+        const kind = form ? whole.headers.get("Content-Type") : body.type;
+        const headers = new Headers(options.headers);
+        if (kind && !headers.has("Content-Type")) headers.set("Content-Type", kind);
+        const bytes = await whole.arrayBuffer().catch(() => { throw new TypeError("That file could not be read."); });
+        return send.call(window, place, { ...options, headers, body: bytes });
+      };
+    })();
+    """
+
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         let id = ObjectIdentifier(urlSchemeTask)
         let asked = urlSchemeTask.request

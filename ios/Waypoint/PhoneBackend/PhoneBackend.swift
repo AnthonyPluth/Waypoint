@@ -36,7 +36,7 @@ struct PhoneBackendPlaces {
 final class PhoneBackend: @unchecked Sendable {
     static let shared = PhoneBackend()
 
-    private let threads = PhonePythonThreads()
+    let threads = PhonePythonThreads()
     private let places: PhoneBackendPlaces
 
     init(places: PhoneBackendPlaces = .bundled) { self.places = places }
