@@ -85,7 +85,10 @@ final class PhoneBackendPage {
         window.isHidden = false
     }
 
-    func open(_ place: String = "") { view.load(URLRequest(url: URL(string: place, relativeTo: PhoneBackendAddress.home)!.absoluteURL)) }
+    func open(_ place: String = "") {
+        let url = URL(string: PhoneBackendAddress.home.absoluteString + place)!
+        view.load(URLRequest(url: url))
+    }
 
     func close() { window.isHidden = true }
 
