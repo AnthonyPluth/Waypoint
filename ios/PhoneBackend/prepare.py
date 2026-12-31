@@ -17,6 +17,7 @@ ROOT = HERE.parent.parent
 BUILD = HERE / "build"
 SUPPORT_URL = "https://github.com/beeware/Python-Apple-support/releases/download/3.14-b16/Python-3.14-iOS-support.b16.tar.gz"
 SUPPORT_SHA256 = "6325ff19b7ec06d0d90b882903d24000ff6935f1e8936674a100c6115cca26f2"
+UTILS_SHA256 = "9471ae1dc5ca4c8c5304e8f1cbbd5bc81ad1c057ed399a1557ac4c72b36ac898"
 SLICES = {"ios-arm64": ["arm64"], "ios-arm64_x86_64-simulator": ["arm64", "x86_64"]}
 UNUSED = ["ensurepip", "idlelib", "pydoc_data", "test", "tkinter", "turtle.py", "turtledemo", "venv"]
 UNUSED_MODULES = re.compile(r"_test\w+|_ctypes_test|_xxtestfuzz|xx\w+")
@@ -46,7 +47,11 @@ def fetch_python(archive: Path) -> Path:
         sys.exit(f"{SUPPORT_URL} is not the file that was pinned: its SHA-256 is {found}.")
     with tarfile.open(archive) as tar:
         tar.extractall(BUILD, members=[each for each in tar if each.name.split("/")[0] == "Python.xcframework"], filter="tar")
-    return BUILD / "Python.xcframework"
+    framework = BUILD / "Python.xcframework"
+    found = hashlib.sha256((framework / "build/utils.sh").read_bytes()).hexdigest()
+    if found != UTILS_SHA256:
+        sys.exit(f"Python's utils.sh is not the one that was pinned: its SHA-256 is {found}. Change it here and in ios-testflight.yml.")
+    return framework
 
 
 def trim(framework: Path) -> list[str]:

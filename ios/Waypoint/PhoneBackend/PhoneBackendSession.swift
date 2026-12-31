@@ -43,14 +43,14 @@ final class PhoneBackendSession: ObservableObject {
 
     func leave() {
         isShown = false
+        web?.stopOpening()
         web = nil
-        if !isBusy { state = .starting }
+        if !isBusy || state == .open { state = .starting }
     }
 
     func start() async {
         guard !isBusy else { return }
         isBusy = true
-        defer { isBusy = false }
         state = .starting
         web = nil
         var run = PhoneBackendRun(isNew: !folder.hasData, memoryBefore: PhoneBackendPhone.memory()?.now)
@@ -64,6 +64,12 @@ final class PhoneBackendSession: ObservableObject {
         }
         run.memoryAfter = PhoneBackendPhone.memory()?.now
         report.runs.append(run)
+        await finish()
+    }
+
+    private func finish() async {
+        isBusy = false
+        if isShown, web == nil, state == .starting { await start() }
     }
 
     private func start(_ run: inout PhoneBackendRun) async throws {
@@ -81,19 +87,23 @@ final class PhoneBackendSession: ObservableObject {
         let page = PhoneBackendWeb(phone: phone)
         web = page
         state = .open
-        run.page = try await timed { try await page.open() }
+        do {
+            run.page = try await timed { try await page.open() }
+        } catch {
+            if web === page { throw error }
+        }
     }
 
     func addMadeUpTrips() async {
         guard !isBusy, state == .open else { return }
         isBusy = true
-        defer { isBusy = false }
         do {
             note = try await phone.seedDemo() ? "The made-up trips are added." : "The made-up trips are already here."
             web?.reload()
         } catch {
             tell(.tripsWereNotAdded(error))
         }
+        await finish()
     }
 
     func deleteData() async {

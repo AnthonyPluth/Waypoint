@@ -172,7 +172,7 @@ class Check:
             self.say(bundle, f"is {KINDS.get(binary.kind, 'an unknown kind of file')}, not {KINDS[expected]}")
         if numbers(binary.oldest) != numbers(oldest):
             self.say(bundle, f"was built for iOS {binary.oldest or 'unknown'} and later, but its Info.plist says {oldest or 'nothing'}")
-        if numbers(oldest) > numbers(str(plist(self.app / "Info.plist").get("MinimumOSVersion", ""))):
+        if bundle.suffix == ".framework" and numbers(oldest) > numbers(str(plist(self.app / "Info.plist").get("MinimumOSVersion", ""))):
             self.say(bundle, "needs a newer iOS than the app does")
         for name in binary.loads:
             here, inside = name.partition("/")[::2]

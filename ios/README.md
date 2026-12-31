@@ -102,7 +102,7 @@ What was read is written down after every email, and what is being read when eac
 
 ## The backend inside the app
 
-Waypoint's Python backend running inside the iPhone app with no server. For now it is a test build for the owner to try, not a feature: ordinary builds don't contain it, and nothing in the app uses it.
+Waypoint's Python backend running inside the iPhone app with no server. For now it is a test build for the owner to try, not a feature: ordinary builds don't contain it, and nothing in the app uses it. (Owner decision, 2026-12-31, made in the project's chat and not on GitHub: the app without a server runs today's code, first in a test build on the owner's iPhone. Merging pull request #1090, which lets "iOS TestFlight" sign and upload that build, is the owner's sign-off for it; each run also waits for the owner's approval.)
 
 **How it is kept out of ordinary builds** (held by `tests/test_ios_phone_backend.py` and `tests/test_ios_phone_testflight.py`): the code is in `Waypoint/PhoneBackend/` and `Tests/PhoneBackend*.swift`, each file whole inside `#if PHONE_BACKEND`, a condition that is empty in `Config.xcconfig`. The only line elsewhere is the menu item's in `ParkingQuickAction.swift`, behind the same condition. Only `phone.yml` sets it, and only that project has Python: `project.yml` gains one empty setting, and the committed `Info.plist` and the app's files stay as they are. The app opens no listening socket, not even on localhost: the web view's requests reach Python through a custom scheme (`waypoint-local://waypoint.local/`) in the app's own process, and Python is refused when it tries to bind one.
 
@@ -112,8 +112,8 @@ Waypoint's Python backend running inside the iPhone app with no server. For now 
 
 - **Add made-up trips**: the demo's trips and people, once.
 - **Read an email**: paste an email's text, choose an `.eml`, `.html`, `.txt` or `.ics` file, or pick a made-up email, and see how it was read (Waypoint's own readers or Apple's model, whole or in parts), the seconds it took, the fields of each booking and what was left out and why, then open Review. It is a plain test screen, not the confirm screen, which gets a design of its own.
-- **Report**: how long each start took, the app's memory, the iPhone model, the iOS version and, if something failed, where in the code and what kind of error, to copy or share. It never has anything from trips or emails, or the words of an error, which could.
-- **Delete this test's data**: its trips and key. "Start again" then makes a new, empty database.
+- **Report**: how long each start took, the app's memory, the iPhone model, the iOS version and, if something failed, where in the code and what kind of error, to copy or share. It never has anything from trips or emails, or the words of an error, which could; only when Python itself didn't start, before any data is opened, does it have that error's words.
+- **Delete this test's data**: its trips and key. "Start again" then makes a new, empty database. Do this before you install an ordinary build: that one has no screen that can delete them.
 
 **Try the reading of emails**, on an iPhone with iOS 27 and Apple Intelligence on, in "Read an email":
 
