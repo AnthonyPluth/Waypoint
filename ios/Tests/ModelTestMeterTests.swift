@@ -147,7 +147,7 @@ final class ModelTestMeterTests: XCTestCase {
                      "\n- seconds for each email (which bookings + each booking’s details): mail-0 "] {
             XCTAssertTrue(text.contains(line), "\(line)\n\(text)")
         }
-        let cut = ModelTestDiaryReport.text(kept, zone: zone, limit: 800)
+        let cut = ModelTestDiaryReport.text(kept, zone: zone, limit: 700)
         XCTAssertTrue(cut.contains("Not finished: mail-1, rental car 2, running for 33.6 s"), cut)
         XCTAssertTrue(cut.contains("- its times and errors are in the shared file"), cut)
     }
