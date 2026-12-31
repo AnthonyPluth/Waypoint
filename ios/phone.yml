@@ -1,5 +1,5 @@
 # The test build with Waypoint's Python backend inside the app ("The backend inside the app" in README.md): project.yml plus Python, for the
-# iOS phone workflow's simulator tests only. Run PhoneBackend/prepare.py first, then `xcodegen --spec phone.yml`.
+# iOS phone workflow and for a run of iOS TestFlight that asks for it. Run PhoneBackend/prepare.py first, then `xcodegen --spec phone.yml`.
 include:
   - project.yml
 targets:
