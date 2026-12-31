@@ -13,7 +13,7 @@ from unittest import mock
 from sqlalchemy import MetaData, insert, select
 
 from tests.phone_app import KEY
-from tests.privacy import no_leaks
+from tests.privacy import found_in_database, no_leaks
 from tests.shared import scratch_dir
 from tests.test_gate_codes import CANARY_PIXELS, OTHER_QR, QR, jpeg
 from tests.test_mail_scan import NOW, ScanCase, eml
@@ -27,13 +27,14 @@ from waypoint.storage.models import ReviewItem, ScannedMessage, SegmentCode, Sto
 
 SHARE = "/api/review/share"
 SENDER = "mail.harbourhotel.example"
-CODE = "HB4471X"
+CODE = "HB4471XK"
 SUBJECT = "CANARY-SUBJECT-5T7N your stay"
 BODY = "CANARY-BODY-2K9V"
 MARKUP = "CANARY-MARKUP-8P3L"
 PIXELS = b"CANARY-PICTURE-6W1Z"
 PICTURE = b"\x89PNG\r\n\x1a\n" + PIXELS + bytes(24)
 CANARIES = (SUBJECT[:19], BODY, MARKUP, PIXELS.decode(), base64.b64encode(PIXELS).decode()[:20], CANARY_PIXELS.decode())
+READ_FROM_IT = (SENDER, CODE, "Harbour Hotel", "2027-03-04", "NOTTHERE9", "Another Hotel")
 WORDS = f"{BODY}\nHarbour Hotel, reservation {CODE}\nCheck in 4 March 2027 after 15:00, check out 7 March 2027\nLIS OPO Lisbon Porto TP 1234 TP 1235 QZ8K1M"
 STAY = {"kind": "hotel", "provider": "Harbour Hotel", "origin": "Harbour Hotel", "confirmation": CODE, "start_local": "2027-03-04T15:00", "end_local": "2027-03-07T11:00"}
 FLIGHT = {"kind": "flight", "provider": "TAP", "origin": "LIS", "destination": "OPO", "confirmation": "QZ8K1M", "flight_number": "TP 1234",
@@ -85,7 +86,10 @@ class InTheApp(unittest.TestCase):
 
     def share(self, raw=None, item=None):
         data = email() if raw is None else raw
-        return self.ok("POST", SHARE, {"kind": "file", "name": "Booking.eml", "file": base64.b64encode(data).decode(), **({"id": item} if item else {})})
+        with no_leaks(self, *CANARIES, *READ_FROM_IT):
+            reply = self.ok("POST", SHARE, {"kind": "file", "name": "Booking.eml", "file": base64.b64encode(data).decode(), **({"id": item} if item else {})})
+        self.assertEqual(found_in_database(self.folder, CANARIES), [])
+        return reply
 
     def items(self):
         return self.ok("GET", "/api/review")["items"]
@@ -634,7 +638,10 @@ class OnlyOneWayInTests(InTheApp):
 
 class OnAServerNothingChangesTests(ScanCase):
     def share(self, raw):
-        return shared.file_into(self.mailbox, raw, NOW)
+        with no_leaks(self, *CANARIES, *READ_FROM_IT):
+            result = shared.file_into(self.mailbox, raw, NOW)
+        self.assertEqual(found_in_database(self.path, CANARIES), [])
+        return result
 
     def test_a_shared_email_is_kept_as_before_and_apples_model_is_never_asked(self):
         with mock.patch.object(applemodel, "_reader", mock.Mock(side_effect=AssertionError("asked"))):
