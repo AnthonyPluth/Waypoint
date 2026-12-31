@@ -17,9 +17,16 @@ ROOT = HERE.parent.parent
 BUILD = HERE / "build"
 SUPPORT_URL = "https://github.com/beeware/Python-Apple-support/releases/download/3.14-b16/Python-3.14-iOS-support.b16.tar.gz"
 SUPPORT_SHA256 = "6325ff19b7ec06d0d90b882903d24000ff6935f1e8936674a100c6115cca26f2"
+UTILS_SHA256 = "9471ae1dc5ca4c8c5304e8f1cbbd5bc81ad1c057ed399a1557ac4c72b36ac898"
 SLICES = {"ios-arm64": ["arm64"], "ios-arm64_x86_64-simulator": ["arm64", "x86_64"]}
 UNUSED = ["ensurepip", "idlelib", "pydoc_data", "test", "tkinter", "turtle.py", "turtledemo", "venv"]
 UNUSED_MODULES = re.compile(r"_test\w+|_ctypes_test|_xxtestfuzz|xx\w+")
+ACCESSED = "NSPrivacyAccessedAPICategory"
+FILES_IN_THE_APP = (f"{ACCESSED}FileTimestamp", "C617.1")
+TIME_BETWEEN_EVENTS = (f"{ACCESSED}SystemBootTime", "35F9.1")
+ROOM_FOR_THE_DATABASE = (f"{ACCESSED}DiskSpace", "E174.1")
+PYTHONS_REASONS = [FILES_IN_THE_APP, TIME_BETWEEN_EVENTS, ROOM_FOR_THE_DATABASE]
+MODULES_REASONS = {"_hashlib": [FILES_IN_THE_APP], "_ssl": [FILES_IN_THE_APP]}
 PACKAGES = [
     "alembic", "anyio", "certifi", "h11", "h2", "hpack", "httpcore", "httpx", "hyperframe", "idna", "mako", "markupsafe",
     "pyjwt", "python-dateutil", "six", "sqlalchemy", "typing-extensions", "tzdata",
@@ -40,7 +47,11 @@ def fetch_python(archive: Path) -> Path:
         sys.exit(f"{SUPPORT_URL} is not the file that was pinned: its SHA-256 is {found}.")
     with tarfile.open(archive) as tar:
         tar.extractall(BUILD, members=[each for each in tar if each.name.split("/")[0] == "Python.xcframework"], filter="tar")
-    return BUILD / "Python.xcframework"
+    framework = BUILD / "Python.xcframework"
+    found = hashlib.sha256((framework / "build/utils.sh").read_bytes()).hexdigest()
+    if found != UTILS_SHA256:
+        sys.exit(f"Python's utils.sh is not the one that was pinned: its SHA-256 is {found}. Change it here and in ios-testflight.yml.")
+    return framework
 
 
 def trim(framework: Path) -> list[str]:
@@ -61,6 +72,33 @@ def trim(framework: Path) -> list[str]:
                 else:
                     kept.add(name)
     return sorted(kept)
+
+
+def privacy_manifest(reasons: list[tuple[str, str]]) -> bytes:
+    return plistlib.dumps({
+        "NSPrivacyTracking": False,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [{"NSPrivacyAccessedAPIType": kind, "NSPrivacyAccessedAPITypeReasons": [reason]} for kind, reason in reasons],
+    })
+
+
+def add_privacy_manifests(framework: Path) -> None:
+    for slice_name, machines in SLICES.items():
+        (framework / slice_name / "Python.framework/PrivacyInfo.xcprivacy").write_bytes(privacy_manifest(PYTHONS_REASONS))
+        for machine in machines:
+            modules = framework / slice_name / f"lib-{machine}/python3.14/lib-dynload"
+            for name, reasons in MODULES_REASONS.items():
+                if not list(modules.glob(f"{name}.*.so")):
+                    sys.exit(f"{name} is not in {modules}, so its privacy manifest would go with nothing.")
+                (modules / f"{name}.xcprivacy").write_bytes(privacy_manifest(reasons))
+
+
+def describe_modules_as_frameworks(framework: Path) -> None:
+    template = framework / "build/iOS-dylib-Info-template.plist"
+    info = plistlib.loads(template.read_bytes())
+    python = plistlib.loads((framework / "ios-arm64/Python.framework/Info.plist").read_bytes())
+    template.write_bytes(plistlib.dumps({**info, "CFBundlePackageType": "FMWK", "MinimumOSVersion": python["MinimumOSVersion"]}))
 
 
 def requirements(names: list[str]) -> str:
@@ -116,6 +154,8 @@ def main() -> None:
     backend.mkdir(parents=True)
     framework = fetch_python(chosen.support)
     modules = trim(framework)
+    add_privacy_manifests(framework)
+    describe_modules_as_frameworks(framework)
     add_packages(backend / "packages")
     add_waypoint(backend / "waypoint")
     compile_all(framework, [framework / "lib/python3.14", backend / "packages", backend / "waypoint"])

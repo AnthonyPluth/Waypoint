@@ -55,8 +55,17 @@ final class PhoneBackend: @unchecked Sendable {
         }
     }
 
-    func seedDemo() async throws {
-        try await threads.run { _ = try Self.phone("seed_demo").call() }
+    func stopServer() async throws {
+        try await threads.run { _ = try Self.phone("stop").call() }
+    }
+
+    func hasRoom(in folder: URL) async throws -> Bool {
+        try await threads.run { try Self.phone("has_room").call(PhonePythonObject(text: folder.path)).number() != 0 }
+    }
+
+    @discardableResult
+    func seedDemo() async throws -> Bool {
+        try await threads.run { try Self.phone("seed_demo").call().number() != 0 }
     }
 
     func handle(_ request: PhoneBackendRequest) async throws -> PhoneBackendAnswer {

@@ -149,7 +149,11 @@ def _answers(sockets):
     def loaded():
         found = {m.__name__.split(".")[0]: getattr(m, "__file__", None) or "" for m in list(sys.modules.values()) if m is not None}
         return sorted(name for name, file in found.items() if "site-packages" in file)
-    return {"start": phone.start, "seed_demo": phone.seed_demo, "handle": handle, "at_once": at_once, "sockets": lambda: list(sockets), "on_phone": db.on_phone, "push_to_a_browser": push_to_a_browser,
+
+    def room_with(free, folder):
+        with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=free)) as asked:
+            return phone.has_room(folder), [args.args[0] for args in asked.call_args_list]
+    return {"start": phone.start, "stop": phone.stop, "has_room": phone.has_room, "room_with": room_with, "seed_demo": phone.seed_demo, "handle": handle, "at_once": at_once, "sockets": lambda: list(sockets), "on_phone": db.on_phone, "push_to_a_browser": push_to_a_browser,
             "threads": lambda: [t.name for t in threading.enumerate()], "loaded": loaded}
 
 

@@ -14,10 +14,18 @@ FOLDER = IOS / "Waypoint" / "PhoneBackend"
 CODE = sorted(FOLDER.rglob("*.swift"))
 CODE_TESTS = sorted((IOS / "Tests").glob("PhoneBackend*.swift"))
 WORKFLOWS = ROOT / ".github/workflows"
+HOOK = IOS / "Waypoint" / "ParkingQuickAction.swift"
+HOOKED = "if type == PhoneBackendWindow.shortcut { return PhoneBackendWindow.open() }"
 CI = (WORKFLOWS / "ios-phone.yml").read_text(encoding="utf-8")
 ORDINARY = (WORKFLOWS / "ios.yml").read_text(encoding="utf-8")
 SPEC = (IOS / "phone.yml").read_text(encoding="utf-8")
 LISTENS = re.compile(r"\b(NWListener|CFSocket\w*|NetService|bind|listen|accept)\b\s*\(|\bNWListener\b|\bGCDWebServer\w*")
+THE_APPS_OWN = re.compile(
+    r"\bKeychain\.|\b(LiveKeychainReader|Tokens|Server(?:Session|Client|API|Sync)\w*|UserDefaults|AppStorage|Offline[A-Z]\w+|SavedTrips\w*|Trip[A-Z]\w+|IntentRuntime|Widget\w+|Activity\w*|Arrival\w+"
+    r"|Share[A-Z]\w*(?:Delivery|Handoff)|UN[A-Z]\w+|CL[A-Z]\w+|URLSession\w*|HTTPCookie\w*|NotificationCenter|containerURL|WKWebsiteDataStore|webViewUnauthorized)\b"
+    r"|websiteDataStore = \.default|httpCookieStore"
+)
+LOGGING = re.compile(r"\b(os_log|Logger|NSLog|OSLog|OSSignposter)\b|\bprint\s*\(|\bdebugPrint\s*\(|\bdump\s*\(")
 
 
 def prepare() -> ModuleType:
@@ -49,9 +57,12 @@ class PhoneBackendLimitsTests(unittest.TestCase):
                 self.assertGreater(depth, 0, f"{path.name}:{number + 1} is outside the flag")
                 self.assertFalse(depth == 1 and word in ("#else", "#elseif"), f"{path.name}:{number + 1}")
 
-    def test_the_rest_of_the_app_never_names_it(self):
+    def test_the_rest_of_the_app_names_it_in_one_line_behind_the_flag(self):
+        text = HOOK.read_text(encoding="utf-8")
+        self.assertEqual([each.strip() for each in re.findall(r"#if PHONE_BACKEND\n(.*?)\n\s*#endif", text, re.S)], [HOOKED])
+        self.assertEqual((text.count("PhoneBackend"), text.count("PHONE_BACKEND")), (HOOKED.count("PhoneBackend"), 1))
         for path in sorted(IOS.rglob("*.swift")):
-            if path not in CODE and path not in CODE_TESTS and not {"node_modules", "build", "device"} & set(path.parts):
+            if path != HOOK and path not in CODE and path not in CODE_TESTS and not {"node_modules", "build", "device"} & set(path.parts):
                 self.assertIsNone(re.search(r"PHONE_BACKEND|PhoneBackend|PhonePython|import Python", path.read_text(encoding="utf-8")), path.name)
 
     def test_every_type_it_declares_has_a_name_the_check_above_looks_for(self):
@@ -64,14 +75,16 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         project = (IOS / "project.yml").read_text(encoding="utf-8")
         self.assertEqual(project.count("$(WAYPOINT_PHONE_BACKEND)"), 2)
         self.assertEqual(re.findall(r"(?i)python|phone_?-?backend|phone\.yml", project.replace("$(WAYPOINT_PHONE_BACKEND)", "")), [])
-        for name in ("ios.yml", "ios-testflight.yml"):
-            self.assertIsNone(re.search(r"(?i)phone[_-]?backend|phone\.yml|import python", (WORKFLOWS / name).read_text(encoding="utf-8")), name)
+        self.assertIsNone(re.search(r"(?i)phone[_-]?backend|phone\.yml|import python", ORDINARY))
+        self.assertNotIn("PhoneBackend", (IOS / "Waypoint/Info.plist").read_text(encoding="utf-8"))
 
     def test_the_test_build_adds_python_and_the_backend_and_leaves_info_plist_alone(self):
         self.assertIn("include:\n  - project.yml\n", SPEC)
         self.assertEqual(re.findall(r"(?m)^      - path: (.+)$", SPEC), ["PhoneBackend/build/backend"])
         self.assertEqual(SPEC.count("WAYPOINT_PHONE_BACKEND: PHONE_BACKEND"), 1)
-        self.assertIsNone(re.search(r"(?i)info\.?plist|entitlements|bundle_?id", SPEC))
+        before, tests = SPEC.split("  WaypointTests:\n")
+        self.assertIsNone(re.search(r"(?i)info\.?plist|entitlements|bundle_?id", before))
+        self.assertEqual(re.sub(r"(?m)^ *#.*\n", "", tests), '    settings:\n      base: *phone\n      configs:\n        Debug:\n          GENERATE_INFOPLIST_FILE: "YES"\n')
         self.assertEqual(set(plistlib.loads((IOS / "Waypoint/Info.plist").read_bytes())) & {"UIBackgroundModes", "NSBonjourServices"}, set())
 
     def test_it_opens_no_listening_socket(self):
@@ -83,9 +96,41 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertIn('strcmp(event, "socket.bind") == 0', python)
         self.assertLess(python.index("PySys_AddAuditHook(refuseListening, nil)"), python.index("Py_InitializeFromInitConfig("))
 
-    def test_it_is_never_uploaded_or_signed(self):
+    def test_it_reaches_nothing_of_the_apps_own_and_logs_nothing(self):
+        for path in CODE:
+            text = path.read_text(encoding="utf-8")
+            for pattern in (THE_APPS_OWN, LOGGING):
+                found = pattern.search(text)
+                self.assertIsNone(found, f"{path.name}: {found and found.group(0)}")
+        for name in ("Keychain.set(", "ServerSession.shared", "OfflineStore(", "UserDefaults.standard", "WidgetCenter.shared", "UNUserNotificationCenter.current()", "WKWebsiteDataStore.default()", "URLSession.shared"):
+            self.assertIsNotNone(THE_APPS_OWN.search(name), name)
+        web = (FOLDER / "PhoneBackendWeb.swift").read_text(encoding="utf-8")
+        self.assertLess(web.index("configuration.websiteDataStore = .nonPersistent()"), web.index("WKWebView(frame: .zero, configuration: configuration)"))
+
+    def test_the_key_is_kept_apart_from_the_apps_own_and_on_this_device_only(self):
+        key = (FOLDER / "PhoneBackendKey.swift").read_text(encoding="utf-8")
+        own = re.findall(r'static let service = "(.+)"', (IOS / "Waypoint/Keychain.swift").read_text(encoding="utf-8"))
+        self.assertEqual(len(own), 1)
+        self.assertEqual(re.findall(r'service = "(.+)"', key), ["phone-backend-test"])
+        self.assertNotIn(own[0], key)
+        self.assertEqual(set(re.findall(r"kSecAttrAccessible\w+", key)), {"kSecAttrAccessibleWhenUnlockedThisDeviceOnly"})
+        users = [path.name for path in CODE if re.search(r"\bSecItem", path.read_text(encoding="utf-8"))]
+        self.assertEqual(users, ["PhoneBackendKey.swift"])
+
+    def test_every_screen_and_key_test_runs_in_a_launch_of_its_own_kind(self):
+        ran = [line.split()[2:] for line in re.findall(r"run: (PhoneBackend/simulator-tests\.sh .+)", CI)]
+        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"], ["PhoneBackendScreenLaterTests"]])
+        declared = re.findall(r"final class (\w+): XCTestCase", "".join(path.read_text(encoding="utf-8") for path in CODE_TESTS))
+        self.assertEqual(sorted(declared), sorted(name for names in ran for name in names))
+
+    def test_this_workflow_uploads_nothing_and_has_no_certificate(self):
         self.assertIsNone(re.search(r"altool|secrets\.|environment:|exportArchive|DEVELOPMENT_TEAM", CI))
-        self.assertEqual(CI.count("CODE_SIGNING_ALLOWED=NO"), 2)
+        self.assertEqual(re.findall(r"CODE_SIGNING_ALLOWED=(\w+)", CI), ["YES", "NO"])
+        self.assertEqual(re.findall(r"CODE_SIGN_IDENTITY=(\S*)", CI), ["-", '""'])
+
+    def test_the_build_for_a_real_iphone_is_looked_through_for_what_apple_refuses(self):
+        self.assertIn('-destination "generic/platform=iOS"', CI)
+        self.assertIn("python3 -I ios/PhoneBackend/check-bundle.py ios/device/Build/Products/Release-iphoneos/Waypoint.app", CI)
 
     def test_it_runs_only_for_its_own_files_and_the_gate_does_not_name_it(self):
         triggers = CI[CI.index("\non:\n") : CI.index("\npermissions:\n")]
