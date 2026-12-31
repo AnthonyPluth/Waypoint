@@ -18,12 +18,13 @@ final class PhoneBackendFirstLaunchTests: XCTestCase {
     func testTheRealWebAppShowsTheDemoTrips() async throws {
         let phone = try await PhoneBackendUnderTest.onANewDatabase()
         let trips = (try await phone.json("/api/trips")["trips"] as? [[String: Any]]) ?? []
-        let latest = try XCTUnwrap(trips.max { ($0["start_date"] as? String ?? "") < ($1["start_date"] as? String ?? "") }?["name"] as? String)
+        let today = String(ISO8601DateFormatter().string(from: Date()).prefix(10))
+        let next = try XCTUnwrap(trips.filter { ($0["end_date"] as? String ?? "") > today }.min { ($0["start_date"] as? String ?? "") < ($1["start_date"] as? String ?? "") }?["name"] as? String)
         let page = try PhoneBackendPage(PhoneBackendPages(backend: phone))
         defer { page.close() }
         try await PhoneBackendMeasures.time("the page, from its first request to the trips on it") {
             page.open()
-            try await page.waitForText(latest)
+            try await page.waitForText(next)
         }
         add(try await page.picture("upcoming"))
         let about = try await page.run("return [location.origin, 'secure ' + isSecureContext, 'subtle crypto ' + !!(window.crypto && crypto.subtle), 'service worker ' + ('serviceWorker' in navigator), 'IndexedDB ' + !!window.indexedDB, 'stylesheets ' + document.styleSheets.length].join(', ');")
