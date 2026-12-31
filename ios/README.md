@@ -92,6 +92,16 @@ What was read is written down after every email, so a reading that iOS cuts off 
 
 **The report** starts with one line for each method, for the unseen and then the seen emails: bookings found, bookings invented, fields right, emails all right, planted instructions obeyed and the median seconds. Then come what the rules did, a table of the fields, the long emails and lounge pages, the background tests, and every mistake, the unseen emails' and the best method's first. A request that failed, was slow or ran with the app not in front also says what the app, the battery and the heat were at. For confirmation codes, airports and flight numbers the shared file counts how many wrong ones are not written in the email (an app could catch those) and how many are (silent mistakes). Copy keeps the report under about 15,000 characters; Share gives the whole file.
 
+## The backend inside the app
+
+A proof that Waypoint's Python backend can run inside the iPhone app with no server. It is an experiment for the owner to decide on, not a feature: ordinary builds don't contain it, nothing in the app uses it, and no build with it is uploaded. The "iOS phone backend" workflow (`.github/workflows/ios-phone.yml`) builds it and runs it in an iPhone simulator, on pull requests that change its own files and by hand.
+
+**Limits** (held by `tests/test_ios_phone_backend.py`): the code is in `Waypoint/PhoneBackend/` and `Tests/PhoneBackend*.swift`, each file whole inside `#if PHONE_BACKEND`, a condition that is empty in `Config.xcconfig`. Only `phone.yml` sets it, and only that project has Python: `project.yml`, `Info.plist` and the app's files stay as they are. The app opens no listening socket, not even on localhost: the web view's requests reach Python through a custom scheme (`waypoint-local://waypoint.local/`) in the app's own process, and Python is refused when it tries to bind one.
+
+**How it works:** `PhoneBackend/prepare.py` downloads CPython for iOS (BeeWare's [Python-Apple-support](https://github.com/beeware/Python-Apple-support), pinned by version and SHA-256), leaves out the parts of its library that Waypoint doesn't use, installs the backend's packages from `poetry.lock` by hash as pure Python, copies in `waypoint/` with the built web app and compiles it all to bytecode. `phone.yml` is `project.yml` plus those files. While Xcode builds, `PhoneBackend/embed.sh` puts Python's library in the app and turns each of its compiled modules into a framework, which iOS requires. In the app, `PhonePython.swift` starts Python on threads of its own, `PhoneBackend.swift` calls `waypoint/server/phone.py`, and `PhoneBackendPages.swift` answers the web view.
+
+**Run it on a Mac:** build the web app (`npm ci` and `npm run build` in `frontend/`), then, in `ios/` with Python 3.14, `python3 PhoneBackend/prepare.py`, `xcodegen --spec phone.yml`, and run the `PhoneBackend` tests in Xcode. Run `xcodegen` alone to go back to the ordinary project.
+
 ## What is here
 
 | File | Does |

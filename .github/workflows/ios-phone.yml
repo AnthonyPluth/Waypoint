@@ -1,0 +1,173 @@
+name: iOS phone backend
+
+# Waypoint's Python backend inside the iPhone app, with no server ("The backend inside the app" in ios/README.md): a proof, in a build
+# that is only tested here, on an iPhone simulator, and is never uploaded. It runs only for changes to that proof's own files, and by
+# hand. `stage` puts Python, its packages, the backend and the built web app together on Linux, so a mistake there never takes a Mac;
+# `simulator` builds the app with them (ios/phone.yml) and runs the PhoneBackend tests, the last of them in a new process on the data
+# the others left. The steps that ios.yml has too are explained there, and tests/test_ios_phone_backend.py keeps them the same.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ios/phone.yml
+      - ios/PhoneBackend/**
+      - ios/Waypoint/PhoneBackend/**
+      - ios/Tests/PhoneBackend*.swift
+      - waypoint/server/phone.py
+      - waypoint/storage/phone_*.py
+      - .github/workflows/ios-phone.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push waits for the run that is going instead of cancelling it: a Mac runner is scarce, and that run's answer is still wanted.
+concurrency:
+  group: ios-phone-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  stage:
+    name: Python and the web app for the phone
+    runs-on: ${{ fromJSON(vars.RUNS_ON != '' && github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') && vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-app   # zizmor: ignore[self-repository] -- GitHub's documented form for a local action
+        with:
+          directory: frontend
+      - name: Build the web app
+        working-directory: frontend
+        run: npm run build
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Put Python, the packages and the backend together
+        run: python ios/PhoneBackend/prepare.py
+      - name: Pack them (an artifact keeps no links or permissions by itself)
+        run: tar -czf phone-backend.tar.gz -C ios/PhoneBackend build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: phone-backend-python
+          path: phone-backend.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  simulator:
+    name: The backend in the iPhone simulator
+    needs: stage
+    runs-on: xcode-27   # hosted: the same image as ios.yml, which says why
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: phone-backend-python
+          path: ${{ runner.temp }}/phone-backend
+      - name: Unpack Python and the backend
+        run: tar -xzf "$RUNNER_TEMP/phone-backend/phone-backend.tar.gz" -C ios/PhoneBackend
+      - name: Select Xcode 27.2 and require the iOS 27 SDK
+        run: |
+          developer_dir=/Applications/Xcode_27.2.app/Contents/Developer
+          [ -d "$developer_dir" ] || { echo "::error::Xcode 27.2 is not at $developer_dir on this runner image."; ls /Applications; exit 1; }
+          echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR="$developer_dir"
+          xcodebuild -version
+          [ "$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p')" -ge 27 ]
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          [[ "$sdk" == 27.* ]] || { echo "::error::The iOS SDK is $sdk, not 27.x."; exit 1; }
+      - name: Install XcodeGen
+        env:
+          XCODEGEN_VERSION: 2.49.0
+          XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          rm -f "$RUNNER_TEMP/xcodegen.zip"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen --spec phone.yml
+      - name: Pick an iPhone simulator
+        run: |
+          xcrun simctl list devices available
+          udid=$(xcrun simctl list devices available -j | python3 -I -c '
+          import json, re, sys
+          picks = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              v = re.search(r"\.iOS-(\d+)-(\d+)$", runtime)
+              for d in devices if v else []:
+                  m = re.fullmatch(r"iPhone (\d+)( Pro)?", d["name"])
+                  if m:
+                      picks.append(((int(v[1]), int(v[2])), int(m[1]), not m[2], d["name"], runtime, d["udid"]))
+          if not picks:
+              sys.exit("No iPhone <number> or iPhone <number> Pro simulator is available.")
+          best = max(picks)
+          print("Simulator:", best[3], best[4], file=sys.stderr)
+          print(best[5])
+          ')
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+      - name: Start the simulator while the app builds
+        run: xcrun simctl boot "$SIMULATOR_UDID"
+      - name: Build the app and its tests
+        working-directory: ios
+        run: |
+          xcodebuild build-for-testing \
+            -project Waypoint.xcodeproj \
+            -scheme Waypoint \
+            -destination "id=$SIMULATOR_UDID" \
+            -derivedDataPath build \
+            ARCHS=arm64 \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            > "$RUNNER_TEMP/build.log" || { grep -E "error:" "$RUNNER_TEMP/build.log" || tail -80 "$RUNNER_TEMP/build.log"; exit 1; }
+          grep -E "warning: .*(Python|PhoneBackend)|^Creating framework|^Installing Python|\*\* " "$RUNNER_TEMP/build.log" || true
+          app=build/Build/Products/Debug-iphonesimulator/Waypoint.app
+          ls "$app" "$app/Frameworks"
+          find "$app" -name "*.so" | grep . && { echo "::error::A compiled module is outside Frameworks."; exit 1; }
+          ls "$app/python/lib/python3.14/lib-dynload" | head -5
+      - name: Test Python in the app
+        working-directory: ios
+        run: PhoneBackend/simulator-tests.sh first PhoneBackendPythonTests
+      - name: What went wrong
+        if: failure()
+        run: |
+          xcrun simctl spawn "$SIMULATOR_UDID" log show --last 15m --style compact --predicate 'process == "Waypoint" AND (messageType == error OR messageType == fault)' | tail -80 || true
+          find "$HOME/Library/Logs/DiagnosticReports" -name "Waypoint*.ips" -print -exec head -c 6000 {} \; || true
+      - name: Build it for a real iPhone, unsigned, to measure it
+        if: ${{ !cancelled() }}
+        working-directory: ios
+        run: |
+          xcodebuild build \
+            -project Waypoint.xcodeproj \
+            -scheme Waypoint \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath device \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            > "$RUNNER_TEMP/device.log" || { grep -E "error:" "$RUNNER_TEMP/device.log" || tail -60 "$RUNNER_TEMP/device.log"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/results"
+          python3 -I PhoneBackend/sizes.py device/Build/Products/Release-iphoneos/Waypoint.app | tee "$RUNNER_TEMP/results/sizes.txt"
+          cat "$RUNNER_TEMP/results/sizes.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: phone-backend-results
+          path: ${{ runner.temp }}/results
+          if-no-files-found: warn
+          retention-days: 30
