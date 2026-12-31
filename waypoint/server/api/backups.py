@@ -9,6 +9,12 @@ from ..contract import BackupContents, Restored
 
 MAX_RESTORE_BODY = 200 * 1024 * 1024
 NO_FILE = "Choose a backup file (up to 200 MB)."
+NOT_ON_THE_PHONE = "Restoring a backup isn’t available in the iPhone app yet."
+
+
+def _refuse_on_the_phone() -> None:
+    if db.on_phone():
+        raise ApiError(NOT_ON_THE_PHONE, 501)
 
 
 def api_backup(conn, _q, _b) -> Response:
@@ -21,6 +27,7 @@ def api_backup(conn, _q, _b) -> Response:
 @own_session
 @upload(MAX_RESTORE_BODY)
 def api_backup_inspect(session: db.Opener, _q, raw: bytes) -> BackupContents:
+    _refuse_on_the_phone()
     if not raw:
         raise ApiError(NO_FILE)
     try:
@@ -36,6 +43,7 @@ def api_backup_inspect(session: db.Opener, _q, raw: bytes) -> BackupContents:
 @own_session
 @upload(MAX_RESTORE_BODY)
 def api_restore(session: db.Opener, _q, raw: bytes) -> Restored:
+    _refuse_on_the_phone()
     if not raw:
         raise ApiError(NO_FILE)
     try:

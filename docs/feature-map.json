@@ -75,6 +75,7 @@
         "tests/test_backup.py",
         "tests/test_http_pinned.py",
         "tests/test_monitoring.py",
+        "tests/test_phone.py",
         "tests/test_security.py",
         "tests/test_server_errors.py"
       ],

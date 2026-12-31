@@ -124,7 +124,7 @@ Memory is the app's own process, without WebKit's. The size leaves room to trim:
 - Measure start time and memory there, and check that iOS keeps the app alive with them.
 - Make the key in the Keychain and choose the database file's protection and whether it is backed up. The tests use a made-up key.
 - Decide what replaces the background jobs (mailbox scans, reminders, flight status checks). `phone.py` only answers requests.
-- Make restoring a backup work: on the phone's database it fails with an error and changes nothing.
+- Make restoring a backup work: on the phone it is refused, and nothing is changed.
 
 **Before an App Store or TestFlight upload:**
 
