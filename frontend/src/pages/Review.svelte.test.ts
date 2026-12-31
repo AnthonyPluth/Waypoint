@@ -691,7 +691,15 @@ describe("Review: the AI’s suggestion", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^Check (\d+ )?suggestions?\b/ }));
     return { page, form: page.baseElement.querySelector("[data-editor]") as HTMLElement };
   };
-  const plain = (node: Element) => node.outerHTML.replace(/<!--.*?-->/g, "").replace(/ class="[^"]*"/g, "");
+  const plain = (node: Element) => {
+    const copy = node.cloneNode(true) as Element;
+    const markers = document.createTreeWalker(copy, NodeFilter.SHOW_COMMENT);
+    const comments: Node[] = [];
+    while (markers.nextNode()) comments.push(markers.currentNode);
+    for (const comment of comments) comment.parentNode?.removeChild(comment);
+    for (const styled of [copy, ...copy.querySelectorAll("[class]")]) styled.removeAttribute("class");
+    return copy.outerHTML;
+  };
 
   it("says the day an email gives beside the time it lacks, as the confirm screen does, and asks for the time still", async () => {
     await timeFields([{ ...suggestion, kind: "hotel", origin: "Marlow Inn", start_local: "", end_local: "", start_date: "2027-04-09", end_date: "2027-04-12" }]);
