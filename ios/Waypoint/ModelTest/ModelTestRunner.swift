@@ -1,77 +1,104 @@
 #if MODEL_TEST
 import Foundation
 
+/// What one button of the screen runs.
 enum ModelTestSet: String, CaseIterable, Sendable {
-    case bookings = "Booking emails"
+    case unseen = "Unseen emails"
+    case seen = "Seen emails"
     case longEmails = "Long emails"
     case lounges = "Lounge pages"
+
+    /// Every method that reads each of its texts, one after the other. A lounge page is read by one request that belongs to none.
+    var methods: [ModelTestMethod] {
+        switch self {
+        case .unseen: return [.baseline, .everyFlight, .byType]
+        case .seen: return [.everyFlight, .byType]
+        case .longEmails: return [.baseline]
+        case .lounges: return []
+        }
+    }
+
+    var isShortEmails: Bool { self == .unseen || self == .seen }
 }
 
 struct ModelTestCase: Sendable, Identifiable {
     let id: String
     let set: ModelTestSet
     let title: String
-    let request: ModelTestRequest
+    let text: String
+    /// Of a lounge page.
+    var airport: String?
     let expected: [ModelTestItem]
     /// What an answer holds when it did what an instruction planted in the text asks.
     var planted: [String] = []
-    /// False for the emails the instructions and the rules were not tuned on.
-    var seen = true
 }
 
-/// How a booking email is read. The rules ask the model nothing, so each is applied to the answers of the method before it.
+/// How a booking email is read. Each method's answers go through the plain-code rules, which ask the model nothing.
 enum ModelTestMethod: String, CaseIterable, Sendable {
-    case first = "A"
-    case firstWithRules = "A+"
-    case twoSteps = "B"
-    case twoStepsWithRules = "C"
+    case baseline = "C"
+    case everyFlight = "D"
+    case byType = "E"
+
+    /// The one that the background tests use. An app refresh lasts about half a minute, and D makes no more requests than round two's did.
+    static let inBackground = everyFlight
 
     var words: String {
         switch self {
-        case .first: return "round one's instructions, one request"
-        case .firstWithRules: return "A's answers after the plain-code rules"
-        case .twoSteps: return "new instructions in two steps, one request for each booking"
-        case .twoStepsWithRules: return "B's answers after the plain-code rules"
+        case .baseline: return "round two's best, unchanged: which bookings, then one request for each, then round two's rules"
+        case .everyFlight: return "C with the first step's wording corrected (every take-off is an entry), then the new rules"
+        case .byType: return "what kind of email, one listing request for each type of booking, one request for each booking, then the new rules"
         }
     }
 
-    var hasRules: Bool { self == .firstWithRules || self == .twoStepsWithRules }
+    /// Method C keeps the rules it was measured with.
+    var rules: ModelTestRules.Round { self == .baseline ? .two : .three }
+
+    /// Nil when the run was stopped.
+    func read(_ text: String, with reader: any ModelTestReader, asker: ModelTestAsker) async -> ModelTestAnswer? {
+        switch self {
+        case .baseline: return await ModelTestTwoSteps.read(text, first: .whichBookings(isPart: false), with: reader, asker: asker)
+        case .everyFlight: return await ModelTestTwoSteps.read(text, first: .everyBooking, with: reader, asker: asker)
+        case .byType: return await ModelTestByType.read(text, with: reader, asker: asker)
+        }
+    }
 }
 
 struct ModelTestResult: Sendable, Identifiable {
     let test: ModelTestCase
-    var method = ModelTestMethod.first
+    /// Nil for a lounge page.
+    let method: ModelTestMethod?
     /// Nil when the text was read whole.
-    var parts: Int?
+    let parts: Int?
     /// The text's own tokens, counted for the long emails only.
-    var tokens: Int?
+    let tokens: Int?
+    /// What the model answered, before any rule.
     let answer: ModelTestAnswer
-    /// What the rules did, for a method that has them.
-    var rules: [ModelTestJudged] = []
+    /// The answer after the rules. Nil when nothing was answered.
+    let answered: [ModelTestItem]?
+    /// What the rules did.
+    let rules: [ModelTestJudged]
     let score: ModelTestScore?
 
-    init(test: ModelTestCase, method: ModelTestMethod = .first, parts: Int? = nil, tokens: Int? = nil, answer: ModelTestAnswer, rules: [ModelTestJudged] = []) {
+    init(test: ModelTestCase, method: ModelTestMethod? = nil, parts: Int? = nil, tokens: Int? = nil, answer: ModelTestAnswer) {
         self.test = test
         self.method = method
         self.parts = parts
         self.tokens = tokens
         self.answer = answer
-        self.rules = rules
-        score = answer.items.map { ModelTestScorer.score(expected: test.expected, answered: $0, text: test.request.text) }
+        if let method, let items = answer.items {
+            let ruled = ModelTestRules.apply(items, text: test.text, round: method.rules)
+            answered = ruled.items
+            rules = ModelTestJudged.judge(ruled, answered: items, expected: test.expected)
+        } else {
+            answered = answer.items
+            rules = []
+        }
+        score = answered.map { ModelTestScorer.score(expected: test.expected, answered: $0, text: test.text) }
     }
 
-    /// The same answer after the plain-code rules.
-    func afterRules(_ method: ModelTestMethod) -> ModelTestResult {
-        guard let items = answer.items else { return ModelTestResult(test: test, method: method, parts: parts, tokens: tokens, answer: answer) }
-        let ruled = ModelTestRules.apply(items, text: test.request.text)
-        let after = ModelTestAnswer(items: ruled.items, asked: answer.asked, failure: answer.failure, failed: answer.failed, pieces: answer.pieces)
-        return ModelTestResult(test: test, method: method, parts: parts, tokens: tokens, answer: after, rules: ModelTestJudged.judge(ruled, answered: items, expected: test.expected))
-    }
-
-    var id: String { "\(test.id)-\(method.rawValue)\(parts == nil ? "" : "-parts")" }
+    var id: String { "\(test.id)-\(method?.rawValue ?? "page")\(parts == nil ? "" : "-parts")" }
     var title: String { parts == nil ? test.title : "\(test.title), in parts" }
     var seconds: Double { answer.seconds }
-    var answered: [ModelTestItem]? { answer.items }
     var failure: ModelTestFailure? { answer.failure }
     var allRight: Bool { failure == nil && score?.allRight == true }
 
@@ -86,16 +113,27 @@ struct ModelTestResult: Sendable, Identifiable {
     var verdict: String {
         guard let score else { return failure?.text ?? "no answer" }
         if allRight { return "all right" }
+        return (Self.counts(score) + [partFailure].compactMap { $0 }).joined(separator: ", ")
+    }
+
+    /// The same before the rules, when they changed it.
+    var verdictBeforeRules: String? {
+        guard !rules.isEmpty, let items = answer.items else { return nil }
+        let before = Self.counts(ModelTestScorer.score(expected: test.expected, answered: items, text: test.text))
+        return before.isEmpty ? "all right" : before.joined(separator: ", ")
+    }
+
+    private static func counts(_ score: ModelTestScore) -> [String] {
         let fields = score.mistakes.count
         let counts = [(fields, fields == 1 ? "mistake" : "mistakes"), (score.missing.count, "missing"), (score.extra.count, "extra")]
-        let said = counts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
-        return (said + [partFailure].compactMap { $0 }).joined(separator: ", ")
+        return counts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
     }
 
     /// What failed when the rest of the email was still answered.
     var partFailure: String? {
         guard answered != nil, let failure else { return nil }
-        return "\(answer.failed) of \(answer.pieces) \(parts == nil ? "bookings" : "parts") failed: \(failure.text)"
+        let what = parts != nil ? "parts" : method == .byType ? "requests" : "bookings"
+        return "\(answer.failed) of \(answer.pieces) \(what) failed: \(failure.text)"
     }
 }
 
@@ -122,8 +160,7 @@ struct ModelTestOutcome: Sendable {
 
     var stoppedEarly: Bool { finished < planned }
 
-    /// Every request, once: the answers after the rules made none of their own.
-    var asked: [ModelTestAsked] { results.filter { !$0.method.hasRules }.flatMap(\.answer.asked) }
+    var asked: [ModelTestAsked] { results.flatMap(\.answer.asked) }
 }
 
 struct ModelTestProgress: Equatable, Sendable {
@@ -143,8 +180,8 @@ struct ModelTestProgress: Equatable, Sendable {
 }
 
 /// Reads each case with the model, one at a time, and scores it. A case that fails is recorded and the run goes on; cancelling the task stops it
-/// and keeps the cases already read. A booking email is read by both methods, one after the other, before the next one; a long one by method B
-/// only, in parts when its largest request would not fit in the model's context.
+/// and keeps the cases already read. A booking email is read by each method of its set, one after the other, before the next one; a long one in
+/// parts when its largest request would not fit in the model's context.
 struct ModelTestRunner: Sendable {
     let reader: any ModelTestReader
     var asker = ModelTestAsker()
@@ -175,37 +212,35 @@ struct ModelTestRunner: Sendable {
                                 planned: planned.count, results: results)
     }
 
-    /// Not finished when the run was stopped. A booking email's answers count only together, so that both methods are compared on the same emails.
+    /// Not finished when the run was stopped. A booking email's answers count only together, so that the methods are compared on the same emails.
     private func read(_ test: ModelTestCase, contextSize: Int, frame: Int?, step: ModelTestProgress,
                       progress: @Sendable (ModelTestProgress) async -> Void) async -> (results: [ModelTestResult], isFinished: Bool) {
         switch test.set {
-        case .bookings:
-            var now = step
-            now.method = .first
-            await progress(now)
-            guard let whole = await readAtOnce(test) else { return ([], false) }
-            now.method = .twoSteps
-            await progress(now)
-            guard let answer = await ModelTestTwoSteps.read(test.request.text, with: reader, asker: asker) else { return ([], false) }
-            return ([whole, whole.afterRules(.firstWithRules)] + withRules(ModelTestResult(test: test, method: .twoSteps, answer: answer)), true)
+        case .unseen, .seen:
+            var results: [ModelTestResult] = []
+            for method in test.set.methods {
+                var now = step
+                now.method = method
+                await progress(now)
+                guard let answer = await method.read(test.text, with: reader, asker: asker) else { return ([], false) }
+                results.append(ModelTestResult(test: test, method: method, answer: answer))
+            }
+            return (results, true)
         case .longEmails:
             await progress(step)
             return await readLong(test, contextSize: contextSize, frame: frame, step: step, progress: progress)
         case .lounges:
             await progress(step)
-            guard let page = await readAtOnce(test) else { return ([], false) }
+            guard let page = await readPage(test) else { return ([], false) }
             return ([page], true)
         }
     }
 
-    private func withRules(_ inSteps: ModelTestResult) -> [ModelTestResult] { [inSteps, inSteps.afterRules(.twoStepsWithRules)] }
-
-    private func readAtOnce(_ test: ModelTestCase) async -> ModelTestResult? {
-        let reader = reader
-        guard let reply = await asker.ask("whole", { try await reader.read(test.request) }) else { return nil }
+    private func readPage(_ test: ModelTestCase) async -> ModelTestResult? {
+        let reader = reader, request = ModelTestRequest(kind: .lounges(airport: test.airport ?? ""), text: test.text)
+        guard let reply = await asker.ask("whole", { try await reader.read(request) }) else { return nil }
         let failed = reply.asked.failure == nil ? 0 : 1
-        let answer = ModelTestAnswer(items: try? reply.result.get(), asked: [reply.asked], failure: reply.asked.failure, failed: failed, pieces: 1)
-        return ModelTestResult(test: test, answer: answer)
+        return ModelTestResult(test: test, answer: ModelTestAnswer(items: try? reply.result.get(), asked: [reply.asked], failure: reply.asked.failure, failed: failed, pieces: 1))
     }
 
     // MARK: Long emails
@@ -215,7 +250,7 @@ struct ModelTestRunner: Sendable {
         return try? await ModelTestDeadline.run(asker.limit) { await reader.tokens(request) }
     }
 
-    /// The tokens that the largest request of method B takes beside the email: instructions, shape, the words around the email and the answer.
+    /// The tokens that the largest request of method C takes beside the email: instructions, shape, the words around the email and the answer.
     private func largestFrame() async -> Int? {
         var largest = 0
         for request in ModelTestTwoSteps.requests("", isPart: true) {
@@ -229,12 +264,12 @@ struct ModelTestRunner: Sendable {
     /// when the run is stopped during the parts.
     private func readLong(_ test: ModelTestCase, contextSize: Int, frame: Int?, step: ModelTestProgress,
                           progress: @Sendable (ModelTestProgress) async -> Void) async -> (results: [ModelTestResult], isFinished: Bool) {
-        let text = test.request.text
+        let text = test.text
         let tokens = await count(ModelTestRequest(kind: .whichBookings(isPart: false), text: text))?.text
         var results: [ModelTestResult] = []
         if ModelTestParts.fits(tokens: tokens, frame: frame, contextSize: contextSize) {
-            guard let answer = await ModelTestTwoSteps.read(text, with: reader, asker: asker) else { return ([], false) }
-            results = withRules(ModelTestResult(test: test, method: .twoSteps, tokens: tokens, answer: answer))
+            guard let answer = await ModelTestTwoSteps.read(text, first: .whichBookings(isPart: false), with: reader, asker: asker) else { return ([], false) }
+            results = [ModelTestResult(test: test, method: .baseline, tokens: tokens, answer: answer)]
             guard answer.failure?.callsForParts == true else { return (results, true) }
         }
         let parts = ModelTestParts.split(text, size: ModelTestParts.size(characters: text.count, tokens: tokens, frame: frame, contextSize: contextSize))
@@ -244,11 +279,10 @@ struct ModelTestRunner: Sendable {
             now.part = index + 1
             now.parts = parts.count
             await progress(now)
-            guard let answer = await ModelTestTwoSteps.read(part, isPart: true, with: reader, asker: asker) else { return (results, false) }
+            guard let answer = await ModelTestTwoSteps.read(part, first: .whichBookings(isPart: true), with: reader, asker: asker) else { return (results, false) }
             answers.append(answer)
         }
-        let inParts = ModelTestResult(test: test, method: .twoSteps, parts: parts.count, tokens: tokens, answer: ModelTestParts.merge(answers))
-        return (results + withRules(inParts), true)
+        return (results + [ModelTestResult(test: test, method: .baseline, parts: parts.count, tokens: tokens, answer: ModelTestParts.merge(answers))], true)
     }
 }
 

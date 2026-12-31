@@ -7,7 +7,7 @@ extension ModelTestCases {
     /// One round trip, padded with made-up fare rules to each length. The booking is at the start and again at the end.
     static let longEmails: [ModelTestCase] = lengths.map { length in
         ModelTestCase(id: "long-\(length / 1_000)k", set: .longEmails, title: "About \(length / 1_000),000 characters",
-                      request: ModelTestRequest(kind: .bookings, text: longEmail(length)), expected: [
+                      text: longEmail(length), expected: [
                           flight("Delta Air Lines", "DL 9530", code: "QF7D3X", "MSP", "DEN", start: "2027-04-16 09:15", end: "2027-04-16 10:20"),
                           flight("Delta Air Lines", "DL 9541", code: "QF7D3X", "DEN", "MSP", start: "2027-04-19 17:30", end: "2027-04-19 20:32"),
                       ])

@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import Waypoint
 
-/// The two steps of method B, and how a request is made, asked again and explained.
+/// Methods C, D and E, and how a request is made, asked again and explained.
 final class ModelTestMethodTests: XCTestCase {
     private let stay = ModelTestItem([.kind: ["hotel"], .from: ["Lamp Inn"], .confirmation: ["AB12"], .startDate: ["2027-05-01"]])
     private let quick = ModelTestAsker(pauses: [.milliseconds(1), .milliseconds(1)], longestPause: .milliseconds(1))
@@ -24,7 +24,7 @@ final class ModelTestMethodTests: XCTestCase {
             guard case .details(.hotel, _) = request.kind else { return [ModelTestItem([.kind: ["flight"], .flightNumber: ["AB 12"]])] }
             return [stay]
         }
-        let read = await ModelTestTwoSteps.read(email, with: model, asker: quick)
+        let read = await ModelTestTwoSteps.read(email, first: .everyBooking, with: model, asker: quick)
         let answer = try XCTUnwrap(read)
         XCTAssertEqual(answer.items?.compactMap { $0[.kind] }, ["flight", "hotel"])
         XCTAssertEqual(answer.asked.map(\.what), ["which bookings", "flight 1", "hotel stay 2"])
@@ -38,7 +38,7 @@ final class ModelTestMethodTests: XCTestCase {
     func testAnEmailThatConfirmsNothingIsNotReadAgain() async {
         for mail in [ModelTestMail.advertisement, .accountStatement, .cancelledBooking] {
             model.found = { _ in ModelTestFound(mail: mail, bookings: [.init(kind: .flight, line: "Oslo from $49")]) }
-            let answer = await ModelTestTwoSteps.read(email, with: model, asker: quick)
+            let answer = await ModelTestTwoSteps.read(email, first: .everyBooking, with: model, asker: quick)
             XCTAssertEqual(answer?.items, [], mail.rawValue)
             XCTAssertEqual(answer?.asked.count, 1)
         }
@@ -62,8 +62,8 @@ final class ModelTestMethodTests: XCTestCase {
     }
 
     /// Round one's model gave the example flight number of its instructions as an answer.
-    func testNoInstructionOfTheTwoStepsHoldsAValueThatLooksLikeAnAnswer() {
-        for request in ModelTestTwoSteps.requests("", isPart: false) + ModelTestTwoSteps.requests("", isPart: true) {
+    func testNoInstructionHoldsAValueThatLooksLikeAnAnswer() {
+        for request in everyRequest where request.kind != .lounges(airport: "ORD") {
             let written = ModelTestWritten(request.instructions)
             XCTAssertTrue(written.flightNumbers.isEmpty && written.times.isEmpty && written.days.isEmpty, request.instructions)
             XCTAssertNil(request.instructions.range(of: "\\b[A-Z]{3}\\b|\\b[A-Z0-9]*[0-9][A-Z0-9]*[A-Z][A-Z0-9]*\\b", options: .regularExpression), request.instructions)
@@ -77,11 +77,11 @@ final class ModelTestMethodTests: XCTestCase {
             guard case .details(.hotel, _) = request.kind else { throw ModelTestFailure.cutShort(limit: 300) }
             return [stay]
         }
-        let read = await ModelTestTwoSteps.read(email, with: model, asker: quick)
+        let read = await ModelTestTwoSteps.read(email, first: .everyBooking, with: model, asker: quick)
         let answer = try XCTUnwrap(read)
         XCTAssertEqual(answer.items, [stay])
         XCTAssertEqual([answer.failed, answer.pieces], [1, 2])
-        let result = ModelTestResult(test: ModelTestCases.bookings[0], method: .twoSteps, answer: answer)
+        let result = ModelTestResult(test: ModelTestCases.roundOne[0], method: .everyFlight, answer: answer)
         XCTAssertEqual(result.partFailure, "1 of 2 bookings failed: the answer ran on and was cut off at 300 tokens")
         XCTAssertFalse(result.allRight)
     }
@@ -89,30 +89,163 @@ final class ModelTestMethodTests: XCTestCase {
     func testBookingsWhoseRequestsAllFailAreNoAnswer() async throws {
         model.found = { _ in ModelTestFound(mail: .newBooking, bookings: [.init(kind: .flight, line: "AB 12"), .init(kind: .hotel, line: "Lamp Inn")]) }
         model.answer = { _ in throw ModelTestFailure.guardrail }
-        let read = await ModelTestTwoSteps.read(email, with: model, asker: quick)
+        let read = await ModelTestTwoSteps.read(email, first: .everyBooking, with: model, asker: quick)
         let answer = try XCTUnwrap(read)
         XCTAssertNil(answer.items)
         XCTAssertEqual([answer.failed, answer.pieces], [2, 2])
-        let result = ModelTestResult(test: ModelTestCases.bookings[0], method: .twoSteps, answer: answer).afterRules(.twoStepsWithRules)
+        let result = ModelTestResult(test: ModelTestCases.roundOne[0], method: .everyFlight, answer: answer)
         XCTAssertNil(result.score)
         XCTAssertEqual(result.verdict, ModelTestFailure.guardrail.text)
     }
 
     func testAFirstStepThatFailsIsNoAnswer() async {
         model.found = { _ in throw ModelTestFailure.guardrail }
-        let answer = await ModelTestTwoSteps.read(email, with: model, asker: quick)
+        let answer = await ModelTestTwoSteps.read(email, first: .everyBooking, with: model, asker: quick)
         XCTAssertNil(answer?.items)
         XCTAssertEqual(answer?.failure, .guardrail)
         XCTAssertEqual(model.asked.count, 1)
     }
 
     func testEveryAnswerHasALimitWellInsideTheContext() {
-        let kinds: [ModelTestRequest.Kind] = [.bookings, .lounges(airport: "ORD"), .whichBookings(isPart: true)] + ModelTestKind.allCases.map { .details($0, line: "") }
-        for kind in kinds {
-            let request = ModelTestRequest(kind: kind, text: "")
+        for request in everyRequest {
             XCTAssertLessThanOrEqual(request.answerLimit, 1_200)
             XCTAssertLessThan(request.instructions.count, 1_500)
         }
+    }
+
+    // MARK: Method C, the baseline
+
+    /// C is what D and E are measured against, so a word changed in it would spoil the comparison with round two.
+    func testTheBaselineAsksWhatRoundTwoAsked() async {
+        let instructions = ModelTestTwoSteps.findInstructions
+        for words in ["Most emails confirm one booking. Do not add a return flight, a hotel or a car that the email does not book.",
+                      "Offers, fares, points, seats, bags, rooms and cabins are not bookings. If the email changes a booking, list only the new one."] {
+            XCTAssertTrue(instructions.contains(words), instructions)
+        }
+        XCTAssertEqual(instructions.count, 573)
+        XCTAssertEqual(ModelTestTwoSteps.findPrompt("X", isPart: false),
+                       "The email:\n<<<\nX\n>>>\n\nWhat kind of email is this, and which bookings does it confirm? List each booking once.")
+        _ = await ModelTestMethod.baseline.read(email, with: model, asker: quick)
+        XCTAssertEqual(model.asked.map(\.kind), [.whichBookings(isPart: false)])
+        XCTAssertEqual(ModelTestMethod.baseline.rules, .two)
+        XCTAssertEqual([ModelTestMethod.everyFlight.rules, ModelTestMethod.byType.rules], [.three, .three])
+    }
+
+    // MARK: Method D
+
+    func testTheCorrectedFirstStepAsksForEveryTakeOffAndNoLongerSaysThatMostEmailsConfirmOneBooking() async {
+        _ = await ModelTestMethod.everyFlight.read(email, with: model, asker: quick)
+        XCTAssertEqual(model.asked.map(\.kind), [.everyBooking])
+        let instructions = model.asked[0].instructions
+        XCTAssertTrue(instructions.contains("Every take-off is an entry of its own: the flight out, the flight back and each flight of a connection"), instructions)
+        XCTAssertFalse(instructions.contains("Most emails") || instructions.contains("Do not add a return flight"), instructions)
+        XCTAssertTrue(model.asked[0].prompt.hasSuffix("Give every take-off its own entry."), model.asked[0].prompt)
+    }
+
+    // MARK: Method E
+
+    private let trip = "Your flight is confirmed. The flight to Oslo leaves at the gate, and AB 12 is your flight. Your room at Lamp Inn is booked. A rental car and a train."
+
+    func testAnEmailIsSortedThenListedOnceForEachTypeAndThenReadForDetails() async throws {
+        let stay = stay
+        model.answer = { _ in [stay] }
+        model.found = { _ in ModelTestFound(mail: .newBooking, bookings: [.init(kind: .hotel, line: "Your room at Lamp Inn"), .init(kind: .flight, line: "AB 12 is your flight")]) }
+        let read = await ModelTestMethod.byType.read(trip, with: model, asker: quick)
+        let answer = try XCTUnwrap(read)
+        XCTAssertEqual(model.asked.map(\.kind), [.whatMail, .list(.flights), .list(.stays), .list(.cars), .list(.others), .details(.flight, line: "AB 12 is your flight"),
+                                                .details(.hotel, line: "Your room at Lamp Inn")])
+        XCTAssertEqual(answer.asked.map(\.what), ["what kind of email", "which flights", "which hotel stays", "which rental cars", "which trains, cruises and parking",
+                                                  "flight 1", "hotel stay 2"])
+        XCTAssertEqual([answer.pieces, answer.failed], [6, 0])
+        XCTAssertEqual(answer.mail, .newBooking)
+        XCTAssertEqual(answer.listed.map(\.fate), [.read([stay]), .read([stay])])
+    }
+
+    func testEachListingPassSpeaksOfItsOwnTypeAlone() {
+        let words: [ModelTestPass: [String]] = [.flights: ["take-off", "flight back"], .stays: ["nights", "guests"], .cars: ["pick-up", "taxi"], .others: ["cruise", "exit"]]
+        for pass in ModelTestPass.allCases {
+            let request = ModelTestRequest(kind: .list(pass), text: "X")
+            for (other, said) in words {
+                XCTAssertEqual(said.allSatisfy(request.instructions.contains), other == pass, "\(pass) and \(other): \(request.instructions)")
+            }
+            XCTAssertTrue(request.instructions.contains("the \(pass.words) that the traveler has booked"), request.instructions)
+            XCTAssertTrue(request.prompt.contains("Which \(pass.words) does this email confirm?"), request.prompt)
+        }
+        XCTAssertEqual(Set(ModelTestPass.allCases.flatMap(\.kinds)), Set(ModelTestKind.allCases))
+    }
+
+    func testAnEmailThatHoldsNoBookingIsNotListed() async {
+        for mail in ModelTestMail.allCases where !mail.holdsBookings {
+            model = FakeModel()
+            model.found = { _ in ModelTestFound(mail: mail, bookings: [.init(kind: .flight, line: "AB 12 is your flight")]) }
+            let answer = await ModelTestMethod.byType.read(trip, with: model, asker: quick)
+            XCTAssertEqual(answer?.items, [], mail.rawValue)
+            XCTAssertEqual(answer?.mail, mail)
+            XCTAssertEqual(model.asked.map(\.kind), [.whatMail])
+        }
+    }
+
+    func testAPassThatFailsIsCountedAndTheOthersGoOn() async throws {
+        let stay = stay
+        model.answer = { _ in [stay] }
+        model.sorted = { _ in .newBooking }
+        model.listed = { _, pass in
+            if pass == .flights { throw ModelTestFailure.guardrail }
+            return pass == .stays ? [.init(kind: .hotel, line: "Your room at Lamp Inn")] : []
+        }
+        let read = await ModelTestMethod.byType.read(trip, with: model, asker: quick)
+        let answer = try XCTUnwrap(read)
+        XCTAssertEqual(answer.items, [stay])
+        XCTAssertEqual(answer.failedPasses, [.flights])
+        XCTAssertEqual([answer.failed, answer.pieces], [1, 5])
+        XCTAssertEqual(ModelTestResult(test: ModelTestCases.roundOne[0], method: .byType, answer: answer).partFailure, "1 of 5 requests failed: stopped by Apple’s safety check")
+    }
+
+    func testAFailedSortOrPassesThatAllFailAreNoAnswer() async {
+        model.sorted = { _ in throw ModelTestFailure.guardrail }
+        let first = await ModelTestMethod.byType.read(trip, with: model, asker: quick)
+        XCTAssertNil(first?.items)
+        XCTAssertEqual(model.asked.count, 1)
+        model.sorted = { _ in .newBooking }
+        model.listed = { _, _ in throw ModelTestFailure.refused }
+        let second = await ModelTestMethod.byType.read(trip, with: model, asker: quick)
+        XCTAssertNil(second?.items)
+        XCTAssertEqual([second?.failed, second?.pieces], [4, 4])
+    }
+
+    func testAPassIsLeftOutOfAnEnglishEmailWithoutAnyWordOfItsType() async throws {
+        model.found = { _ in ModelTestFound(mail: .newBooking, bookings: []) }
+        let read = await ModelTestMethod.byType.read("Your flight is booked. This is the receipt for your trip with us.", with: model, asker: quick)
+        XCTAssertEqual(read?.leftOut, [.stays, .cars, .others])
+        XCTAssertEqual(model.asked.map(\.kind), [.whatMail, .list(.flights)])
+    }
+
+    /// A pass that was needed and left out loses a booking for sure, so the check errs on the side of asking.
+    func testNoPassIsLeftOutOfASeenOrLongEmailThatNeedsItNorOfOneInAnotherLanguage() {
+        var leftOut = 0, passes = 0
+        for test in ModelTestCases.seen + ModelTestCases.longEmails {
+            let kinds = Set(test.expected.compactMap { $0[.kind] })
+            for pass in ModelTestPass.allCases {
+                passes += 1
+                guard pass.isAbsent(from: test.text) else { continue }
+                leftOut += 1
+                XCTAssertTrue(kinds.isDisjoint(with: pass.kinds.map(\.rawValue)), "\(test.id): \(pass)")
+            }
+        }
+        XCTAssertGreaterThan(leftOut, passes / 10)
+        for text in ["Ihre Reise nach Rom: Zimmer im Haus am See", "Su viaje de mayo está confirmado", "Votre voyage est confirmé",
+                     "The confirmation for your trip: you and the family are all set. Ihre Reise und die Unterlagen", "OSL BGO 10MAY", ""] {
+            for pass in ModelTestPass.allCases { XCTAssertFalse(pass.isAbsent(from: text), "\(pass): \(text)") }
+        }
+        let plain = "This is the confirmation of your trip. Thank you for choosing us, and enjoy"
+        XCTAssertTrue(ModelTestPass.flights.isAbsent(from: plain))
+        for sign in [" AB 9123", " (OSL)", " OSL - BGO", " your airline"] { XCTAssertFalse(ModelTestPass.flights.isAbsent(from: plain + sign), sign) }
+    }
+
+    /// Everything that any method may ask, with the longest line a booking can have.
+    private var everyRequest: [ModelTestRequest] {
+        [ModelTestRequest(kind: .lounges(airport: "ORD"), text: ""), ModelTestRequest(kind: .everyBooking, text: "")] + ModelTestByType.requests("")
+            + ModelTestTwoSteps.requests("", isPart: false) + ModelTestTwoSteps.requests("", isPart: true)
     }
 
     // MARK: Asking

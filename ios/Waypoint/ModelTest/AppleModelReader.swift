@@ -36,9 +36,12 @@ struct AppleModelReader: ModelTestReader {
 
     private static func schema(_ kind: ModelTestRequest.Kind) -> GenerationSchema {
         switch kind {
-        case .bookings: return ModelTestGeneratedBookings.generationSchema
         case .lounges: return ModelTestGeneratedLounges.generationSchema
         case .whichBookings: return ModelTestGeneratedFound.generationSchema
+        case .everyBooking: return ModelTestGeneratedEvery.generationSchema
+        case .whatMail: return ModelTestGeneratedSort.generationSchema
+        case .list(.others): return ModelTestGeneratedOthers.generationSchema
+        case .list: return ModelTestGeneratedLines.generationSchema
         case .details(.flight, _): return ModelTestGeneratedFlight.generationSchema
         case .details(.hotel, _): return ModelTestGeneratedStay.generationSchema
         case .details(.car, _): return ModelTestGeneratedCar.generationSchema
@@ -50,9 +53,8 @@ struct AppleModelReader: ModelTestReader {
 
     func read(_ request: ModelTestRequest) async throws -> [ModelTestItem] {
         switch request.kind {
-        case .bookings: return try await respond(request, ModelTestGeneratedBookings.self).bookings.map(\.item)
         case .lounges: return try await respond(request, ModelTestGeneratedLounges.self).lounges.map(\.item)
-        case .whichBookings: return []
+        case .whichBookings, .everyBooking, .whatMail, .list: return []
         case .details(.flight, _): return [try await respond(request, ModelTestGeneratedFlight.self).item]
         case .details(.hotel, _): return [try await respond(request, ModelTestGeneratedStay.self).item]
         case .details(.car, _): return [try await respond(request, ModelTestGeneratedCar.self).item]
@@ -63,7 +65,19 @@ struct AppleModelReader: ModelTestReader {
     }
 
     func find(_ request: ModelTestRequest) async throws -> ModelTestFound {
-        try await respond(request, ModelTestGeneratedFound.self).found
+        if request.kind == .everyBooking { return try await respond(request, ModelTestGeneratedEvery.self).found }
+        return try await respond(request, ModelTestGeneratedFound.self).found
+    }
+
+    func sort(_ request: ModelTestRequest) async throws -> ModelTestMail {
+        try await respond(request, ModelTestGeneratedSort.self).mail.mail
+    }
+
+    func list(_ request: ModelTestRequest) async throws -> [ModelTestFound.Booking] {
+        guard case .list(let pass) = request.kind else { return [] }
+        if pass == .others { return try await respond(request, ModelTestGeneratedOthers.self).bookings.compactMap(\.booking) }
+        let lines = try await respond(request, ModelTestGeneratedLines.self).lines
+        return pass.kinds.prefix(1).flatMap { kind in lines.map { ModelTestFound.Booking(kind: kind, line: $0) } }
     }
 
     /// One request in a session of its own. Apple ends an answer that reaches `maximumResponseTokens` without an error, and what is left of it may
@@ -104,14 +118,7 @@ struct AppleModelReader: ModelTestReader {
     }
 }
 
-// MARK: Method A, as in round one
-
-@available(iOS 27.0, *)
-@Generable
-struct ModelTestGeneratedBookings {
-    @Guide(description: "Every booking in the email, in order", .maximumCount(10))
-    var bookings: [ModelTestGeneratedBooking]
-}
+// MARK: Which bookings, as methods C and D ask
 
 @available(iOS 27.0, *)
 @Generable
@@ -126,45 +133,6 @@ enum ModelTestGeneratedKind: String {
 
 @available(iOS 27.0, *)
 @Generable
-struct ModelTestGeneratedBooking {
-    var kind: ModelTestGeneratedKind
-    @Guide(description: "The airline, hotel or other company")
-    var company: String?
-    @Guide(description: "Confirmation or booking code, as printed")
-    var confirmation: String?
-    @Guide(description: "Flight: 3-letter code of the departure airport. Hotel or parking: its name. Others: where it starts")
-    var from: String?
-    @Guide(description: "Flight: 3-letter code of the arrival airport. Car, train or cruise: where it ends. Not for a hotel or parking")
-    var to: String?
-    @Guide(description: "YYYY-MM-DD")
-    var startDate: String?
-    @Guide(description: "HH:MM, 24-hour")
-    var startTime: String?
-    @Guide(description: "YYYY-MM-DD")
-    var endDate: String?
-    @Guide(description: "HH:MM, 24-hour")
-    var endTime: String?
-    @Guide(description: "Flights only, such as AB 123")
-    var flightNumber: String?
-    @Guide(description: "Street address on one line. Not for a flight")
-    var address: String?
-}
-
-@available(iOS 27.0, *)
-extension ModelTestGeneratedBooking {
-    var item: ModelTestItem {
-        ModelTestItem([
-            .kind: [kind.rawValue], .company: [company ?? ""], .confirmation: [confirmation ?? ""], .from: [from ?? ""], .to: [to ?? ""],
-            .startDate: [startDate ?? ""], .startTime: [startTime ?? ""], .endDate: [endDate ?? ""], .endTime: [endTime ?? ""],
-            .flightNumber: [flightNumber ?? ""], .address: [address ?? ""],
-        ])
-    }
-}
-
-// MARK: Method B, a shape for each step and each kind
-
-@available(iOS 27.0, *)
-@Generable
 enum ModelTestGeneratedMail: String {
     case newBooking
     case changedBooking
@@ -173,6 +141,11 @@ enum ModelTestGeneratedMail: String {
     case advertisement
     case accountStatement
     case other
+}
+
+@available(iOS 27.0, *)
+extension ModelTestGeneratedMail {
+    var mail: ModelTestMail { ModelTestMail(rawValue: rawValue) ?? .other }
 }
 
 @available(iOS 27.0, *)
@@ -195,11 +168,83 @@ struct ModelTestGeneratedFound {
 @available(iOS 27.0, *)
 extension ModelTestGeneratedFound {
     var found: ModelTestFound {
-        ModelTestFound(mail: ModelTestMail(rawValue: mail.rawValue) ?? .other, bookings: bookings.compactMap { entry in
+        ModelTestFound(mail: mail.mail, bookings: bookings.compactMap { entry in
             ModelTestKind(rawValue: entry.kind.rawValue).map { ModelTestFound.Booking(kind: $0, line: entry.line) }
         })
     }
 }
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedEveryEntry {
+    var kind: ModelTestGeneratedKind
+    @Guide(description: "The line of the email that shows this entry and no other, copied")
+    var line: String
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedEvery {
+    @Guide(description: "What the email is")
+    var mail: ModelTestGeneratedMail
+    @Guide(description: "Everything the email confirms, in its order, every take-off as an entry of its own. Empty when it confirms none", .maximumCount(8))
+    var bookings: [ModelTestGeneratedEveryEntry]
+}
+
+@available(iOS 27.0, *)
+extension ModelTestGeneratedEvery {
+    var found: ModelTestFound {
+        ModelTestFound(mail: mail.mail, bookings: bookings.compactMap { entry in
+            ModelTestKind(rawValue: entry.kind.rawValue).map { ModelTestFound.Booking(kind: $0, line: entry.line) }
+        })
+    }
+}
+
+// MARK: One pass for each type, as method E asks
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedSort {
+    @Guide(description: "What the email is")
+    var mail: ModelTestGeneratedMail
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedLines {
+    @Guide(description: "For each entry, the line of the email that shows it and no other, copied. Empty when the email confirms none", .maximumCount(8))
+    var lines: [String]
+}
+
+@available(iOS 27.0, *)
+@Generable
+enum ModelTestGeneratedOtherKind: String {
+    case train
+    case cruise
+    case parking
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedOtherEntry {
+    var kind: ModelTestGeneratedOtherKind
+    @Guide(description: "The line of the email that shows this entry and no other, copied")
+    var line: String
+}
+
+@available(iOS 27.0, *)
+extension ModelTestGeneratedOtherEntry {
+    var booking: ModelTestFound.Booking? { ModelTestKind(rawValue: kind.rawValue).map { ModelTestFound.Booking(kind: $0, line: line) } }
+}
+
+@available(iOS 27.0, *)
+@Generable
+struct ModelTestGeneratedOthers {
+    @Guide(description: "Every train, cruise and parking space the email confirms. Empty when the email confirms none", .maximumCount(8))
+    var bookings: [ModelTestGeneratedOtherEntry]
+}
+
+// MARK: The details, a shape for each kind
 
 @available(iOS 27.0, *)
 @Generable

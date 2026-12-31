@@ -56,7 +56,7 @@ enum ModelTestParts {
     static func merge(_ answers: [ModelTestAnswer]) -> ModelTestAnswer {
         let given = answers.compactMap(\.items), failures = answers.compactMap(\.failure)
         return ModelTestAnswer(items: given.isEmpty ? nil : merge(given), asked: answers.flatMap(\.asked), failure: failures.first, failed: failures.count,
-                               pieces: answers.count, unproved: answers.flatMap(\.unproved))
+                               pieces: answers.count, listed: answers.flatMap(\.listed))
     }
 
     /// The same kind, nothing that tells bookings apart in conflict, and at least one such thing the same.

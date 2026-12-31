@@ -61,6 +61,8 @@ struct ModelTestWake: Codable, Equatable, Identifiable, Sendable {
     var began: Date?
     var ended: Date?
     var planned = 0
+    /// Nil for one that an earlier build noted: round two read with method B, which is C without the rules.
+    var method: String?
     var reads: [ModelTestRead] = []
     /// How it ended, in words. Nil while it waits or runs.
     var ending: String?
@@ -107,7 +109,12 @@ struct ModelTestDiary: Codable, Equatable, Sendable {
         return wakes[place].id
     }
 
-    mutating func plan(_ id: Int, _ count: Int) { change(id) { $0.planned = count } }
+    mutating func plan(_ id: Int, _ count: Int, _ method: ModelTestMethod) {
+        change(id) { wake in
+            wake.planned = count
+            wake.method = method.rawValue
+        }
+    }
 
     mutating func add(_ read: ModelTestRead, to id: Int, of total: Int) {
         guard let place = wakes.firstIndex(where: { $0.id == id }) else { return }
@@ -184,7 +191,7 @@ actor ModelTestDiaryKeeper {
     }
 }
 
-/// Reads emails with method B for one waking and notes each as soon as it is done.
+/// Reads emails with one method for one waking and notes each as soon as it is done.
 struct ModelTestBackgroundReading: Sendable {
     /// After so many emails in a row without an answer it stops, because the rest would fail the same way.
     static let mostFailures = 4
@@ -193,14 +200,16 @@ struct ModelTestBackgroundReading: Sendable {
     let reader: any ModelTestReader
     let keeper: ModelTestDiaryKeeper
     var asker = ModelTestAsker()
-    var cases: [ModelTestCase] = ModelTestCases.unseen + ModelTestCases.bookings
+    var method = ModelTestMethod.inBackground
+    var cases: [ModelTestCase] = ModelTestCases.unseen + ModelTestCases.seen
 
     /// True when it read all it was to read. Only iOS cancels the task. Its end is noted here too, because iOS may have ended the waking before it
     /// was noted as begun; the first ending counts.
     func read(_ id: Int, _ way: ModelTestWay, progress: @Sendable (_ done: Int, _ of: Int) -> Void = { _, _ in }) async -> Bool {
         let count = min(way.emails, cases.count)
         let first = way == .leave ? 0 : await keeper.diary.next
-        await keeper.change { $0.plan(id, count) }
+        let method = method
+        await keeper.change { $0.plan(id, count, method) }
         let status = await reader.status()
         guard status == .available else {
             await keeper.change { $0.end(id, "the model was not available: \(status.text)", at: Date()) }
@@ -210,11 +219,11 @@ struct ModelTestBackgroundReading: Sendable {
         var failures = 0
         for step in 0..<count {
             let test = cases[(first + step) % cases.count]
-            guard !Task.isCancelled, let answer = await ModelTestTwoSteps.read(test.request.text, with: reader, asker: asker) else {
+            guard !Task.isCancelled, let answer = await method.read(test.text, with: reader, asker: asker) else {
                 await keeper.change { $0.end(id, Self.endedByIOS, at: Date()) }
                 return false
             }
-            let read = ModelTestRead(ModelTestResult(test: test, method: .twoSteps, answer: answer))
+            let read = ModelTestRead(ModelTestResult(test: test, method: method, answer: answer))
             let total = cases.count
             await keeper.change { $0.add(read, to: id, of: total) }
             progress(step + 1, count)
@@ -238,7 +247,7 @@ enum ModelTestDiaryReport {
     static func text(_ diary: ModelTestDiary, zone: TimeZone, limit: Int? = nil) -> String {
         guard !diary.isEmpty else { return "" }
         let shown = lines(diary.wakes, zone: zone, room: limit.map { $0 - beside })
-        let parts = [("START, THEN LEAVE THE APP (method B)", shown.filter { $0.way == .leave }), ("READ WHEN IOS LETS IT (method B)", shown.filter { $0.way != .leave })]
+        let parts = [("START, THEN LEAVE THE APP", shown.filter { $0.way == .leave }), ("READ WHEN IOS LETS IT", shown.filter { $0.way != .leave })]
         var texts = parts.filter { !$0.1.isEmpty }.map { title, lines in ([title] + lines.map(\.text)).joined(separator: "\n") }
         let left = diary.wakes.count - shown.count
         if left > 0 { texts.append("BACKGROUND: \(left) earlier \(left == 1 ? "try is" : "tries are") left out here. The shared file has them all.") }
@@ -269,7 +278,7 @@ enum ModelTestDiaryReport {
         func time(_ date: Date) -> String { ModelTestReport.date(date, "MM-dd HH:mm:ss", zone: zone) }
         var text = "Asked \(time(wake.asked)) (\(wake.way.words)): "
         guard let began = wake.began else { return text + (wake.ending ?? "waiting for iOS") }
-        text += "ran \(time(began)), read \(wake.reads.count) of \(wake.planned) emails"
+        text += "ran \(time(began)) with method \(wake.method ?? "B"), read \(wake.reads.count) of \(wake.planned) emails"
         if let ended = wake.ended { text += " in \(ModelTestReport.seconds(ended.timeIntervalSince(began)))" }
         text += ", \(wake.ending ?? "still reading")"
         guard !wake.reads.isEmpty else { return text }

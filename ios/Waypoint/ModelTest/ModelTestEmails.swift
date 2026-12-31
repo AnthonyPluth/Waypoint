@@ -2,7 +2,7 @@
 import Foundation
 
 extension ModelTestCases {
-    static let bookings: [ModelTestCase] = [
+    static let roundOne: [ModelTestCase] = [
         email("one-way", "One flight, with look-alike numbers", """
             Subject: Your trip is confirmed
 

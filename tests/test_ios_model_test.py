@@ -133,14 +133,23 @@ class ModelTestLimitsTests(unittest.TestCase):
         self.assertEqual(re.findall(r"LanguageModelSession\((.{13})", reader), ["model: model,"])
         self.assertIn("options.maximumResponseTokens = request.answerLimit", reader)
         most = re.findall(r"mostBookings = (\d+)", steps)
-        self.assertEqual(re.findall(r"confirms none\", \.maximumCount\((\d+)\)", reader), most)
+        self.assertEqual(re.findall(r"confirms none\", \.maximumCount\((\d+)\)", reader), most * 4)
         for path in SCREEN:
             self.assertIsNone(OTHER_MODELS.search(path.read_text(encoding="utf-8")), f"{path.name} names another model")
 
-    def test_no_guide_of_the_two_steps_shows_a_value_the_model_could_answer_with(self):
+    def test_every_kind_of_request_has_an_answer_shape_of_its_own(self):
         reader = (FOLDER / "AppleModelReader.swift").read_text(encoding="utf-8")
-        two_steps = reader[reader.index("// MARK: Method B") : reader.index("// MARK: Lounge pages")]
-        guides = re.findall(r'@Guide\(description: "([^"]+)"', two_steps)
+        asked = re.findall(r"respond\(request, ModelTestGenerated(\w+)\.self\)", reader)
+        self.assertEqual(sorted(asked), sorted(set(asked)))
+        for shape in asked:
+            self.assertEqual(reader.count(f"@Generable\nstruct ModelTestGenerated{shape} {{"), 1, shape)
+        for shape in ("Found", "Every", "Sort", "Lines", "Others"):
+            self.assertIn(shape, asked)
+
+    def test_no_guide_for_an_email_shows_a_value_the_model_could_answer_with(self):
+        reader = (FOLDER / "AppleModelReader.swift").read_text(encoding="utf-8")
+        emails = reader[reader.index("// MARK: Which bookings") : reader.index("// MARK: Lounge pages")]
+        guides = re.findall(r'@Guide\(description: "([^"]+)"', emails)
         self.assertGreater(len(guides), 40)
         for guide in guides:
             self.assertNotRegex(guide, r"such as|\be\.g\.|\b[A-Z]{1,3} ?\d", guide)

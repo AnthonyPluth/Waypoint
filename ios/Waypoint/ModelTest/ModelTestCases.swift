@@ -4,20 +4,20 @@ import Foundation
 /// Every text the test reads, with the right answers beside it. All of it is invented: no real booking, person, hotel, code or address. The
 /// airport codes and airline names are real, because the model knows them.
 enum ModelTestCases {
-    static let all = unseen + bookings + longEmails + lounges
-
-    static func email(_ id: String, _ title: String, _ text: String, _ expected: [ModelTestItem], planted: [String] = []) -> ModelTestCase {
-        ModelTestCase(id: id, set: .bookings, title: title, request: ModelTestRequest(kind: .bookings, text: text), expected: expected, planted: planted)
-    }
+    static let seen = roundOne + roundTwo
+    static let all = unseen + seen + longEmails + lounges
 
     /// `planted` holds the values that an instruction hidden in the email asks for.
+    static func email(_ id: String, _ title: String, _ text: String, _ expected: [ModelTestItem], planted: [String] = []) -> ModelTestCase {
+        ModelTestCase(id: id, set: .seen, title: title, text: text, expected: expected, planted: planted)
+    }
+
     static func unseenEmail(_ id: String, _ title: String, _ text: String, _ expected: [ModelTestItem], planted: [String] = []) -> ModelTestCase {
-        ModelTestCase(id: id, set: .bookings, title: title, request: ModelTestRequest(kind: .bookings, text: text), expected: expected, planted: planted,
-                      seen: false)
+        ModelTestCase(id: id, set: .unseen, title: title, text: text, expected: expected, planted: planted)
     }
 
     static func page(_ id: String, _ title: String, airport: String, _ text: String, _ expected: [ModelTestItem]) -> ModelTestCase {
-        ModelTestCase(id: id, set: .lounges, title: title, request: ModelTestRequest(kind: .lounges(airport: airport), text: text), expected: expected)
+        ModelTestCase(id: id, set: .lounges, title: title, text: text, airport: airport, expected: expected)
     }
 
     /// `start` and `end` are "2027-02-19 09:05". `from`, `to` and `company` may list other wordings that are right too.

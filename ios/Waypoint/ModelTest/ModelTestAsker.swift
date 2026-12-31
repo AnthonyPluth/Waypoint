@@ -47,13 +47,20 @@ struct ModelTestAnswer: Sendable {
     let items: [ModelTestItem]?
     let asked: [ModelTestAsked]
     let failure: ModelTestFailure?
-    /// Of `pieces` (the parts of a long email, or the bookings of the second step), how many failed.
+    /// Of `pieces` (the parts of a long email, the bookings of methods C and D, or the passes and bookings of method E), how many failed.
     let failed: Int
-    let pieces: Int
-    /// Bookings that method B's first step listed with a line that isn't in the email. They were not read further.
-    var unproved: [ModelTestFound.Booking] = []
+    var pieces: Int
+    /// What the email was taken for. Nil for a long email read in parts and for a lounge page.
+    var mail: ModelTestMail?
+    /// Every booking that a listing step gave, and what became of it.
+    var listed: [ModelTestListed] = []
+    /// Method E's passes that plain code left out, and those that failed.
+    var leftOut: [ModelTestPass] = []
+    var failedPasses: [ModelTestPass] = []
 
     var seconds: Double { asked.map(\.seconds).reduce(0, +) }
+    /// Bookings listed with a line that isn't in the email. They were not read further.
+    var unproved: [ModelTestFound.Booking] { listed.filter { $0.fate == .notWritten }.map(\.booking) }
 }
 
 /// Makes a request with a time limit, waits and asks again when iOS limits the requests, and notes the state of the phone.
