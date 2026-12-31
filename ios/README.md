@@ -121,7 +121,7 @@ Waypoint's Python backend running inside the iPhone app with no server. For now 
 2. "Trip of which one half is cancelled": two flights that wait in Review, with the sentence that the model took the email for a cancellation. In Review, press "Dismiss this flight" on the cancelled one and add the other.
 3. "Long round trip, read in parts": two flights, and in how many parts it was read. It takes the longest. Close the screen while it reads and use the page; open the screen again for the result.
 4. "Advertisement with no booking": nothing is added.
-5. An email of your own, pasted or as a file. It is read on the iPhone and sent nowhere, and nothing of it is kept. Compare each field with the email, and note what is wrong, missing or left out.
+5. An email of your own, pasted or as a file. It is read on the iPhone and sent nowhere, and it isn't kept: what stays is the fields, the sender's domain, the email's day, a keyed hash of its confirmation code and, for a parking booking, the one picture that looks like its gate code, encrypted. Compare each field with the email, and note what is wrong, missing or left out.
 
 Most of the made-up emails are ones the model has read in the test below, so your own say more. An email goes through the same request as one from the share sheet, but the share sheet itself still sends to your server: nothing here reads its inbox.
 

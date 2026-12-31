@@ -116,7 +116,7 @@ struct PhoneBackendReadEmailView: View {
         } header: {
             Text("Or a made-up email")
         } footer: {
-            Text("The email is read on this iPhone and sent nowhere. Nothing of it is kept.")
+            Text("The email is read on this iPhone and sent nowhere, and it isn’t kept. The result says what stays of it.")
         }
     }
 
@@ -147,7 +147,7 @@ struct PhoneBackendReadEmailView: View {
             .disabled(!reading.canOpenReview)
             Button("Read another email") { reading.another() }
         } footer: {
-            Text("Nothing of the email is kept: not its subject, its text or its pictures. Only the fields above, the sender’s domain and the email’s day are, when something was added.")
+            Text("The email isn’t kept: not its subject, its text or its layout. When something was added, what stays is the fields above, the sender’s domain, the email’s day, a keyed hash of its confirmation code and, for a parking booking, the one picture that looks like its gate code, encrypted.")
         }
     }
 
