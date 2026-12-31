@@ -113,7 +113,7 @@ describe("one complete booking", () => {
     await press("Add to my trips: BOS → DEN");
     expect(await screen.findByText("Added to your trips")).toBeInTheDocument();
     expect(posted("/api/segments").map(([, , body]) => body)).toEqual([{ kind: "flight", start_local: "2027-03-02T07:15", end_local: "2027-03-02T10:05", provider: "Example Air", confirmation: "QW4R7T", origin: "BOS", destination: "DEN", details: { flight_number: "EX 410" } }]);
-    await waitFor(() => expect(review).toEqual(["/api/review/5?segment=41&keep_matches=1"]));
+    await waitFor(() => expect(review).toEqual(["/api/review/5?segment=41&only=1&keep_matches=1"]));
     expect(screen.getByRole("link", { name: "Open trip: BOS → DEN" })).toHaveAttribute("href", "#trip/9");
     expect(screen.getByRole("status")).toHaveTextContent("All done. What you added is in your trips.");
     expect(screen.getByRole("link", { name: "Done" })).toHaveAttribute("href", "#upcoming");
@@ -157,7 +157,7 @@ describe("one complete booking", () => {
     await press("Fill in that booking");
     expect(await screen.findByText("Filled in your booking")).toBeInTheDocument();
     expect([posted("/api/segments").length, posted("/api/review/5/attach").length]).toEqual([0, 1]);
-    expect(review).toEqual(["/api/review/5?segment=72&keep_matches=1"]);
+    expect(review).toEqual(["/api/review/5?segment=72&only=1&keep_matches=1"]);
   });
 
   it("adds it apart, or goes back, when it isn't the one already there", async () => {
@@ -180,7 +180,7 @@ describe("several bookings", () => {
     await press("Add all 3");
     await waitFor(() => expect(screen.getAllByText("Added to your trips")).toHaveLength(3));
     expect(posted("/api/segments").map(([, , body]) => (body as { start_local: string }).start_local)).toEqual(["2027-03-02T07:15", "2027-03-06T12:00", "2027-03-02T15:00"]);
-    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41", "/api/review/5?suggestion=1&segment=42", "/api/review/5?segment=41&segment=42&segment=43&keep_matches=1"]));
+    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41", "/api/review/5?suggestion=1&segment=42", "/api/review/5?segment=41&segment=42&segment=43&only=1&keep_matches=1"]));
   });
 
   it("adds one, tied to the email at once, skips one and leaves the third in Review in its right place", async () => {
@@ -221,7 +221,7 @@ describe("several bookings", () => {
     await settled();
     expect(calls).toEqual([]);
     page.unmount();
-    await waitFor(() => expect(review).toEqual(["/api/review/5?keep_matches=1"]));
+    await waitFor(() => expect(review).toEqual(["/api/review/5?only=1&keep_matches=1"]));
     expect(posted("/api/segments")).toEqual([]);
   });
 
@@ -233,7 +233,7 @@ describe("several bookings", () => {
     await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41"]));
     expect(screen.getByRole("link", { name: "Done" })).toBeInTheDocument();
     page.unmount();
-    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41", "/api/review/5?segment=41&keep_matches=1"]));
+    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41", "/api/review/5?segment=41&only=1&keep_matches=1"]));
   });
 
   it("adds a booking whose skip was undone like any other", async () => {
@@ -243,7 +243,7 @@ describe("several bookings", () => {
     await press("Add to my trips: BOS → DEN");
     expect(await screen.findByText("Added to your trips")).toBeInTheDocument();
     expect(posted("/api/review/5/same")).toHaveLength(1);
-    expect(review).toEqual(["/api/review/5?segment=41&keep_matches=1"]);
+    expect(review).toEqual(["/api/review/5?segment=41&only=1&keep_matches=1"]);
   });
 
   it("says so when what was skipped couldn't be taken off Review", async () => {
@@ -426,7 +426,7 @@ describe("bookings that are in the trips already", () => {
     expect(screen.getByRole("status").textContent).toBe("What you added is in your trips. Another booking in this email fits more than one you already have. Choose which one in Review.");
     expect(screen.getByRole("link", { name: "Open Review" })).toHaveAttribute("href", "#review");
     expect(screen.queryByRole("link", { name: "Done" })).toBeNull();
-    await waitFor(() => expect(review).toEqual(["/api/review/5?segment=41&keep_matches=1"]));
+    await waitFor(() => expect(review).toEqual(["/api/review/5?segment=41&only=1&keep_matches=1"]));
   });
 
   it("counts what still needs a check beside what was added", async () => {

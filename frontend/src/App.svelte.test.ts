@@ -174,7 +174,7 @@ describe("a shared email", () => {
     expect(screen.getByRole("heading", { name: "Upcoming" })).toBeInTheDocument();
   });
 
-  it.each([["skipped", ["DELETE /api/review/5?keep_matches=1", "GET /api/review"]], ["brought back", ["GET /api/review"]]])("tells Review about a booking that was %s before it lists what waits", async (what, expected) => {
+  it.each([["skipped", ["DELETE /api/review/5?only=1&keep_matches=1", "GET /api/review"]], ["brought back", ["GET /api/review"]]])("tells Review about a booking that was %s before it lists what waits", async (what, expected) => {
     const flight = { kind: "flight", provider: "Example Air", origin: "BOS", destination: "DEN", start_local: "2027-03-02T07:15", end_local: "2027-03-02T10:05" };
     const asks: string[] = [];
     vi.mocked(api).mockImplementation((async (path: string, opts?: { method?: string }) => {

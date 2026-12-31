@@ -368,6 +368,15 @@ class WhenTheModelCannotReadTests(InTheApp):
         self.ok("DELETE", f"/api/review/{second}?only=1")
         self.assertEqual([i["id"] for i in self.items()], [other])
 
+    def test_finishing_one_email_leaves_another_about_the_same_reservation_waiting(self):
+        labelled = email(f"Confirmation code: {CODE}")
+        self.reads({"bookings": [STAY]})
+        waiting = self.share(labelled, "11111111-2222-3333-4444-555555555550")["on_phone"]["item_id"]
+        shown = self.share(labelled, "11111111-2222-3333-4444-555555555551")["on_phone"]["item_id"]
+        self.assertEqual((len(self.items()), self.count(ReviewItem)), (1, 2))
+        self.ok("DELETE", f"/api/review/{shown}?only=1&keep_matches=1")
+        self.assertEqual([(i["id"], i["suggestions"]) for i in self.items()], [(waiting, [STAY])])
+
     def test_an_answer_that_is_not_one_is_never_repeated(self):
         def fails(text):
             raise RuntimeError(text)
@@ -432,7 +441,7 @@ class OrdinaryReadersFirstTests(InTheApp):
         shown = self.share(self.partly().replace(b"</script>", f'</script><script type="application/ld+json">{whole}</script>'.encode(), 1))["on_phone"]
         self.assertEqual((len(shown["suggestions"]), shown["matches"], shown["segments"]), (1, 1, []))
         added = self.ok("POST", "/api/segments", {**known, "origin": "Harbour Hotel", "start_local": "2027-03-04T15:00", "end_local": "2027-03-07T11:00"})["id"]
-        self.ok("DELETE", f"/api/review/{shown['item_id']}?segment={added}&keep_matches=1")
+        self.ok("DELETE", f"/api/review/{shown['item_id']}?segment={added}&only=1&keep_matches=1")
         waits = self.ok("GET", "/api/review")
         self.assertEqual((waits["items"], [{c["segment_id"] for c in m["candidates"]} for m in waits["matches"]]), ([], [there]))
         self.ok("POST", f"/api/review/{shown['item_id']}/match", {"entry": waits["matches"][0]["entry"], "segment_id": min(there)})
@@ -630,19 +639,19 @@ class GateCodeTests(InTheApp):
         self.assertEqual((self.count(StoredMessage), self.codes()), (0, []))
 
     def test_finishing_as_the_page_does_leaves_no_item_note_or_picture(self):
-        for query in ("keep_matches=1", "suggestion=1"):
+        for query in ("only=1&keep_matches=1", "suggestion=1"):
             item = self.parked(QR)
             self.assertEqual((self.count(ReviewItem), self.count(StoredMessage)), (1, 1))
             self.ok("DELETE", f"/api/review/{item}?{query}")
-            if query != "keep_matches=1":
-                self.ok("DELETE", f"/api/review/{item}?keep_matches=1")
+            if query == "suggestion=1":
+                self.ok("DELETE", f"/api/review/{item}?only=1&keep_matches=1")
             self.assertEqual((self.count(ReviewItem), self.count(StoredMessage), self.codes()), (0, 0, []))
             self.holds_none_of(*CANARIES)
 
     def test_finishing_with_the_booking_added_keeps_its_note_and_picture_until_it_is_removed(self):
         item = self.parked(QR)
         segment = self.ok("POST", "/api/segments", {**{k: PARKING[k] for k in ("kind", "origin", "start_local", "end_local")}, "start_zone": "Europe/Lisbon", "end_zone": "Europe/Lisbon"})["id"]
-        self.ok("DELETE", f"/api/review/{item}?segment={segment}&keep_matches=1")
+        self.ok("DELETE", f"/api/review/{item}?segment={segment}&only=1&keep_matches=1")
         self.assertEqual((self.count(ReviewItem), self.count(StoredMessage), [c["segment_id"] for c in self.codes()]), (0, 1, [segment]))
         self.ok("DELETE", f"/api/segments/{segment}")
         self.assertEqual((self.count(StoredMessage), self.codes()), (0, []))

@@ -160,7 +160,7 @@ describe("what is taken off Review", () => {
     expect(hold.id()).toBeNull();
     await holdOn(6, 1).finish([]);
     await holdOn(null, 0).drop([1]);
-    expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?segment=7&segment=8&keep_matches=1", "/api/review/6?keep_matches=1"]);
+    expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?segment=7&segment=8&only=1&keep_matches=1", "/api/review/6?only=1&keep_matches=1"]);
   });
 
   it("stays counted as it was when Review couldn't be reached", async () => {
