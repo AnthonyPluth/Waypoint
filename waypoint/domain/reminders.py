@@ -122,7 +122,7 @@ def check_subscription(endpoint: str, p256dh: str, auth: str) -> None:
             or parts.username or parts.password:
         raise Invalid("That isn’t a notification service address Waypoint will send to.")
     try:
-        keys_ok = webpush.valid_public_key(p256dh) and len(webpush.unb64u(auth)) >= 16
+        keys_ok = webpush.available() and webpush.valid_public_key(p256dh) and len(webpush.unb64u(auth)) >= 16
     except ValueError:
         keys_ok = False
     if not keys_ok:
@@ -403,7 +403,13 @@ def review_due(conn: db.Connection, since: float, now: float, send: Send, mailbo
     return sent
 
 
+def _no_browser_push(_device: Device, _message: dict[str, Any]) -> None:
+    raise RuntimeError("this Waypoint can't send browser notifications")
+
+
 def sender(conn: db.Connection, subject: str) -> Send:
+    if not webpush.available():
+        return _no_browser_push
     vapid, _public = webpush.vapid_keys(conn)
 
     def send(device: Device, message: dict[str, Any]) -> None:

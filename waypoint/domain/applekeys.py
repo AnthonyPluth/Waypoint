@@ -2,10 +2,6 @@ from __future__ import annotations
 
 import os
 
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-
 MAX_BYTES = 8192
 
 
@@ -15,6 +11,10 @@ def given(variable: str) -> bytes | None:
 
 
 def usable(pem: bytes) -> bool:
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
     try:
         key = serialization.load_pem_private_key(pem, password=None)
     except (ValueError, TypeError, UnsupportedAlgorithm):

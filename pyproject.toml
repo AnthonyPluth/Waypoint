@@ -169,6 +169,29 @@ protected_modules = ["psycopg", "alembic"]
 allowed_importers = ["waypoint.storage"]
 broken_contract_guidance = "Reach the database through waypoint.storage.db (db.session(), db.connect())."
 
+[[tool.importlinter.contracts]]
+id = "phone-database"
+name = "Only the iPhone app's way in opens its SQLite database: a server always runs on Postgres"
+type = "protected"
+protected_modules = ["waypoint.storage.phone_database"]
+allowed_importers = ["waypoint.server.phone"]
+broken_contract_guidance = "A server reaches its database through DATABASE_URL, which only a Postgres address passes (db.check_config)."
+
+[[tool.importlinter.contracts]]
+id = "phone-way-in"
+name = "Nothing in Waypoint imports the iPhone app's way in: only the app's own process calls it"
+type = "protected"
+protected_modules = ["waypoint.server.phone"]
+allowed_importers = []
+
+[[tool.importlinter.contracts]]
+id = "phone-cipher"
+name = "Only waypoint.storage.fernet chooses the iPhone's cipher, and only on iOS, which has no cryptography package"
+type = "protected"
+protected_modules = ["waypoint.storage.phone_fernet"]
+allowed_importers = ["waypoint.storage.fernet"]
+broken_contract_guidance = "Import Fernet, MultiFernet and InvalidToken from waypoint.storage.fernet."
+
 [tool.mypy]
 # Static type checking: `make lint` and CI run `mypy` over the app. Not strict yet: unannotated functions are still
 # checked inside (check_untyped_defs), but nothing is required to carry annotations. Database rows are loosely typed

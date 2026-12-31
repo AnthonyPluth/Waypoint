@@ -1,0 +1,82 @@
+#if PHONE_BACKEND
+import Foundation
+
+struct PhoneBackendRequest {
+    var method = "GET"
+    var target: String
+    var headers: [String: String] = [:]
+    var body = Data()
+}
+
+struct PhoneBackendAnswer {
+    let status: Int
+    let headers: [(name: String, value: String)]
+    let body: Data
+
+    func header(_ name: String) -> String? { headers.first { $0.name.lowercased() == name.lowercased() }?.value }
+}
+
+struct PhoneBackendPlaces {
+    let app: URL
+    let python: URL
+    let backend: URL
+
+    static let bundled = PhoneBackendPlaces(
+        app: Bundle.main.bundleURL.appendingPathComponent("Waypoint"),
+        python: Bundle.main.bundleURL.appendingPathComponent("python"),
+        backend: Bundle.main.bundleURL.appendingPathComponent("backend")
+    )
+
+    var searchPaths: [String] {
+        let library = python.appendingPathComponent("lib/python3.14")
+        return [library, library.appendingPathComponent("lib-dynload"), backend.appendingPathComponent("packages"), backend].map(\.path)
+    }
+}
+
+final class PhoneBackend: @unchecked Sendable {
+    static let shared = PhoneBackend()
+
+    let threads = PhonePythonThreads()
+    private let places: PhoneBackendPlaces
+
+    init(places: PhoneBackendPlaces = .bundled) { self.places = places }
+
+    func startPython() async throws {
+        let places = places
+        try await threads.start(count: 4, stack: 16 << 20) {
+            try PhonePython.start(app: places.app.path, home: places.python.path, searchPaths: places.searchPaths)
+        }
+    }
+
+    func startServer(folder: URL, key: String) async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try await threads.run {
+            _ = try Self.phone("start").call(PhonePythonObject(text: folder.path), PhonePythonObject(text: key))
+        }
+    }
+
+    func seedDemo() async throws {
+        try await threads.run { _ = try Self.phone("seed_demo").call() }
+    }
+
+    func handle(_ request: PhoneBackendRequest) async throws -> PhoneBackendAnswer {
+        try await threads.run {
+            let answer = try Self.phone("handle").call(
+                PhonePythonObject(text: request.method), PhonePythonObject(text: request.target),
+                PhonePythonObject(pairs: request.headers), PhonePythonObject(data: request.body)
+            ).items()
+            guard answer.count == 3 else { throw PhonePythonFailure(description: "handle gave \(answer.count) values, not 3") }
+            let headers = try answer[1].items().map { pair in
+                let pair = try pair.items()
+                guard pair.count == 2 else { throw PhonePythonFailure(description: "a header is not a name and a value") }
+                return (name: try pair[0].text(), value: try pair[1].text())
+            }
+            return PhoneBackendAnswer(status: try answer[0].number(), headers: headers, body: try answer[2].data())
+        }
+    }
+
+    func run(_ source: String) async throws -> String { try await threads.run { try PhonePython.run(source) } }
+
+    private static func phone(_ name: String) throws -> PhonePythonObject { try PhonePythonObject.module("waypoint.server.phone").attribute(name) }
+}
+#endif

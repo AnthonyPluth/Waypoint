@@ -4,3 +4,5 @@ MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
 // Empty in every ordinary build. MODEL_TEST compiles in the hidden test of Apple's on-device model (Waypoint/ModelTest, ios/README.md).
 WAYPOINT_MODEL_TEST =
+// Empty in every ordinary build. PHONE_BACKEND, set by phone.yml, compiles in the Python backend inside the app (Waypoint/PhoneBackend, ios/README.md).
+WAYPOINT_PHONE_BACKEND =

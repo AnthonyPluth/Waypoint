@@ -264,6 +264,18 @@ rules:
       include: ["/waypoint/", "/run.py"]
       exclude: ["/waypoint/providers/ntfy.py", "/waypoint/domain/ntfy_push.py"]
 
+  - id: waypoint-phone-database
+    message: >-
+      A Waypoint server keeps its data in Postgres and nowhere else. SQLite is the iPhone app's own database, opened only by
+      waypoint/server/phone.py through waypoint/storage/phone_database.py: an engine is made in storage/db.py (from DATABASE_URL, which
+      db.check_config lets only a Postgres address through) or there, and nothing else switches a process to the phone's.
+    severity: ERROR
+    languages: [python]
+    pattern-regex: \bcreate_engine\b|\buse_phone\b|\bphone_database\b|\bsqlite3\b|\bsqlite(\+\w+)?://|\bserver\.phone\b|\bserver\s+import\b[^\n]*\bphone\b
+    paths:
+      include: ["/waypoint/", "/run.py", "/with_secrets.py"]
+      exclude: ["/waypoint/storage/db.py", "/waypoint/storage/phone_database.py", "/waypoint/server/phone.py"]
+
   - id: waypoint-ai-ask-text-caller
     message: >-
       ai.ask_text() sends any text to the household's Ollama with any system prompt, so only waypoint/domain/lounges.py calls it,

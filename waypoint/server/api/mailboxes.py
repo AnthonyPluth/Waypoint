@@ -52,7 +52,7 @@ def api_mailboxes(conn, _q, _b) -> MailboxList:
                            "scan_notice": scan.notice(m["id"]), "scan_summary": _summary(m["scan_summary"]),
                            "reading_again": scan.reading_again(m["id"]),
                            "labels_picked": len(scan.decode_labels(m["scan_labels"])), "share_review": bool(m["share_review"])}
-                          for m in gmail.listing(conn, owner())]}
+                          for m in gmail.listing(conn, owner()) if m["status"] != gmail.ON_PHONE]}
 
 
 def api_mailbox_connect(conn, _q, _b) -> Started:
