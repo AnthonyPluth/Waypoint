@@ -1,6 +1,7 @@
 import base64
 import builtins
 import importlib
+import sys
 import unittest
 from unittest import mock
 
@@ -95,14 +96,14 @@ class SeveralKeysTests(FernetCase):
 
 
 class ChoiceTests(unittest.TestCase):
-    def reloaded(self, error: ModuleNotFoundError):
+    def reloaded(self, error: ModuleNotFoundError, platform: str):
         real = builtins.__import__
 
         def importing(name, *args, **kwargs):
             if name.startswith("cryptography"):
                 raise error
             return real(name, *args, **kwargs)
-        with mock.patch.object(builtins, "__import__", importing):
+        with mock.patch.object(builtins, "__import__", importing), mock.patch.object(sys, "platform", platform):
             spec = importlib.util.spec_from_file_location("waypoint.storage.fernet_again", fernet.__file__)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
@@ -113,10 +114,17 @@ class ChoiceTests(unittest.TestCase):
         self.assertIs(fernet.MultiFernet, theirs.MultiFernet)
         self.assertIs(fernet.InvalidToken, theirs.InvalidToken)
 
-    def test_apples_cipher_is_chosen_only_where_that_package_is_missing(self):
-        self.assertIs(self.reloaded(ModuleNotFoundError("none", name="cryptography")).Fernet, ours.Fernet)
+    def test_apples_cipher_is_chosen_only_on_an_iphone_where_that_package_is_missing(self):
+        self.assertIs(self.reloaded(ModuleNotFoundError("none", name="cryptography"), "ios").Fernet, ours.Fernet)
         with self.assertRaises(ModuleNotFoundError):
-            self.reloaded(ModuleNotFoundError("none", name="_cffi_backend"))
+            self.reloaded(ModuleNotFoundError("none", name="_cffi_backend"), "ios")
+
+    def test_a_server_whose_cryptography_package_is_broken_does_not_start(self):
+        for platform in ("linux", "darwin"):
+            for missing in ("cryptography", "cryptography.hazmat.bindings._rust"):
+                with self.subTest(platform=platform, missing=missing), self.assertRaises(ModuleNotFoundError) as raised:
+                    self.reloaded(ModuleNotFoundError("none", name=missing), platform)
+                self.assertEqual(raised.exception.name, missing)
 
     def test_with_neither_there_it_raises(self):
         ours._common_crypto.cache_clear()

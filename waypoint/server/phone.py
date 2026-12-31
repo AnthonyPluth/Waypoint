@@ -38,9 +38,13 @@ def start(data_dir: str, secret_key: str) -> None:
         if problems:
             raise ValueError("\n".join(problems))
         phone_database.open_in(wanted[0])
-        settle_saved_data()
-        with db.session() as conn:
-            shared.keep_on_phone(conn, time.time())
+        try:
+            settle_saved_data()
+            with db.session() as conn:
+                shared.keep_on_phone(conn, time.time())
+        except BaseException:
+            db.leave_phone()
+            raise
         _open = wanted
 
 

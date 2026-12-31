@@ -112,6 +112,19 @@ class PagesTests(PhoneCase):
         self.assertEqual(self.get("/api/mapkit/token"), {"enabled": False})
         self.assertEqual(self.app.req("GET", "/api/photo-sources")[0], 404)
 
+    def test_a_browser_cannot_be_signed_up_for_notifications(self):
+        public = "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM"
+        device = {"endpoint": "https://web.push.apple.com/a-made-up-address", "p256dh": public, "auth": "tBHItJI5svbpez7KI4CCXg"}
+        self.assertEqual(self.app.req("POST", "/api/reminders/devices", device), (400, {"error": "That subscription’s keys aren’t valid."}))
+        self.assertEqual(rows(self.folder, "SELECT count(*) FROM push_devices"), [(0,)])
+
+    def test_a_flights_status_is_asked_for_and_told_without_browser_notifications(self):
+        first = self.get("/api/flight-status")["statuses"][0]
+        status, reply = self.app.req("POST", f"/api/flight-status/{first['segment_id']}")
+        self.assertIn(status, (200, 502), reply)
+        with self.assertRaisesRegex(PhoneError, "this Waypoint can't send browser notifications"):
+            self.app.ask("push_to_a_browser")
+
     def test_the_place_shared_emails_are_filed_under_is_not_shown_as_a_mailbox(self):
         self.assertEqual(len(rows(self.folder, "SELECT id FROM mailboxes WHERE status = 'phone'")), 1)
         shown = [each["address"] for each in self.get("/api/mailboxes")["mailboxes"]]
@@ -306,6 +319,17 @@ class StartTests(PhoneCase):
         with self.assertRaises(PhoneError):
             app.ask("start", blocked, KEY)
         app.ask("start", self.folder, KEY)
+        self.assertEqual(self.ok(app, "GET", "/api/trips")["trips"], [])
+
+    def test_a_start_that_fails_after_the_database_opened_leaves_nothing_open_and_can_be_tried_again(self):
+        app = self.opened(self.folder, start=False, PHONE_FAILS_ONCE="1")
+        with self.assertRaisesRegex(PhoneError, "a made-up problem"):
+            app.ask("start", self.folder, KEY)
+        self.assertFalse(app.ask("on_phone"))
+        with self.assertRaisesRegex(PhoneError, phone.NOT_STARTED):
+            app.handle("GET", "/api/state")
+        app.ask("start", self.folder, KEY)
+        self.assertTrue(app.ask("on_phone"))
         self.assertEqual(self.ok(app, "GET", "/api/trips")["trips"], [])
 
     def test_a_file_that_is_not_waypoints_is_left_alone(self):

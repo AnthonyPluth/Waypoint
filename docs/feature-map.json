@@ -1488,7 +1488,8 @@
         "tests/test_api_contract.py",
         "tests/test_flight_arrived.py",
         "tests/test_flightstatus.py",
-        "tests/test_mcp.py"
+        "tests/test_mcp.py",
+        "tests/test_phone.py"
       ],
       "docs": [
         "start/ios"
@@ -1851,6 +1852,7 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
+        "tests/test_phone.py",
         "tests/test_reminders.py"
       ],
       "docs": [

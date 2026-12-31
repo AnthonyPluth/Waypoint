@@ -186,7 +186,7 @@ allowed_importers = []
 
 [[tool.importlinter.contracts]]
 id = "phone-cipher"
-name = "Only waypoint.storage.fernet chooses the iPhone's cipher, where the cryptography package isn't installed"
+name = "Only waypoint.storage.fernet chooses the iPhone's cipher, and only on iOS, which has no cryptography package"
 type = "protected"
 protected_modules = ["waypoint.storage.phone_fernet"]
 allowed_importers = ["waypoint.storage.fernet"]

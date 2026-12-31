@@ -208,6 +208,7 @@ Waypoint applies the migration on its next start. Queries, in the app and in the
 | `waypoint/providers/` | Each outside service Waypoint reads from or sends to. Providers don’t import each other; what two of them share sits in a module of its own |
 | `waypoint/storage/` | The database, at the bottom: it imports nothing from the domain, the providers or the server, and only it imports the database drivers and Alembic |
 | `waypoint/storage/db.py`, `schema.py`, `models.py`, `settings_keys.py`, `secretbox.py`, `backup.py` | Database connections (Postgres), the schema and its ORM models, the settings’ names, secrets encrypted at rest, backups |
+| `waypoint/server/phone.py`, `waypoint/storage/phone_database.py`, `fernet.py`, `phone_fernet.py` | An experiment: Waypoint running inside the iPhone app with no server, in a build for tests only. The way in, its SQLite database, and the choice of cipher (see [The backend inside the iPhone app](#the-backend-inside-the-iphone-app)) |
 | `waypoint/storage/migrations/`, `alembic.ini` | Alembic migrations, applied on start-up. The first, `0034`, is the baseline that replaced the earlier chain. Repairs for data saved by older versions are migrations too, run once, not code run at every start. A migration that removes data saves a backup first |
 | `waypoint/tls.py`, `validate.py` | The only module that opens outbound connections (every https request goes through it); checking numbers and other input |
 | `waypoint/dates.py`, `monitoring.py`, `oidc.py` | Date helpers; the log (scrubbed); OpenID Connect sign-in |
@@ -226,8 +227,19 @@ Waypoint applies the migration on its next start. Queries, in the app and in the
 - Only `waypoint/tls.py` opens outbound connections (`ssl`, `socket`, `http`, `websocket`, `requests`). The few modules that need one of these for another reason are listed, each with why. urllib can’t be split this way, so Semgrep keeps `urlopen` in `tls.py`.
 - A provider doesn’t import another provider. What two of them share goes in a module of its own or in the domain.
 - `waypoint/storage/` imports nothing from the domain, the providers or the server, and only it imports the database drivers and Alembic. Everything else reaches the database through `db.session()` and `db.connect()`.
+- The iPhone app’s parts stay apart from the server’s: only `waypoint/server/phone.py` opens the SQLite database in `waypoint/storage/phone_database.py`, nothing in Waypoint imports `phone.py`, and only `waypoint/storage/fernet.py` imports the iPhone’s cipher. Import `Fernet`, `MultiFernet` and `InvalidToken` from `fernet.py`, not from `cryptography`.
 
 When a contract breaks, move the code to where its import is allowed rather than adding an exception. A new provider module joins its provider’s contract, or gets one of its own.
+
+### The backend inside the iPhone app
+
+A server always runs on Postgres. The same code can also run inside the iPhone app’s own process, which is an experiment that no released build contains ([`ios/README.md`](https://github.com/AnthonyPluth/Waypoint/blob/main/ios/README.md) has the app’s half).
+
+- **The way in** is `waypoint/server/phone.py`: `start(data_dir, secret_key)` opens the database, and `handle(method, target, headers, body)` answers one request through the same handler a server uses. It opens no socket and starts no thread.
+- **The database** is one SQLite file, made from the same schema and migrations. A migration therefore has to run on both: `tests/test_phone.py` creates the database and upgrades it. `DATABASE_URL` still takes a Postgres address only, and a process that uses one database refuses to open the other.
+- **The cipher:** the `cryptography` package isn’t available on iOS, so there `fernet.py` uses `phone_fernet.py`, the same Fernet format over Apple’s CommonCrypto. Everywhere else a missing or broken `cryptography` is an error when Waypoint starts, as it always was.
+
+Its tests are `tests/test_phone.py`, `tests/test_phone_fernet.py` and `tests/test_ios_phone_backend.py`. They run without a Mac.
 
 ## API handlers
 

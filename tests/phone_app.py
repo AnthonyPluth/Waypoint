@@ -1,4 +1,5 @@
 import base64
+import importlib
 import importlib.machinery
 import json
 import os
@@ -7,6 +8,7 @@ import sys
 import threading
 import traceback
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 KEY = "made-up-keychain-key-for-the-phone-tests"
@@ -86,9 +88,21 @@ def _like_an_iphone(with_cipher):
     for name in NOT_ON_A_PHONE:
         sys.modules[name] = None
     sys.meta_path.insert(0, _PurePython)
+    from waypoint.storage import phone_fernet
+    with mock.patch.object(sys, "platform", "ios"):
+        importlib.import_module("waypoint.storage.fernet")
     if aes is not None:
-        from waypoint.storage import phone_fernet
         phone_fernet.aes_cbc = aes
+
+
+def _with_a_first_start_that_fails():
+    from waypoint.server import phone
+    ours = phone.settle_saved_data
+
+    def failing():
+        phone.settle_saved_data = ours
+        raise RuntimeError("a made-up problem")
+    phone.settle_saved_data = failing
 
 
 def _in_a_test_folder(shell, migrations):
@@ -108,7 +122,9 @@ def _in_a_test_folder(shell, migrations):
 
 
 def _answers(sockets):
-    from waypoint.server import phone
+    from waypoint.domain import reminders
+    from waypoint.server import jobs, phone
+    from waypoint.storage import db
 
     def handle(method, target, headers, body):
         status, fields, raw = phone.handle(method, target, headers, base64.b64decode(body))
@@ -126,10 +142,14 @@ def _answers(sockets):
             t.join()
         return out
 
+    def push_to_a_browser():
+        with db.session() as conn:
+            jobs.push_sender(conn)(reminders.Device(1, "https://push.example.com/a", "a", "b"), {"title": "Waypoint"})
+
     def loaded():
         found = {m.__name__.split(".")[0]: getattr(m, "__file__", None) or "" for m in list(sys.modules.values()) if m is not None}
         return sorted(name for name, file in found.items() if "site-packages" in file)
-    return {"start": phone.start, "seed_demo": phone.seed_demo, "handle": handle, "at_once": at_once, "sockets": lambda: list(sockets),
+    return {"start": phone.start, "seed_demo": phone.seed_demo, "handle": handle, "at_once": at_once, "sockets": lambda: list(sockets), "on_phone": db.on_phone, "push_to_a_browser": push_to_a_browser,
             "threads": lambda: [t.name for t in threading.enumerate()], "loaded": loaded}
 
 
@@ -139,6 +159,8 @@ def main():
     sys.addaudithook(lambda event, args: sockets.append(event) if event in SOCKETS else None)
     _like_an_iphone(os.environ.get("PHONE_WITHOUT_A_CIPHER") != "1")
     _in_a_test_folder(os.environ.get("PHONE_SHELL"), os.environ.get("PHONE_MIGRATIONS"))
+    if os.environ.get("PHONE_FAILS_ONCE") == "1":
+        _with_a_first_start_that_fails()
     answers = _answers(sockets)
     for line in sys.stdin:
         what, *args = json.loads(line)
