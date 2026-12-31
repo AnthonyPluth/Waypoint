@@ -37,6 +37,7 @@ struct PhoneBackendView: View {
     private var menu: some View {
         Menu {
             Button("Add made-up trips") { Task { await session.addMadeUpTrips() } }.disabled(session.state != .open)
+            Button("Read an email") { PhoneBackendReadEmailScreen.open(session) }.disabled(session.state != .open)
             Button("Report") { showsReport = true }
             Button("Delete this test’s data", role: .destructive) { asksToDelete = true }
         } label: {

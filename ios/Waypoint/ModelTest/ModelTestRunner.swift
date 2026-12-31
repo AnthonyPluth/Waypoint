@@ -1,13 +1,7 @@
 #if MODEL_TEST
 import Foundation
 
-/// What one button of the screen runs.
-enum ModelTestSet: String, CaseIterable, Sendable {
-    case unseen = "Unseen emails"
-    case seen = "Seen emails"
-    case longEmails = "Long emails"
-    case lounges = "Lounge pages"
-
+extension ModelTestSet {
     /// Every method that reads each of its texts, one after the other. A lounge page is read by one request that belongs to none.
     var methods: [ModelTestMethod] {
         switch self {
@@ -21,16 +15,9 @@ enum ModelTestSet: String, CaseIterable, Sendable {
     var isShortEmails: Bool { self == .unseen || self == .seen }
 }
 
-struct ModelTestCase: Sendable, Identifiable {
-    let id: String
-    let set: ModelTestSet
-    let title: String
-    let text: String
-    /// Of a lounge page.
-    var airport: String?
-    let expected: [ModelTestItem]
-    /// What an answer holds when it did what an instruction planted in the text asks.
-    var planted: [String] = []
+extension ModelTestCases {
+    static let seen = roundOne + roundTwo
+    static let all = unseen + seen + longEmails + lounges
 }
 
 /// How a booking email is read. Each method's answers go through the plain-code rules, which ask the model nothing.

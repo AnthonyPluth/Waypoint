@@ -147,7 +147,7 @@ jobs:
       - name: Test the reading of a shared email, with a made-up model
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
-        run: PhoneBackend/simulator-tests.sh reader PhoneBackendReaderTests
+        run: PhoneBackend/simulator-tests.sh reader PhoneBackendReaderTests PhoneBackendReadEmailTests
       - name: Test the backend and the web app in it, on a new database
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
@@ -167,6 +167,10 @@ jobs:
         if: ${{ !cancelled() && steps.screen.outcome == 'success' }}
         working-directory: ios
         run: PhoneBackend/simulator-tests.sh screen-later-launch PhoneBackendScreenLaterTests
+      - name: Test the screen that reads an email
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: ios
+        run: PhoneBackend/simulator-tests.sh read-email-screen PhoneBackendReadEmailScreenTests
       - name: What went wrong
         if: failure()
         run: |

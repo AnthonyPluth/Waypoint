@@ -118,6 +118,16 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         web = (FOLDER / "PhoneBackendWeb.swift").read_text(encoding="utf-8")
         self.assertLess(web.index("configuration.websiteDataStore = .nonPersistent()"), web.index("WKWebView(frame: .zero, configuration: configuration)"))
 
+    def test_the_screen_that_reads_an_email_takes_nothing_from_the_share_sheets_inbox_and_asks_only_the_phones_backend(self):
+        texts = {path.name: path.read_text(encoding="utf-8") for path in CODE}
+        self.assertEqual({name for text in texts.values() for name in re.findall(r"\bShared?[A-Z]\w*", text)}, {"ShareLimits", "ShareLink", "ShareRequest", "SharedItem"})
+        self.assertEqual([name for name, text in texts.items() if "/api/review/share" in re.sub(r"(?m)^\s*///.*$", "", text)], ["PhoneBackendReadEmail.swift"])
+        view = texts["PhoneBackendReadEmailView.swift"]
+        self.assertEqual(re.findall(r"PhoneBackend\.shared\S*", view), ["PhoneBackend.shared.handle($0)"])
+        self.assertIn("Nothing of the email is kept: not its subject, its text or its pictures.", view)
+        self.assertEqual([line.strip() for line in texts["PhoneBackendView.swift"].splitlines() if "ReadEmail" in line],
+                         ['Button("Read an email") { PhoneBackendReadEmailScreen.open(session) }.disabled(session.state != .open)'])
+
     def test_the_key_is_kept_apart_from_the_apps_own_and_on_this_device_only(self):
         key = (FOLDER / "PhoneBackendKey.swift").read_text(encoding="utf-8")
         own = re.findall(r'static let service = "(.+)"', (IOS / "Waypoint/Keychain.swift").read_text(encoding="utf-8"))
@@ -130,7 +140,8 @@ class PhoneBackendLimitsTests(unittest.TestCase):
 
     def test_every_screen_and_key_test_runs_in_a_launch_of_its_own_kind(self):
         ran = [line.split()[2:] for line in re.findall(r"run: (PhoneBackend/simulator-tests\.sh .+)", CI)]
-        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests"], ["PhoneBackendReaderTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"], ["PhoneBackendScreenLaterTests"]])
+        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests"], ["PhoneBackendReaderTests", "PhoneBackendReadEmailTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"], ["PhoneBackendScreenLaterTests"],
+                               ["PhoneBackendReadEmailScreenTests"]])
         declared = re.findall(r"final class (\w+): XCTestCase", "".join(path.read_text(encoding="utf-8") for path in CODE_TESTS))
         self.assertEqual(sorted(declared), sorted(name for names in ran for name in names))
 
