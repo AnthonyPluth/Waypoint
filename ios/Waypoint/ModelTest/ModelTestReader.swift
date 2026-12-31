@@ -51,7 +51,7 @@ struct ModelTestTokens: Equatable, Sendable {
 struct ModelTestRequest: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case lounges(airport: String)
-        /// Method C's first step. A long email is read in parts, and a part may hold nothing but small print.
+        /// Method C's first step. Its wording for a part of a long email is unused since round three reads those by method D.
         case whichBookings(isPart: Bool)
         /// Method D's first step.
         case everyBooking

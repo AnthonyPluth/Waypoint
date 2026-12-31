@@ -90,19 +90,22 @@ enum ModelTestBackground {
 
     @available(iOS 27.0, *)
     private static func begin(_ task: ModelTestTask, _ way: ModelTestWay) {
+        let meter = ModelTestMeter()
         let work = Task {
             guard let id = await keeper.change({ $0.wake(way, at: Date()) }) else { return task.finish(false) }
             if way != .leave { await askAgain(way) }
             // A waking is short, so it can't wait as long as the screen does when iOS limits the requests.
             let pauses: [Duration] = way == .leave ? [.seconds(5), .seconds(15)] : [.seconds(2), .seconds(4)]
             let asker = ModelTestAsker(pauses: pauses, longestPause: way == .leave ? .seconds(30) : .seconds(5), moment: { await ModelTestPhone.moment() })
-            let reading = ModelTestBackgroundReading(reader: AppleModelReader(), keeper: keeper, asker: asker)
+            let reading = ModelTestBackgroundReading(reader: AppleModelReader(), keeper: keeper, asker: asker, meter: meter)
             task.finish(await reading.read(id, way) { task.show($0, of: $1) })
         }
-        // iOS wants the task ended within moments of this. The emails read so far are in the file already; the one being read is lost.
+        // iOS wants the task ended within moments of this. The emails read so far are in the file already; of the one being read only what it was
+        // doing is kept.
         task.onExpiration {
+            let doing = meter.now, ended = Date()
             Task {
-                await keeper.change { $0.endRunning(way, ModelTestBackgroundReading.endedByIOS, at: Date()) }
+                await keeper.change { $0.endRunning(way, ModelTestBackgroundReading.endedByIOS, at: ended, doing: doing) }
                 work.cancel()
                 task.finish(false)
             }
@@ -115,18 +118,22 @@ private final class ModelTestTask: @unchecked Sendable {
     private let lock = NSLock()
     private let task: BGTask
     private var isFinished = false
+    private var emails = -1
 
     init(_ task: BGTask) { self.task = task }
 
     func onExpiration(_ work: @escaping @Sendable () -> Void) { task.expirationHandler = work }
 
-    /// iOS shows the progress of the task that a person started, and ends first the ones that make none.
+    /// iOS shows the progress of the task that a person started, and ends the ones that make none. The meter calls this with units in their order.
     @available(iOS 27.0, *)
-    func show(_ done: Int, of count: Int) {
+    func show(_ done: Int, of total: Int) {
         guard let shown = task as? BGContinuedProcessingTask else { return }
-        shown.progress.totalUnitCount = Int64(count)
+        if shown.progress.totalUnitCount != Int64(total) { shown.progress.totalUnitCount = Int64(total) }
         shown.progress.completedUnitCount = Int64(done)
-        shown.updateTitle("Model test", subtitle: "\(done) of \(count) made-up emails read")
+        let read = done / ModelTestMeter.unitsPerEmail
+        guard read != emails else { return }
+        emails = read
+        shown.updateTitle("Model test", subtitle: "\(read) of \(total / ModelTestMeter.unitsPerEmail) made-up emails read")
     }
 
     func finish(_ success: Bool) {

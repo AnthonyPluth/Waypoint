@@ -17,7 +17,7 @@ struct ModelTestSummary: Sendable {
             }
         }
         let long = [false, true].map { inParts in
-            ModelTestSummary(title: "\(ModelTestMethod.baseline.rawValue), long emails, \(inParts ? "in parts" : "whole")", set: .longEmails,
+            ModelTestSummary(title: "\(ModelTestMethod.everyFlight.rawValue), long emails, \(inParts ? "in parts" : "whole")", set: .longEmails,
                              results: results.filter { $0.test.set == .longEmails && ($0.parts != nil) == inParts })
         }
         let lounges = ModelTestSummary(title: ModelTestSet.lounges.rawValue, set: .lounges, results: results.filter { $0.test.set == .lounges })

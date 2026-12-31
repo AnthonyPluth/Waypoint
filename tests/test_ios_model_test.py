@@ -132,10 +132,19 @@ class ModelTestLimitsTests(unittest.TestCase):
         self.assertIn("private var model: SystemLanguageModel { .default }", reader)
         self.assertEqual(re.findall(r"LanguageModelSession\((.{13})", reader), ["model: model,"])
         self.assertIn("options.maximumResponseTokens = request.answerLimit", reader)
+        same = "to: request.prompt, generating: shape, includeSchemaInPrompt: true, options: options"
+        self.assertEqual(re.findall(r"session\.(respond|streamResponse)\((.+?)\)", reader), [("streamResponse", same), ("respond", same)])
         most = re.findall(r"mostBookings = (\d+)", steps)
         self.assertEqual(re.findall(r"confirms none\", \.maximumCount\((\d+)\)", reader), most * 4)
         for path in SCREEN:
             self.assertIsNone(OTHER_MODELS.search(path.read_text(encoding="utf-8")), f"{path.name} names another model")
+
+    def test_answers_are_streamed_only_after_leaving_the_app_and_no_timer_moves_the_progress(self):
+        texts = {path.name: path.read_text(encoding="utf-8") for path in SCREEN}
+        self.assertEqual([name for name, text in texts.items() if "streams = " in text and "var streams = false" not in text], ["ModelTestDiary.swift"])
+        self.assertIn("asker.streams = way == .leave", texts["ModelTestDiary.swift"])
+        self.assertEqual([name for name, text in texts.items() if "completedUnitCount" in text], ["ModelTestBackground.swift"])
+        self.assertNotRegex(texts["ModelTestMeter.swift"], r"\bTask\b|\bTimer\b|sleep")
 
     def test_every_kind_of_request_has_an_answer_shape_of_its_own(self):
         reader = (FOLDER / "AppleModelReader.swift").read_text(encoding="utf-8")

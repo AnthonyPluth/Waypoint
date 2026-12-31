@@ -130,10 +130,10 @@ enum ModelTestTwoSteps {
         }
     }
 
-    /// Every request that method C may make about one text, to know how much of the model's context the largest takes.
-    static func requests(_ text: String, isPart: Bool) -> [ModelTestRequest] {
+    /// Every request that method C or D may make about one text, to know how much of the model's context the largest takes. `kind` is its first step's.
+    static func requests(_ text: String, first kind: ModelTestRequest.Kind) -> [ModelTestRequest] {
         let line = String(repeating: "0:00 ", count: longestLine / 5)
-        return [ModelTestRequest(kind: .whichBookings(isPart: isPart), text: text)]
+        return [ModelTestRequest(kind: kind, text: text)]
             + ModelTestKind.allCases.map { ModelTestRequest(kind: .details($0, line: line), text: text) }
     }
 
@@ -177,7 +177,9 @@ enum ModelTestTwoSteps {
                         asker: ModelTestAsker) async -> ModelTestAnswer? {
         var asked = before, listed: [ModelTestListed] = [], answers: [[ModelTestItem]] = []
         var wanted = 0
-        for each in sorted(found, in: text) {
+        let bookings = sorted(found, in: text)
+        asker.meter?.expects(bookings.filter { $0.fate == nil }.count)
+        for each in bookings {
             if let fate = each.fate {
                 listed.append(ModelTestListed(booking: each.booking, fate: fate))
                 continue

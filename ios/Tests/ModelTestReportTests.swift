@@ -153,17 +153,18 @@ final class ModelTestReportTests: XCTestCase {
 
     func testLongEmailsReadWholeAndInPartsAreApart() {
         let test = ModelTestCases.longEmails[2]
-        let whole = result(test, nil, method: .baseline, seconds: 0.4, failure: .tooLong(tokens: 5_700, limit: 4_096))
+        let whole = result(test, nil, method: .everyFlight, seconds: 0.4, failure: .tooLong(tokens: 5_700, limit: 4_096))
         let twice = test.expected + [ModelTestItem([.kind: ["hotel"], .confirmation: ["HOTEL456"], .startDate: ["2023-10-01"]])]
-        let inParts = result(test, twice, method: .baseline, seconds: 21, parts: 3)
+        let inParts = result(test, twice, method: .everyFlight, seconds: 21, parts: 3)
         let text = report(outcome([whole, inParts], [.longEmails]))
-        for line in ["C, long emails, whole: 0 of 2 bookings found", "C, long emails, in parts: 2 of 2 bookings found, 0 invented, 100% of fields right",
-                     "C, LONG EMAILS, WHOLE: 0 of 1 all right, 1 without an answer", "C, LONG EMAILS, IN PARTS: 1 of 1 all right",
+        for line in ["D, long emails, whole: 0 of 2 bookings found", "D, long emails, in parts: 2 of 2 bookings found, 0 invented, 100% of fields right",
+                     "D, LONG EMAILS, WHOLE: 0 of 1 all right, 1 without an answer", "D, LONG EMAILS, IN PARTS: 1 of 1 all right",
                      "5000 tokens, whole, 1 requests, 0.4 s: too long for the model (5700 tokens, limit 4096)",
                      "5000 tokens, 3 parts, 1 requests, 21.0 s: all right (before the rules: 1 extra)"] {
             XCTAssertTrue(text.contains(line), "\(line)\n\(text)")
         }
-        XCTAssertFalse(text.contains("\nD = "), text)
+        XCTAssertTrue(text.contains("\nD = "), text)
+        XCTAssertFalse(text.contains("\nC = "), text)
     }
 
     func testAReportFullOfMistakesIsCutToTheLimitWithTheUnseenEmailsOfTheBestMethodFirst() throws {
@@ -188,7 +189,7 @@ final class ModelTestReportTests: XCTestCase {
         let titles = whole.components(separatedBy: "\n").filter { $0.hasPrefix("MISTAKES: ") }
         XCTAssertEqual(titles.first, "MISTAKES: E, unseen emails (the best method)")
         let others = titles.filter { $0.contains(", unseen emails") }.count
-        XCTAssertEqual(titles[others...].map { $0 }, ["MISTAKES: E, seen emails (the best method)", "MISTAKES: D, seen emails", "MISTAKES: C, long emails, whole", "MISTAKES: Lounge pages"])
+        XCTAssertEqual(titles[others...].map { $0 }, ["MISTAKES: E, seen emails (the best method)", "MISTAKES: D, seen emails", "MISTAKES: D, long emails, whole", "MISTAKES: Lounge pages"])
     }
 
     func testTheBackgroundTestsAreInTheReportWithAndWithoutARun() {
@@ -231,7 +232,7 @@ final class ModelTestReportTests: XCTestCase {
             let cut = ModelTestReport.text(done, diary: diary, device: device, limit: limit, zone: zone)
             XCTAssertLessThanOrEqual(cut.count, limit)
             XCTAssertEqual(cut.components(separatedBy: "(background processing): ran").count - 1, ModelTestDiary.mostWakes, cut)
-            XCTAssertTrue(cut.contains("- its errors are in the shared file"), cut)
+            XCTAssertTrue(cut.contains("- its times and errors are in the shared file"), cut)
             XCTAssertEqual(cut.contains("- error: 9-7 long"), done.first?.status != .available, cut)
             XCTAssertFalse(cut.contains("- error: 0-0 long"), cut)
         }

@@ -13,7 +13,7 @@ enum ModelTestSet: String, CaseIterable, Sendable {
         switch self {
         case .unseen: return [.baseline, .everyFlight, .byType]
         case .seen: return [.everyFlight, .byType]
-        case .longEmails: return [.baseline]
+        case .longEmails: return [.everyFlight]
         case .lounges: return []
         }
     }
@@ -250,10 +250,10 @@ struct ModelTestRunner: Sendable {
         return try? await ModelTestDeadline.run(asker.limit) { await reader.tokens(request) }
     }
 
-    /// The tokens that the largest request of method C takes beside the email: instructions, shape, the words around the email and the answer.
+    /// The tokens that the largest request of method D takes beside the email: instructions, shape, the words around the email and the answer.
     private func largestFrame() async -> Int? {
         var largest = 0
-        for request in ModelTestTwoSteps.requests("", isPart: true) {
+        for request in ModelTestTwoSteps.requests("", first: .everyBooking) {
             guard let tokens = await count(request) else { return nil }
             largest = max(largest, tokens.fixed + tokens.text + request.answerLimit)
         }
@@ -264,12 +264,12 @@ struct ModelTestRunner: Sendable {
     /// when the run is stopped during the parts.
     private func readLong(_ test: ModelTestCase, contextSize: Int, frame: Int?, step: ModelTestProgress,
                           progress: @Sendable (ModelTestProgress) async -> Void) async -> (results: [ModelTestResult], isFinished: Bool) {
-        let text = test.text
-        let tokens = await count(ModelTestRequest(kind: .whichBookings(isPart: false), text: text))?.text
+        let text = test.text, method = ModelTestMethod.everyFlight
+        let tokens = await count(ModelTestRequest(kind: .everyBooking, text: text))?.text
         var results: [ModelTestResult] = []
         if ModelTestParts.fits(tokens: tokens, frame: frame, contextSize: contextSize) {
-            guard let answer = await ModelTestTwoSteps.read(text, first: .whichBookings(isPart: false), with: reader, asker: asker) else { return ([], false) }
-            results = [ModelTestResult(test: test, method: .baseline, tokens: tokens, answer: answer)]
+            guard let answer = await method.read(text, with: reader, asker: asker) else { return ([], false) }
+            results = [ModelTestResult(test: test, method: method, tokens: tokens, answer: answer)]
             guard answer.failure?.callsForParts == true else { return (results, true) }
         }
         let parts = ModelTestParts.split(text, size: ModelTestParts.size(characters: text.count, tokens: tokens, frame: frame, contextSize: contextSize))
@@ -279,10 +279,10 @@ struct ModelTestRunner: Sendable {
             now.part = index + 1
             now.parts = parts.count
             await progress(now)
-            guard let answer = await ModelTestTwoSteps.read(part, first: .whichBookings(isPart: true), with: reader, asker: asker) else { return (results, false) }
+            guard let answer = await method.read(part, with: reader, asker: asker) else { return (results, false) }
             answers.append(answer)
         }
-        return (results + [ModelTestResult(test: test, method: .baseline, parts: parts.count, tokens: tokens, answer: ModelTestParts.merge(answers))], true)
+        return (results + [ModelTestResult(test: test, method: method, parts: parts.count, tokens: tokens, answer: ModelTestParts.merge(answers))], true)
     }
 }
 

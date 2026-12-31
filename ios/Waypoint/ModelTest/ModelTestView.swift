@@ -57,8 +57,10 @@ final class ModelTestModel: ObservableObject {
         while !Task.isCancelled {
             let now = await ModelTestBackground.keeper.diary
             if now != diary {
+                let isSame = now.differsOnlyInNow(from: diary)
                 diary = now
-                save()
+                // What it is doing changes every second, and the report is a lot of work for a phone that reads in the background.
+                if !isSame { save() }
             }
             try? await Task.sleep(for: .seconds(1))
         }
@@ -166,21 +168,22 @@ struct ModelTestView: View {
             Text("With the app open")
         } footer: {
             Text("Keep Waypoint open until each is done. Unseen emails is the one that counts: \(ModelTestCases.unseen.count) new emails, by methods C, D and E. Seen emails "
-                + "are the \(ModelTestCases.seen.count) of the rounds before, by D and E. The report holds the last run of each.")
+                + "are the \(ModelTestCases.seen.count) of the rounds before, by D and E. Long emails are read by D. The report holds the last run of each.")
         }
         .disabled(model.status != .available || model.diary.isReading)
     }
 
     private var leaveSection: some View {
         Section {
-            Button { model.startAndLeave() } label: { LabeledContent("Start, then leave the app", value: "about 3 min") }
+            Button { model.startAndLeave() } label: { LabeledContent("Start, then leave the app", value: "10 to 15 min") }
                 .disabled(model.status != .available || model.diary.isReading || !ModelTestBackground.isPermitted)
             wakes { $0.way == .leave }
         } header: {
             Text("With the app in the background")
         } footer: {
             Text(ModelTestBackground.isPermitted
-                ? "Tap it, then go to the Home Screen or lock the iPhone. iOS shows how far it is, and you can stop it there."
+                ? "Tap it, then go to the Home Screen or lock the iPhone. iOS shows how far it is, and you can stop it there. The model "
+                    + "is much slower in the background."
                 : "This build’s Info.plist doesn’t allow background tasks. Builds from the TestFlight workflow do.")
         }
     }
@@ -262,7 +265,7 @@ private extension ModelTestSet {
         switch self {
         case .unseen: return "about 4 min"
         case .seen: return "about 6 min"
-        case .longEmails: return "about 3 min"
+        case .longEmails: return "about 4 min"
         case .lounges: return "under 1 min"
         }
     }

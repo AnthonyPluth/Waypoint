@@ -107,7 +107,7 @@ enum ModelTestReport {
 
     private static func lost(_ summaries: [ModelTestSummary], room: Int?) -> String {
         let lines = summaries.flatMap { summary in
-            summary.losses.map { "- \(summary.method?.rawValue ?? "C") \(summary.set.rawValue.lowercased().split(separator: " ")[0]), \($0.test.id): \($0.loss.item.summary): \($0.loss.words)" }
+            summary.losses.map { "- \(summary.method?.rawValue ?? "D") \(summary.set.rawValue.lowercased().split(separator: " ")[0]), \($0.test.id): \($0.loss.item.summary): \($0.loss.words)" }
         }
         guard !lines.isEmpty else { return "" }
         var text = "\n\nWHERE EACH MISSING BOOKING WAS LOST"

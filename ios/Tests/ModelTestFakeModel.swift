@@ -60,4 +60,25 @@ final class FakeCount: @unchecked Sendable {
         }
     }
 }
+
+/// The progress that was shown, in its order.
+final class FakeSteps: @unchecked Sendable {
+    private let lock = NSLock()
+    private var shown: [(done: Int, total: Int)] = []
+
+    var done: [Int] { lock.withLock { shown.map(\.done) } }
+    var totals: [Int] { lock.withLock { shown.map(\.total) } }
+
+    func add(_ done: Int, of total: Int) { lock.withLock { shown.append((done, total)) } }
+}
+
+/// A clock that only the test moves.
+final class FakeClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time = Date(timeIntervalSince1970: 1_798_650_000)
+
+    var now: Date { lock.withLock { time } }
+
+    func pass(_ seconds: TimeInterval) { lock.withLock { time += seconds } }
+}
 #endif

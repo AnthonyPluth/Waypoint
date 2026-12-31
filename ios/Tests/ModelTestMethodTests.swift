@@ -245,7 +245,7 @@ final class ModelTestMethodTests: XCTestCase {
     /// Everything that any method may ask, with the longest line a booking can have.
     private var everyRequest: [ModelTestRequest] {
         [ModelTestRequest(kind: .lounges(airport: "ORD"), text: ""), ModelTestRequest(kind: .everyBooking, text: "")] + ModelTestByType.requests("")
-            + ModelTestTwoSteps.requests("", isPart: false) + ModelTestTwoSteps.requests("", isPart: true)
+            + ModelTestTwoSteps.requests("", first: .whichBookings(isPart: false)) + ModelTestTwoSteps.requests("", first: .whichBookings(isPart: true))
     }
 
     // MARK: Asking

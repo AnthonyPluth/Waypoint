@@ -5,6 +5,9 @@ import FoundationModels
 /// Apple's model on this phone. The only file that uses FoundationModels, and only its on-device model: nothing leaves the phone.
 @available(iOS 27.0, *)
 struct AppleModelReader: ModelTestReader {
+    /// About as many as Apple gives for English.
+    private static let charactersPerToken = 4
+
     private var model: SystemLanguageModel { .default }
 
     func status() async -> ModelTestStatus {
@@ -81,20 +84,32 @@ struct AppleModelReader: ModelTestReader {
     }
 
     /// One request in a session of its own. Apple ends an answer that reaches `maximumResponseTokens` without an error, and what is left of it may
-    /// or may not be readable, so an answer that used all its tokens counts as cut short either way.
+    /// or may not be readable, so an answer that used all its tokens counts as cut short either way. It is streamed only when somebody listens to how
+    /// it grows: Apple doesn't say that a streamed answer is always the same as one given whole.
     private func respond<Answer: Generable>(_ request: ModelTestRequest, _ shape: Answer.Type) async throws -> Answer {
         let session = LanguageModelSession(model: model, tools: [], instructions: request.instructions)
         var options = GenerationOptions()
         options.samplingMode = .greedy
         options.maximumResponseTokens = request.answerLimit
+        var written = 0
         let answer: Answer
         do {
-            answer = try await session.respond(to: request.prompt, generating: shape, includeSchemaInPrompt: true, options: options).content
+            if let heard = ModelTestGrowth.heard {
+                let stream = session.streamResponse(to: request.prompt, generating: shape, includeSchemaInPrompt: true, options: options)
+                for try await snapshot in stream {
+                    written = max(written, snapshot.usage.output.totalTokenCount)
+                    // Apple doesn't say how often it counts the tokens of an answer that is still being written, so its text counts too.
+                    heard(max(written, snapshot.rawContent.jsonString.count / Self.charactersPerToken), request.answerLimit)
+                }
+                answer = try await stream.collect().content
+            } else {
+                answer = try await session.respond(to: request.prompt, generating: shape, includeSchemaInPrompt: true, options: options).content
+            }
         } catch {
-            if session.usage.output.totalTokenCount >= request.answerLimit { throw ModelTestFailure.cutShort(limit: request.answerLimit) }
+            if max(written, session.usage.output.totalTokenCount) >= request.answerLimit { throw ModelTestFailure.cutShort(limit: request.answerLimit) }
             throw Self.failure(for: error)
         }
-        if session.usage.output.totalTokenCount >= request.answerLimit { throw ModelTestFailure.cutShort(limit: request.answerLimit) }
+        if max(written, session.usage.output.totalTokenCount) >= request.answerLimit { throw ModelTestFailure.cutShort(limit: request.answerLimit) }
         return answer
     }
 

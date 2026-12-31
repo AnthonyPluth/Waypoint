@@ -32,6 +32,12 @@ enum ModelTestWay: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// One request of an email read in the background, by its name in the report.
+struct ModelTestTimed: Codable, Equatable, Sendable {
+    let what: String
+    let seconds: Double
+}
+
 /// One email read in the background.
 struct ModelTestRead: Codable, Equatable, Sendable {
     let email: String
@@ -41,6 +47,8 @@ struct ModelTestRead: Codable, Equatable, Sendable {
     let right: Bool
     let failure: String?
     let moment: ModelTestMoment
+    /// In the order they were made. Nil for an email that an earlier build read.
+    let requests: [ModelTestTimed]?
 
     init(_ result: ModelTestResult) {
         email = result.test.id
@@ -50,6 +58,7 @@ struct ModelTestRead: Codable, Equatable, Sendable {
         right = result.allRight
         failure = result.failure?.text
         moment = (result.answer.asked.first { !$0.wasInFront } ?? result.answer.asked.last)?.moment ?? ModelTestMoment()
+        requests = result.answer.asked.map { ModelTestTimed(what: $0.what, seconds: $0.seconds) }
     }
 }
 
@@ -64,6 +73,8 @@ struct ModelTestWake: Codable, Equatable, Identifiable, Sendable {
     /// Nil for one that an earlier build noted: round two read with method B, which is C without the rules.
     var method: String?
     var reads: [ModelTestRead] = []
+    /// The email that it reads now, or was reading when it ended. Nil for one that an earlier build noted.
+    var now: ModelTestNow?
     /// How it ended, in words. Nil while it waits or runs.
     var ending: String?
 
@@ -119,7 +130,15 @@ struct ModelTestDiary: Codable, Equatable, Sendable {
     mutating func add(_ read: ModelTestRead, to id: Int, of total: Int) {
         guard let place = wakes.firstIndex(where: { $0.id == id }) else { return }
         wakes[place].reads.append(read)
+        if wakes[place].now?.email == read.email { wakes[place].now = nil }
         if wakes[place].way != .leave { next = (next + 1) % max(1, total) }
+    }
+
+    /// What it is doing. Once it ended, what it was doing then stays.
+    mutating func note(_ now: ModelTestNow?, on id: Int) {
+        change(id) { wake in
+            if wake.isRunning { wake.now = now }
+        }
     }
 
     /// Only the first ending counts.
@@ -131,9 +150,22 @@ struct ModelTestDiary: Codable, Equatable, Sendable {
         }
     }
 
-    /// The way that is reading now ended without a word of its own.
-    mutating func endRunning(_ way: ModelTestWay, _ ending: String, at now: Date) {
-        for wake in wakes where wake.way == way && wake.isRunning { end(wake.id, ending, at: now) }
+    /// The way that is reading now ended without a word of its own, while it was `doing` this.
+    mutating func endRunning(_ way: ModelTestWay, _ ending: String, at now: Date, doing: ModelTestNow? = nil) {
+        for wake in wakes where wake.way == way && wake.isRunning {
+            if let doing { note(doing, on: wake.id) }
+            end(wake.id, ending, at: now)
+        }
+    }
+
+    /// Whether only what a reading is doing right now differs from another diary.
+    func differsOnlyInNow(from other: ModelTestDiary) -> Bool {
+        func plain(_ diary: ModelTestDiary) -> ModelTestDiary {
+            var plain = diary
+            for place in plain.wakes.indices where plain.wakes[place].isRunning { plain.wakes[place].now = nil }
+            return plain
+        }
+        return plain(self) == plain(other)
     }
 
     /// What was still reading when the diary is opened by a new start of the app was closed with the last one. When that was isn't known.
@@ -197,36 +229,63 @@ struct ModelTestBackgroundReading: Sendable {
     static let mostFailures = 4
     static let endedByIOS = "iOS ended it"
 
+    /// iOS may cut the app off without a word, so what it is doing is noted this often too. This moves no progress.
+    static let beat = Duration.seconds(1)
+
     let reader: any ModelTestReader
     let keeper: ModelTestDiaryKeeper
     var asker = ModelTestAsker()
     var method = ModelTestMethod.inBackground
     var cases: [ModelTestCase] = ModelTestCases.unseen + ModelTestCases.seen
+    var meter = ModelTestMeter()
+
+    /// Notes what it is doing when a request begins or pauses, and once a second.
+    func read(_ id: Int, _ way: ModelTestWay, progress: @escaping @Sendable (_ done: Int, _ of: Int) -> Void = { _, _ in }) async -> Bool {
+        let keeper = keeper, meter = meter, moment = asker.moment
+        let note: @Sendable () async -> Void = { await keeper.change { $0.note(meter.now, on: id) } }
+        var asker = asker
+        asker.meter = meter
+        asker.note = note
+        // iOS shows the progress of this way only. Apple advises against streaming in the background, because iOS then limits the requests sooner.
+        asker.streams = way == .leave
+        let beats = Task {
+            while (try? await Task.sleep(for: Self.beat)) != nil {
+                meter.saw(await moment())
+                await note()
+            }
+        }
+        defer { beats.cancel() }
+        return await read(id, way, asker: asker, progress: progress)
+    }
 
     /// True when it read all it was to read. Only iOS cancels the task. Its end is noted here too, because iOS may have ended the waking before it
     /// was noted as begun; the first ending counts.
-    func read(_ id: Int, _ way: ModelTestWay, progress: @Sendable (_ done: Int, _ of: Int) -> Void = { _, _ in }) async -> Bool {
+    private func read(_ id: Int, _ way: ModelTestWay, asker: ModelTestAsker, progress: @escaping @Sendable (_ done: Int, _ of: Int) -> Void) async -> Bool {
         let count = min(way.emails, cases.count)
         let first = way == .leave ? 0 : await keeper.diary.next
-        let method = method
+        let method = method, meter = meter
         await keeper.change { $0.plan(id, count, method) }
         let status = await reader.status()
         guard status == .available else {
             await keeper.change { $0.end(id, "the model was not available: \(status.text)", at: Date()) }
             return false
         }
-        progress(0, count)
+        meter.begin(emails: count, show: progress)
         var failures = 0
         for step in 0..<count {
             let test = cases[(first + step) % cases.count]
+            meter.starts(test.id)
             guard !Task.isCancelled, let answer = await method.read(test.text, with: reader, asker: asker) else {
-                await keeper.change { $0.end(id, Self.endedByIOS, at: Date()) }
+                await keeper.change {
+                    $0.note(meter.now, on: id)
+                    $0.end(id, Self.endedByIOS, at: Date())
+                }
                 return false
             }
+            meter.finishes()
             let read = ModelTestRead(ModelTestResult(test: test, method: method, answer: answer))
             let total = cases.count
             await keeper.change { $0.add(read, to: id, of: total) }
-            progress(step + 1, count)
             failures = answer.items == nil ? failures + 1 : 0
             if failures == Self.mostFailures {
                 await keeper.change { $0.end(id, "stopped after \(Self.mostFailures) emails in a row without an answer", at: Date()) }
@@ -255,11 +314,11 @@ enum ModelTestDiaryReport {
         return texts.joined(separator: "\n\n")
     }
 
-    /// Every try without its errors first, from the newest, and then the errors of the newest ones in what room is left.
+    /// Every try without its times and errors first, from the newest, and then those of the newest ones in what room is left.
     private static func lines(_ wakes: [ModelTestWake], zone: TimeZone, room: Int?) -> [(way: ModelTestWay, text: String)] {
         let whole = wakes.map { line($0, zone: zone) }
         guard var room else { return zip(wakes, whole).map { ($0.way, $1) } }
-        var shown = whole.map { text in text.firstIndex(of: "\n").map { text[..<$0] + "\n- its errors are in the shared file" } ?? text }
+        var shown = whole.map { text in text.firstIndex(of: "\n").map { text[..<$0] + "\n- its times and errors are in the shared file" } ?? text }
         var first = wakes.count
         while first > 0, shown[first - 1].count < room {
             first -= 1
@@ -279,8 +338,13 @@ enum ModelTestDiaryReport {
         var text = "Asked \(time(wake.asked)) (\(wake.way.words)): "
         guard let began = wake.began else { return text + (wake.ending ?? "waiting for iOS") }
         text += "ran \(time(began)) with method \(wake.method ?? "B"), read \(wake.reads.count) of \(wake.planned) emails"
-        if let ended = wake.ended { text += " in \(ModelTestReport.seconds(ended.timeIntervalSince(began)))" }
+        if let ended = wake.ended {
+            text += " in \(ModelTestReport.seconds(ended.timeIntervalSince(began)))"
+        } else if let now = wake.now {
+            text += " in at least \(ModelTestReport.seconds(now.seen.timeIntervalSince(began)))"
+        }
         text += ", \(wake.ending ?? "still reading")"
+        if let now = wake.now { text += ". \(wake.isRunning ? "Now" : "Not finished"): \(doing(now, at: wake.ended ?? now.seen))" }
         guard !wake.reads.isEmpty else { return text }
         text += ". \(wake.reads.filter(\.right).count) all right"
         for app in [ModelTestMoment.App.active, .inactive, .background] {
@@ -291,13 +355,31 @@ enum ModelTestDiaryReport {
         }
         let retries = wake.reads.map(\.retries).reduce(0, +)
         if retries > 0 { text += ", asked again \(retries) times" }
-        if let last = wake.reads.last { text += ". At the end: \(last.moment.text)" }
-        if wake.way != .leave { text += ". Seconds: " + wake.reads.map { String(format: "%.1f", $0.seconds) }.joined(separator: ", ") }
+        if wake.now == nil, let last = wake.reads.last { text += ". At the end: \(last.moment.text)" }
+        text += "\n- seconds for each email (which bookings + each booking’s details): " + wake.reads.map(times).joined(separator: ", ")
         let failed = wake.reads.filter { $0.failure != nil }
         for why in Set(failed.compactMap(\.failure)).sorted() {
             text += "\n- \(why): \(failed.filter { $0.failure == why }.map(\.email).joined(separator: ", "))"
         }
         return text
+    }
+
+    /// The email that wasn't finished, and what had become of the request it waited for.
+    private static func doing(_ now: ModelTestNow, at end: Date) -> String {
+        func since(_ date: Date) -> String { ModelTestReport.seconds(max(0, end.timeIntervalSince(date))) }
+        var parts = ["\(now.email), \(now.request)"]
+        parts.append(now.isPausing ? "waiting for \(since(now.began)) to ask again" : "running for \(since(now.began))")
+        if let tokens = now.tokens { parts.append(tokens == 0 ? "no answer yet" : "about \(tokens) tokens of the answer") }
+        parts.append("last progress \(since(now.moved)) before")
+        parts.append("\(now.retries) retries after a rate limit")
+        return parts.joined(separator: ", ") + ", \(now.moment.text)"
+    }
+
+    /// "one-way 15.7 (8.0 + 7.7)"
+    private static func times(_ read: ModelTestRead) -> String {
+        func short(_ seconds: Double) -> String { String(format: "%.1f", seconds) }
+        let requests = read.requests ?? []
+        return "\(read.email) \(short(read.seconds))" + (requests.isEmpty ? "" : " (\(requests.map { short($0.seconds) }.joined(separator: " + ")))")
     }
 }
 #endif

@@ -71,18 +71,26 @@ struct ModelTestAsker: Sendable {
     /// The longest wait iOS may ask for that is still waited out.
     var longestPause: Duration = .seconds(30)
     var moment: @Sendable () async -> ModelTestMoment = { ModelTestMoment() }
+    /// The background tests' only: what they count, whether the answers are streamed, and what notes each request as it begins or pauses.
+    var meter: ModelTestMeter?
+    var streams = false
+    var note: @Sendable () async -> Void = {}
 
     /// Nil when the run was stopped.
     func ask<Value: Sendable>(_ what: String, _ work: @escaping @Sendable () async throws -> Value) async
         -> (result: Result<Value, ModelTestFailure>, asked: ModelTestAsked)? {
         let clock = ContinuousClock()
         var retries = 0
+        meter?.asks(what)
         while true {
+            let grows = meter?.tries(streamed: streams)
             let before = await moment()
+            meter?.saw(before)
+            await note()
             let start = clock.now
             let result: Result<Value, ModelTestFailure>
             do {
-                result = .success(try await ModelTestDeadline.run(limit, work))
+                result = .success(try await ModelTestGrowth.$heard.withValue(streams ? grows : nil) { try await ModelTestDeadline.run(limit, work) })
             } catch let why as ModelTestFailure {
                 result = .failure(why)
             } catch {
@@ -94,11 +102,14 @@ struct ModelTestAsker: Sendable {
             if case .failure(let why) = result { failure = why }
             if case .rateLimited(let wait)? = failure, retries < pauses.count {
                 let asked = Duration.seconds(wait ?? 0)
+                meter?.pauses()
+                await note()
                 try? await Task.sleep(for: max(pauses[retries], min(asked, longestPause)))
                 if Task.isCancelled { return nil }
                 retries += 1
                 continue
             }
+            meter?.ends()
             let asked = ModelTestAsked(what: what, seconds: Double(took.seconds) + Double(took.attoseconds) / 1e18, retries: retries, failure: failure,
                                        before: before, after: await moment())
             return (result, asked)
