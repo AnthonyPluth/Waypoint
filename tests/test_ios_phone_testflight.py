@@ -337,6 +337,12 @@ class TestflightWorkflowTests(unittest.TestCase):
         self.assertEqual(order, sorted(order))
         self.assertIn("run: python3 -I PhoneBackend/test-build-info.py Waypoint/Info.plist", step(INFO_STEP))
 
+    def test_the_script_that_runs_beside_the_signing_identity_is_the_pinned_one(self):
+        unpack = step("Unpack Python and the backend")
+        self.assertIn(f"UTILS_SHA256: {load('prepare').UTILS_SHA256}\n", unpack)
+        self.assertIn('-C ios/PhoneBackend build\n', unpack)
+        self.assertIn('echo "$UTILS_SHA256  ios/PhoneBackend/build/Python.xcframework/build/utils.sh" | shasum -a 256 -c -', unpack)
+
     def test_the_ipa_is_checked_signature_and_all_before_the_upload(self):
         check = step(CHECK)
         self.assertIn('python3 -I ios/PhoneBackend/check-bundle.py --signed "$app"', check)

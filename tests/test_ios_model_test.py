@@ -196,8 +196,11 @@ class ModelTestWorkflowTests(unittest.TestCase):
         self.assertNotIn("model_test", triggers[: triggers.index("workflow_dispatch:")])
 
     def test_the_input_reaches_the_scripts_only_through_the_environment(self):
-        lines = [line.strip() for line in TESTFLIGHT.splitlines() if "inputs.model_test" in line]
-        self.assertEqual(lines, ["if: inputs.model_test", "MODEL_TEST: ${{ inputs.model_test }}", "MODEL_TEST: ${{ inputs.model_test }}"])
+        lines = [line.strip() for line in TESTFLIGHT.splitlines() if "inputs." in line]
+        self.assertEqual(lines, [
+            "if: inputs.phone_backend && github.ref == 'refs/heads/main'", *["if: inputs.phone_backend"] * 3, "if: inputs.model_test", "if: inputs.phone_backend",
+            "MODEL_TEST: ${{ inputs.model_test }}", "MODEL_TEST: ${{ inputs.model_test }}", "PHONE_BACKEND: ${{ inputs.phone_backend }}", "if: inputs.phone_backend",
+        ])
 
     def test_info_plist_changes_only_for_a_test_build_and_only_by_the_menu_item_and_the_background_tasks(self):
         self.assertIn("        if: inputs.model_test\n", step(INFO_STEP))

@@ -102,7 +102,7 @@ What was read is written down after every email, and what is being read when eac
 
 ## The backend inside the app
 
-Waypoint's Python backend running inside the iPhone app with no server. For now it is a test build for the owner to try, not a feature: ordinary builds don't contain it, and nothing in the app uses it.
+Waypoint's Python backend running inside the iPhone app with no server. For now it is a test build for the owner to try, not a feature: ordinary builds don't contain it, and nothing in the app uses it. (Owner decision, 2026-12-31, made in the project's chat and not on GitHub: the app without a server runs today's code, first in a test build on the owner's iPhone. Merging pull request #1090, which lets "iOS TestFlight" sign and upload that build, is the owner's sign-off for it; each run also waits for the owner's approval.)
 
 **How it is kept out of ordinary builds** (held by `tests/test_ios_phone_backend.py` and `tests/test_ios_phone_testflight.py`): the code is in `Waypoint/PhoneBackend/` and `Tests/PhoneBackend*.swift`, each file whole inside `#if PHONE_BACKEND`, a condition that is empty in `Config.xcconfig`. The only line elsewhere is the menu item's in `ParkingQuickAction.swift`, behind the same condition. Only `phone.yml` sets it, and only that project has Python: `project.yml` gains one empty setting, and the committed `Info.plist` and the app's files stay as they are. The app opens no listening socket, not even on localhost: the web view's requests reach Python through a custom scheme (`waypoint-local://waypoint.local/`) in the app's own process, and Python is refused when it tries to bind one.
 
