@@ -10,7 +10,7 @@ enum PhoneBackendUnderTest {
 
     private static let pythonStarted = Task { () -> PhoneBackend in
         PhoneBackendMeasures.memory("memory before Python")
-        try await PhoneBackendMeasures.time("start Python") { try await PhoneBackend.shared.startPython() }
+        try await PhoneBackendMeasures.time("start Python") { try await PhoneBackendSession.python.value }
         PhoneBackendMeasures.memory("memory with Python")
         return PhoneBackend.shared
     }
