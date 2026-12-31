@@ -48,6 +48,8 @@ One-time setup:
 
 8. In the same environment add these variables: `DEVELOPMENT_TEAM` (the Team ID) and `WAYPOINT_BUNDLE_ID` (the bundle identifier from step 2). The workflow passes them to the build, so `Config.xcconfig` keeps its placeholders.
 
+**Test builds:** a run by hand can also add one or both hidden tests: "Test of Apple's on-device model" and "The backend inside the app", below. Such a build replaces the ordinary app in TestFlight, for internal testers only, until the next ordinary build. A push never makes one.
+
 **First run:** the signing and upload path ran by hand for the first time on 2026-11-16, after #720, and succeeded. The automatic trigger has not run yet.
 
 ## Test of Apple's on-device model
@@ -100,9 +102,21 @@ What was read is written down after every email, and what is being read when eac
 
 ## The backend inside the app
 
-A proof that Waypoint's Python backend can run inside the iPhone app with no server. It is an experiment for the owner to decide on, not a feature: nothing in the app uses it.
+Waypoint's Python backend running inside the iPhone app with no server. For now it is a test build for the owner to try, not a feature: ordinary builds don't contain it, and nothing in the app uses it.
 
-**How it is kept out of ordinary builds** (held by `tests/test_ios_phone_backend.py`): the code is in `Waypoint/PhoneBackend/` and `Tests/PhoneBackend*.swift`, each file whole inside `#if PHONE_BACKEND`, a condition that is empty in `Config.xcconfig`. Only `phone.yml` sets it, and only that project has Python: `project.yml` gains one empty setting, and `Info.plist` and the app's files stay as they are. No build with it is uploaded. The app opens no listening socket, not even on localhost: the web view's requests reach Python through a custom scheme (`waypoint-local://waypoint.local/`) in the app's own process, and Python is refused when it tries to bind one.
+**How it is kept out of ordinary builds** (held by `tests/test_ios_phone_backend.py` and `tests/test_ios_phone_testflight.py`): the code is in `Waypoint/PhoneBackend/` and `Tests/PhoneBackend*.swift`, each file whole inside `#if PHONE_BACKEND`, a condition that is empty in `Config.xcconfig`. The only line elsewhere is the menu item's in `ParkingQuickAction.swift`, behind the same condition. Only `phone.yml` sets it, and only that project has Python: `project.yml` gains one empty setting, and the committed `Info.plist` and the app's files stay as they are. The app opens no listening socket, not even on localhost: the web view's requests reach Python through a custom scheme (`waypoint-local://waypoint.local/`) in the app's own process, and Python is refused when it tries to bind one.
+
+**Start a test build:** Actions, "iOS TestFlight", Run workflow on `main`, tick "Add Waypoint's own backend and a hidden screen that runs it on the iPhone". The other test can be ticked too. Python, the backend and the web app are put together first, on a Linux machine without the signing secrets, which takes a few minutes; then the run asks for approval as always. Before the upload the workflow looks through the finished `.ipa` (`PhoneBackend/check-bundle.py`, and `codesign` on every framework) and stops if App Store Connect would refuse it. The build is exported as "TestFlight Internal Only". In App Store Connect, open the build and answer the encryption question (see "Export compliance" below): it is not offered to testers until then. Check there that the build is marked as internal, and never submit it.
+
+**Open it:** long-press the app's icon, then "On this iPhone". Waypoint opens in a window of its own above the app, which goes on as usual underneath, on a database that is empty at first. Close takes it away. The menu at the top right has:
+
+- **Add made-up trips**: the demo's trips and people, once.
+- **Report**: how long each start took, the app's memory, the iPhone model, the iOS version and, if something failed, where in the code and what kind of error, to copy or share. It never has anything from trips or emails, or the words of an error, which could.
+- **Delete this test's data**: its trips, emails and key. "Start again" then makes a new, empty database.
+
+**What it keeps, and where:** the database is in `PhoneBackendTest` in the app's Application Support folder, left out of iCloud and computer backups, with file protection `completeUnlessOpen`: closed files can't be read while the iPhone is locked, and SQLite can finish with the ones it has open. Its key is random, made on first use and kept in the Keychain on this iPhone only, under a name of its own. When the Keychain can't be read, or the key is gone while there is data, the screen says so and changes nothing: it never makes a new key over existing data. Deleting the app deletes the database; iOS may keep the key, which then opens nothing.
+
+**What it can't touch:** your server, sign-in, saved trips, widgets and notifications. Its code never names the parts of the app that hold them (the tests check), its web view keeps no cookies and shares none, and the page can't leave the phone's own address: a link to a website opens in Safari. No background job runs: no mailbox scan, reminder or flight status check. Restoring a backup is refused, and downloads do nothing.
 
 **How it works:** `PhoneBackend/prepare.py` puts together CPython for iOS (BeeWare's [Python-Apple-support](https://github.com/beeware/Python-Apple-support), pinned by version and SHA-256), the backend's packages (from `poetry.lock` by hash, as pure Python), `waypoint/` and the built web app, all compiled to bytecode. While Xcode builds, `PhoneBackend/embed.sh` turns each of Python's compiled modules into a framework, which iOS requires. In the app, `PhonePython.swift` runs Python on four threads of its own, `PhoneBackend.swift` calls `waypoint/server/phone.py` and `PhoneBackendPages.swift` answers the web view. WebKit drops a file on its way to a custom scheme, so a script in the phone's page sends files as bytes.
 
@@ -112,7 +126,7 @@ A proof that Waypoint's Python backend can run inside the iPhone app with no ser
 - `PhoneBackendEmailReader.swift` reads with method D of the model test, its code and not a copy: which bookings, one request for each, then its plain-code rules, with the same wording, greedy sampling, answer limits, 180 seconds for each request and the check of the model's context. An email that doesn't fit is read in parts. The answer has the bookings' fields, how many were left out and whether it was read in parts, or one fixed word: `unavailable` (also before iOS 27), `limited`, `slow` or `unreadable`. The model's own error text goes nowhere. One thing differs from the test, which sets aside every booking listed in an email (or a part of one) that the model takes for a cancellation, an advertisement or an account statement: the phone reads those too (`setsAside: false`) and adds the word `cancellation`, `advertisement` or `statement`, because a person looks at every booking anyway and a trip may be cancelled only in part.
 - `waypoint/domain/mail/applemodel.py` checks the answer against the email and has the sentence for each of those words. What the model found waits in Review until a person confirms it, and the email isn't kept: [Email scanning](https://anthonypluth.github.io/Waypoint/privacy/email-scanning/#emails-shared-to-the-iphone-app-without-a-server) has the whole rule. The reply's `on_phone` carries the cleaned email and the fields once, for a confirm screen that isn't built yet.
 
-**Run it:** the "iOS phone backend" workflow does, by hand and on pull requests that change its files. On a Mac: build the web app (`npm ci` and `npm run build` in `frontend/`), then, in `ios/` with Python 3.14, `python3 PhoneBackend/prepare.py`, `xcodegen --spec phone.yml`, and run the `PhoneBackend` tests in Xcode, `PhoneBackendReaderTests` in a launch of its own and `PhoneBackendLaterLaunchTests` last. Run `xcodegen` alone to go back to the ordinary project.
+**Its checks:** the "iOS phone backend" workflow runs them in a simulator, and builds the app for a real iPhone without signing to run `check-bundle.py` on it, by hand and on pull requests that change its files. On a Mac: build the web app (`npm ci` and `npm run build` in `frontend/`), then, in `ios/` with Python 3.14, `python3 PhoneBackend/prepare.py`, `xcodegen --spec phone.yml`, and run the `PhoneBackend` tests in Xcode, `PhoneBackendReaderTests` in a launch of its own, and the two classes with `Later` in their names after the others, each in a launch of its own too. To see the screen from Xcode, also run `python3 PhoneBackend/test-build-info.py Waypoint/Info.plist`, and don't commit what it changes. Run `xcodegen` alone to go back to the ordinary project.
 
 **Measured** in an iPhone simulator on GitHub's Mac, on demo data ([run 52878875846](https://github.com/AnthonyPluth/Waypoint/actions/runs/52878875846)). A real iPhone will differ.
 
@@ -130,20 +144,21 @@ A proof that Waypoint's Python backend can run inside the iPhone app with no ser
 
 Memory is the app's own process, without WebKit's. The size leaves room to trim: the packages and Python's library are 50 MB of it.
 
-**Before it runs on a real iPhone:**
+**For App Store Connect:**
 
-- Sign Python and every module framework with the app's own identity. `embed.sh` does it, but has only run with the simulator's ad hoc signature.
-- Measure start time and memory there, and check that iOS keeps the app alive with them.
-- Make the key in the Keychain and choose the database file's protection and whether it is backed up. The tests use a made-up key.
+- **Frameworks:** iOS allows compiled code only in frameworks, so each of Python's modules is one, with an `Info.plist` of its own and the app's signature. `embed.sh` stops a signed build that has no identity to sign them with.
+- **Privacy manifests:** Apple wants one [beside each binary that uses a "required reason" API](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api), and for [OpenSSL](https://developer.apple.com/support/third-party-SDK-requirements), which is inside `_ssl` and `_hashlib`. The Python download has none, so `prepare.py` adds them. Python's says file timestamps (C617.1: it reads its own files and the database's in the app), system boot time (35F9.1: it measures how long things take) and disk space (E174.1: a new database is made only when there is room, and the screen says when there isn't). `_ssl` and `_hashlib` say file timestamps. `check-bundle.py` compares each manifest with what the binary calls.
+- **Signature:** Apple also wants listed code signed when it comes as a binary. The modules carry the app's signature; only an upload shows whether App Store Connect accepts that.
+
+**Not known until it runs on an iPhone:** whether it starts there, how long that takes, its memory, and whether iOS keeps the app alive with it.
+
+**Before it is more than a test:**
+
 - Decide what replaces the background jobs (mailbox scans, reminders, flight status checks). `phone.py` only answers requests.
 - Make restoring a backup work: on the phone it is refused, and nothing is changed.
 - Hand what the share extension left to the backend: nothing does yet, `ShareDelivery` sends only to a server. A waiting item is a plain file in the App Group's folder (`.completeUntilFirstUserAuthentication`, part of backups, deleted after 7 days). Encrypting it needs a key that the extension can use and a switch in the extension that leaves the inbox as it is for people with a server.
 - Read real emails on a real iPhone: the simulator has no Apple model, so its tests use a made-up one.
-
-**Before an App Store or TestFlight upload:**
-
-- Python's `_ssl` and `_hashlib` contain OpenSSL, which is on [Apple's list](https://developer.apple.com/support/third-party-SDK-requirements) of code that needs a privacy manifest and a signature, and they come without a manifest. Add one, or leave the two modules out.
-- `PrivacyInfo.xcprivacy` declares only `UserDefaults`. Python also calls the file timestamp, disk space and system boot time APIs, which need their reasons declared.
+- Decide whether the database belongs in device backups. Its key never leaves the iPhone, so a copy on another one couldn't be opened.
 - [Guideline 2.5.2](https://developer.apple.com/app-store/review/guidelines/) allows an interpreter inside the app but not downloading code that changes its features, so the backend can only change with an app update. App Review has the last word. Python's own [App Store compliance patch](https://docs.python.org/3/using/ios.html) is applied in builds for iOS.
 
 ## What is here
@@ -302,3 +317,5 @@ Not run: no Swift toolchain was available where this was written, so it has not 
 The web app the shell loads has an offline vault for browsers (`frontend/src/lib/offline-vault.ts`: Web Crypto AES-256-GCM, ECDH, HKDF and a passkey-derived key). The shell does not use it: in the app the web app talks to the offline bridge instead (`inShell()` in `frontend/src/lib/offline-shell.ts`), no passkey is made, and `OfflineStore` writes the saved trips as plain files under `.complete` file protection, so the app adds no encryption of its own (the SHA-256 in `OfflineStore`, `OfflinePages` and `OfflineSync` names folders and tags a build). The owner judged `false` appropriate on that basis. This is not legal advice, and it is a judgment, not a ruling.
 
 No change is needed while the app adds no encryption of its own. Revisit the declaration if the app ever encrypts the saved trips itself or runs the browser vault: answer Apple's export-compliance questions for that build and consider the annual self-classification report.
+
+A test build with the backend inside ("The backend inside the app", above) is different: it contains OpenSSL and seals emails and loyalty numbers in its database with a key of its own. `PhoneBackend/test-build-info.py` therefore takes `ITSAppUsesNonExemptEncryption` out of that build's `Info.plist`, so App Store Connect asks, and the owner answers for that build. Nothing answers it in advance.

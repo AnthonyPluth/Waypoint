@@ -1,8 +1,8 @@
 name: iOS phone backend
 
-# Waypoint's Python backend inside the iPhone app, with no server ("The backend inside the app" in ios/README.md): a proof, in a build
-# that is only tested here, on an iPhone simulator, and is never uploaded. It runs only for changes to that proof's own files, and by
-# hand. `stage` puts Python, its packages, the backend and the built web app together on Linux, so a mistake there never takes a Mac;
+# Waypoint's Python backend inside the iPhone app, with no server ("The backend inside the app" in ios/README.md): tested here on an
+# iPhone simulator, and built for a real iPhone without signing to look through it for what App Store Connect refuses. Nothing is uploaded
+# here; the test build comes from ios-testflight.yml, started by hand. It runs only for changes to the backend's own files, and by hand. `stage` puts Python, its packages, the backend and the built web app together on Linux, so a mistake there never takes a Mac;
 # `simulator` builds the app with them (ios/phone.yml) and runs the PhoneBackend tests, the last of them in a new process on the data
 # the others left. The steps that ios.yml has too are explained there, and tests/test_ios_phone_backend.py keeps them the same.
 on:
@@ -120,6 +120,7 @@ jobs:
       - name: Start the simulator while the app builds
         run: xcrun simctl boot "$SIMULATOR_UDID"
       - name: Build the app and its tests
+        # Signed ad hoc ("-", no certificate): the simulator's Keychain refuses an app that isn't signed at all, and the tests use it.
         id: build
         working-directory: ios
         run: |
@@ -130,9 +131,10 @@ jobs:
             -derivedDataPath build \
             ARCHS=arm64 \
             COMPILER_INDEX_STORE_ENABLE=NO \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_ALLOWED=YES \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
             > "$RUNNER_TEMP/build.log" || { grep -E "error:" "$RUNNER_TEMP/build.log" || tail -80 "$RUNNER_TEMP/build.log"; exit 1; }
           grep -E "warning: .*(Python|PhoneBackend)|^Creating framework|^Installing Python|\*\* " "$RUNNER_TEMP/build.log" || true
           app=build/Build/Products/Debug-iphonesimulator/Waypoint.app
@@ -141,7 +143,7 @@ jobs:
           ls "$app/python/lib/python3.14/lib-dynload" | head -5
       - name: Test Python in the app
         working-directory: ios
-        run: PhoneBackend/simulator-tests.sh python PhoneBackendPythonTests
+        run: PhoneBackend/simulator-tests.sh python PhoneBackendPythonTests PhoneBackendRulesTests
       - name: Test the reading of a shared email, with a made-up model
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
@@ -156,12 +158,22 @@ jobs:
         env:
           LAUNCHES: 3   # each one a new process, to see how long a later start takes
         run: PhoneBackend/simulator-tests.sh later-launch PhoneBackendLaterLaunchTests
+      - name: Test the hidden screen, with its own key and database
+        id: screen
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: ios
+        run: PhoneBackend/simulator-tests.sh screen PhoneBackendScreenTests
+      - name: Test the hidden screen in a new launch, and deleting its data
+        if: ${{ !cancelled() && steps.screen.outcome == 'success' }}
+        working-directory: ios
+        run: PhoneBackend/simulator-tests.sh screen-later-launch PhoneBackendScreenLaterTests
       - name: What went wrong
         if: failure()
         run: |
           xcrun simctl spawn "$SIMULATOR_UDID" log show --last 15m --style compact --predicate 'process == "Waypoint" AND (messageType == error OR messageType == fault)' | tail -80 || true
           python3 -I ios/PhoneBackend/crashes.py "$HOME/Library/Logs/DiagnosticReports" || true
-      - name: Build it for a real iPhone, unsigned, to measure it
+      - name: Build it for a real iPhone, unsigned
+        id: device
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
         run: |
@@ -176,6 +188,13 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             > "$RUNNER_TEMP/device.log" || { grep -E "error:" "$RUNNER_TEMP/device.log" || tail -60 "$RUNNER_TEMP/device.log"; exit 1; }
+      - name: Look through it for what App Store Connect refuses
+        if: ${{ !cancelled() && steps.device.outcome == 'success' }}
+        run: python3 -I ios/PhoneBackend/check-bundle.py ios/device/Build/Products/Release-iphoneos/Waypoint.app
+      - name: Measure it
+        if: ${{ !cancelled() && steps.device.outcome == 'success' }}
+        working-directory: ios
+        run: |
           mkdir -p "$RUNNER_TEMP/results"
           python3 -I PhoneBackend/sizes.py device/Build/Products/Release-iphoneos/Waypoint.app | tee "$RUNNER_TEMP/results/sizes.txt"
           cat "$RUNNER_TEMP/results/sizes.txt" >> "$GITHUB_STEP_SUMMARY"

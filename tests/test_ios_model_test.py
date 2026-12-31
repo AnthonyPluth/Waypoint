@@ -77,13 +77,13 @@ def script(name: str) -> str:
     return "".join(line[10:] or "\n" for line in step(name).split("        run: |\n", 1)[1].splitlines(keepends=True))
 
 
-def commands(name: str, model_test: str) -> tuple[list[str], dict[str, object]]:
+def commands(name: str, model_test: str, phone_backend: str = "") -> tuple[list[str], dict[str, object]]:
     with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as tmp:
         fake = Path(tmp) / "xcodebuild"
         fake.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$RUNNER_TEMP/said"\n', encoding="utf-8")
         fake.chmod(0o755)
         names = ("DEVELOPMENT_TEAM", "WAYPOINT_BUNDLE_ID", "MARKETING_VERSION", "BUILD_NUMBER", "PROFILE_NAME", "SHARE_PROFILE_NAME", "WIDGETS_PROFILE_NAME")
-        env = {"PATH": f"{tmp}:{os.environ['PATH']}", "RUNNER_TEMP": tmp, "MODEL_TEST": model_test, **{n: f"a {n.lower()}" for n in names}}
+        env = {"PATH": f"{tmp}:{os.environ['PATH']}", "RUNNER_TEMP": tmp, "MODEL_TEST": model_test, "PHONE_BACKEND": phone_backend, **{n: f"a {n.lower()}" for n in names}}
         subprocess.run(["bash", "-eo", "pipefail", "-c", script(name)], env=env, check=True, capture_output=True, cwd=tmp)
         options = Path(tmp) / "ExportOptions.plist"
         said = (Path(tmp) / "said").read_text(encoding="utf-8").replace(tmp, "TEMP").splitlines()
@@ -233,7 +233,7 @@ class ModelTestWorkflowTests(unittest.TestCase):
         self.assertNotIn("model_test", triggers[: triggers.index("workflow_dispatch:")])
 
     def test_the_input_reaches_the_scripts_only_through_the_environment(self):
-        lines = [line.strip() for line in TESTFLIGHT.splitlines() if "inputs." in line]
+        lines = [line.strip() for line in TESTFLIGHT.splitlines() if "inputs.model_test" in line]
         self.assertEqual(lines, ["if: inputs.model_test", "MODEL_TEST: ${{ inputs.model_test }}", "MODEL_TEST: ${{ inputs.model_test }}"])
 
     def test_info_plist_changes_only_for_a_test_build_and_only_by_the_menu_item_and_the_background_tasks(self):
