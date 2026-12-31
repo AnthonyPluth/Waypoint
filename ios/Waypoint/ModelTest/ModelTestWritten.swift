@@ -20,7 +20,7 @@ struct ModelTestWritten: Sendable {
     let days: [Day]
     let times: [Mark]
     let flightNumbers: [Mark]
-    private let lines: [NSRange]
+    let lines: [NSRange]
 
     init(_ email: String) {
         let plain = email.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
@@ -213,9 +213,9 @@ struct ModelTestWritten: Sendable {
 
     // MARK: Lines
 
-    private func line(at place: Int) -> String { (text as NSString).substring(with: line(around: place)) }
+    func line(at place: Int) -> String { (text as NSString).substring(with: line(around: place)) }
 
-    private func line(around place: Int) -> NSRange {
+    func line(around place: Int) -> NSRange {
         lines.last { $0.location <= place } ?? NSRange(location: 0, length: 0)
     }
 
@@ -236,9 +236,9 @@ struct ModelTestWritten: Sendable {
         }
     }
 
-    private static func matches(_ pattern: String, _ text: String) -> Bool { !groups(pattern, in: text).isEmpty }
+    static func matches(_ pattern: String, _ text: String) -> Bool { !groups(pattern, in: text).isEmpty }
 
-    private static func groups(_ pattern: String, in text: String) -> [(text: [String], place: Int)] {
+    static func groups(_ pattern: String, in text: String) -> [(text: [String], place: Int)] {
         guard let expression = try? NSRegularExpression(pattern: pattern) else { return [] }
         let whole = text as NSString
         return expression.matches(in: text, range: NSRange(location: 0, length: whole.length)).map { match in

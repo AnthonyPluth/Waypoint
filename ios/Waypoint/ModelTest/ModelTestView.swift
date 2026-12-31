@@ -7,7 +7,8 @@ final class ModelTestModel: ObservableObject {
     @Published private(set) var status: ModelTestStatus?
     @Published private(set) var facts: ModelTestFacts?
     @Published private(set) var progress: ModelTestProgress?
-    @Published private(set) var outcome: ModelTestOutcome?
+    /// The last run of each set, in the order of the buttons.
+    @Published private(set) var runs: [ModelTestOutcome] = []
     @Published private(set) var diary = ModelTestDiary()
     @Published private(set) var file: URL?
 
@@ -33,14 +34,14 @@ final class ModelTestModel: ObservableObject {
         facts = found == .available ? await reader.facts() : nil
     }
 
-    func start(_ sets: [ModelTestSet]) {
+    func start(_ set: ModelTestSet) {
         guard running == nil, let reader else { return }
         awake.begin()
         let asker = ModelTestAsker(moment: { await ModelTestPhone.moment() })
         let runner = ModelTestRunner(reader: reader, asker: asker, device: { await ModelTestPhone.device() })
         running = Task {
-            let done = await runner.run(sets) { step in await self.show(step) }
-            outcome = done
+            let done = await runner.run([set]) { step in await self.show(step) }
+            runs = ModelTestSet.allCases.compactMap { each in each == set ? done : runs.first { $0.sets == [each] } }
             status = done.status
             save()
             progress = nil
@@ -56,8 +57,10 @@ final class ModelTestModel: ObservableObject {
         while !Task.isCancelled {
             let now = await ModelTestBackground.keeper.diary
             if now != diary {
+                let isSame = now.differsOnlyInNow(from: diary)
                 diary = now
-                save()
+                // What it is doing changes every second, and the report is a lot of work for a phone that reads in the background.
+                if !isSame { save() }
             }
             try? await Task.sleep(for: .seconds(1))
         }
@@ -82,13 +85,13 @@ final class ModelTestModel: ObservableObject {
     }
 
     func report(limit: Int? = nil) -> String {
-        ModelTestReport.text(outcome, diary: diary, device: ModelTestPhone.device(), limit: limit)
+        ModelTestReport.text(runs, diary: diary, device: ModelTestPhone.device(), limit: limit)
     }
 
     private func show(_ step: ModelTestProgress) { progress = step }
 
     private func save() {
-        guard outcome != nil || !diary.isEmpty else {
+        guard !runs.isEmpty || !diary.isEmpty else {
             file = nil
             return
         }
@@ -118,7 +121,7 @@ struct ModelTestView: View {
                     wakeSection
                 }
                 if model.file != nil { reportSection }
-                if let outcome = model.outcome, model.progress == nil { resultSections(outcome) }
+                if model.progress == nil { resultSections }
             }
             .navigationTitle("Model test")
             .navigationBarTitleDisplayMode(.inline)
@@ -159,26 +162,28 @@ struct ModelTestView: View {
     private var runSection: some View {
         Section {
             ForEach(ModelTestSet.allCases, id: \.self) { set in
-                Button { model.start([set]) } label: { LabeledContent(set.rawValue, value: set.length) }
+                Button { model.start(set) } label: { LabeledContent(set.rawValue, value: set.length) }
             }
         } header: {
             Text("With the app open")
         } footer: {
-            Text("Keep Waypoint open until each is done. Booking emails compares the methods. A new run replaces the results of the last one.")
+            Text("Keep Waypoint open until each is done. Unseen emails is the one that counts: \(ModelTestCases.unseen.count) new emails, by methods C, D and E. Seen emails "
+                + "are the \(ModelTestCases.seen.count) of the rounds before, by D and E. Long emails are read by D. The report holds the last run of each.")
         }
         .disabled(model.status != .available || model.diary.isReading)
     }
 
     private var leaveSection: some View {
         Section {
-            Button { model.startAndLeave() } label: { LabeledContent("Start, then leave the app", value: "about 3 min") }
+            Button { model.startAndLeave() } label: { LabeledContent("Start, then leave the app", value: "10 to 15 min") }
                 .disabled(model.status != .available || model.diary.isReading || !ModelTestBackground.isPermitted)
             wakes { $0.way == .leave }
         } header: {
             Text("With the app in the background")
         } footer: {
             Text(ModelTestBackground.isPermitted
-                ? "Tap it, then go to the Home Screen or lock the iPhone. iOS shows how far it is, and you can stop it there."
+                ? "Tap it, then go to the Home Screen or lock the iPhone. iOS shows how far it is, and you can stop it there. The model "
+                    + "is much slower in the background."
                 : "This build’s Info.plist doesn’t allow background tasks. Builds from the TestFlight workflow do.")
         }
     }
@@ -229,22 +234,22 @@ struct ModelTestView: View {
             }
             Button("Copy") { UIPasteboard.general.string = model.report(limit: ModelTestReport.chatLimit) }
         } header: {
-            Text(model.outcome.map { $0.stoppedEarly ? "Report (stopped after \($0.finished) of \($0.planned))" : "Report" } ?? "Report")
+            Text(model.runs.contains(where: \.stoppedEarly) ? "Report (a run was stopped early)" : "Report")
         } footer: {
             Text("Copy is short enough for a chat. Share has every mistake.")
         }
     }
 
     @ViewBuilder
-    private func resultSections(_ outcome: ModelTestOutcome) -> some View {
-        ForEach(ModelTestSummary.of(outcome), id: \.title) { summary in
+    private var resultSections: some View {
+        ForEach(ModelTestSummary.of(model.runs.flatMap(\.results)), id: \.title) { summary in
             Section {
                 NavigationLink {
                     ModelTestResultsView(summary: summary)
                 } label: {
                     VStack(alignment: .leading) {
                         Text(summary.headline)
-                        Text([summary.line, summary.speed].compactMap { $0 }.joined(separator: ". ")).font(.footnote).foregroundStyle(.secondary)
+                        Text([summary.line, summary.lost].compactMap { $0 }.joined(separator: ". ")).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
             } header: {
@@ -258,8 +263,9 @@ private extension ModelTestSet {
     /// About how long it takes on a recent iPhone.
     var length: String {
         switch self {
-        case .bookings: return "about 5 min"
-        case .longEmails: return "about 3 min"
+        case .unseen: return "about 4 min"
+        case .seen: return "about 6 min"
+        case .longEmails: return "about 4 min"
         case .lounges: return "under 1 min"
         }
     }
@@ -303,11 +309,19 @@ struct ModelTestCaseView: View {
                     }
                 }
             }
+            let losses = ModelTestLoss.of(result)
+            if !losses.isEmpty {
+                Section("Where it was lost") {
+                    ForEach(Array(losses.enumerated()), id: \.offset) { _, loss in
+                        LabeledContent(loss.item.summary, value: loss.words)
+                    }
+                }
+            }
             items("Expected", result.test.expected)
             items("Answered", result.answered ?? [])
             Section("What it read") {
-                Text(result.test.request.text.prefix(4_000)).font(.footnote.monospaced())
-                if result.test.request.text.count > 4_000 { Text("The rest is left out here.").foregroundStyle(.secondary) }
+                Text(result.test.text.prefix(4_000)).font(.footnote.monospaced())
+                if result.test.text.count > 4_000 { Text("The rest is left out here.").foregroundStyle(.secondary) }
             }
         }
         .navigationTitle(result.title)

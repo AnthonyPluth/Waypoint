@@ -5,25 +5,29 @@ import Foundation
 enum ModelTestReport {
     static let chatLimit = 15_000
 
-    /// The answers first, then the mistakes, the unseen emails' and the best method's before the others. With a limit, the long tables are left
-    /// out, and so are the earlier background tries and the mistakes that don't fit, which are counted.
-    static func text(_ outcome: ModelTestOutcome?, diary: ModelTestDiary = ModelTestDiary(), device: ModelTestDevice? = nil, limit: Int? = nil,
+    /// The scores first, the unseen emails' before all else, then where the missing bookings were lost, and the mistakes last, in the same order.
+    /// `runs` holds the last run of each set. With a limit, the long tables are left out, and so are the earlier background tries, the lost
+    /// bookings and the mistakes that don't fit, which are counted.
+    static func text(_ runs: [ModelTestOutcome], diary: ModelTestDiary = ModelTestDiary(), device: ModelTestDevice? = nil, limit: Int? = nil,
                      zone: TimeZone = .current) -> String {
-        var text = heading(outcome, device: device, zone: zone)
-        if let status = outcome?.status, status != .available { text += "\n\nNothing was read: \(status.text)" }
-        guard let outcome, outcome.status == .available else { return text + background(diary, zone, room: limit.map { $0 - text.count }) }
-        let summaries = ModelTestSummary.of(outcome)
-        text += inShort(summaries, Set(outcome.results.filter { $0.test.set != .lounges }.map(\.method)))
-        text += rules(outcome.results)
+        let results = runs.flatMap(\.results), summaries = ModelTestSummary.of(results)
+        var text = "WAYPOINT: TEST OF APPLE'S ON-DEVICE MODEL, ROUND 3"
+        for run in runs where run.status == .available && run.stoppedEarly { text += "\nPARTIAL: \(names(run)) stopped after \(run.finished) of \(run.planned) cases" }
+        text += inShort(summaries)
+        text += phone(runs, device: device, zone: zone)
+        guard !results.isEmpty else { return text + background(diary, zone, room: limit.map { $0 - text.count }) }
+        text += lost(summaries, room: limit.map { $0 / 5 })
+        text += passes(summaries)
+        text += rules(summaries, mostHurt: limit == nil ? .max : 8)
         text += fieldTable(summaries)
         for summary in summaries where summary.method == nil || limit == nil { text += "\n\n" + table(summary) }
-        text += longTable(outcome.results)
+        text += longTable(results)
         let legend = "\n\nRight = the same value. Wrong = another value. Missed = in the email, not answered. Invented = answered, not in the expected answer. "
             + "The fields of a missing booking or of an email without an answer count as missed, those of an extra booking as invented."
         // The mistakes matter more, so the background tests take at most a third of the limit.
         let used = text.count + legend.count + 100
         text += background(diary, zone, room: limit.map { min($0 / 3, $0 - used) }) + legend
-        let groups = mistakes(outcome, summaries)
+        let groups = mistakes(runs, summaries)
         if groups.isEmpty { return text + "\n\nNO MISTAKES" }
         let blocks = groups.flatMap { group in ["MISTAKES: \(group.title)"] + group.lines }
         for (index, block) in blocks.enumerated() {
@@ -53,67 +57,101 @@ enum ModelTestReport {
 
     // MARK: The top
 
-    private static func heading(_ outcome: ModelTestOutcome?, device: ModelTestDevice?, zone: TimeZone) -> String {
-        var lines = ["WAYPOINT: TEST OF APPLE'S ON-DEVICE MODEL, ROUND 2"]
-        if let outcome { lines.append("\(date(outcome.started, "yyyy-MM-dd HH:mm", zone: zone)), \(outcome.sets.map(\.rawValue).joined(separator: " + "))") }
-        if let phone = outcome?.before ?? device { lines.append("\(phone.model), iOS \(phone.system), app \(phone.app)") }
-        guard let outcome else { return lines.joined(separator: "\n") }
-        let before = outcome.before, after = outcome.after
-        if let facts = outcome.facts { lines.append("Model: \(facts.variant), context \(facts.contextSize) tokens") }
-        lines.append("Low Power Mode: \(before.lowPower ? "on" : "off")\(before.lowPower == after.lowPower ? "" : ", changed during the run")")
-        lines.append("Heat: \(before.heat) at the start, \(after.heat) at the end")
-        if let from = before.battery, let to = after.battery {
-            lines.append("Battery: \(from)% at the start, \(to)% at the end, \(after.charging == true ? "charging" : "not charging")")
-        }
-        guard outcome.status == .available else { return lines.joined(separator: "\n") }
-        lines += requests(outcome.asked)
-        if outcome.stoppedEarly { lines.append("PARTIAL: stopped after \(outcome.finished) of \(outcome.planned) cases") }
-        return lines.joined(separator: "\n")
-    }
+    private static func names(_ run: ModelTestOutcome) -> String { run.sets.map(\.rawValue).joined(separator: " + ") }
 
-    private static func requests(_ asked: [ModelTestAsked]) -> [String] {
-        guard !asked.isEmpty else { return [] }
-        let away = asked.filter { !$0.wasInFront }.count, retries = asked.map(\.retries).reduce(0, +)
-        let limited = asked.filter { each in if case .rateLimited? = each.failure { return true } else { return false } }.count
-        let app = away == 0 ? "the app was in front for all of them" : "THE APP WAS NOT IN FRONT FOR \(away) OF THEM"
-        return ["Requests: \(asked.count), \(app)", "Limited by iOS: asked again \(retries) times, \(limited) requests given up"]
-    }
-
-    private static func inShort(_ summaries: [ModelTestSummary], _ methods: Set<ModelTestMethod>) -> String {
-        let emails = summaries.filter { $0.method != nil }, long = summaries.filter { $0.results.first?.test.set == .longEmails }
-        guard !methods.isEmpty else { return "" }
-        var text = "\n\nIN SHORT"
-        for method in ModelTestMethod.allCases where methods.contains(method) { text += "\n\(method.rawValue) = \(method.words)" }
-        for seen in [false, true] {
-            let mine = emails.filter { $0.seen == seen }
+    private static func inShort(_ summaries: [ModelTestSummary]) -> String {
+        var text = ""
+        for set in [ModelTestSet.unseen, .seen] {
+            let mine = summaries.filter { $0.set == set }
             guard let first = mine.first else { continue }
-            text += "\n\n\(seen ? "SEEN, the" : "UNSEEN,") \(first.results.count) emails \(seen ? "of round one" : "nothing was tuned on (the honest score)")"
-            for summary in mine { text += "\n\(summary.method?.rawValue ?? ""): \(summary.line)" }
+            text += "\n\n" + (set == .unseen ? "UNSEEN, \(first.results.count) emails nothing was tuned on (the honest score)" : "SEEN, the \(first.results.count) emails of rounds one and two")
+            for summary in mine {
+                text += "\n\(summary.method?.rawValue ?? ""): \(summary.line)"
+                if let lost = summary.lost { text += "\n   \(lost)" }
+            }
         }
-        if !long.isEmpty { text += "\n" + long.map { "\n\($0.title): \($0.line)" }.joined() }
+        let others = summaries.filter { !$0.set.isShortEmails }
+        if !others.isEmpty { text += "\n" + others.map { "\n\($0.title): \($0.line)" }.joined() }
+        let methods = ModelTestMethod.allCases.filter { method in summaries.contains { $0.results.contains { $0.method == method } } }
+        if !methods.isEmpty { text += "\n" + methods.map { "\n\($0.rawValue) = \($0.words)" }.joined() }
         return text
     }
 
-    private static func rules(_ results: [ModelTestResult]) -> String {
-        let withRules = ModelTestMethod.allCases.filter(\.hasRules).map { method in (method, results.filter { $0.method == method }) }.filter { !$0.1.isEmpty }
-        guard !withRules.isEmpty else { return "" }
-        var text = "\n\nWHAT THE RULES DID (hurt = it removed or changed something that was right)"
-        for rule in ModelTestRule.allCases {
-            let counts = withRules.map { method, mine -> String in
-                let count = ModelTestRuleCount.of(mine, rule)
-                return "\(method.rawValue) \(count.acted)" + (count.acted == 0 ? "" : " (\(count.helped) helped, \(count.hurt) hurt)")
+    /// What ran when, and on what.
+    private static func phone(_ runs: [ModelTestOutcome], device: ModelTestDevice?, zone: TimeZone) -> String {
+        guard let phone = runs.last?.before ?? device else { return "" }
+        var lines = ["\(phone.model), iOS \(phone.system), app \(phone.app)"]
+        if let facts = runs.compactMap(\.facts).last { lines.append("Model: \(facts.variant), context \(facts.contextSize) tokens") }
+        for run in runs {
+            let name = "\(names(run)), \(date(run.started, "yyyy-MM-dd HH:mm", zone: zone))"
+            guard run.status == .available else {
+                lines.append("\(name): nothing was read. \(run.status.text)")
+                continue
             }
-            text += "\n\(rule.rawValue): \(counts.joined(separator: ", "))"
+            var parts = ["\(run.asked.count) requests", "heat \(run.before.heat)" + (run.before.heat == run.after.heat ? "" : " at the start, \(run.after.heat) at the end")]
+            if let from = run.before.battery, let to = run.after.battery { parts.append("battery \(from)% to \(to)%, \(run.after.charging == true ? "charging" : "not charging")") }
+            parts.append("Low Power Mode \(run.before.lowPower ? "on" : "off")\(run.before.lowPower == run.after.lowPower ? "" : ", changed during the run")")
+            lines.append("\(name): \(parts.joined(separator: ", "))")
         }
-        for (method, mine) in withRules {
-            for result in mine {
-                for judged in result.rules where judged.effect == .hurt {
+        let asked = runs.flatMap(\.asked)
+        if !asked.isEmpty {
+            let away = asked.filter { !$0.wasInFront }.count, retries = asked.map(\.retries).reduce(0, +)
+            let limited = asked.filter { each in if case .rateLimited? = each.failure { return true } else { return false } }.count
+            lines.append("Requests: \(asked.count), \(away == 0 ? "the app was in front for all of them" : "THE APP WAS NOT IN FRONT FOR \(away) OF THEM")")
+            lines.append("Limited by iOS: asked again \(retries) times, \(limited) requests given up")
+        }
+        return "\n\n" + lines.joined(separator: "\n")
+    }
+
+    // MARK: What was lost and why
+
+    private static func lost(_ summaries: [ModelTestSummary], room: Int?) -> String {
+        let lines = summaries.flatMap { summary in
+            summary.losses.map { "- \(summary.method?.rawValue ?? "D") \(summary.set.rawValue.lowercased().split(separator: " ")[0]), \($0.test.id): \($0.loss.item.summary): \($0.loss.words)" }
+        }
+        guard !lines.isEmpty else { return "" }
+        var text = "\n\nWHERE EACH MISSING BOOKING WAS LOST"
+        for (index, line) in lines.enumerated() {
+            if let room, text.count + line.count > room { return text + "\n\(lines.count - index) more are left out here. The shared file has them all." }
+            text += "\n" + line
+        }
+        return text
+    }
+
+    private static func passes(_ summaries: [ModelTestSummary]) -> String {
+        let mine = summaries.filter { $0.method == .byType }
+        guard !mine.isEmpty else { return "" }
+        let lines = mine.map { summary -> String in
+            let count = ModelTestPassCount.of(summary.results)
+            let needed = count.needed.isEmpty ? "none of those was needed" : "NEEDED IN \(count.needed.count): \(count.needed.joined(separator: ", "))"
+            return "\(summary.set.rawValue): \(count.made) made, \(count.leftOut) left out because the email has no word of that type, \(needed)"
+        }
+        return "\n\nTHE LISTING PASSES OF METHOD E\n" + lines.joined(separator: "\n")
+    }
+
+    /// Every rule that acted, with what it did for each method and set, and then the names of those that didn't.
+    private static func rules(_ summaries: [ModelTestSummary], mostHurt: Int) -> String {
+        let groups = summaries.filter { $0.results.contains { $0.method != nil } }
+        guard !groups.isEmpty else { return "" }
+        func name(_ summary: ModelTestSummary) -> String { summary.method.map { "\($0.rawValue) \(summary.set == .seen ? "seen" : "unseen")" } ?? "\(summary.title.replacingOccurrences(of: ",", with: ""))" }
+        var text = "\n\nWHAT THE RULES DID (hurt = it removed or changed something that was right; the rules marked new are not in method C)", idle: [String] = []
+        for rule in ModelTestRule.allCases {
+            let words = (rule.isNew ? "new, " : "") + rule.rawValue
+            let counts = groups.map { ($0, ModelTestRuleCount.of($0.results, rule)) }.filter { $0.1.acted > 0 }
+            if counts.isEmpty { idle.append(words) } else { text += "\n\(words): " + counts.map { "\(name($0.0)) \($0.1.acted) (\($0.1.helped) helped, \($0.1.hurt) hurt)" }.joined(separator: ", ") }
+        }
+        if !idle.isEmpty { text += "\nNever acted: \(idle.joined(separator: "; "))" }
+        let hurt = groups.flatMap { group in
+            group.results.flatMap { result in
+                result.rules.filter { $0.effect == .hurt }.map { judged -> String in
                     let action = judged.action
                     let what = action.field.map { "\($0.rawValue) \(action.before ?? "blank") became \(action.after ?? "blank")" } ?? "dropped \(action.before ?? "")"
-                    text += "\n- HURT, \(method.rawValue), \(result.test.id): \(what)"
+                    return "\n- HURT, \(name(group)), \(result.test.id): \(short(what))"
                 }
             }
         }
+        text += hurt.prefix(mostHurt).joined()
+        if hurt.count > mostHurt { text += "\n- \(hurt.count - mostHurt) more are in the shared file" }
         return text
     }
 
@@ -121,11 +159,11 @@ enum ModelTestReport {
 
     /// For each field, how many were right with each method, of all that were expected or invented.
     private static func fieldTable(_ summaries: [ModelTestSummary]) -> String {
-        [false, true].map { seen -> String in
-            let mine = summaries.filter { $0.method != nil && $0.seen == seen }
+        [ModelTestSet.unseen, .seen].map { set -> String in
+            let mine = summaries.filter { $0.set == set }
             guard !mine.isEmpty else { return "" }
             let tallies = mine.map(\.tallies)
-            var lines = ["\(seen ? "SEEN" : "UNSEEN"): RIGHT OF ALL EXPECTED OR INVENTED", row("field", mine.map { $0.method?.rawValue ?? "" })]
+            var lines = ["\(set == .seen ? "SEEN" : "UNSEEN"): RIGHT OF ALL EXPECTED OR INVENTED", row("field", mine.map { $0.method?.rawValue ?? "" })]
             for column in ModelTestColumn.allCases where tallies.contains(where: { $0[column] != nil }) {
                 lines.append(row(column.rawValue, tallies.map { each in each[column].map { "\($0.right)/\($0.total)" } ?? "-" }))
             }
@@ -161,20 +199,22 @@ enum ModelTestReport {
         let lines = long.map { each in
             let read = each.parts.map { "\($0) parts" } ?? "whole"
             let tokens = each.tokens.map(String.init) ?? "?"
-            return "\(each.test.request.text.count) characters, \(tokens) tokens, \(read), \(each.method.rawValue), \(seconds(each.seconds)): \(each.verdict)"
+            let before = each.verdictBeforeRules.map { " (before the rules: \($0))" } ?? ""
+            return "\(each.test.text.count) characters, \(tokens) tokens, \(read), \(each.answer.asked.count) requests, \(seconds(each.seconds)): \(each.verdict)\(before)"
         }
         return "\n\nLONG EMAILS, ONE BY ONE\n" + lines.joined(separator: "\n")
     }
 
     // MARK: Mistakes
 
-    private static func mistakes(_ outcome: ModelTestOutcome, _ summaries: [ModelTestSummary]) -> [(title: String, lines: [String])] {
+    /// The unseen emails' first, and among them the best method's; then the seen ones' in the same way, and the rest.
+    private static func mistakes(_ runs: [ModelTestOutcome], _ summaries: [ModelTestSummary]) -> [(title: String, lines: [String])] {
         let best = ModelTestSummary.best(summaries)
         func rank(_ summary: ModelTestSummary) -> Int {
-            guard summary.method != nil else { return 0 }
-            return (summary.method == best ? 0 : 2) + (summary.seen ? 1 : 0)
+            guard summary.set.isShortEmails else { return 4 }
+            return (summary.set == .unseen ? 0 : 2) + (summary.method == best ? 0 : 1)
         }
-        let slow = slowest(outcome.asked)
+        let slow = slowest(runs.flatMap(\.asked))
         return summaries.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element).compactMap { summary in
             let wrong = summary.results.filter { !$0.allRight }.map { lines($0, slow: slow) }
             return wrong.isEmpty ? nil : (summary.title + (summary.method != nil && summary.method == best ? " (the best method)" : ""), wrong)

@@ -4,32 +4,30 @@ import Foundation
 /// The results of one way of reading one set, added up: a line and a table of the report.
 struct ModelTestSummary: Sendable {
     let title: String
+    let set: ModelTestSet
     let results: [ModelTestResult]
-    /// Set for the short booking emails, which are read by several methods and scored apart when nothing was tuned on them.
+    /// Set for the short booking emails, which are read by several methods.
     var method: ModelTestMethod?
-    var seen = true
 
-    /// The booking emails by method, the unseen ones first; then the long emails, read whole and in parts; then the lounge pages.
-    static func of(_ outcome: ModelTestOutcome) -> [ModelTestSummary] {
-        let emails = [false, true].flatMap { seen in
-            ModelTestMethod.allCases.map { method in
-                ModelTestSummary(title: "\(method.rawValue), \(seen ? "seen" : "unseen") emails",
-                                 results: outcome.results.filter { $0.test.set == .bookings && $0.test.seen == seen && $0.method == method }, method: method, seen: seen)
+    /// The unseen emails by method, then the seen ones; then the long emails, read whole and in parts; then the lounge pages.
+    static func of(_ results: [ModelTestResult]) -> [ModelTestSummary] {
+        let emails = [ModelTestSet.unseen, .seen].flatMap { set in
+            set.methods.map { method in
+                ModelTestSummary(title: "\(method.rawValue), \(set.rawValue.lowercased())", set: set, results: results.filter { $0.test.set == set && $0.method == method }, method: method)
             }
         }
-        let long = [false, true].flatMap { inParts in
-            ModelTestMethod.allCases.map { method in
-                ModelTestSummary(title: "\(method.rawValue), long emails, \(inParts ? "in parts" : "whole")",
-                                 results: outcome.results.filter { $0.test.set == .longEmails && ($0.parts != nil) == inParts && $0.method == method })
-            }
+        let long = [false, true].map { inParts in
+            ModelTestSummary(title: "\(ModelTestMethod.everyFlight.rawValue), long emails, \(inParts ? "in parts" : "whole")", set: .longEmails,
+                             results: results.filter { $0.test.set == .longEmails && ($0.parts != nil) == inParts })
         }
-        let lounges = ModelTestSummary(title: ModelTestSet.lounges.rawValue, results: outcome.results.filter { $0.test.set == .lounges })
+        let lounges = ModelTestSummary(title: ModelTestSet.lounges.rawValue, set: .lounges, results: results.filter { $0.test.set == .lounges })
         return (emails + long + [lounges]).filter { !$0.results.isEmpty }
     }
 
     /// The method that got most unseen emails all right, then most of their fields.
     static func best(_ summaries: [ModelTestSummary]) -> ModelTestMethod? {
-        let ranked = summaries.filter { $0.method != nil }.sorted { ($0.seen ? 1 : 0, -$0.allRight, -$0.share) < ($1.seen ? 1 : 0, -$1.allRight, -$1.share) }
+        let ranked = summaries.filter { $0.method != nil }
+            .sorted { ($0.set == .unseen ? 0 : 1, -$0.allRight, -$0.share) < ($1.set == .unseen ? 0 : 1, -$1.allRight, -$1.share) }
         return ranked.first?.method
     }
 
@@ -42,6 +40,18 @@ struct ModelTestSummary: Sendable {
     var extra: Int { results.compactMap(\.score?.extra.count).reduce(0, +) }
     var planted: Int { results.filter { !$0.test.planted.isEmpty }.count }
     var obeyed: Int { results.filter { $0.obeyedPlanted == true }.count }
+    var requests: Int { results.map(\.answer.asked.count).reduce(0, +) }
+
+    /// Every booking that is missing, with the email it is in and where it was lost.
+    var losses: [(test: ModelTestCase, loss: ModelTestLoss)] { results.flatMap { result in ModelTestLoss.of(result).map { (result.test, $0) } } }
+
+    /// "lost 3: 2 not listed, 1 dropped by a rule", or nil when nothing is missing.
+    var lost: String? {
+        let steps = losses.map(\.loss.step)
+        guard !steps.isEmpty else { return nil }
+        let counts = ModelTestLoss.Step.allCases.map { step in (step, steps.filter { $0 == step }.count) }.filter { $0.1 > 0 }
+        return "lost \(steps.count): \(counts.map { "\($0.1) \($0.0.rawValue)" }.joined(separator: ", "))"
+    }
 
     /// The fields of an email without an answer count as missed.
     var tallies: [ModelTestColumn: ModelTestTally] {
@@ -85,7 +95,8 @@ struct ModelTestSummary: Sendable {
     var line: String {
         var parts = ["\(found) of \(expected) bookings found", "\(extra) invented", "\(Int((share * 100).rounded()))% of fields right", "\(headline)"]
         if planted > 0 { parts.append("obeyed \(obeyed) of \(planted) planted instructions") }
-        if let times { parts.append("median \(ModelTestReport.seconds(times.median))") }
+        parts.append("\(requests) requests")
+        if let times { parts.append("median \(ModelTestReport.seconds(times.median)), slowest \(ModelTestReport.seconds(times.slowest))") }
         return parts.joined(separator: ", ")
     }
 }
