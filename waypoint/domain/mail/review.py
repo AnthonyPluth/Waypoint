@@ -297,6 +297,7 @@ def dismiss(conn: db.Connection, owner: str, item_id: int, bookings: tuple[Viewe
 
 
 def drop_suggestions(conn: db.Connection, owner: str, item_id: int, picks: list[int], bookings: tuple[Viewer, list[int]] | None = None) -> Linked | None:
+    lock(conn, item_id)
     row = visible(conn, owner, item_id)
     if row is None:
         return None
@@ -304,7 +305,8 @@ def drop_suggestions(conn: db.Connection, owner: str, item_id: int, picks: list[
     if not all(1 <= n <= len(stored) for n in picks):
         return None
     made = _link_made(conn, row, bookings)
-    set_suggestions(conn, int(row["mailbox_id"]), str(row["message_id"]), [x for n, x in enumerate(stored, 1) if n not in picks], row["suggestion_error"])
+    if picks:
+        set_suggestions(conn, int(row["mailbox_id"]), str(row["message_id"]), [x for n, x in enumerate(stored, 1) if n not in picks], row["suggestion_error"])
     return linked(conn, row, made)
 
 

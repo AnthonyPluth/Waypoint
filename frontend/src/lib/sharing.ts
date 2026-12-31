@@ -83,14 +83,17 @@ export type Hold = { id: () => number | null; drop: (picks: number[], segments?:
 export function holdOn(item: number | null, suggestions: number): Hold {
   let id = item;
   let left = Array.from({ length: suggestions }, (_, n) => n + 1);
+  const tied = new Set<number>();
   const made = (segments: number[]) => segments.map((n) => `segment=${n}`);
   const take = (query: string[]) => apiCall<"DELETE /api/review/{id}">(`/api/review/${id}${query.length ? `?${query.join("&")}` : ""}`, { method: "DELETE" });
   return {
     id: () => id,
     async drop(picks, segments = []) {
       const gone = left.filter((pick) => picks.includes(pick));
-      if (id === null || !gone.length) return;
-      await take([...gone.map((pick) => `suggestion=${left.indexOf(pick) + 1}`), ...made(segments)]);
+      const fresh = segments.filter((n) => !tied.has(n));
+      if (id === null || !(gone.length || fresh.length)) return;
+      await take([...gone.map((pick) => `suggestion=${left.indexOf(pick) + 1}`), ...made(fresh), ...(gone.length ? [] : ["keep=1"])]);
+      fresh.forEach((n) => tied.add(n));
       left = left.filter((pick) => !gone.includes(pick));
     },
     async finish(segments) {

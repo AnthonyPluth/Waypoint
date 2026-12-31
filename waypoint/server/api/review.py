@@ -50,7 +50,7 @@ def api_review_dismiss(session: db.Opener, _q, _b, item_id: str) -> Ok:
                 raise ApiError(NO_ITEM, 404)
             return {"ok": True}
         bookings = (viewer(conn), [row_id(a, "No such segment", 400) for a in added]) if added else None
-        if made:
+        if made or _asked(_q, "keep"):
             linked = review.drop_suggestions(conn, owner(), row_id(item_id, NO_ITEM), [row_id(a, "No such suggestion", 400) for a in made], bookings)
         else:
             linked = review.dismiss(conn, owner(), row_id(item_id, NO_ITEM), bookings, trust=_asked(_q, "trust"), only_this=_asked(_q, "only"),

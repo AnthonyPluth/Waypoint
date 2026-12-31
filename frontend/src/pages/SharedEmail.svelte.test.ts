@@ -180,7 +180,7 @@ describe("several bookings", () => {
     await press("Add all 3");
     await waitFor(() => expect(screen.getAllByText("Added to your trips")).toHaveLength(3));
     expect(posted("/api/segments").map(([, , body]) => (body as { start_local: string }).start_local)).toEqual(["2027-03-02T07:15", "2027-03-06T12:00", "2027-03-02T15:00"]);
-    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41", "/api/review/5?suggestion=1&segment=41&segment=42", "/api/review/5?segment=41&segment=42&segment=43&keep_matches=1"]));
+    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41", "/api/review/5?suggestion=1&segment=42", "/api/review/5?segment=41&segment=42&segment=43&keep_matches=1"]));
   });
 
   it("adds one, tied to the email at once, skips one and leaves the third in Review in its right place", async () => {
@@ -194,7 +194,7 @@ describe("several bookings", () => {
     expect(screen.getByRole("link", { name: "Decide later" })).toHaveAttribute("href", "#review");
     expect(anyDirty()).toBe(false);
     page.unmount();
-    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=2&segment=41", "/api/review/5?suggestion=2&segment=41"]));
+    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=2&segment=41", "/api/review/5?suggestion=2"]));
   });
 
   it("leaves a skipped booking in Review as it was when the skip is undone, whatever came before", async () => {

@@ -142,13 +142,15 @@ describe("the share the app hands over", () => {
 });
 
 describe("what is taken off Review", () => {
-  it("counts from what is left there, so the right reading goes each time, and names the bookings made so far", async () => {
+  it("counts from what is left there, so the right reading goes each time, and names each booking made once, one added by hand too", async () => {
     const hold = holdOn(5, 4);
     await hold.drop([1]);
     await hold.drop([1, 3]);
     await hold.drop([1, 3]);
     await hold.drop([4, 2], [7, 8]);
-    expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?suggestion=1", "/api/review/5?suggestion=2", "/api/review/5?suggestion=1&suggestion=2&segment=7&segment=8"]);
+    await hold.drop([], [7, 8]);
+    await hold.drop([], [7, 8, 9]);
+    expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?suggestion=1", "/api/review/5?suggestion=2", "/api/review/5?suggestion=1&suggestion=2&segment=7&segment=8", "/api/review/5?segment=9&keep=1"]);
   });
 
   it("is the whole email at the end, with the bookings made from it, and only once", async () => {
