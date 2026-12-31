@@ -44,6 +44,44 @@ final class ModelTestMethodTests: XCTestCase {
         }
     }
 
+    /// The phone reads those bookings all the same, for a person to look at. The test must not, or its results could not be compared with earlier rounds'.
+    func testOnlyTheTestSetsAnEmailThatConfirmsNothingAside() async throws {
+        let stay = stay, listed = [ModelTestFound.Booking(kind: .hotel, line: "Lamp Inn"), .init(kind: .flight, line: "AB 12 to Oslo")]
+        let long = email + "\n" + String(repeating: "Please read the small print with care.\n", count: 500)
+        for mail in ModelTestMail.allCases where !mail.holdsBookings {
+            func fresh() -> FakeModel {
+                let model = FakeModel()
+                model.found = { _ in ModelTestFound(mail: mail, bookings: listed) }
+                model.answer = { _ in [stay] }
+                return model
+            }
+            for method in [ModelTestMethod.baseline, .everyFlight] {
+                let model = fresh()
+                let read = await method.read(email, with: model, asker: quick)
+                let answer = try XCTUnwrap(read)
+                XCTAssertEqual(answer.items, [], "\(method) \(mail)")
+                XCTAssertEqual(answer.mail, mail)
+                XCTAssertEqual(answer.listed, listed.map { ModelTestListed(booking: $0, fate: .setAside(mail)) })
+                XCTAssertEqual([answer.pieces, answer.failed, model.asked.count], [0, 0, 1])
+            }
+            for text in [email, long] {
+                let model = fresh(), frame = await ModelTestLongText.largestFrame(with: model, asker: quick)
+                let read = await ModelTestLongText.read(text, contextSize: model.contextSize, frame: frame, with: model, asker: quick)
+                let answer = try XCTUnwrap(read.reads.first?.answer)
+                XCTAssertEqual(read.reads.count, 1)
+                XCTAssertEqual(read.reads.first?.parts == nil, text == email)
+                XCTAssertEqual(answer.items, [])
+                XCTAssertTrue(answer.listed.allSatisfy { $0.fate == .setAside(mail) && $0.takenFor == nil }, "\(answer.listed)")
+                XCTAssertFalse(model.asked.contains { $0.kind != .everyBooking }, "\(model.asked.map(\.kind))")
+            }
+            let phone = fresh()
+            let read = await ModelTestTwoSteps.read(email, first: .everyBooking, with: phone, asker: quick, setsAside: false)
+            let answer = try XCTUnwrap(read)
+            XCTAssertEqual(answer.listed, listed.map { ModelTestListed(booking: $0, fate: .read([stay]), takenFor: mail) })
+            XCTAssertEqual([answer.pieces, answer.failed, phone.asked.count], [2, 0, 3])
+        }
+    }
+
     func testTheSameLineTwiceIsOneBookingAndTheCountIsCapped() {
         let twice = ModelTestFound(mail: .newBooking, bookings: [.init(kind: .hotel, line: "Lamp Inn"), .init(kind: .hotel, line: "LAMP INN "), .init(kind: .car, line: "Lamp Inn")])
         XCTAssertEqual(ModelTestTwoSteps.worthReading(twice, in: "Lamp Inn").map(\.kind), [.hotel, .car])

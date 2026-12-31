@@ -2,6 +2,7 @@ import base64
 import gzip
 import json
 import os
+import re
 import threading
 import unittest
 from email.message import EmailMessage
@@ -264,6 +265,71 @@ class WhatTheModelSaidTests(InTheApp):
 
     def test_the_same_booking_twice_is_one(self):
         self.assertEqual(self.suggested(STAY, STAY)["suggestions"], [STAY])
+
+
+HALF_CANCELLED = f"""{BODY}
+Example Air, booking code QZ8K1M. Part of your trip is cancelled.
+Cancelled: TP 1234 on 4 March 2027, Lisbon LIS 08:00 to Porto OPO 09:00
+Still booked: TP 1235 on 7 March 2027, Porto OPO 18:00 to Lisbon LIS 19:00"""
+BACK = {**FLIGHT, "origin": "OPO", "destination": "LIS", "flight_number": "TP 1235", "start_local": "2027-03-07T18:00", "end_local": "2027-03-07T19:00"}
+
+
+class TakenForNoBookingTests(InTheApp):
+    def test_a_trip_of_which_half_is_cancelled_waits_with_a_caution(self):
+        self.reads({"bookings": [FLIGHT, BACK], "taken_for": ["cancellation"]})
+        with no_leaks(self, *CANARIES, database=self.folder):
+            done = self.share(email(HALF_CANCELLED))
+        [item] = self.items()
+        self.assertEqual((done["bookings"], done["review"], item["suggestions"]), (0, 1, [FLIGHT, BACK]))
+        self.assertEqual((item["suggestion_error"], done["on_phone"]["suggestion_error"]), (applemodel.TAKEN_FOR["cancellation"],) * 2)
+        self.assertEqual(self.trips(), [])
+        self.confirm(item["id"], BACK)
+        self.assertEqual([[s["origin"] for s in t["segments"]] for t in self.trips()], [["OPO"]])
+        self.holds_none_of(*CANARIES)
+
+    def test_each_kind_has_one_sentence_and_several_parts_have_theirs(self):
+        self.assertEqual(sorted(applemodel.TAKEN_FOR), ["advertisement", "cancellation", "statement"])
+        cancelled, advert, statement = (applemodel.TAKEN_FOR[w] for w in ("cancellation", "advertisement", "statement"))
+        for words, says in ((["cancellation"], cancelled), (["advertisement"], advert), (["statement"], statement), ([], None),
+                            (["statement", "cancellation", "statement"], f"{cancelled} {statement}")):
+            with self.subTest(words):
+                self.reads({"bookings": [STAY], "in_parts": len(words) > 1, "taken_for": words})
+                shown = self.share()["on_phone"]
+                [item] = self.items()
+                self.assertEqual((shown["suggestions"], shown["suggestion_error"], item["suggestion_error"]), ([STAY], says, says))
+                self.ok("DELETE", f"/api/review/{item['id']}")
+
+    def test_what_fails_a_check_is_still_counted_beside_it(self):
+        wrong = {**STAY, "confirmation": "NOTTHERE9"}
+        caution = applemodel.TAKEN_FOR["cancellation"]
+        for found, lost, kept, says in (([STAY, wrong], 1, [STAY], f"{caution} Only 1 of the AI’s 3 bookings could be used. {ai.BAD_REPLY}"),
+                                        ([wrong], 0, [], f"{caution} {ai.BAD_REPLY}"), ([], 2, [], f"{caution} {ai.NONE_USED.format(2)} {ai.BAD_REPLY}")):
+            with self.subTest(says):
+                self.reads({"bookings": found, "left_out": lost, "taken_for": ["cancellation"]})
+                self.share()
+                [item] = self.items()
+                self.assertEqual((item["suggestions"], item["suggestion_error"]), (kept, says))
+                self.ok("DELETE", f"/api/review/{item['id']}")
+
+    def test_with_nothing_listed_or_lost_it_is_no_booking_as_before(self):
+        self.reads({"bookings": [], "left_out": 0, "taken_for": ["advertisement"]})
+        done = self.share()
+        self.assertEqual((done["review"], done["on_phone"]["item_id"], done["on_phone"]["suggestion_error"], self.items()), (0, None, None, []))
+        self.assertEqual([self.count(m) for m in (ReviewItem, StoredMessage, ScannedMessage)], [0, 0, 0])
+
+    def test_a_word_that_is_not_one_of_them_is_an_answer_that_cannot_be_used(self):
+        for taken in ("cancellation", ["cancelled"], [BODY], ["cancellation", 1], [["cancellation"]], {"cancellation": 1}, None, 1):
+            with self.subTest(str(taken)[:14]):
+                self.reads({"bookings": [STAY], "taken_for": taken})
+                with no_leaks(self, *CANARIES, database=self.folder):
+                    shown = self.share()["on_phone"]
+                self.assertEqual((shown["suggestions"], shown["suggestion_error"]), ([], applemodel.UNREAD))
+                self.ok("DELETE", f"/api/review/{shown['item_id']}")
+
+    def test_the_words_are_the_ones_the_app_sends(self):
+        reader = (Path(__file__).parents[1] / "ios/Waypoint/PhoneBackend/PhoneBackendEmailReader.swift").read_text(encoding="utf-8")
+        [cases] = re.findall(r"enum TakenFor: String[^{]*\{\n\s+case ([a-z, ]+)\n", reader)
+        self.assertEqual(cases.split(", "), list(applemodel.TAKEN_FOR))
 
 
 class WhenTheModelCannotReadTests(InTheApp):

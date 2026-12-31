@@ -19,6 +19,20 @@ struct PhoneBackendEmailReader: Sendable {
         }
     }
 
+    /// What the model took the email for, or a part of it, when that holds no booking and it listed one all the same. The backend has a sentence for each.
+    enum TakenFor: String, CaseIterable, Encodable, Sendable {
+        case cancellation, advertisement, statement
+
+        init?(_ mail: ModelTestMail?) {
+            switch mail {
+            case .cancelledBooking: self = .cancellation
+            case .advertisement: self = .advertisement
+            case .accountStatement: self = .statement
+            default: return nil
+            }
+        }
+    }
+
     /// What the backend is told, as JSON. `bookings` have the keys that Ollama's answers have.
     struct Answer: Encodable, Equatable, Sendable {
         var reason: Reason?
@@ -26,9 +40,11 @@ struct PhoneBackendEmailReader: Sendable {
         /// The bookings that the model listed and that are not in `bookings`, because a request or a check failed.
         var leftOut: Int?
         var inParts: Bool?
+        /// Nil when every booking was listed in an email that can hold one.
+        var takenFor: [TakenFor]?
 
         private enum CodingKeys: String, CodingKey {
-            case reason, bookings, leftOut = "left_out", inParts = "in_parts"
+            case reason, bookings, leftOut = "left_out", inParts = "in_parts", takenFor = "taken_for"
         }
 
         var json: String { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? #"{"reason":"unreadable"}"# }
@@ -47,12 +63,13 @@ struct PhoneBackendEmailReader: Sendable {
         guard let model, await model.status() == .available else { return Answer(reason: .unavailable) }
         let contextSize = await model.facts().contextSize
         let frame = await ModelTestLongText.largestFrame(with: model, asker: asker)
-        let reads = await ModelTestLongText.read(text, contextSize: contextSize, frame: frame, with: model, asker: asker).reads
+        let reads = await ModelTestLongText.read(text, contextSize: contextSize, frame: frame, with: model, asker: asker, setsAside: false).reads
         guard let read = reads.last(where: { $0.answer.items != nil }) ?? reads.last, let items = read.answer.items else {
             return Answer(reason: Reason(reads.last?.answer.failure))
         }
-        let ruled = ModelTestRules.apply(items, text: text)
-        return Answer(bookings: ruled.items.map(Self.booking), leftOut: Self.leftOut(read.answer, ruled), inParts: read.parts != nil)
+        let ruled = ModelTestRules.apply(items, text: text), taken = Set(read.answer.listed.compactMap { TakenFor($0.takenFor) })
+        return Answer(bookings: ruled.items.map(Self.booking), leftOut: Self.leftOut(read.answer, ruled), inParts: read.parts != nil,
+                      takenFor: taken.isEmpty ? nil : TakenFor.allCases.filter(taken.contains))
     }
 
     private static func booking(_ item: ModelTestItem) -> [String: String] {
@@ -75,7 +92,7 @@ struct PhoneBackendEmailReader: Sendable {
     }
 
     /// A booking that two parts listed counts once, and not at all when one of them read it. What the rules take for a second copy of another
-    /// booking, or for an offer, is no booking that was lost; nor is one in an email that the model says confirms none.
+    /// booking, or for an offer, is no booking that was lost.
     private static func leftOut(_ answer: ModelTestAnswer, _ ruled: ModelTestRuled) -> Int {
         var read: Set<[String]> = [], lost: Set<[String]> = []
         var failedDetails = 0

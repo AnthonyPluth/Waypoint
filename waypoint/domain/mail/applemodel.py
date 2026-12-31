@@ -15,6 +15,11 @@ BUSY = "Apple’s model is busy or over its limit, so this email wasn’t read."
 TOO_SLOW = "Apple’s model took too long, so this email wasn’t read."
 UNREAD = "Apple’s model couldn’t read this email."
 REASONS = {"unavailable": NOT_HERE, "limited": BUSY, "slow": TOO_SLOW, "unreadable": UNREAD}
+TAKEN_FOR = {
+    "cancellation": "Apple’s model took this email for a cancellation. Check that a booking still stands before you add it.",
+    "advertisement": "Apple’s model took this email for an advertisement. Check that a booking is really yours before you add it.",
+    "statement": "Apple’s model took this email for an account statement. Check that a booking is yours and still to come before you add it.",
+}
 
 
 @dataclass(frozen=True)
@@ -77,5 +82,11 @@ def _checked(answer: object, text: str) -> Reading:
     listed, lost = answer.get("bookings"), answer.get("left_out", 0)
     if not isinstance(listed, list) or not all(isinstance(each, dict) for each in listed) or type(lost) is not int or lost < 0:
         return Reading(problem=UNREAD)
+    taken = answer.get("taken_for", [])
+    if not isinstance(taken, list) or not all(isinstance(word, str) and word in TAKEN_FOR for word in taken):
+        return Reading(problem=UNREAD)
     found = ai.with_gaps(listed, text, lost)
-    return Reading(found.bookings, found.error, answer.get("in_parts") is True)
+    says = [found.error] if found.error else []
+    if found.bookings or found.error:
+        says = [sentence for word, sentence in TAKEN_FOR.items() if word in taken] + says
+    return Reading(found.bookings, " ".join(says) or None, answer.get("in_parts") is True)

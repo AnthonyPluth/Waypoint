@@ -136,6 +136,11 @@ class ModelTestLimitsTests(unittest.TestCase):
         self.assertIn("var asker = ModelTestAsker()", reader)
         self.assertEqual((FOLDER / "ModelTestLongText.swift").read_text(encoding="utf-8").count("first: .everyBooking"), 3)
 
+    def test_only_the_phones_reader_reads_what_an_email_that_confirms_nothing_lists(self):
+        told = {p.name: re.findall(r"setsAside: (?!setsAside)([^,)]+)", p.read_text(encoding="utf-8")) for p in (IOS / "Waypoint").rglob("*.swift")}
+        self.assertEqual({name: values for name, values in told.items() if values},
+                         {"ModelTestLongText.swift": ["Bool = true"], "ModelTestTwoSteps.swift": ["Bool = true"] * 3, "PhoneBackendEmailReader.swift": ["false"]})
+
     def test_the_rest_of_the_app_names_the_test_in_two_lines_behind_the_flag(self):
         for path in sorted(IOS.rglob("*.swift")):
             if path not in (*SCREEN, *SCREEN_TESTS, *HOOKS, PHONE_READER, PHONE_READER_TESTS) and "node_modules" not in path.parts:

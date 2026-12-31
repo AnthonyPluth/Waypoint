@@ -73,16 +73,85 @@ final class PhoneBackendReaderTests: XCTestCase {
         XCTAssertEqual(checked.leftOut, 2)
     }
 
-    func testASecondCopyIsNotCountedAndAnEmailThatConfirmsNothingGivesNothing() async {
+    func testASecondCopyIsNotCountedAndAnEmailWithNothingListedGivesNothing() async {
         let twice = await read(model([(.flight, Self.out), (.flight, Self.out), (.flight, "EX 101 JFK LHR 20 September 2027")]) { _ in [Self.first] })
         XCTAssertEqual(twice.bookings?.count, 1)
         XCTAssertEqual(twice.leftOut, 0)
-        for mail in [ModelTestMail.advertisement, .cancelledBooking, .accountStatement] {
-            let nothing = await read(model([(.flight, Self.out)], mail: mail) { _ in [Self.first] })
-            XCTAssertEqual(nothing, PhoneBackendEmailReader.Answer(bookings: [], leftOut: 0, inParts: false))
+        for mail in ModelTestMail.allCases {
+            let empty = await read(model([], mail: mail) { _ in [] })
+            XCTAssertEqual(empty, PhoneBackendEmailReader.Answer(bookings: [], leftOut: 0, inParts: false), mail.rawValue)
         }
-        let empty = await read(model([]) { _ in [] })
-        XCTAssertEqual(empty, PhoneBackendEmailReader.Answer(bookings: [], leftOut: 0, inParts: false))
+    }
+
+    // MARK: An email taken for one that holds no booking
+
+    private static let halfCancelled = """
+    Example Air. Part of your trip is cancelled. Booking code QX7M2K.
+    Cancelled: EX 101 on 20 September 2027 leaves New York (JFK) at 19:00 and lands in London (LHR) at 07:10 on 21 September 2027.
+    Still booked: EX 102 on 27 September 2027 leaves London (LHR) at 11:00 and lands in New York (JFK) at 14:05.
+    """
+
+    func testATripOfWhichHalfIsCancelledKeepsWhatTheModelListed() async throws {
+        let model = model([(.flight, Self.out), (.flight, Self.back)], mail: .cancelledBooking) { $0 == Self.out ? [Self.first] : [Self.second] }
+        let answer = await read(model, Self.halfCancelled)
+        XCTAssertEqual(answer.bookings?.map { $0["flight_number"] }, ["EX 101", "EX 102"])
+        XCTAssertEqual(answer.leftOut, 0)
+        XCTAssertEqual(answer.takenFor, [.cancellation])
+        XCTAssertEqual(model.asked.count, 3)
+        let said = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(answer.json.utf8)) as? [String: Any])
+        XCTAssertEqual(said["taken_for"] as? [String], ["cancellation"])
+
+        let standing = await read(self.model([(.flight, Self.back)], mail: .cancelledBooking) { _ in [Self.second] }, Self.halfCancelled)
+        XCTAssertEqual(standing.bookings?.map { $0["flight_number"] }, ["EX 102"])
+        XCTAssertEqual(standing.takenFor, [.cancellation])
+    }
+
+    func testEachKindOfEmailThatHoldsNoBookingHasOneFixedWordAndTheOthersNone() async {
+        let words: [ModelTestMail: PhoneBackendEmailReader.TakenFor] = [.cancelledBooking: .cancellation, .advertisement: .advertisement, .accountStatement: .statement]
+        for mail in ModelTestMail.allCases {
+            let answer = await read(model([(.flight, Self.out)], mail: mail) { _ in [Self.first] })
+            XCTAssertEqual(answer.bookings?.count, 1, mail.rawValue)
+            XCTAssertEqual(answer.takenFor, words[mail].map { [$0] }, mail.rawValue)
+            XCTAssertEqual(mail.holdsBookings, words[mail] == nil, mail.rawValue)
+        }
+        XCTAssertEqual(PhoneBackendEmailReader.TakenFor.allCases.map(\.rawValue), ["cancellation", "advertisement", "statement"])
+    }
+
+    func testABookingOfSuchAnEmailThatFailsACheckIsStillCounted() async {
+        let madeUp = Self.flight("ZZ 900", "CDG", "NRT", ("2027-01-02", "03:33"), ("2027-01-03", "04:44"))
+        let lines = [(ModelTestKind.flight, Self.out), (.flight, Self.back), (.car, "A rental car nobody wrote about")]
+        let checked = await read(model(lines, mail: .cancelledBooking) { line in
+            guard line == Self.out else { throw ModelTestFailure.guardrail }
+            return [madeUp]
+        })
+        XCTAssertEqual(checked, PhoneBackendEmailReader.Answer(bookings: [], leftOut: 3, inParts: false, takenFor: [.cancellation]))
+    }
+
+    func testEachPartOfALongEmailIsTakenForWhatItIs() async {
+        let filler = String(repeating: "Please read the small print of this made-up airline with care.\n", count: 250)
+        let text = Self.out + ", lands in London (LHR) at 07:10 on 21 September 2027. Booking code QX7M2K.\n" + filler + Self.back + ", lands in New York (JFK) at 14:05.\n"
+        func answer(first: ModelTestMail, last: ModelTestMail) async -> PhoneBackendEmailReader.Answer {
+            let model = FakeModel()
+            model.found = { request in
+                if request.text.contains(Self.out) { return ModelTestFound(mail: first, bookings: [.init(kind: .flight, line: Self.out)]) }
+                if request.text.contains(Self.back) { return ModelTestFound(mail: last, bookings: [.init(kind: .flight, line: Self.back)]) }
+                return ModelTestFound(mail: .accountStatement, bookings: [])
+            }
+            model.answer = { request in
+                guard case .details(_, let line) = request.kind else { return [] }
+                return line == Self.out ? [Self.first] : [Self.second]
+            }
+            return await read(model, text)
+        }
+        for (first, last, taken) in [(ModelTestMail.newBooking, ModelTestMail.cancelledBooking, [PhoneBackendEmailReader.TakenFor.cancellation]),
+                                     (.advertisement, .reminder, [.advertisement]), (.advertisement, .cancelledBooking, [.cancellation, .advertisement])] {
+            let answer = await answer(first: first, last: last)
+            XCTAssertEqual(answer.bookings?.map { $0["flight_number"] }, ["EX 101", "EX 102"], "\(first) \(last)")
+            XCTAssertEqual(answer.takenFor, taken, "\(first) \(last)")
+            XCTAssertEqual([answer.leftOut, answer.inParts == true ? 1 : 0], [0, 1])
+        }
+        let whole = await answer(first: .newBooking, last: .changedBooking)
+        XCTAssertNil(whole.takenFor)
     }
 
     func testAnEmailThatWasNotReadGivesOneFixedWordAndNothingOfTheEmail() async {
@@ -224,6 +293,13 @@ final class PhoneBackendReaderTests: XCTestCase {
         XCTAssertEqual(found.reply["bookings"] as? Int, 0, "\(found.reply)")
         let waiting = try XCTUnwrap(found.reply["on_phone"] as? [String: Any], "\(found.reply)")
         XCTAssertEqual((waiting["suggestions"] as? [[String: Any]])?.first?["flight_number"] as? String, "EX 101", "\(waiting)")
+
+        let half = PhoneBackendEmailReader(model: model([(.flight, Self.back)], mail: .cancelledBooking) { _ in [Self.second] })
+        try await use({ await half.answer($0).json }, in: phone)
+        let standing = try await share(Self.halfCancelled, with: phone)
+        let shown = try XCTUnwrap(standing.reply["on_phone"] as? [String: Any], "\(standing.reply)")
+        XCTAssertEqual((shown["suggestions"] as? [[String: Any]])?.first?["flight_number"] as? String, "EX 102", "\(shown)")
+        XCTAssertEqual(shown["suggestion_error"] as? String, "Apple’s model took this email for a cancellation. Check that a booking still stands before you add it.")
 
         let broken = FakeModel()
         broken.found = { _ in throw ModelTestFailure.other("an error that quotes the email") }
