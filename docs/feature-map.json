@@ -2024,7 +2024,6 @@
       "path": "/api/review",
       "handler": "waypoint/server/api/review.py:api_review",
       "web": [
-        "frontend/src/lib/components/SharedBookings.svelte",
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [

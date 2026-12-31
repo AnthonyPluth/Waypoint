@@ -1283,6 +1283,7 @@ export interface SharedOnPhone {
   try_again: boolean;
   in_parts: boolean;
   segments: number[];
+  matches: number;
   email: SharedEmail;
 }
 

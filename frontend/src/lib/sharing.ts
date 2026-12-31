@@ -95,7 +95,7 @@ export function holdOn(item: number | null, suggestions: number): Hold {
     },
     async finish(segments) {
       if (id === null) return;
-      await take(made(segments));
+      await take([...made(segments), "keep_matches=1"]);
       id = null;
     },
   };

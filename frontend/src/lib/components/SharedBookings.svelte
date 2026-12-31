@@ -21,7 +21,7 @@
 
   const IN_PARTS = "It’s a long email, so check that nothing is left out or listed twice.";
   // svelte-ignore state_referenced_locally
-  const { suggestions, says, left_out: leftOut, try_again: mayRetry, segments: touched, item_id: item, in_parts: inParts, email } = found;
+  const { suggestions, says, left_out: leftOut, try_again: mayRetry, segments: touched, item_id: item, in_parts: inParts, matches, email } = found;
   const NO_GUESS = "";
   const hold = holdOn(item, suggestions.length);
   const lost = leftOut === 1 ? "One booking in this email couldn’t be read." : leftOut ? `${leftOut} bookings in this email couldn’t be read.` : "";
@@ -34,11 +34,11 @@
   let cards = $state<Confirming[]>(held.map(({ main, other }) => confirming(suggestedDraft(NO_GUESS, main.s, main.pick), other && suggestedDraft(NO_GUESS, other.s, other.pick))));
   let people: Promise<Person[]> | null = null;
   let trips = $state<Trip[] | null>(null);
-  let asks = $state<boolean | null>(null);
   let saving = $state(false);
   let waits = $state(item !== null && !read);
   const unread = !read && !!said;
   const unsettled = !read && !said && item !== null;
+  const asks = unsettled ? matches > 0 : null;
   const nothing = !read && !said && item === null && !touched.length;
   let emailOpen = $state(unread || unsettled || nothing);
   let list = $state<HTMLElement | null>(null);
@@ -46,7 +46,6 @@
 
   onMount(() => {
     void everyone().catch(ignoreFailure);
-    if (unsettled) void act(async () => { asks = (await apiCall<"GET /api/review">("/api/review")).matches.some((m) => m.item_id === item); }, { onError: () => (asks = false) });
     if (touched.length) void act(async () => { trips = (await apiCall<"GET /api/trips">("/api/trips")).trips; });
   });
 
@@ -61,6 +60,7 @@
 
   const heading = $derived.by(() => {
     if (!cards.length) return "";
+    if (!open.length && read && matches) return `${added.length ? "What you added is in your trips. Another" : "Another"} booking in this email fits more than one you already have. Choose which one in Review.`;
     if (!open.length) return added.length ? "All done. What you added is in your trips." : read ? "All done. You skipped everything in this email." : "";
     if (!read) return "";
     const what = touched.length ? `${inTrips(touched.length)}, and Waypoint found ${read} more` : `Waypoint found ${some(read)}`;
@@ -205,7 +205,8 @@
         {#if bulk}<Button size="lg" class="w-full" disabled={saving} onclick={addAll}>{saving ? "Adding…" : ready.length === open.length ? `Add all ${ready.length}` : `Add the ${ready.length} with every detail`}</Button>{/if}
         <div>{@render another()}</div>
         <div bind:this={footer} class="flex flex-col items-start gap-3 border-t border-border pt-4">
-          {#if !open.length}<Button href="#upcoming">Done</Button>
+          {#if !open.length && read && matches}<Button href="#review">Open Review</Button>
+          {:else if !open.length}<Button href="#upcoming">Done</Button>
           {:else if open.some((c) => c.draft.pick)}
             <p class="text-sm text-muted-foreground">Not sure yet? You can leave this page. Anything you haven’t added or skipped waits in Review.</p>
             <Button variant="outline" disabled={saving} href="#review">Decide later</Button>

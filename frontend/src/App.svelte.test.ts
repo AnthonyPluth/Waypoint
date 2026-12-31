@@ -158,7 +158,7 @@ describe("a shared email", () => {
   afterEach(() => { const share = openShare(); if (share) forgetShare(share); vi.unstubAllGlobals(); });
 
   it("opens its page in the app that has no server, with Review lit, and is gone once you leave", async () => {
-    vi.mocked(api).mockImplementation((async (path: string) => path === "/api/review/share" ? { ok: true, bookings: 0, review: 0, attached: false, on_phone: { item_id: null, suggestions: [], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], email } } : { trips: [], people: [], loyalty: [], guests: [] }) as never);
+    vi.mocked(api).mockImplementation((async (path: string) => path === "/api/review/share" ? { ok: true, bookings: 0, review: 0, attached: false, on_phone: { item_id: null, suggestions: [], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], matches: 0, email } } : { trips: [], people: [], loyalty: [], guests: [] }) as never);
     installPhone(SHARE);
     app.state = state({ on_phone: true });
     render(App);
@@ -174,12 +174,12 @@ describe("a shared email", () => {
     expect(screen.getByRole("heading", { name: "Upcoming" })).toBeInTheDocument();
   });
 
-  it.each([["skipped", ["DELETE /api/review/5", "GET /api/review"]], ["brought back", ["GET /api/review"]]])("tells Review about a booking that was %s before it lists what waits", async (what, expected) => {
+  it.each([["skipped", ["DELETE /api/review/5?keep_matches=1", "GET /api/review"]], ["brought back", ["GET /api/review"]]])("tells Review about a booking that was %s before it lists what waits", async (what, expected) => {
     const flight = { kind: "flight", provider: "Example Air", origin: "BOS", destination: "DEN", start_local: "2027-03-02T07:15", end_local: "2027-03-02T10:05" };
     const asks: string[] = [];
     vi.mocked(api).mockImplementation((async (path: string, opts?: { method?: string }) => {
       if (path.startsWith("/api/review") && path !== "/api/review/share") asks.push(`${opts?.method ?? "GET"} ${path}`);
-      if (path === "/api/review/share") return { ok: true, bookings: 0, review: 1, attached: false, on_phone: { item_id: 5, suggestions: [flight], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], email } };
+      if (path === "/api/review/share") return { ok: true, bookings: 0, review: 1, attached: false, on_phone: { item_id: 5, suggestions: [flight], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], matches: 0, email } };
       return { ...state({ on_phone: true }), trips: [], people: [], loyalty: [], guests: [], items: [], matches: [], who: [] };
     }) as never);
     const phone = installPhone(SHARE);

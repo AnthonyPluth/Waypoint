@@ -23,18 +23,17 @@ const STAY = { kind: "hotel", provider: "Sample Lodge", confirmation: "SL1", ori
 const GAPS = { kind: "hotel", provider: "Marlow Inn", origin: "Marlow Inn", start_local: "", end_local: "", start_date: "2027-04-09", end_date: "2027-04-12" } as AiSuggestion;
 const EMAIL = { subject: "Your trip", sender_domain: "mail.example", received: "2026-12-29", text: "Your trip to Denver", html: "<p>Your trip to <b>Denver</b></p>", truncated: false, images: [] };
 
-const found = (suggestions: AiSuggestion[], extra: Partial<SharedOnPhone> = {}): SharedOnPhone => ({ item_id: 5, suggestions, suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], email: EMAIL, ...extra });
+const found = (suggestions: AiSuggestion[], extra: Partial<SharedOnPhone> = {}): SharedOnPhone => ({ item_id: 5, suggestions, suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], matches: 0, email: EMAIL, ...extra });
 let share: SharedToReview;
 let calls: [string, string, unknown][];
 let same: ReviewCandidate | null;
-let matches: { item_id: number }[];
 let refuse: Record<string, string>;
 let made: number;
 let people: Partial<Person>[];
 let review: string[];
 
 beforeEach(() => {
-  [calls, same, matches, refuse, made, review, people] = [[], null, [], {}, 40, [], []];
+  [calls, same, refuse, made, review, people] = [[], null, {}, 40, [], []];
   vi.mocked(toast.error).mockReset();
   vi.mocked(api).mockReset().mockImplementation((async (path: string, opts?: { method?: string; body?: unknown }) => {
     const method = opts?.method ?? "GET";
@@ -44,7 +43,6 @@ beforeEach(() => {
     if (path === "/api/state") return state({ on_phone: true });
     if (path === "/api/people") return { people };
     if (path === "/api/trips") return { trips: [trip([segment({ id: 71 }), segment({ id: 72, kind: "hotel", origin: "Sample Lodge", destination: null })], { id: 9 })] };
-    if (path === "/api/review") return { items: [], matches, who: [] };
     if (path === "/api/review/share") return share;
     if (path.endsWith("/same")) return { booking: same };
     if (path.endsWith("/attach")) return { ok: true, segment_id: 72 };
@@ -115,7 +113,7 @@ describe("one complete booking", () => {
     await press("Add to my trips: BOS → DEN");
     expect(await screen.findByText("Added to your trips")).toBeInTheDocument();
     expect(posted("/api/segments").map(([, , body]) => body)).toEqual([{ kind: "flight", start_local: "2027-03-02T07:15", end_local: "2027-03-02T10:05", provider: "Example Air", confirmation: "QW4R7T", origin: "BOS", destination: "DEN", details: { flight_number: "EX 410" } }]);
-    await waitFor(() => expect(review).toEqual(["/api/review/5?segment=41"]));
+    await waitFor(() => expect(review).toEqual(["/api/review/5?segment=41&keep_matches=1"]));
     expect(screen.getByRole("link", { name: "Open trip: BOS → DEN" })).toHaveAttribute("href", "#trip/9");
     expect(screen.getByRole("status")).toHaveTextContent("All done. What you added is in your trips.");
     expect(screen.getByRole("link", { name: "Done" })).toHaveAttribute("href", "#upcoming");
@@ -159,7 +157,7 @@ describe("one complete booking", () => {
     await press("Fill in that booking");
     expect(await screen.findByText("Filled in your booking")).toBeInTheDocument();
     expect([posted("/api/segments").length, posted("/api/review/5/attach").length]).toEqual([0, 1]);
-    expect(review).toEqual(["/api/review/5?segment=72"]);
+    expect(review).toEqual(["/api/review/5?segment=72&keep_matches=1"]);
   });
 
   it("adds it apart, or goes back, when it isn't the one already there", async () => {
@@ -182,7 +180,7 @@ describe("several bookings", () => {
     await press("Add all 3");
     await waitFor(() => expect(screen.getAllByText("Added to your trips")).toHaveLength(3));
     expect(posted("/api/segments").map(([, , body]) => (body as { start_local: string }).start_local)).toEqual(["2027-03-02T07:15", "2027-03-06T12:00", "2027-03-02T15:00"]);
-    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41", "/api/review/5?suggestion=1&segment=41&segment=42", "/api/review/5?segment=41&segment=42&segment=43"]));
+    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41", "/api/review/5?suggestion=1&segment=41&segment=42", "/api/review/5?segment=41&segment=42&segment=43&keep_matches=1"]));
   });
 
   it("adds one, tied to the email at once, skips one and leaves the third in Review in its right place", async () => {
@@ -223,7 +221,7 @@ describe("several bookings", () => {
     await settled();
     expect(calls).toEqual([]);
     page.unmount();
-    await waitFor(() => expect(review).toEqual(["/api/review/5"]));
+    await waitFor(() => expect(review).toEqual(["/api/review/5?keep_matches=1"]));
     expect(posted("/api/segments")).toEqual([]);
   });
 
@@ -235,7 +233,7 @@ describe("several bookings", () => {
     await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41"]));
     expect(screen.getByRole("link", { name: "Done" })).toBeInTheDocument();
     page.unmount();
-    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41", "/api/review/5?segment=41"]));
+    await waitFor(() => expect(review).toEqual(["/api/review/5?suggestion=1&segment=41", "/api/review/5?segment=41&keep_matches=1"]));
   });
 
   it("adds a booking whose skip was undone like any other", async () => {
@@ -245,7 +243,7 @@ describe("several bookings", () => {
     await press("Add to my trips: BOS → DEN");
     expect(await screen.findByText("Added to your trips")).toBeInTheDocument();
     expect(posted("/api/review/5/same")).toHaveLength(1);
-    expect(review).toEqual(["/api/review/5?segment=41"]);
+    expect(review).toEqual(["/api/review/5?segment=41&keep_matches=1"]);
   });
 
   it("says so when what was skipped couldn't be taken off Review", async () => {
@@ -411,11 +409,24 @@ describe("bookings that are in the trips already", () => {
   });
 
   it("sends a question about which booking it is to Review", async () => {
-    matches = [{ item_id: 5 }];
-    await shows(found([]));
+    await shows(found([], { matches: 1 }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("The booking in this email fits more than one you already have. Choose which one in Review."));
     expect(screen.getByRole("link", { name: "Open Review" })).toHaveAttribute("href", "#review");
     expect(screen.queryByRole("button", { name: "Add by hand" })).toBeNull();
+  });
+
+  it("sends that question to Review too when it comes with bookings to check, once those are done", async () => {
+    await shows(found([OUT], { matches: 1 }));
+    expect(screen.getByRole("status")).toHaveTextContent("Waypoint found 1 booking. Check it against the email, then add it.");
+    await press("Skip BOS → DEN");
+    expect(screen.getByRole("status").textContent).toBe("Another booking in this email fits more than one you already have. Choose which one in Review.");
+    await press("Undo skipping BOS → DEN");
+    await press("Add to my trips: BOS → DEN");
+    await screen.findByText("Added to your trips");
+    expect(screen.getByRole("status").textContent).toBe("What you added is in your trips. Another booking in this email fits more than one you already have. Choose which one in Review.");
+    expect(screen.getByRole("link", { name: "Open Review" })).toHaveAttribute("href", "#review");
+    expect(screen.queryByRole("link", { name: "Done" })).toBeNull();
+    await waitFor(() => expect(review).toEqual(["/api/review/5?segment=41&keep_matches=1"]));
   });
 
   it("counts what still needs a check beside what was added", async () => {

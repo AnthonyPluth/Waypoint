@@ -10292,6 +10292,9 @@
               "type": "integer"
             }
           },
+          "matches": {
+            "type": "integer"
+          },
           "email": {
             "$ref": "#/components/schemas/SharedEmail"
           }
@@ -10305,6 +10308,7 @@
           "try_again",
           "in_parts",
           "segments",
+          "matches",
           "email"
         ],
         "additionalProperties": false

@@ -15,7 +15,7 @@ import { installPhone, type FakePhone } from "../test/fake-shell";
 import { state } from "../test/fixtures";
 
 const BODY = { kind: "text" as const, id: "made-up-share", text: "Your flight" };
-const found = (extra: Partial<SharedOnPhone> = {}): SharedOnPhone => ({ item_id: 5, suggestions: [], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], email: { subject: null, sender_domain: null, received: null, text: "Your flight", html: null, truncated: false, images: [] }, ...extra });
+const found = (extra: Partial<SharedOnPhone> = {}): SharedOnPhone => ({ item_id: 5, suggestions: [], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], matches: 0, email: { subject: null, sender_domain: null, received: null, text: "Your flight", html: null, truncated: false, images: [] }, ...extra });
 const reply = (extra: Partial<SharedToReview> = {}): SharedToReview => ({ ok: true, bookings: 0, review: 1, attached: false, on_phone: found(), ...extra });
 let calls: [string, unknown, unknown][];
 let shares: (SharedToReview | Error | Promise<SharedToReview>)[];
@@ -158,7 +158,7 @@ describe("what is taken off Review", () => {
     expect(hold.id()).toBeNull();
     await holdOn(6, 1).finish([]);
     await holdOn(null, 0).drop([1]);
-    expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?segment=7&segment=8", "/api/review/6"]);
+    expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?segment=7&segment=8&keep_matches=1", "/api/review/6?keep_matches=1"]);
   });
 
   it("stays counted as it was when Review couldn't be reached", async () => {

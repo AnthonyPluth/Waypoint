@@ -422,6 +422,23 @@ class OrdinaryReadersFirstTests(InTheApp):
         [item] = self.items()
         self.assertEqual([(s["origin"], s["confirmation"]) for s in item["suggestions"]], [("Harbour Hotel", CODE)])
 
+    def test_a_question_about_which_booking_it_is_outlasts_what_was_added_from_the_same_email(self):
+        self.reads({"bookings": [STAY]})
+        known = {"kind": "hotel", "origin": "Known Place", "start_local": "2027-05-04T15:00", "end_local": "2027-05-07T11:00", "start_zone": "Europe/Lisbon", "end_zone": "Europe/Lisbon"}
+        there = {self.ok("POST", "/api/segments", known)["id"] for _ in range(2)}
+        whole = json.dumps({"@context": "https://schema.org", "@type": "LodgingReservation", "reservationNumber": "ZZ90817",
+                            "checkinTime": "2027-05-04T15:00:00", "checkoutTime": "2027-05-07T11:00:00",
+                            "reservationFor": {"@type": "LodgingBusiness", "name": "Known Place", "address": {"@type": "PostalAddress", "addressLocality": "Lisbon", "addressCountry": "PT"}}})
+        shown = self.share(self.partly().replace(b"</script>", f'</script><script type="application/ld+json">{whole}</script>'.encode(), 1))["on_phone"]
+        self.assertEqual((len(shown["suggestions"]), shown["matches"], shown["segments"]), (1, 1, []))
+        added = self.ok("POST", "/api/segments", {**known, "origin": "Harbour Hotel", "start_local": "2027-03-04T15:00", "end_local": "2027-03-07T11:00"})["id"]
+        self.ok("DELETE", f"/api/review/{shown['item_id']}?segment={added}&keep_matches=1")
+        waits = self.ok("GET", "/api/review")
+        self.assertEqual((waits["items"], [{c["segment_id"] for c in m["candidates"]} for m in waits["matches"]]), ([], [there]))
+        self.ok("POST", f"/api/review/{shown['item_id']}/match", {"entry": waits["matches"][0]["entry"], "segment_id": min(there)})
+        waits = self.ok("GET", "/api/review")
+        self.assertEqual((waits["items"], waits["matches"], self.count(ReviewItem)), ([], [], 0))
+
     def test_a_readers_day_wins_over_the_models_time_on_another_day(self):
         fixed = [{**STAY, "start_local": "", "start_date": "2027-03-04", "parsed": True}]
         for said, kept in (("2027-03-04T16:00", ("2027-03-04T16:00", None)), ("2027-03-05T16:00", ("", "2027-03-04"))):

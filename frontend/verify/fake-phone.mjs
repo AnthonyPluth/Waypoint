@@ -17,7 +17,7 @@ export function sharedReply(state) {
   return {
     ok: true, bookings: 0, review: 1, attached: false,
     on_phone: {
-      item_id: ITEM, suggestions: state === "found" ? FOUND : MISSING, suggestion_error: null, says: null, left_out: 0, try_again: false, in_parts: false, segments: [],
+      item_id: ITEM, suggestions: state === "found" ? FOUND : MISSING, suggestion_error: null, says: null, left_out: 0, try_again: false, in_parts: false, segments: [], matches: 0,
       email: { subject, sender_domain: "mail.example", received: "2026-06-14", text: lines.join("\n"), html: `<div>${lines.map((line) => `<p>${line}</p>`).join("")}</div>`, truncated: false, images: [] },
     },
   };

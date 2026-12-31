@@ -131,6 +131,7 @@ class Waiting(NamedTuple):
     suggestions: list[ai.Suggestion]
     problem: str | None
     kinds: frozenset[str]
+    matches: int = 0
 
 
 def waiting(conn: db.Connection, mailbox_id: int, message_id: str) -> Waiting | None:
@@ -139,8 +140,9 @@ def waiting(conn: db.Connection, mailbox_id: int, message_id: str) -> Waiting | 
     if row is None:
         return None
     suggested = suggestions_of(row["suggestion"])
-    kinds = [s.get("kind") for s in suggested] + [e["booking"].get("kind") for e in entries_of(row)]
-    return Waiting(int(row["id"]), suggested, row["suggestion_error"], frozenset(str(k) for k in kinds if k))
+    entries = entries_of(row)
+    kinds = [s.get("kind") for s in suggested] + [e["booking"].get("kind") for e in entries]
+    return Waiting(int(row["id"]), suggested, row["suggestion_error"], frozenset(str(k) for k in kinds if k), len(entries))
 
 
 def suggestions_of(stored: str | None) -> list[ai.Suggestion]:
@@ -271,7 +273,7 @@ def _link_made(conn: db.Connection, row: Any, bookings: tuple[Viewer, list[int]]
 
 
 def dismiss(conn: db.Connection, owner: str, item_id: int, bookings: tuple[Viewer, list[int]] | None = None, trust: bool = False,
-            only_this: bool = False) -> Linked | None:
+            only_this: bool = False, keep_matches: bool = False) -> Linked | None:
     lock(conn, item_id)
     seen = conn.execute(select(ReviewItem.id, ReviewItem.mailbox_id, ReviewItem.message_id, ReviewItem.reason, ReviewItem.sender_domain,
                                ReviewItem.reference, ReviewItem.matches, ReviewItem.suggestion, ReviewItem.parking)
@@ -282,6 +284,9 @@ def dismiss(conn: db.Connection, owner: str, item_id: int, bookings: tuple[Viewe
     made = _link_made(conn, seen, bookings)
     if trust and made and seen["reason"] == "generic" and seen["sender_domain"] != UNKNOWN_SENDER:
         db.insert_ignore(conn, TrustedSender, {"mailbox_id": seen["mailbox_id"], "domain": seen["sender_domain"]}, key=["mailbox_id", "domain"])
+    if keep_matches and seen["matches"] is not None:
+        conn.execute(update(ReviewItem).where(ReviewItem.id == item_id).values(reason="match", suggestion=None, suggestion_error=None, gap=None))
+        return linked(conn, seen, made)
     same = [ReviewItem.id == item_id]
     if not only_this and _group_key(seen, 0)[0] != "alone":
         same.append(and_(ReviewItem.mailbox_id == seen["mailbox_id"], ReviewItem.sender_domain == seen["sender_domain"],

@@ -427,6 +427,7 @@ class SharedOnPhone(TypedDict):
     try_again: bool
     in_parts: bool
     segments: list[int]
+    matches: int
     email: SharedEmail
 
 
