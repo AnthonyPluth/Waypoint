@@ -27,7 +27,7 @@ struct PhoneBackendView: View {
         .confirmationDialog("Delete this test’s data?", isPresented: $asksToDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { Task { await session.deleteData() } }
         } message: {
-            Text("This deletes the trips, emails and key this test keeps on this iPhone. Your server and its trips stay as they are.")
+            Text("This deletes the trips and key this test keeps on this iPhone. Your server and its trips stay as they are.")
         }
         .alert(session.note ?? "", isPresented: Binding(get: { session.note != nil }, set: { if !$0 { session.note = nil } })) { Button("OK") {} }
         .sheet(isPresented: $showsReport) { PhoneBackendReportView(text: session.report.text) }
