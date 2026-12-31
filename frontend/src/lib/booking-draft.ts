@@ -1,0 +1,95 @@
+import type { AiSuggestion, Person, SegmentBody } from "./api-types";
+import { amountText } from "./money";
+import { carAddress, DEFAULT_CURRENCY, DETAILS, differs, KINDS as FORM_KINDS, priceOf, type Kind } from "./segment-form";
+
+const SECOND_LEVEL = new Set(["co", "com", "org", "net", "ac", "gov"]);
+
+export function providerFrom(domain: string): string {
+  const labels = domain.split(".").filter(Boolean);
+  const name = labels.length >= 3 && SECOND_LEVEL.has(labels.at(-2) ?? "") ? labels.at(-3) : labels.at(-2) ?? labels[0] ?? "";
+  return (name ?? "").split(/[-_]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+}
+
+const TITLES = new Set(["mr", "mrs", "ms", "miss", "mstr", "master", "mx", "dr", "prof", "sir", "lady"]);
+
+export function nameKey(name: string): string {
+  const lower = name.toLowerCase();
+  const [last, first] = lower.includes("/") ? lower.split("/", 2) : [null, lower];
+  return `${first ?? ""} ${last ?? ""}`.split(/\W+/).filter((t) => t && !TITLES.has(t)).join(" ");
+}
+
+export function personFor(people: { id: number; display_name: string; legal_name: string | null; aliases: string[] }[], name: string): number | null {
+  const wanted = nameKey(name);
+  const found = wanted ? people.filter((p) => [p.display_name, p.legal_name ?? "", ...p.aliases].some((n) => n && nameKey(n) === wanted)) : [];
+  return found.length === 1 ? found[0].id : null;
+}
+
+export const KINDS: [string, string][] = FORM_KINDS.filter(([key]) => key !== "visit").map(([key, name]) => [key, key === "hotel" ? "Hotel stay" : name]);
+
+export const SHOWN: Record<string, string[]> = { flight: ["flight_number", "cabin"], hotel: ["address", "phone"], car: ["phone"], train: ["address"], parking: ["address"], cruise: ["address", "phone", "room", "ship", "deck"] };
+
+export const detailLabel = (kind: string, key: string): string => DETAILS[kind as Kind].find(([k]) => k === key)?.[1] ?? key;
+
+export type BookingDraft = {
+  pick: number; suggested: boolean; parsed: boolean; kind: string; provider: string; confirmation: string; origin: string; destination: string; start: string; end: string;
+  startZone: string; endZone: string; details: Record<string, string>; read: string[]; travelers: { name: string; seat: string }[]; sources: Record<string, string>;
+  cost: string; currency: string; addressField: boolean; startDay: string; endDay: string;
+};
+
+const detailsOf = (s: AiSuggestion): Record<string, string> => ({ address: s.address ?? "", phone: s.phone ?? "", room: s.room ?? "", ship: s.ship ?? "", deck: s.deck ?? "", flight_number: s.flight_number ?? "", cabin: s.cabin ?? "" });
+
+export const suggestedDraft = (senderDomain: string, s: AiSuggestion, pick: number): BookingDraft => ({
+  pick, suggested: true, parsed: !!s.parsed, kind: s.kind, provider: s.provider ?? providerFrom(senderDomain), confirmation: s.confirmation ?? "", origin: s.origin,
+  destination: s.destination ?? "", start: s.start_local.slice(0, 16), end: s.end_local.slice(0, 16), startZone: s.start_zone ?? "", endZone: s.end_zone ?? "", details: s.kind === "car" && s.address?.trim() === s.origin.trim() ? { ...detailsOf(s), address: "" } : detailsOf(s),
+  read: Object.entries(detailsOf(s)).filter(([, v]) => v).map(([k]) => k), travelers: (s.travelers ?? []).map((t) => ({ ...t })), sources: s.sources ?? {},
+  cost: s.price_minor && s.price_currency ? amountText(s.price_minor, s.price_currency) : "", currency: s.price_currency ?? DEFAULT_CURRENCY,
+  addressField: s.kind === "car" && differs(s.address, s.origin), startDay: s.start_date ?? "", endDay: s.end_date ?? "" });
+
+export const handDraft = (senderDomain: string): BookingDraft => ({ pick: 0, suggested: false, parsed: false, kind: "flight", provider: providerFrom(senderDomain), confirmation: "", origin: "", destination: "", start: "", end: "", startZone: "", endZone: "", details: {}, read: [], travelers: [], sources: {}, cost: "", currency: DEFAULT_CURRENCY, addressField: false, startDay: "", endDay: "" });
+
+export const clearedFor = (kind: string): Partial<BookingDraft> => ({ kind, origin: "", destination: "", startZone: "", endZone: "", details: {}, read: [], sources: {}, addressField: false });
+
+export type Held = { s: AiSuggestion; pick: number };
+
+export function readings(suggestions: AiSuggestion[]): { main: Held; other?: Held }[] {
+  const all: Held[] = suggestions.map((s, n) => ({ s, pick: n + 1 }));
+  const out: { main: Held; other?: Held }[] = [];
+  const seen = new Set<number>();
+  for (const one of all) {
+    if (seen.has(one.pick)) continue;
+    const mark = one.s.alternative;
+    const beside = mark === undefined ? [] : all.filter((x) => x.s.alternative === mark);
+    const [first, second] = [beside.find((x) => x.s.parsed), beside.find((x) => !x.s.parsed)];
+    if (first && second && beside.length === 2 && first.s.kind === second.s.kind) {
+      seen.add(first.pick);
+      seen.add(second.pick);
+      out.push({ main: first, other: second });
+    } else {
+      seen.add(one.pick);
+      out.push({ main: one });
+    }
+  }
+  return out;
+}
+
+export const placeLabels = (kind: string): [string, string] => kind === "flight" ? ["From (airport code)", "To (airport code)"] : kind === "hotel" ? ["Hotel", ""] : kind === "parking" ? ["Lot", ""] : kind === "car" ? ["Pick-up", "Drop-off"] : kind === "cruise" ? ["Embarkation port", "Disembarkation port"] : ["From (station)", "To (station)"];
+
+export const startLabel = (kind: string): string => (kind === "hotel" ? "Check-in" : kind === "parking" ? "Entry" : kind === "car" ? "Pick-up time" : "Departs");
+export const endLabel = (kind: string): string => (kind === "hotel" ? "Check-out" : kind === "parking" ? "Exit" : kind === "car" ? "Drop-off time" : "Arrives");
+
+export const fingerprint = (d: BookingDraft): string => JSON.stringify([d.kind, d.provider, d.confirmation, d.origin, d.destination, d.start, d.end, d.startZone, d.endZone,
+  Object.entries(d.details).filter(([, v]) => v.trim()).sort(([a], [b]) => a.localeCompare(b)), d.travelers.map((t) => [t.name, t.seat.trim()]), d.cost, d.currency]);
+
+export function bodyOf(d: BookingDraft, people: Person[]): SegmentBody | string {
+  const flight = d.kind === "flight";
+  const details = Object.fromEntries((SHOWN[d.kind] ?? []).map((key) => [key, (d.details[key] ?? "").trim()] as const).filter(([, v]) => v));
+  const stay = d.kind === "hotel" || d.kind === "parking";
+  const pickup = carAddress(d.details["address"], d.origin, undefined);
+  if (d.kind === "car" && pickup) details["address"] = pickup;
+  if (d.cost.trim() && (!/^[A-Za-z]{3}$/.test(d.currency.trim()) || priceOf(d) === null)) return "Enter the cost as an amount like 1240.00 and a three-letter currency code like USD";
+  if (stay && !d.startZone.trim() && !details["address"]) return `Enter the ${d.kind === "hotel" ? "hotel" : "lot"}’s time zone (for example America/New_York), or its address to work it out from`;
+  return { kind: d.kind as "flight" | "hotel" | "car" | "train" | "cruise" | "parking", start_local: d.start, end_local: d.end, provider: d.provider, confirmation: d.confirmation, origin: d.origin,
+    destination: d.kind === "car" && !d.destination.trim() ? d.origin : d.destination, ...(Object.keys(details).length && { details }), ...(priceOf(d) && { price: priceOf(d) }),
+    ...(flight && d.travelers.length && { travelers: d.travelers.map((t) => { const id = personFor(people, t.name); return { ...(id === null ? { person_id: null, name: t.name } : { person_id: id }), seat: t.seat.trim() || null }; }) }),
+    ...(flight ? {} : stay ? { start_zone: d.startZone.trim() || null } : d.kind === "cruise" ? { start_zone: d.startZone, end_zone: d.endZone || d.startZone } : { ...(d.startZone && { start_zone: d.startZone }), ...(d.endZone && { end_zone: d.endZone }) }) };
+}
