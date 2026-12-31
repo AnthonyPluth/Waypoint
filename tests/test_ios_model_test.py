@@ -22,7 +22,7 @@ PHONE_READER = IOS / "Waypoint" / "PhoneBackend" / "PhoneBackendEmailReader.swif
 PHONE_READER_CALL = PHONE_READER.with_name("PhoneBackendReaderCall.swift")
 PHONE_READER_TESTS = IOS / "Tests" / "PhoneBackendReaderTests.swift"
 OWN_TYPE = re.compile(r"\b(ModelTest\w+|AppleModelReader)\b")
-DECLARED = re.compile(r"(?m)^(?:@\w+(?:\(.*?\))? )*(?:final )?(?:struct|enum|class|actor|protocol) (\w+)")
+DECLARED = re.compile(r"(?m)^(?:@\w+(?:\([^()\n]*\))? )*(?:final )?(?:struct|enum|class|actor|protocol) (\w+)")
 HOOKS = {
     IOS / "Waypoint" / "ParkingQuickAction.swift": "if type == ModelTestWindow.shortcut { return ModelTestWindow.open() }",
     IOS / "Waypoint" / "WaypointApp.swift": "ModelTestBackground.register()",
