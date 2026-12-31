@@ -26,3 +26,7 @@ targets:
   WaypointTests:
     settings:
       base: *phone
+      configs:
+        # The workflow signs the tests ad hoc, and Xcode signs nothing without an Info.plist.
+        Debug:
+          GENERATE_INFOPLIST_FILE: "YES"
