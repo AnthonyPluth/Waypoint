@@ -629,6 +629,24 @@ class GateCodeTests(InTheApp):
         self.ok("DELETE", f"/api/review/{self.parked(QR)}")
         self.assertEqual((self.count(StoredMessage), self.codes()), (0, []))
 
+    def test_finishing_as_the_page_does_leaves_no_item_note_or_picture(self):
+        for query in ("keep_matches=1", "suggestion=1"):
+            item = self.parked(QR)
+            self.assertEqual((self.count(ReviewItem), self.count(StoredMessage)), (1, 1))
+            self.ok("DELETE", f"/api/review/{item}?{query}")
+            if query != "keep_matches=1":
+                self.ok("DELETE", f"/api/review/{item}?keep_matches=1")
+            self.assertEqual((self.count(ReviewItem), self.count(StoredMessage), self.codes()), (0, 0, []))
+            self.holds_none_of(*CANARIES)
+
+    def test_finishing_with_the_booking_added_keeps_its_note_and_picture_until_it_is_removed(self):
+        item = self.parked(QR)
+        segment = self.ok("POST", "/api/segments", {**{k: PARKING[k] for k in ("kind", "origin", "start_local", "end_local")}, "start_zone": "Europe/Lisbon", "end_zone": "Europe/Lisbon"})["id"]
+        self.ok("DELETE", f"/api/review/{item}?segment={segment}&keep_matches=1")
+        self.assertEqual((self.count(ReviewItem), self.count(StoredMessage), [c["segment_id"] for c in self.codes()]), (0, 1, [segment]))
+        self.ok("DELETE", f"/api/segments/{segment}")
+        self.assertEqual((self.count(StoredMessage), self.codes()), (0, []))
+
     def test_several_pictures_keep_none_and_open_no_choice(self):
         segment = self.confirm(self.parked(QR, OTHER_QR), PARKING)
         [trip] = self.trips()

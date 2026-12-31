@@ -2918,6 +2918,48 @@ class MailScanApiTestsPart2(MailScanApiTestsBase):
         with db.session() as conn:
             self.assertEqual(conn.execute(__import__("sqlalchemy").select(StoredMessage.id)).fetchall(), [])
 
+    def kept_and_waiting(self):
+        with db.session() as conn:
+            return tuple(len(conn.execute(__import__("sqlalchemy").select(each.id)).fetchall()) for each in (StoredMessage, ReviewItem))
+
+    def test_finishing_an_email_with_no_open_question_deletes_it_as_a_plain_dismiss_does(self):
+        item = self.with_two_suggestions()
+        self.assertEqual(self.call("ben", "DELETE", f"/api/review/{item}?keep_matches=1")[0], 404)
+        self.assertEqual(self.kept_and_waiting(), (1, 1))
+        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{item}?keep_matches=1"), (200, {"ok": True}))
+        self.assertEqual(self.kept_and_waiting(), (0, 0))
+
+    def test_finishing_an_email_leaves_its_open_question_alone_and_the_message_until_that_is_settled(self):
+        item = self.with_two_suggestions()
+        booked, one, other = (self.call("ana", "POST", "/api/segments", {"kind": "hotel", "origin": "Known Place", "start_local": f"2026-12-0{day}T15:00",
+                                                                         "end_local": f"2026-12-1{day}T11:00", "start_zone": "Europe/Lisbon", "end_zone": "Europe/Lisbon"})[1]["id"] for day in (7, 8, 9))
+        asks = [{"id": 1, "booking": {"kind": "hotel", "origin": "Known Place", "start_local": "2026-12-08T15:00", "end_local": "2026-12-18T11:00"}, "candidates": [one, other]}]
+        with db.session() as conn:
+            conn.execute(__import__("sqlalchemy").update(ReviewItem).values(matches=json.dumps(asks)))
+        self.assertEqual(self.call("ben", "DELETE", f"/api/review/{item}?keep_matches=1")[0], 404)
+        self.assertEqual(self.left(), [["Known Place", "Harbour Hotel"]])
+        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{item}?segment={booked}&keep_matches=1"), (200, {"ok": True}))
+        waits = self.call("ana", "GET", "/api/review")[1]
+        self.assertEqual((waits["items"], [(m["item_id"], [c["segment_id"] for c in m["candidates"]]) for m in waits["matches"]]), ([], [(item, [one, other])]))
+        self.assertEqual(len(self.call("ana", "GET", f"/api/segments/{booked}/emails")[1]["emails"]), 1)
+        self.assertEqual(self.call("ana", "DELETE", f"/api/segments/{booked}")[0], 200)
+        self.assertEqual(self.kept_and_waiting(), (1, 1))
+        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{item}?entry=1"), (200, {"ok": True}))
+        self.assertEqual(self.kept_and_waiting(), (0, 0))
+
+    def test_only_one_of_the_emails_about_a_reservation_goes_when_asked_for_that_one(self):
+        self.put("no_markup", "incomplete")
+        self.scan_now()
+        with db.session() as conn:
+            conn.execute(__import__("sqlalchemy").update(ReviewItem).values(reason="incomplete", sender_domain="mail.example", reference="same-made-up-hash", matches=None))
+        [shown] = self.call("ana", "GET", "/api/review")[1]["items"]
+        self.assertEqual(self.kept_and_waiting(), (2, 2))
+        self.assertEqual(self.call("ben", "DELETE", f"/api/review/{shown['id']}?only=1")[0], 404)
+        self.assertEqual(self.call("ana", "DELETE", f"/api/review/{shown['id']}?only=1"), (200, {"ok": True}))
+        self.assertEqual(self.kept_and_waiting(), (1, 1))
+        [other] = self.call("ana", "GET", "/api/review")[1]["items"]
+        self.assertNotEqual(other["id"], shown["id"])
+
     def test_a_mailbox_that_goes_takes_what_it_shared_with_it(self):
         self.put("no_markup")
         self.scan_now()
