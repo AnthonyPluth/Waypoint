@@ -250,6 +250,14 @@ class AppSessionTests(AppSignIn):
         self.form("/oauth/revoke", {"token": t["refresh_token"], "client_id": mcp_oauth.APP_CLIENT})
         self.assertEqual(self.http("GET", "/api/trips", cookies=cookie).status, 401)
 
+    def test_signing_out_in_settings_makes_the_next_request_of_the_apps_page_a_401(self):
+        t, cookie = self.minted()
+        self.assertEqual(self.http("GET", "/api/state", cookies=cookie).status, 200)
+        self.assertEqual(self.http("POST", "/auth/logout", b"", APP_HEADERS, cookies=cookie).status, 200)
+        self.assertEqual(self.http("GET", "/api/state", cookies=cookie).status, 401)
+        self.assertEqual(self.http("GET", "/api/state").status, 401)
+        self.assertEqual(self.api(t["access_token"]).status, 200)
+
     def test_a_revoked_grant_with_a_leftover_session_row_is_refused(self):
         _t, cookie = self.minted()
         with db.session() as conn:

@@ -5,7 +5,7 @@ sidebar:
   order: 20
 ---
 
-The Waypoint iPhone app is a native shell around your own Waypoint. It signs in to the server you point it at; nothing goes through anyone else's server except an optional wake-up signal for notifications.
+The Waypoint iPhone app is a native shell around your own Waypoint. It signs in to the server you point it at, and the developer runs no server that receives your data. What the app and your server do with your data, and what goes to Apple and other services, is in the [privacy policy](/Waypoint/privacy/policy/), which the app links to on the screen that asks for your server's address and in **Settings → Account**.
 
 ## Signing in
 
@@ -98,7 +98,7 @@ Siri never says a confirmation code, a gate, a loyalty or Known Traveler number,
 
 ## Ending it
 
-The app's access ends when you can no longer sign in to Waypoint (you are taken off `OIDC_ALLOWED_EMAILS`, or, with groups, your last sign-in is older than `WAYPOINT_SESSION_DAYS`), or when the app drops the connection: it does so by itself when the server says the sign-in is no longer valid or when Waypoint answers 401 while you are using the app, and **Use another Waypoint** on its error screen signs out too. Each of these shows a "You are signed out of Waypoint" screen, and **Sign in** on it asks for the address again. [Deleting your account](/Waypoint/start/people/#deleting-your-account) in **Settings → Account** ends in the same place: once Waypoint has confirmed it and you choose **Done**, the app is signed out and everything it saved on the phone is removed. There is no sign-out button in Settings yet. Unlike an assistant, the app does not appear under **Settings → Connected assistants**.
+The app's access ends when you can no longer sign in to Waypoint (you are taken off `OIDC_ALLOWED_EMAILS`, or, with groups, your last sign-in is older than `WAYPOINT_SESSION_DAYS`), or when the app drops the connection: it does so by itself when the server says the sign-in is no longer valid or when Waypoint answers 401 while you are using the app, and **Sign out** in **Settings → Account** and **Use another Waypoint** on its error screen sign out too. Each of these shows a "You are signed out of Waypoint" screen, and **Sign in** on it asks for the address, filled in with the one you signed out of. The app holds it in memory only, until it is closed, and you can type another. **Sign out** in Settings needs your server: when it can't be reached, Waypoint says so and the app stays signed in until you try again. [Deleting your account](/Waypoint/start/people/#deleting-your-account) in **Settings → Account** ends in the same place: once Waypoint has confirmed it and you choose **Done**, the app is signed out and everything it saved on the phone is removed. Unlike an assistant, the app does not appear under **Settings → Connected assistants**.
 
 ## Distribution (TestFlight)
 

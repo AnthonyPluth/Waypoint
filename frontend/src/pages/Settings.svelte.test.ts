@@ -143,6 +143,63 @@ describe("Settings account", () => {
     expect(screen.getByText("1.2.3")).toBeInTheDocument();
     expect(screen.getByText("Postgres")).toBeInTheDocument();
   });
+
+  it("links to the privacy policy in a new tab, in a section of its own between Account and Advanced, signed in or not", () => {
+    for (const user of [state().user, null]) {
+      app.state = state({ user });
+      const { unmount } = render(Settings);
+      expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent).slice(0, 3)).toEqual(["Account", "Privacy", "Advanced: for whoever runs Waypoint"]);
+      const row = within(screen.getByRole("region", { name: "Privacy" })).getByText("Privacy policy").parentElement!;
+      const link = within(row).getByRole("link", { name: "Read the policy" });
+      expect(link).toHaveAttribute("href", "https://anthonypluth.github.io/Waypoint/privacy/policy/");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      unmount();
+    }
+  });
+});
+
+describe("Settings sign out in the iPhone app", () => {
+  const PAGE = "https://waypoint.example.com/#settings/account";
+  let reported: ReturnType<typeof vi.fn>;
+  let page: { href: string };
+  let order: string[];
+
+  beforeEach(() => {
+    route.sub = "account";
+    order = [];
+    page = { href: PAGE };
+    reported = vi.fn(() => { order.push("told the app"); });
+    vi.mocked(toast.error).mockClear();
+    vi.spyOn(offlineModule, "clearSaved").mockImplementation(async () => { order.push("cleared"); });
+    vi.mocked(api).mockImplementation((async (path: string) => { if (path === "/auth/logout") order.push(path); return { redirect: "https://id.example.com/logout" }; }) as never);
+    vi.stubGlobal("location", page);
+    vi.stubGlobal("webkit", { messageHandlers: { waypointUnauthorized: { postMessage: reported } } });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  const signOut = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled());
+  };
+
+  it("tells the app its session is over once the server has ended it, and leaves the page to the app", async () => {
+    render(Settings);
+    await signOut();
+    expect(order).toEqual(["cleared", "/auth/logout", "told the app"]);
+    expect(reported.mock.calls).toEqual([[{ status: 401, path: "/api/account" }]]);
+    expect(page.href).toBe(PAGE);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("says so, and ends nothing, when Waypoint can’t be reached", async () => {
+    vi.mocked(api).mockRejectedValue(new Error("Can’t reach Waypoint. Check your connection and try again."));
+    render(Settings);
+    await signOut();
+    expect(toast.error).toHaveBeenCalledWith("Can’t reach Waypoint. Check your connection and try again.");
+    expect(reported).not.toHaveBeenCalled();
+    expect(page.href).toBe(PAGE);
+  });
 });
 
 describe("Settings sections", () => {
