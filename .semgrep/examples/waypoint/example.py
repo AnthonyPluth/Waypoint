@@ -179,6 +179,22 @@ ntfy_push.deliver(conn, owner, message)
 from waypoint.domain import ntfy_push, reminders
 # ok: waypoint-lounge-search-host
 NAME = "a SearXNG address"
+# ruleid: waypoint-phone-database
+from waypoint.storage import phone_database
+# ruleid: waypoint-phone-database
+db.use_phone(found)
+# ruleid: waypoint-phone-database
+import sqlite3
+# ruleid: waypoint-phone-database
+found = sqlalchemy.create_engine(url)
+# ruleid: waypoint-phone-database
+URL = "sqlite+pysqlite:////data/waypoint.db"
+# ruleid: waypoint-phone-database
+from waypoint.server import handler, phone
+# ok: waypoint-phone-database
+found = db.engine()
+# ok: waypoint-phone-database
+ready = db.on_phone()
 # ruleid: waypoint-ai-suggest-caller
 suggestion = ai.suggest(conn, item)
 
