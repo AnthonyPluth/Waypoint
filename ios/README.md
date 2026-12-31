@@ -113,7 +113,7 @@ Waypoint's Python backend running inside the iPhone app with no server. For now 
 - **Add made-up trips**: the demo's trips and people, once.
 - **Read an email**: paste an email's text, choose an `.eml`, `.html`, `.txt` or `.ics` file, or pick a made-up email, and see how it was read (Waypoint's own readers or Apple's model, whole or in parts), the seconds it took, the fields of each booking and what was left out and why, then open Review. It is a plain test screen, not the confirm screen, which gets a design of its own.
 - **Report**: how long each start took, the app's memory, the iPhone model, the iOS version and, if something failed, where in the code and what kind of error, to copy or share. It never has anything from trips or emails, or the words of an error, which could.
-- **Delete this test's data**: its trips, emails and key. "Start again" then makes a new, empty database.
+- **Delete this test's data**: its trips and key. "Start again" then makes a new, empty database.
 
 **Try the reading of emails**, on an iPhone with iOS 27 and Apple Intelligence on, in "Read an email":
 
