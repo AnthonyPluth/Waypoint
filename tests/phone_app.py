@@ -1,0 +1,154 @@
+import base64
+import importlib.machinery
+import json
+import os
+import subprocess
+import sys
+import threading
+import traceback
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+KEY = "made-up-keychain-key-for-the-phone-tests"
+NOT_ON_A_PHONE = ("cryptography", "cffi", "_cffi_backend", "psycopg", "psycopg_binary", "pywebpush", "py_vapid", "aiohttp", "greenlet", "jwt", "requests")
+SOCKETS = ("socket.__new__", "socket.connect", "socket.bind", "socket.getaddrinfo")
+
+
+class Phone:
+    def __init__(self, folder, key=KEY, start=True, **env):
+        kept = {name: os.environ[name] for name in ("PATH", "HOME", "TZ", "LANG") if name in os.environ}
+        self.process = subprocess.Popen([sys.executable, "-W", "ignore", "-m", "tests.phone_app"], cwd=ROOT, text=True, stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**kept, **env})
+        self.folder = str(folder)
+        if start:
+            self.ask("start", self.folder, key)
+
+    def ask(self, what, *args):
+        assert self.process.stdin is not None and self.process.stdout is not None and self.process.stderr is not None
+        try:
+            self.process.stdin.write(json.dumps([what, *args]) + "\n")
+            self.process.stdin.flush()
+            line = self.process.stdout.readline()
+        except BrokenPipeError:
+            line = ""
+        if not line:
+            raise AssertionError(f"the phone's process ended: {self.process.stderr.read()}")
+        done = json.loads(line)
+        if "error" in done:
+            raise PhoneError(done["error"])
+        return done["ok"]
+
+    def handle(self, method, target, headers=None, body=b""):
+        status, fields, raw = self.ask("handle", method, target, headers or {}, base64.b64encode(body).decode())
+        return status, {name.lower(): value for name, value in fields}, base64.b64decode(raw)
+
+    def req(self, method, path, body=None, headers=None):
+        sent = {"Origin": "waypoint-local://waypoint.local", **({} if method == "GET" else {"X-Waypoint": "1"}), **(headers or {})}
+        status, _, raw = self.handle(method, path, sent, b"" if body is None else json.dumps(body).encode())
+        return status, json.loads(raw or b"{}")
+
+    def close(self):
+        out, err = self.process.communicate(timeout=30)
+        return out + err
+
+
+class PhoneError(Exception):
+    pass
+
+
+class _PurePython:
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        found = importlib.machinery.PathFinder.find_spec(name, path, target)
+        if found is not None and isinstance(found.loader, importlib.machinery.ExtensionFileLoader) and "site-packages" in (found.origin or ""):
+            source = importlib.machinery.FileFinder(os.path.dirname(found.origin), (importlib.machinery.SourceFileLoader, [".py"])).find_spec(name)
+            if source is None:
+                raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+            return source
+        return None
+
+
+def _aes():
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    def aes_cbc(operation, key, iv, blocks):
+        cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
+        run = cipher.decryptor() if operation else cipher.encryptor()
+        return run.update(blocks) + run.finalize()
+    aes_cbc(1, bytes(16), bytes(16), aes_cbc(0, bytes(16), bytes(16), bytes(16)))
+    return aes_cbc
+
+
+def _like_an_iphone(with_cipher):
+    aes = _aes() if with_cipher else None
+    for name in [n for n in sys.modules if n.split(".")[0] in NOT_ON_A_PHONE]:
+        del sys.modules[name]
+    for name in NOT_ON_A_PHONE:
+        sys.modules[name] = None
+    sys.meta_path.insert(0, _PurePython)
+    if aes is not None:
+        from waypoint.storage import phone_fernet
+        phone_fernet.aes_cbc = aes
+
+
+def _in_a_test_folder(shell, migrations):
+    from waypoint.server import static
+    from waypoint.storage import db
+    if shell:
+        static.STATIC, static.APP_DIR = shell, os.path.join(shell, "app")
+        static.APP_INDEX = os.path.join(static.APP_DIR, "index.html")
+    if migrations:
+        ours = db.alembic_config
+
+        def with_a_later_one(connection=None):
+            cfg = ours(connection)
+            cfg.set_main_option("script_location", migrations)
+            return cfg
+        db.alembic_config = with_a_later_one
+
+
+def _answers(sockets):
+    from waypoint.server import phone
+
+    def handle(method, target, headers, body):
+        status, fields, raw = phone.handle(method, target, headers, base64.b64decode(body))
+        return status, fields, base64.b64encode(raw).decode()
+
+    def at_once(requests):
+        out = [None] * len(requests)
+
+        def one(n, request):
+            out[n] = handle(*request)
+        threads = [threading.Thread(target=one, args=(n, r)) for n, r in enumerate(requests)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return out
+
+    def loaded():
+        found = {m.__name__.split(".")[0]: getattr(m, "__file__", None) or "" for m in list(sys.modules.values()) if m is not None}
+        return sorted(name for name, file in found.items() if "site-packages" in file)
+    return {"start": phone.start, "seed_demo": phone.seed_demo, "handle": handle, "at_once": at_once, "sockets": lambda: list(sockets),
+            "threads": lambda: [t.name for t in threading.enumerate()], "loaded": loaded}
+
+
+def main():
+    replies, sys.stdout = sys.stdout, sys.stderr
+    sockets = []
+    sys.addaudithook(lambda event, args: sockets.append(event) if event in SOCKETS else None)
+    _like_an_iphone(os.environ.get("PHONE_WITHOUT_A_CIPHER") != "1")
+    _in_a_test_folder(os.environ.get("PHONE_SHELL"), os.environ.get("PHONE_MIGRATIONS"))
+    answers = _answers(sockets)
+    for line in sys.stdin:
+        what, *args = json.loads(line)
+        try:
+            done = {"ok": answers[what](*args)}
+        except Exception as e:
+            traceback.print_exc()
+            done = {"error": f"{type(e).__name__}: {e}"}
+        print(json.dumps(done), file=replies, flush=True)
+
+
+if __name__ == "__main__":
+    main()
