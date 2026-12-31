@@ -35,6 +35,8 @@ final class PhoneBackendWeb: NSObject, WKNavigationDelegate, WKUIDelegate {
         throw PhoneBackendTrouble.pageDidNotOpen(failure ?? "nothing on it after \(Int(seconds)) s")
     }
 
+    func stopOpening() { failure = "closed" }
+
     func reload() { view.reload() }
 
     private func showsSomething() async -> Bool {

@@ -72,6 +72,7 @@ class AppUnderCheck:
         prepare = load("prepare")
         self.bundle(self.app, "Waypoint", "com.example.waypoint", "APPL", binary(PROGRAM, oldest=(16, 0), loads=["/usr/lib/libSystem.B.dylib", "@rpath/Python.framework/Python"], signed=signed), "16.0")
         self.bundle(self.app / "PlugIns/WaypointShare.appex", "WaypointShare", "com.example.waypoint.share", "XPC!", binary(PROGRAM, oldest=(16, 0), signed=signed), "16.0")
+        self.bundle(self.app / "PlugIns/WaypointWidgets.appex", "WaypointWidgets", "com.example.waypoint.widgets", "XPC!", binary(PROGRAM, oldest=(16, 2), signed=signed), "16.2")
         self.framework("Python", binary(imports=["stat$INODE64", "mach_absolute_time", "fstatfs"], signed=signed), "org.python.python", prepare.privacy_manifest(prepare.PYTHONS_REASONS))
         for name in ["_ssl", "_hashlib", *(f"_module{n}" for n in range(40))]:
             reasons = prepare.MODULES_REASONS.get(name)
@@ -130,7 +131,7 @@ class CheckBundleTests(unittest.TestCase):
     def test_a_good_build_has_no_problem(self):
         self.assertEqual(self.built.problems(), [])
         done = subprocess.run([sys.executable, "-I", str(SCRIPTS / "check-bundle.py"), str(self.built.app)], capture_output=True, text=True, check=False)
-        self.assertEqual((done.returncode, done.stdout), (0, "Waypoint.app: 43 frameworks and 45 programs and libraries checked, nothing wrong.\n"), done.stderr)
+        self.assertEqual((done.returncode, done.stdout), (0, "Waypoint.app: 43 frameworks and 46 programs and libraries checked, nothing wrong.\n"), done.stderr)
         self.built.write("python/a.so", b"")
         done = subprocess.run([sys.executable, "-I", str(SCRIPTS / "check-bundle.py"), str(self.built.app)], capture_output=True, text=True, check=False)
         self.assertEqual((done.returncode, done.stdout), (1, "::error::Waypoint.app/python/a.so: is compiled code outside a framework, an extension or the app itself\n"), done.stderr)
@@ -209,7 +210,7 @@ class CheckBundleTests(unittest.TestCase):
 
     def test_an_unsigned_framework_is_found_only_when_a_signature_is_asked_for(self):
         self.assertEqual(self.built.problems(), [])
-        self.assertEqual(sum("is not signed" in each for each in self.built.problems(signed=True)), 45)
+        self.assertEqual(sum("is not signed" in each for each in self.built.problems(signed=True)), 46)
         with tempfile.TemporaryDirectory() as tmp:
             signed = AppUnderCheck(Path(tmp), signed=True)
             self.assertEqual(signed.problems(signed=True), [])

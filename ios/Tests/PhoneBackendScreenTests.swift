@@ -13,6 +13,21 @@ enum PhoneBackendScreen {
         try await waitForThePage()
     }
 
+    static func closeWhileThePageOpens() async throws {
+        session.leave()
+        PhoneBackendWindow.close()
+        PhoneBackendWindow.open()
+        for _ in 0..<18_000 {
+            if session.state == .open, session.isBusy {
+                session.leave()
+                PhoneBackendWindow.close()
+                return
+            }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        throw PhonePythonFailure(description: "The page never began to open: \(session.state)\n\(session.report.text)")
+    }
+
     static func waitForThePage() async throws {
         try await wait("the page") {
             if case .failed = session.state { return !session.isBusy }
@@ -111,6 +126,12 @@ final class PhoneBackendScreenTests: XCTestCase {
         XCTAssertTrue(window.isHidden)
         try await PhoneBackendScreen.open()
         XCTAssertTrue(session.report.text.contains("Start 2. Saved data: Python "), session.report.text)
+
+        try await PhoneBackendScreen.closeWhileThePageOpens()
+        XCTAssertEqual(session.state, .starting)
+        try await PhoneBackendScreen.open()
+        XCTAssertNotNil(session.web)
+        try await PhoneBackendScreen.waitForText("Upcoming")
 
         XCTAssertEqual(PhoneBackendSockets.listening(), [])
         let missing = await PhoneBackendAppsOwn.missing()
