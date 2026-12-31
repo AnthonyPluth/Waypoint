@@ -1,6 +1,8 @@
+import hashlib
 import importlib.util
 import plistlib
 import re
+import tarfile
 import tempfile
 import tomllib
 import unittest
@@ -160,6 +162,19 @@ class PhoneBackendPrepareTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "is not the file that was pinned"):
                 module.fetch_python(archive)
             self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_a_download_with_another_script_than_the_signing_job_expects_is_refused(self):
+        module = prepare()
+        with tempfile.TemporaryDirectory() as tmp:
+            utils = Path(tmp) / "Python.xcframework/build/utils.sh"
+            utils.parent.mkdir(parents=True)
+            utils.write_bytes(b"another one")
+            archive = Path(tmp) / "python.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                tar.add(Path(tmp) / "Python.xcframework", "Python.xcframework")
+            pinned = hashlib.sha256(archive.read_bytes()).hexdigest()
+            with mock.patch.multiple(module, BUILD=Path(tmp) / "build", SUPPORT_SHA256=pinned), self.assertRaisesRegex(SystemExit, "utils.sh is not the one that was pinned"):
+                module.fetch_python(archive)
 
     def test_the_packages_are_the_locked_ones_with_their_hashes(self):
         module = prepare()

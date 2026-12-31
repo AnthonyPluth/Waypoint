@@ -1,4 +1,6 @@
+import hashlib
 import importlib.util
+import os
 import plistlib
 import re
 import shutil
@@ -11,7 +13,7 @@ from pathlib import Path
 from types import ModuleType
 from unittest import mock
 
-from tests.test_ios_model_test import ARCHIVE, EXPORT, INFO, TESTFLIGHT, commands, info_plist_of_a_test_build, step
+from tests.test_ios_model_test import ARCHIVE, EXPORT, INFO, TESTFLIGHT, commands, info_plist_of_a_test_build, script, step
 from tests.test_ios_phone_backend import CI, FOLDER, HOOKED, IOS
 
 SCRIPTS = IOS / "PhoneBackend"
@@ -338,10 +340,22 @@ class TestflightWorkflowTests(unittest.TestCase):
         self.assertIn("run: python3 -I PhoneBackend/test-build-info.py Waypoint/Info.plist", step(INFO_STEP))
 
     def test_the_script_that_runs_beside_the_signing_identity_is_the_pinned_one(self):
-        unpack = step("Unpack Python and the backend")
-        self.assertIn(f"UTILS_SHA256: {load('prepare').UTILS_SHA256}\n", unpack)
-        self.assertIn('-C ios/PhoneBackend build\n', unpack)
-        self.assertIn('echo "$UTILS_SHA256  ios/PhoneBackend/build/Python.xcframework/build/utils.sh" | shasum -a 256 -c -', unpack)
+        name = "Unpack Python and the backend"
+        self.assertIn(f"UTILS_SHA256: {load('prepare').UTILS_SHA256}\n", step(name))
+        pinned = hashlib.sha256(b"the pinned one").hexdigest()
+        for content, unpacks in ((b"the pinned one", True), (b"another one", False)):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as tmp:
+                made, place = Path(tmp) / "made", Path(tmp) / "ios/PhoneBackend"
+                (made / "build/Python.xcframework/build").mkdir(parents=True)
+                (made / "build/Python.xcframework/build/utils.sh").write_bytes(content)
+                (made / "embed.sh").write_bytes(b"not the repository's")
+                (Path(tmp) / "phone-backend").mkdir()
+                place.mkdir(parents=True)
+                subprocess.run(["tar", "-czf", f"{tmp}/phone-backend/phone-backend.tar.gz", "-C", str(made), "build", "embed.sh"], check=True)
+                env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": tmp, "UTILS_SHA256": pinned}
+                done = subprocess.run(["bash", "-eo", "pipefail", "-c", script(name)], env=env, cwd=tmp, capture_output=True, text=True, check=False)
+                self.assertEqual(done.returncode == 0, unpacks, done.stderr)
+                self.assertEqual([path.name for path in place.iterdir()], ["build"])
 
     def test_the_ipa_is_checked_signature_and_all_before_the_upload(self):
         check = step(CHECK)
