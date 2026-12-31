@@ -23,6 +23,7 @@ SHARED_WITH_THE_MODEL_TEST = "#if MODEL_TEST || PHONE_BACKEND\n"
 SHARE_TYPES = {"ShareLimits", "ShareRequest", "SharedItem"}
 BUILT_ON = {
     "ios/Waypoint/ModelTest/**", "ios/Tests/ModelTestFakeModel.swift", "ios/Waypoint/ShareDelivery.swift", "ios/Shared/ShareHandoff.swift", "waypoint/domain/mail/applemodel.py",
+    "frontend/src/lib/sharing.ts", "frontend/src/lib/shared-email.svelte.ts", "frontend/src/lib/offline-shell.ts", "frontend/src/lib/components/Shared*.svelte", "frontend/src/pages/SharedEmail.svelte",
 }
 LISTENS = re.compile(r"\b(NWListener|CFSocket\w*|NetService|bind|listen|accept)\b\s*\(|\bNWListener\b|\bGCDWebServer\w*")
 THE_APPS_OWN = re.compile(
