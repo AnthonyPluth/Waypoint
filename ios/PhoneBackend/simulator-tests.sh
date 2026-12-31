@@ -23,10 +23,10 @@ xcodebuild test-without-building \
   -resultBundlePath "$bundle" \
   "${only[@]}" > "$log" 2>&1 || status=$?
 grep -E "^PHONE-BACKEND|Test Case .*(passed|failed)|error:|Executed |crash|Restarting|Fatal|\*\* TEST" "$log" || true
-xcrun xcresulttool export attachments --path "$bundle" --output-path "$results/$launch" || true
-if ls "$results/$launch"/*.txt > /dev/null 2>&1; then
-  { echo "### $launch"; echo '```'; cat "$results/$launch"/*.txt | sort -u; echo; echo '```'; } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-fi
+sed -n 's/^PHONE-BACKEND //p' "$log" > "$results/$launch.txt"
+{ echo "### $launch"; echo '```'; cat "$results/$launch.txt"; echo '```'; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+xcrun xcresulttool export attachments --path "$bundle" --output-path "$results/$launch" > /dev/null || true
+python3 -I PhoneBackend/name-attachments.py "$results/$launch"
 if [ "$status" -ne 0 ]; then
   xcrun xcresulttool get test-results tests --path "$bundle" | grep -E '"(name|result)"' | grep -B1 -A1 Fail | head -80 || true
   tail -80 "$log"

@@ -3,11 +3,6 @@ import XCTest
 @testable import Waypoint
 
 final class PhoneBackendLaterLaunchTests: XCTestCase {
-    override func tearDown() {
-        attachPhoneBackendMeasures()
-        super.tearDown()
-    }
-
     @MainActor
     func testWhatAnEarlierLaunchSavedIsStillThere() async throws {
         let (phone, page) = try await PhoneBackendMeasures.time("everything, from starting Python to the trips on the page") {

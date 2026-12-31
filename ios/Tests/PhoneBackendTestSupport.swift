@@ -133,15 +133,7 @@ final class PhoneBackendPage {
 }
 
 enum PhoneBackendMeasures {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var lines: [String] = []
-
-    static var report: String { lock.withLock { lines.joined(separator: "\n") } }
-
-    static func add(_ line: String) {
-        lock.withLock { lines.append(line) }
-        print("PHONE-BACKEND \(line)")
-    }
+    static func add(_ line: String) { print("PHONE-BACKEND \(line)") }
 
     static func time<T>(_ name: String, _ work: () async throws -> T) async throws -> T {
         let start = DispatchTime.now().uptimeNanoseconds
@@ -161,21 +153,22 @@ enum PhoneBackendMeasures {
 }
 
 enum PhoneBackendSockets {
-    static func listening() -> [Int32] {
-        (0..<Int32(getdtablesize())).filter { descriptor in
-            var accepts: Int32 = 0
-            var size = socklen_t(MemoryLayout<Int32>.size)
-            return getsockopt(descriptor, SOL_SOCKET, SO_ACCEPTCONN, &accepts, &size) == 0 && accepts != 0
-        }
-    }
-}
+    static func listening() -> [Int32] { (0..<Int32(getdtablesize())).filter(isListening) }
 
-extension XCTestCase {
-    func attachPhoneBackendMeasures() {
-        let attachment = XCTAttachment(string: PhoneBackendMeasures.report)
-        attachment.name = "phone-backend-measures-\(name.filter { $0.isLetter || $0.isNumber })"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+    private static func isListening(_ descriptor: Int32) -> Bool {
+        var kind: Int32 = 0
+        var size = socklen_t(MemoryLayout<Int32>.size)
+        guard getsockopt(descriptor, SOL_SOCKET, SO_TYPE, &kind, &size) == 0 else { return false }
+        var peer = sockaddr_storage()
+        var peerSize = socklen_t(MemoryLayout<sockaddr_storage>.size)
+        let connected = withUnsafeMutablePointer(to: &peer) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getpeername(descriptor, $0, &peerSize) == 0 } }
+        guard !connected else { return false }
+        let flags = fcntl(descriptor, F_GETFL)
+        guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else { return false }
+        defer { _ = fcntl(descriptor, F_SETFL, flags) }
+        let accepted = accept(descriptor, nil, nil)
+        if accepted >= 0 { close(accepted) }
+        return accepted >= 0 || errno == EWOULDBLOCK
     }
 }
 #endif

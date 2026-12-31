@@ -3,11 +3,6 @@ import XCTest
 @testable import Waypoint
 
 final class PhoneBackendPythonTests: XCTestCase {
-    override func tearDown() {
-        attachPhoneBackendMeasures()
-        super.tearDown()
-    }
-
     func testPythonRunsInTheAppsProcess() async throws {
         let python = try await PhoneBackendUnderTest.python()
         let said = try await python.run("""
@@ -109,7 +104,7 @@ final class PhoneBackendPythonTests: XCTestCase {
     func testTheAppListensOnNoSocketAndPythonCannotOpenOne() async throws {
         let python = try await PhoneBackendUnderTest.python()
         do {
-            _ = try await python.run("import socket; socket.create_server(('127.0.0.1', 0))")
+            _ = try await python.run("import socket; socket.socket().bind(('127.0.0.1', 0))")
             XCTFail("Python opened a listening socket.")
         } catch {
             XCTAssertTrue("\(error)".contains("Waypoint opens no listening socket on the phone"), "\(error)")
@@ -117,6 +112,7 @@ final class PhoneBackendPythonTests: XCTestCase {
         XCTAssertEqual(PhoneBackendSockets.listening(), [])
         let mine = socket(AF_INET, SOCK_STREAM, 0)
         defer { close(mine) }
+        XCTAssertEqual(PhoneBackendSockets.listening(), [])
         XCTAssertEqual(listen(mine, 1), 0)
         XCTAssertEqual(PhoneBackendSockets.listening(), [mine])
     }

@@ -5,11 +5,6 @@ import XCTest
 final class PhoneBackendFirstLaunchTests: XCTestCase {
     static let trip = "A made-up weekend in Lisbon"
 
-    override func tearDown() {
-        attachPhoneBackendMeasures()
-        super.tearDown()
-    }
-
     func testTheBackendAnswersWithNoServer() async throws {
         let phone = try await PhoneBackendUnderTest.onANewDatabase()
         let answer = try await phone.handle(PhoneBackendRequest(target: "/healthz"))
