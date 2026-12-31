@@ -13,7 +13,7 @@ from sqlalchemy import delete, exists, or_, select, update
 
 from . import db, secretbox
 from .models import Segment, SegmentCode, SegmentMessage, StoredMessage
-from .stored_mail import Image, _images, _parsed
+from .stored_mail import IS_AN_EMAIL, Image, _images, _parsed
 
 KIND = "parking"
 MIN_SIDE = 100
@@ -143,7 +143,7 @@ def offer_stored(conn: db.Connection, segment_id: int, stored_message_id: int) -
 
 def _emails_of(conn: db.Connection, segment_id: int) -> list[tuple[int, dict[str, Any]]]:
     rows = conn.execute(select(StoredMessage.mailbox_id, StoredMessage.content).join(SegmentMessage, SegmentMessage.stored_message_id == StoredMessage.id)
-                        .where(SegmentMessage.segment_id == segment_id).order_by(StoredMessage.created.desc(), StoredMessage.id.desc())).fetchall()
+                        .where(SegmentMessage.segment_id == segment_id, IS_AN_EMAIL).order_by(StoredMessage.created.desc(), StoredMessage.id.desc())).fetchall()
     opened = [(int(r["mailbox_id"]), _parsed(r["content"])) for r in rows]
     return [(box, found) for box, found in opened if found is not None]
 

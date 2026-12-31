@@ -250,6 +250,20 @@ class ConfirmationTests(Kept):
         self.assertIsNone(self.read(lambda conn: trips.choose_gate_code(conn, self.sam, self.segment, 0, 0, NOW)))
         self.assertEqual(self.state(), ("choose", "2026-10-16"))
 
+    def test_a_note_of_a_phone_beside_the_emails_never_moves_which_picture_is_chosen(self):
+        self.keep("m1", raw_of("Your parking reservation", {"a": QR, "b": OTHER_QR}))
+        note = stored_mail.UNKEPT + "1"
+
+        def add_note(conn) -> None:
+            stored_mail.note(conn, self.mailbox, note, "mail.exampleparking.example", "2026-10-15", NOW + 5)
+            stored_mail.link(conn, self.segment, self.mailbox, note)
+
+        self.read(add_note)
+        shown = self.read(lambda conn: stored_mail.image_for_segment(conn, self.segment, 0, 1))
+        self.assertEqual(shown, {"type": "image/png", "data": OTHER_QR})
+        self.assertTrue(self.read(lambda conn: gate_codes.choose(conn, self.segment, 0, 1, NOW + 9)))
+        self.assertEqual(self.image(), shown)
+
     def test_a_picture_chosen_by_hand_survives_reading_the_same_email_again_and_an_edit_and_a_strictly_newer_email_replaces_it(self):
         mine = png(64, 64, CANARY_OTHER)
         message = raw_of("Your parking reservation", {"qr": QR, "mine": mine})
