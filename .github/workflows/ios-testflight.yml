@@ -111,7 +111,13 @@ jobs:
           path: ${{ runner.temp }}/phone-backend
       - name: Unpack Python and the backend
         if: inputs.phone_backend
-        run: tar -xzf "$RUNNER_TEMP/phone-backend/phone-backend.tar.gz" -C ios/PhoneBackend
+        # The archive runs Python's utils.sh beside the signing identity, so it has to be the pinned download's own (prepare.py's
+        # UTILS_SHA256), whatever ran in the job that made the artifact.
+        env:
+          UTILS_SHA256: 9471ae1dc5ca4c8c5304e8f1cbbd5bc81ad1c057ed399a1557ac4c72b36ac898
+        run: |
+          tar -xzf "$RUNNER_TEMP/phone-backend/phone-backend.tar.gz" -C ios/PhoneBackend build
+          echo "$UTILS_SHA256  ios/PhoneBackend/build/Python.xcframework/build/utils.sh" | shasum -a 256 -c -
       - name: Install the packages
         working-directory: ios
         run: npm ci --no-audit --no-fund

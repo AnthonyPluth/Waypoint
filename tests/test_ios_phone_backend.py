@@ -86,7 +86,9 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertIn("include:\n  - project.yml\n", SPEC)
         self.assertEqual(re.findall(r"(?m)^      - path: (.+)$", SPEC), ["PhoneBackend/build/backend"])
         self.assertEqual(SPEC.count("WAYPOINT_PHONE_BACKEND: PHONE_BACKEND"), 1)
-        self.assertIsNone(re.search(r"(?i)info\.?plist|entitlements|bundle_?id", SPEC))
+        before, tests = SPEC.split("  WaypointTests:\n")
+        self.assertIsNone(re.search(r"(?i)info\.?plist|entitlements|bundle_?id", before))
+        self.assertEqual(re.sub(r"(?m)^ *#.*\n", "", tests), '    settings:\n      base: *phone\n      configs:\n        Debug:\n          GENERATE_INFOPLIST_FILE: "YES"\n')
         self.assertEqual(set(plistlib.loads((IOS / "Waypoint/Info.plist").read_bytes())) & {"UIBackgroundModes", "NSBonjourServices"}, set())
 
     def test_it_opens_no_listening_socket(self):
