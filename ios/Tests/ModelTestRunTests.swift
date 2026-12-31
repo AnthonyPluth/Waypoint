@@ -79,6 +79,9 @@ final class ModelTestRunTests: XCTestCase {
         XCTAssertEqual(done.results.filter { !$0.allRight }.map(\.id), [])
         XCTAssertEqual(ModelTestSummary.of(done.results).map(\.requests), [71, 136])
         XCTAssertEqual(ModelTestPassCount.of(done.results), ModelTestPassCount(made: 65, leftOut: 47, needed: []))
+        // How right the rules leave the unseen emails is for the report to say, not for a test.
+        let unseen = await runner.run([.unseen]) { _ in }
+        XCTAssertEqual(ModelTestSummary.of(unseen.results).map(\.requests), [41, 41, 70])
     }
 
     func testAFailedCaseIsRecordedAndTheRunGoesOn() async {

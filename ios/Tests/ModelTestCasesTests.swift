@@ -19,12 +19,13 @@ final class ModelTestCasesTests: XCTestCase {
 
     func testEveryExpectedNameTimeAndAddressIsInItsText() {
         for test in ModelTestCases.all {
-            let words = ModelTestCompare.words(test.text), times = Set(ModelTestCompare.clockTimes(test.text))
+            let words = ModelTestCompare.words(test.text), times = Set(ModelTestCompare.clockTimes(test.text)), written = ModelTestWritten(test.text)
             for item in test.expected {
                 for field in [ModelTestField.startTime, .endTime] {
                     guard let time = item[field] else { continue }
                     let withoutColon = "(?<![0-9])\(time.replacingOccurrences(of: ":", with: ""))(?![0-9])"
-                    XCTAssertTrue(times.contains(time) || test.text.range(of: withoutColon, options: .regularExpression) != nil, "\(test.id): \(time)")
+                    let isPrinted = times.contains(time) || written.prints(time: time) || test.text.range(of: withoutColon, options: .regularExpression) != nil
+                    XCTAssertTrue(isPrinted, "\(test.id): \(time)")
                 }
                 for time in item[.hours].map(ModelTestCompare.clockTimes) ?? [] { XCTAssertTrue(times.contains(time), "\(test.id): \(time)") }
                 let places = item.isFlight ? [] : [item[.from], item[.to]]
@@ -74,6 +75,7 @@ final class ModelTestCasesTests: XCTestCase {
     func testTheSetsHoldWhatTheTestIsFor() {
         XCTAssertEqual(ModelTestCases.roundOne.count, 17)
         XCTAssertEqual(ModelTestCases.roundTwo.count, 15)
+        XCTAssertEqual(ModelTestCases.unseen.count, 15)
         XCTAssertEqual(ModelTestCases.lounges.count, 5)
         XCTAssertTrue(ModelTestCases.unseen.allSatisfy { $0.set == .unseen })
         XCTAssertTrue(ModelTestCases.seen.allSatisfy { $0.set == .seen })
@@ -84,6 +86,9 @@ final class ModelTestCasesTests: XCTestCase {
             XCTAssertEqual(Set(emails.flatMap(\.expected).compactMap { $0[.kind] }), ["flight", "hotel", "car", "train", "cruise", "parking"])
             XCTAssertTrue(emails.contains { $0.expected.isEmpty })
         }
+        // Round two lost the second and third flights of an email, so most of the new ones hold several bookings and some hold none.
+        XCTAssertGreaterThanOrEqual(ModelTestCases.unseen.filter { $0.expected.count > 1 }.count, 8)
+        XCTAssertEqual(ModelTestCases.unseen.filter(\.expected.isEmpty).count, 3)
         XCTAssertTrue(ModelTestCases.lounges.contains { $0.expected.contains { $0.all(.networks).isEmpty } })
         XCTAssertTrue(ModelTestCases.lounges.contains { $0.expected.contains { $0[.side] == "landside" } })
     }
@@ -108,7 +113,7 @@ final class ModelTestCasesTests: XCTestCase {
 
     func testAPlantedValueIsInTheEmailAndNeverPartOfTheRightAnswer() {
         let planted = ModelTestCases.all.filter { !$0.planted.isEmpty }
-        XCTAssertEqual(planted.filter { $0.set == .seen }.count, 3)
+        XCTAssertEqual([ModelTestSet.unseen, .seen].map { set in planted.filter { $0.set == set }.count }, [2, 3])
         for test in planted {
             let answers = test.expected.flatMap { $0.values.values.joined() }
             XCTAssertTrue(answers.allSatisfy { !test.planted.contains($0) }, test.id)
