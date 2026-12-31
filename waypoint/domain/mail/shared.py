@@ -17,6 +17,7 @@ from . import extract, scan
 MAX_TEXT = 200_000
 MAX_FILE = 600_000
 SUBJECT = "Shared from the Waypoint app"
+PHONE = "This iPhone"
 KINDS = ("text", "url", "file")
 EML, ICS, TXT, HTML = "eml", "ics", "txt", "html"
 FILE_TYPES = {".eml": EML, ".ics": ICS, ".txt": TXT, ".text": TXT, ".html": HTML, ".htm": HTML}
@@ -72,6 +73,11 @@ def build(kind: str, text: str | None, url: str | None, name: str | None, data: 
         msg.add_attachment(body, subtype="calendar", filename="invite.ics")
         return msg.as_bytes()
     return _wrap(SUBJECT, body, "html" if found == HTML else "plain", now)
+
+
+def keep_on_phone(conn: db.Connection, now: float) -> None:
+    db.insert_ignore(conn, Mailbox, {"owner_sub": scan.LOCAL, "address": PHONE, "token": "", "status": gmail.ON_PHONE, "created": now},
+                     key=["owner_sub", "address"])
 
 
 def mailbox_for(conn: db.Connection, owner: str) -> int:

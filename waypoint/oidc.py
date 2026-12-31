@@ -11,7 +11,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-import jwt
 from sqlalchemy import delete, insert, select, update
 
 from .domain import people
@@ -292,6 +291,8 @@ SYMMETRIC = {"HS256", "HS384", "HS512"}
 
 
 def _signing_key(kid: str | None, alg: str, d: dict):
+    import jwt
+
     uri = d.get("jwks_uri")
     if not uri:
         raise OIDCError("The provider doesn't publish its signing keys (no jwks_uri).")
@@ -308,6 +309,8 @@ def _signing_key(kid: str | None, alg: str, d: dict):
 
 
 def verify_id_token(id_token: str, nonce: str, d: dict) -> dict:
+    import jwt
+
     c = config()
     try:
         header = jwt.get_unverified_header(id_token)

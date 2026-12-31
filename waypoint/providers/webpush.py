@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import base64
+import importlib.util
 import json
-from typing import Any
-
-import py_vapid
-import requests
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from pywebpush import WebPushException, webpush
+from typing import TYPE_CHECKING, Any
 
 from ..storage import db
 from ..storage import settings_keys as sk
+
+if TYPE_CHECKING:
+    import py_vapid
+    import requests
+
+
+def available() -> bool:
+    return importlib.util.find_spec("pywebpush") is not None
 
 
 def b64u(data: bytes) -> str:
@@ -23,6 +26,8 @@ def unb64u(text: str) -> bytes:
 
 
 def valid_public_key(p256dh: str) -> bool:
+    from cryptography.hazmat.primitives.asymmetric import ec
+
     try:
         ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), unb64u(p256dh))
         return True
@@ -31,6 +36,10 @@ def valid_public_key(p256dh: str) -> bool:
 
 
 def vapid_keys(conn: db.Connection) -> tuple[py_vapid.Vapid02, str]:
+    import py_vapid
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
     raw = db.get_setting(conn, sk.VAPID_PRIVATE_KEY)
     if not raw:
         key = ec.generate_private_key(ec.SECP256R1())
@@ -46,6 +55,8 @@ class Gone(Exception):
 
 
 def _session() -> requests.Session:
+    import requests
+
     s = requests.Session()
     s.max_redirects = 0
     return s
@@ -53,6 +64,9 @@ def _session() -> requests.Session:
 
 def send(sub: dict[str, str], message: dict[str, Any], vapid: py_vapid.Vapid02, subject: str, ttl: int = 86400,
          urgency: str = "normal", timeout: int = 15) -> int:
+    import requests
+    from pywebpush import WebPushException, webpush
+
     try:
         r = webpush({"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}},
                     data=json.dumps(message, separators=(",", ":")), vapid_private_key=vapid,

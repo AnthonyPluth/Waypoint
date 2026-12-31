@@ -619,6 +619,14 @@ class Server(ThreadingHTTPServer):
             self._slots.release()
 
 
+def settle_saved_data() -> None:
+    with db.session() as conn:
+        demo.restore_status(conn)
+        flightstatus.adopt_environment(conn)
+        flightkeys.take_supplied(conn, datetime.now(UTC))
+        ownservers.take_supplied(conn)
+
+
 def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
     db.require_config()
     problems = secretbox.check_config()
@@ -637,11 +645,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
                          "Set OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, WAYPOINT_PUBLIC_URL and OIDC_ALLOWED_EMAILS\n"
                          "(or WAYPOINT_ALLOW_NO_AUTH=1 if a proxy in front of Waypoint already handles sign-in).")
     db.init()
-    with db.session() as conn:
-        demo.restore_status(conn)
-        flightstatus.adopt_environment(conn)
-        flightkeys.take_supplied(conn, datetime.now(UTC))
-        ownservers.take_supplied(conn)
+    settle_saved_data()
     httpd = Server((host, port), Handler)
     jobs.start(httpd._closed)
     where = f"http://localhost:{port}" if host in ("127.0.0.1", "localhost") else f"port {port} on all network addresses"

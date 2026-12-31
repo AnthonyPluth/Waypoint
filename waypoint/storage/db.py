@@ -16,6 +16,7 @@ from alembic.script import ScriptDirectory
 from alembic.util import CommandError
 from sqlalchemy import create_engine, event, inspect, select, update
 from sqlalchemy.dialects import postgresql as pg_dialect
+from sqlalchemy.dialects import sqlite as sqlite_dialect
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session
@@ -51,7 +52,7 @@ def check_config() -> list[str]:
 
 
 def require_config() -> None:
-    problems = check_config()
+    problems = [PHONE_ONLY] if on_phone() else check_config()
     if problems:
         raise SystemExit("\n".join(problems))
 
@@ -68,9 +69,34 @@ def describe() -> str:
 
 _engines: dict[tuple, Engine] = {}
 _engines_lock = threading.Lock()
+_phone: Engine | None = None
+PHONE_ONLY = "This process keeps its data in the iPhone app's own database, so it can't run the Waypoint server."
+SERVER_ONLY = "This process already uses the Waypoint server's Postgres database, so it can't open the iPhone app's."
+
+
+def on_phone() -> bool:
+    return _phone is not None
+
+
+def use_phone(found: Engine) -> None:
+    global _phone
+    with _engines_lock:
+        if _engines:
+            raise RuntimeError(SERVER_ONLY)
+        _phone = found
+
+
+def leave_phone() -> None:
+    global _phone
+    with _engines_lock:
+        found, _phone = _phone, None
+    if found is not None:
+        found.dispose()
 
 
 def engine(path: str | None = None) -> Engine:
+    if _phone is not None:
+        return _phone
     key = (engine_url(), path)
     with _engines_lock:
         if key not in _engines:
@@ -231,10 +257,13 @@ class Connection:
 
 
 BUSY_SQLSTATES = frozenset({"55P03", "40P01", "40001"})
+PHONE_BUSY = "SQLITE_BUSY"
 
 
 def is_busy(e: BaseException) -> bool:
     orig = getattr(e, "orig", None) or e
+    if on_phone():
+        return str(getattr(orig, "sqlite_errorname", "")).startswith(PHONE_BUSY)
     return getattr(orig, "sqlstate", None) in BUSY_SQLSTATES
 
 
@@ -259,7 +288,7 @@ Opener = Callable[[], AbstractContextManager[Connection]]
 
 
 def dialect_insert(conn: Connection, entity):
-    return pg_dialect.insert(entity)
+    return sqlite_dialect.insert(entity) if on_phone() else pg_dialect.insert(entity)
 
 
 def upsert(conn: Connection, entity, values: dict | list[dict], key: list[str], update=None) -> Result:
@@ -328,21 +357,25 @@ def _refuse_squashed(sa_conn, cfg: Config) -> None:
         raise RuntimeError(SQUASHED)
 
 
+def create_or_upgrade(sa_conn) -> None:
+    tables = set(inspect(sa_conn).get_table_names())
+    cfg = alembic_config(sa_conn)
+    if tables and "alembic_version" not in tables:
+        raise RuntimeError("The database has tables but no migration history: it isn't one Waypoint made.")
+    if tables:
+        _refuse_squashed(sa_conn, cfg)
+        command.upgrade(cfg, "head")
+    else:
+        create_fresh(sa_conn, cfg)
+
+
 def migrate(path: str | None = None) -> None:
     with engine(path).connect() as sa_conn, sa_conn.begin():
         if path is None:
             sa_conn.exec_driver_sql(f"SELECT pg_advisory_xact_lock({MIGRATE_LOCK})")   # nosemgrep: waypoint-sql-from-string -- an integer constant
         else:
             sa_conn.exec_driver_sql(f"SELECT pg_advisory_xact_lock({SCHEMA_LOCK}, hashtext(current_schema()))")   # nosemgrep: waypoint-sql-from-string -- integer constants
-        tables = set(inspect(sa_conn).get_table_names())
-        cfg = alembic_config(sa_conn)
-        if tables and "alembic_version" not in tables:
-            raise RuntimeError("The database has tables but no migration history: it isn't one Waypoint made.")
-        if tables:
-            _refuse_squashed(sa_conn, cfg)
-            command.upgrade(cfg, "head")
-        else:
-            create_fresh(sa_conn, cfg)
+        create_or_upgrade(sa_conn)
 
 
 def init(path: str | None = None) -> None:

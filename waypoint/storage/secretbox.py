@@ -8,11 +8,11 @@ import os
 import threading
 from typing import Literal, TypeGuard, overload
 
-from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from sqlalchemy import select, update
 
 from .. import monitoring
 from . import settings_keys
+from .fernet import Fernet, InvalidToken, MultiFernet
 from .models import LoyaltyId, Mailbox, NtfyDestination, PhotoSource, SegmentCode, Setting, StoredMessage
 
 PREFIX = "enc:v1:"

@@ -8,9 +8,6 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-
 from .. import es256, tls
 
 SCRIPT_URL = "https://cdn.apple-mapkit.com/mk/x/mapkit.js"
@@ -43,9 +40,7 @@ def claims(creds: Credentials, origin: str, issued: int, expires: int) -> dict[s
 
 
 def sign(creds: Credentials, origin: str, now: float) -> tuple[str, int]:
-    key = serialization.load_pem_private_key(creds.key_pem, password=None)
-    if not isinstance(key, ec.EllipticCurvePrivateKey):
-        raise ValueError("the MapKit key isn't an elliptic-curve key")
+    key = es256.private_key(creds.key_pem, "MapKit")
     issued = int(now)
     expires = issued + TOKEN_LIFETIME
     token = es256.sign_jwt(key, header(creds), claims(creds, origin, issued, expires))
@@ -57,9 +52,7 @@ def snapshot_url(creds: Credentials, center: tuple[float, float], zoom: int, siz
     if not (all(SNAPSHOT_SIDES[0] <= side <= SNAPSHOT_SIDES[1] for side in size) and SNAPSHOT_ZOOMS[0] <= zoom <= SNAPSHOT_ZOOMS[1]
             and scale in SNAPSHOT_SCALES and scheme in SNAPSHOT_SCHEMES and -90 <= center[0] <= 90 and -180 <= center[1] <= 180):
         raise ValueError("a snapshot outside what Apple draws")
-    key = serialization.load_pem_private_key(creds.key_pem, password=None)
-    if not isinstance(key, ec.EllipticCurvePrivateKey):
-        raise ValueError("the MapKit key isn't an elliptic-curve key")
+    key = es256.private_key(creds.key_pem, "MapKit")
     params = [("center", f"{center[0]:.2f},{center[1]:.2f}"), ("z", str(zoom)), ("size", f"{width}x{height}"), ("scale", str(scale)), ("colorScheme", scheme),
               ("poi", "0"), ("lang", lang), ("expires", str(int(now) + SNAPSHOT_LIFETIME)), ("teamId", creds.team_id), ("keyId", creds.key_id)]
     signed = f"{SNAPSHOT_PATH}?{urllib.parse.urlencode(params, safe=',', quote_via=urllib.parse.quote)}"
@@ -100,9 +93,7 @@ def server_claims(creds: Credentials, issued: int, expires: int, scoped: bool = 
 
 
 def sign_server(creds: Credentials, now: float, scoped: bool = False) -> str:
-    key = serialization.load_pem_private_key(creds.key_pem, password=None)
-    if not isinstance(key, ec.EllipticCurvePrivateKey):
-        raise ValueError("the MapKit key isn't an elliptic-curve key")
+    key = es256.private_key(creds.key_pem, "MapKit")
     issued = int(now)
     return es256.sign_jwt(key, header(creds), server_claims(creds, issued, issued + TOKEN_LIFETIME, scoped))
 
