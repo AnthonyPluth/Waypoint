@@ -2908,9 +2908,9 @@ class MailScanApiTestsPart2(MailScanApiTestsBase):
         item = self.with_two_suggestions()
         bens = self.call("ben", "POST", "/api/segments", {"kind": "flight", "origin": "JFK", "destination": "SFO",
                                                           "start_local": "2026-12-09T08:00", "end_local": "2026-12-09T11:20"})[1]["id"]
-        for query in (f"suggestion=1&segment={bens}", f"keep=1&segment={bens}"):
-            self.assertEqual(self.call("ben", "DELETE", f"/api/review/{item}?{query}")[0], 404)
-            self.assertEqual(self.call("ana", "DELETE", f"/api/review/{item}?{query}"), (200, {"ok": True}))
+        for asked in (f"suggestion=1&segment={bens}", f"keep=1&segment={bens}"):
+            self.assertEqual(self.call("ben", "DELETE", f"/api/review/{item}?{asked}")[0], 404)
+            self.assertEqual(self.call("ana", "DELETE", f"/api/review/{item}?{asked}"), (200, {"ok": True}))
             self.assertEqual(self.call("ben", "GET", f"/api/segments/{bens}/emails")[1], {"emails": []})
         self.assertEqual(self.left(), [["Harbour Hotel"]])
         self.assertEqual(self.call("ana", "DELETE", f"/api/review/{item}?suggestion=1&segment=abc")[0], 400)
