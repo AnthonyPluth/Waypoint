@@ -3,6 +3,7 @@ import gzip
 import json
 import os
 import re
+import shutil
 import threading
 import unittest
 from email.message import EmailMessage
@@ -476,6 +477,97 @@ class BusyModelTests(InTheApp):
         finish.set()
         sharing.join(30)
         self.assertEqual(done[0]["review"], 1)
+
+
+class ClosedMeanwhileTests(InTheApp):
+    ANOTHER_KEY = "another-made-up-key-for-the-phone-tests"
+
+    def answered(self, meanwhile, answer=None):
+        def reader(text):
+            self.given.append(text)
+            meanwhile()
+            return json.dumps(answer or {"bookings": [STAY]})
+        phone.use_reader(reader)
+        body = {"kind": "file", "name": "Booking.eml", "file": base64.b64encode(email()).decode()}
+        with no_leaks(self, *CANARIES):
+            status, reply = self.req("POST", SHARE, body)
+        self.assertEqual((len(self.given), db._engines), (1, {}))
+        return status, reply
+
+    def test_a_share_that_a_stop_overtakes_says_so_and_writes_nothing(self):
+        self.assertEqual(self.answered(phone.stop), (503, {"error": review_api.CLOSED_ON_PHONE}))
+        self.assertFalse(db.on_phone())
+        phone.start(self.folder, KEY)
+        self.assertEqual([self.count(m) for m in (ReviewItem, StoredMessage, ScannedMessage)], [0, 0, 0])
+        self.holds_none_of(*CANARIES, SENDER)
+
+    def test_it_is_never_filed_in_a_database_that_was_opened_since(self):
+        def deleted():
+            phone.stop()
+            shutil.rmtree(self.folder)
+            phone.start(self.folder, self.ANOTHER_KEY)
+
+        def reopened():
+            phone.stop()
+            phone.start(self.folder, KEY)
+        for meanwhile in (reopened, deleted):
+            with self.subTest(meanwhile.__name__):
+                self.given.clear()
+                self.assertEqual(self.answered(meanwhile), (503, {"error": review_api.CLOSED_ON_PHONE}))
+                self.assertEqual([self.count(m) for m in (ReviewItem, StoredMessage, ScannedMessage)], [0, 0, 0])
+                self.holds_none_of(*CANARIES, SENDER)
+
+    def test_a_stop_in_the_middle_of_writing_leaves_nothing(self):
+        for name in ("_suggest_on_phone", "_note_unkept"):
+            with self.subTest(name):
+                self.given.clear()
+                real = getattr(scan, name)
+
+                def stops(*args, real=real):
+                    phone.stop()
+                    return real(*args)
+                with mock.patch.object(scan, name, stops):
+                    status, reply = self.answered(lambda: None)
+                self.assertEqual((status, reply), (503, {"error": review_api.CLOSED_ON_PHONE}))
+                phone.start(self.folder, KEY)
+                self.assertEqual([self.count(m) for m in (ReviewItem, StoredMessage, ScannedMessage)], [0, 0, 0])
+
+    def test_a_stop_waits_for_the_last_step_of_a_share_and_what_it_wrote_is_there(self):
+        committing, stopping = threading.Event(), []
+        commit = db.Connection.commit
+
+        def slowly(conn):
+            if self.given and not committing.is_set():
+                committing.set()
+                stopping.append(threading.Thread(target=phone.stop))
+                stopping[0].start()
+                stopping[0].join(0.3)
+                self.assertTrue(stopping[0].is_alive() and db.on_phone())
+            commit(conn)
+        with mock.patch.object(db.Connection, "commit", slowly):
+            status, reply = self.answered(lambda: None)
+        stopping[0].join(30)
+        self.assertEqual((status, reply["review"], db.on_phone()), (200, 1, False))
+        phone.start(self.folder, KEY)
+        self.assertEqual([item["id"] for item in self.items()], [reply["on_phone"]["item_id"]])
+
+    def test_an_email_with_no_booking_needs_no_open_database(self):
+        status, reply = self.answered(phone.stop, {"bookings": [], "left_out": 0})
+        self.assertEqual((status, reply["review"], reply["on_phone"]["item_id"]), (200, 0, None))
+
+    def test_the_reader_is_still_there_after_any_number_of_stops(self):
+        self.reads({"bookings": [STAY]})
+        for _ in range(4):
+            phone.stop()
+            phone.start(self.folder, KEY)
+        self.assertEqual(self.share()["on_phone"]["suggestions"], [STAY])
+
+    def test_a_share_after_the_stop_is_refused_before_anything_is_read(self):
+        self.reads({"bookings": [STAY]})
+        phone.stop()
+        with self.assertRaisesRegex(RuntimeError, phone.NOT_STARTED):
+            self.share()
+        self.assertEqual((self.given, db._engines), ([], {}))
 
 
 class GateCodeTests(InTheApp):

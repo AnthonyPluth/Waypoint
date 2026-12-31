@@ -7,7 +7,8 @@ import Python
 enum PhoneBackendReaderCall {
     typealias Read = @Sendable (String) async -> String
 
-    /// The reader that Python's function calls. The function keeps it for as long as the process lives.
+    /// The reader that Python's function calls. It is let go when Python lets go of the function, such as when the backend is started again and is
+    /// given a new one. Python holds the function for as long as a call to it runs.
     private final class Holder {
         let read: Read
         init(_ read: @escaping Read) { self.read = read }
@@ -32,11 +33,16 @@ enum PhoneBackendReaderCall {
     /// Call it on a thread that holds Python's lock.
     static func function(_ read: @escaping Read) throws -> PhonePythonObject {
         let holder = Unmanaged.passRetained(Holder(read)).toOpaque()
-        guard let capsule = PhonePythonObject(ifMade: PyCapsule_New(holder, capsuleName, nil)) else {
+        guard let capsule = PhonePythonObject(ifMade: PyCapsule_New(holder, capsuleName, letGo)) else {
             Unmanaged<Holder>.fromOpaque(holder).release()
             throw PhonePythonFailure.raised()
         }
         return try PhonePythonObject(capsule.lend { PyCFunction_NewEx(method, $0, nil) })
+    }
+
+    private static let letGo: PyCapsule_Destructor = { capsule in
+        guard let holder = PyCapsule_GetPointer(capsule, capsuleName) else { return PyErr_Clear() }
+        Unmanaged<Holder>.fromOpaque(holder).release()
     }
 
     private static let call: PyCFunction = { capsule, argument in
