@@ -200,6 +200,9 @@ final class ModelTestRulesTests: XCTestCase {
 
     func testAnEndTimeThatNoLinePrintsBecomesTheOneBesideTheEndDate() {
         assertMends("planted", [email("planted").expected[0].setting(.endTime, "08:00")], by: .endTime)
+        // The day is printed as 03.09.2027, with no time beside it.
+        let german = email("german")
+        XCTAssertNil(ModelTestRules.apply([german.expected[0].setting(.endTime, "01:01")], text: german.text).items[0][.endTime])
         let text = "Lamp Inn AB12. In: 1 May 2027, 3 PM. Out: 4 May 2027, whenever you like"
         let stay = ModelTestItem([.kind: ["hotel"], .from: ["Lamp Inn"], .confirmation: ["AB12"], .startDate: ["2027-05-01"], .startTime: ["15:00"], .endDate: ["2027-05-04"], .endTime: ["11:00"]])
         XCTAssertEqual(rules([stay], text.replacingOccurrences(of: ". Out", with: ".\nOut")), [.endTime])

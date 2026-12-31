@@ -117,11 +117,12 @@ extension ModelTestWritten {
         return String(format: "%02d:%02d", (parts[0] + 12) % 24, parts[1])
     }
 
-    /// The one time of day on the lines that print this day.
+    /// The one time of day on the lines that print this day. The "03.09" of "03.09.2027" is none.
     func onlyTime(on day: String, except start: String?) -> String? {
         guard let wanted = Self.parts(day) else { return nil }
         let places = days.filter { $0.month == wanted.month && $0.day == wanted.day && ($0.year ?? wanted.year) == wanted.year }.map { line(around: $0.place).location }
-        let found = Set(times.filter { places.contains(line(around: $0.place).location) }.map(\.value).filter { $0 != start })
+        let dates = Set(days.map(\.place))
+        let found = Set(times.filter { !dates.contains($0.place) && places.contains(line(around: $0.place).location) }.map(\.value).filter { $0 != start })
         return found.count == 1 ? found.first : nil
     }
 }
