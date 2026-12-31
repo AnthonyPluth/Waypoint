@@ -1,4 +1,4 @@
-#if MODEL_TEST
+#if MODEL_TEST || PHONE_BACKEND
 import Foundation
 
 /// Runs work that may never come back: whichever comes first of its answer, the time limit and the caller's cancellation ends the wait. The work

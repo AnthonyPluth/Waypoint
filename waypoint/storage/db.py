@@ -78,6 +78,10 @@ def on_phone() -> bool:
     return _phone is not None
 
 
+def is_phones(opened: Engine) -> bool:
+    return _phone is opened
+
+
 def use_phone(found: Engine) -> None:
     global _phone
     with _engines_lock:
@@ -269,6 +273,14 @@ def is_busy(e: BaseException) -> bool:
 
 def connect(path: str | None = None) -> Connection:
     return Connection(engine(path).connect())
+
+
+def commit_on_phone(conn: Connection, opened: Engine) -> bool:
+    with _engines_lock:
+        if _phone is not opened:
+            return False
+        conn.commit()
+        return True
 
 
 @contextmanager

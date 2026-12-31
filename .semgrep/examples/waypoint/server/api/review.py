@@ -15,3 +15,10 @@ from ..domain.mail.ai import ask_text
 
 # ok: waypoint-ai-suggest-caller
 scan.run(mailbox_id, today)
+
+# ruleid: waypoint-apple-model-caller
+reading = applemodel.read(text)
+# ruleid: waypoint-apple-model-reader
+applemodel.use(reader)
+# ok: waypoint-apple-model-caller
+done = scan.file_shared(session, mailbox_id, raw, now)

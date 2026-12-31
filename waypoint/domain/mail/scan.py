@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, NamedTuple
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import Engine, delete, select, update
 
 from ... import dates, monitoring
 from ...providers import gmail, mailimages
@@ -20,7 +20,7 @@ from ...storage.models import Mailbox, ReviewItem, ScannedMessage
 from ...storage.stored_mail import Content
 from .. import airports, people, trips, visibility
 from ..visibility import Viewer
-from . import ai, autoask, extract, followup, gatecode, glance, ingest, newer, nothing_new, query, review, triage
+from . import ai, applemodel, autoask, extract, followup, gatecode, glance, ingest, newer, nothing_new, query, review, triage
 from .booking import Passenger
 
 State = Literal["done", "failed", "not_started", "busy"]
@@ -307,7 +307,8 @@ def _file(conn: db.Connection, mailbox_id: int, viewer: Viewer, message_id: str,
           ignored: list[str], now: float, why: Counter[str] | None = None, again: bool = False,
           backfill: bool = False, strong: bool = True, follow: list[followup.Followed] | None = None,
           joined: list[int] | None = None, gaps: list[str] | None = None,
-          refreshed: list[Refreshed] | None = None, ask: bool = True, promotional: bool = False) -> tuple[int, int, list[int] | None, str | None]:
+          refreshed: list[Refreshed] | None = None, ask: bool = True, promotional: bool = False,
+          lacking: list[extract.Booking] | None = None) -> tuple[int, int, list[int] | None, str | None]:
     if promotional:
         strong = _shows_a_booking(message)
     why = Counter() if why is None else why
@@ -328,6 +329,8 @@ def _file(conn: db.Connection, mailbox_id: int, viewer: Viewer, message_id: str,
         filed = _file_booking(conn, viewer, booking, message, again, backfill, touched, held, now, refreshed)
         if filed is None:
             failed += 1
+            if lacking is not None:
+                lacking.append(booking)
             lacks.append(ingest.explain(conn, booking))
             why[lacks[-1]] += 1
             if lacks[-1] == ingest.NO_ZONE and ingest.only_the_zone_is_missing(booking):
@@ -826,17 +829,118 @@ def _scan(mailbox_id: int, now: float, today: date, again: bool = False, backfil
     return Result("done", None, read, made, queued, tally["pending"], skipped, capped)
 
 
+class OnPhone(NamedTuple):
+    waiting: review.Waiting | None
+    in_parts: bool
+    email: Content
+    images: list[stored_mail.Image]
+
+
 class SharedResult(NamedTuple):
     bookings: int
     review: int
     attached: bool
+    on_phone: OnPhone | None = None
 
 
 def file_shared(mailbox_id: int, message_id: str, raw: dict[str, Any], message: extract.Message, now: float) -> SharedResult | None:
     try:
-        return _file_shared(mailbox_id, message_id, raw, message, now)
+        return (_share_on_phone if db.on_phone() else _file_shared)(mailbox_id, message_id, raw, message, now)
     except _Disconnected:
         return None
+
+
+class _NeedsApplesModel(Exception):
+    pass
+
+
+class ClosedOnPhone(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def _while_open(opened: Engine) -> Iterator[None]:
+    try:
+        if not db.is_phones(opened):
+            raise ClosedOnPhone
+        yield
+    except Exception:
+        if db.is_phones(opened):
+            raise
+        raise ClosedOnPhone from None
+
+
+def _ask_apples_model(raw: dict[str, Any]) -> applemodel.Reading:
+    return applemodel.read(extract.plain_text(raw))
+
+
+def _share_on_phone(mailbox_id: int, message_id: str, raw: dict[str, Any], message: extract.Message, now: float) -> SharedResult | None:
+    opened = db.engine()
+    email = extract.keep(raw)
+    try:
+        return _file_on_phone(opened, mailbox_id, message_id, email, message, now, None)
+    except _NeedsApplesModel:
+        reading = _ask_apples_model(raw)
+    if reading.found_nothing and not (message.bookings or message.unread or message.markup):
+        monitoring.log("Read a shared message: no booking in it.")
+        return SharedResult(0, 0, False, OnPhone(None, reading.in_parts, *email))
+    return _file_on_phone(opened, mailbox_id, message_id, email, message, now, reading)
+
+
+def _file_on_phone(opened: Engine, mailbox_id: int, message_id: str, email: tuple[Content, list[stored_mail.Image]], message: extract.Message, now: float,
+                   reading: applemodel.Reading | None) -> SharedResult | None:
+    content, images = email
+    in_parts = reading is not None and reading.in_parts
+    followed: list[followup.Followed] = []
+    lacking: list[extract.Booking] = []
+    with _while_open(opened), _filing, _writing(mailbox_id) as conn:
+        owner = conn.execute(select(Mailbox.owner_sub).where(Mailbox.id == mailbox_id)).scalar()
+        viewer = None if owner is None else _viewer(owner, conn)
+        if viewer is None:
+            return None
+        already = review.waiting(conn, mailbox_id, message_id)
+        if already is not None:
+            return SharedResult(0, 0, False, OnPhone(already, in_parts, content, images))
+        made, queued, wanted, outcome = _file(conn, mailbox_id, viewer, message_id, message, [], now, follow=followed, ask=False, lacking=lacking)
+        if outcome == UNREADABLE and reading is None:
+            raise _NeedsApplesModel
+        if queued and (lacking or reading is not None):
+            _suggest_on_phone(conn, mailbox_id, message_id, [ingest.with_gaps(conn, b) for b in lacking], reading)
+        waiting = review.waiting(conn, mailbox_id, message_id)
+        _note_unkept(conn, mailbox_id, message_id, content, images, now, waiting, wanted)
+        if followed:
+            _keep_the_one_code(conn, followed[0].segment_id, mailbox_id, content, images, now)
+        if not db.commit_on_phone(conn, opened):
+            raise ClosedOnPhone
+    monitoring.log(f"Read a shared message: {made} booking(s) added or changed, {queued} to review.")
+    return SharedResult(made, queued, bool(followed), OnPhone(waiting, in_parts, content, images))
+
+
+def _suggest_on_phone(conn: db.Connection, mailbox_id: int, message_id: str, fixed: list[ai.Suggestion], reading: applemodel.Reading | None) -> None:
+    said, beside = review.keeping_fixed(fixed, reading.bookings if reading else [])
+    problem = None if reading is None else ai.NO_BOOKING if reading.found_nothing else reading.problem
+    review.set_suggestions(conn, mailbox_id, message_id, applemodel.with_one_day_each(said, fixed) + beside, problem,
+                           auto=True if reading and reading.bookings else None)
+
+
+def _only_code(images: list[stored_mail.Image]) -> list[stored_mail.Image]:
+    fits = gate_codes.qualifying(images)
+    return [images[fits[0]]] if len(fits) == 1 else []
+
+
+def _keep_the_one_code(conn: db.Connection, segment_id: int, mailbox_id: int, content: Content, images: list[stored_mail.Image], now: float) -> None:
+    gate_codes.offer(conn, segment_id, mailbox_id, _only_code(images), content["received"], now)
+
+
+def _note_unkept(conn: db.Connection, mailbox_id: int, message_id: str, content: Content, images: list[stored_mail.Image], now: float,
+                 waiting: review.Waiting | None, segments: list[int] | None) -> None:
+    if segments is None:
+        return
+    parking = waiting is not None and "parking" in waiting.kinds
+    stored_mail.note(conn, mailbox_id, message_id, content["sender_domain"], content["received"], now, _only_code(images) if parking else [])
+    for segment_id in segments:
+        stored_mail.link(conn, segment_id, mailbox_id, message_id)
+        _keep_the_one_code(conn, segment_id, mailbox_id, content, images, now)
 
 
 def _file_shared(mailbox_id: int, message_id: str, raw: dict[str, Any], message: extract.Message, now: float) -> SharedResult | None:
