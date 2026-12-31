@@ -493,7 +493,7 @@ class ClosedMeanwhileTests(InTheApp):
             return json.dumps(answer or {"bookings": [STAY]})
         phone.use_reader(reader)
         body = {"kind": "file", "name": "Booking.eml", "file": base64.b64encode(email()).decode()}
-        with no_leaks(self, *CANARIES):
+        with no_leaks(self, *CANARIES, *READ_FROM_IT):
             status, reply = self.req("POST", SHARE, body)
         self.assertEqual((len(self.given), db._engines), (1, {}))
         return status, reply
