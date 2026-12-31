@@ -24,7 +24,7 @@ PHONE_READER_TESTS = IOS / "Tests" / "PhoneBackendReaderTests.swift"
 PHONE_SAMPLES = PHONE_READER.with_name("PhoneBackendSampleEmails.swift")
 PHONE_USERS = [PHONE_READER, PHONE_SAMPLES, PHONE_READER_TESTS, PHONE_READER_TESTS.with_name("PhoneBackendReadEmailTests.swift")]
 OWN_TYPE = re.compile(r"\b(ModelTest\w+|AppleModelReader)\b")
-DECLARED = re.compile(r"(?m)^(?:@\w+(?:\(.*?\))? )*(?:final )?(?:struct|enum|class|actor|protocol) (\w+)")
+DECLARED = re.compile(r"(?m)^(?:@\w+(?:\([^()\n]*\))? )*(?:final )?(?:struct|enum|class|actor|protocol) (\w+)")
 HOOKS = {
     IOS / "Waypoint" / "ParkingQuickAction.swift": "if type == ModelTestWindow.shortcut { return ModelTestWindow.open() }",
     IOS / "Waypoint" / "WaypointApp.swift": "ModelTestBackground.register()",

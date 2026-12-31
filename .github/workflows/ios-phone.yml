@@ -2,7 +2,7 @@ name: iOS phone backend
 
 # Waypoint's Python backend inside the iPhone app, with no server ("The backend inside the app" in ios/README.md): tested here on an
 # iPhone simulator, and built for a real iPhone without signing to look through it for what App Store Connect refuses. Nothing is uploaded
-# here; the test build comes from ios-testflight.yml, started by hand. It runs only for changes to the backend's own files, and by hand. `stage` puts Python, its packages, the backend and the built web app together on Linux, so a mistake there never takes a Mac;
+# here; the test build comes from ios-testflight.yml, started by hand. It runs only for changes to the backend's own files and the model test's, some of which it compiles, and by hand. `stage` puts Python, its packages, the backend and the built web app together on Linux, so a mistake there never takes a Mac;
 # `simulator` builds the app with them (ios/phone.yml) and runs the PhoneBackend tests, the last of them in a new process on the data
 # the others left. The steps that ios.yml has too are explained there, and tests/test_ios_phone_backend.py keeps them the same.
 on:
@@ -12,7 +12,9 @@ on:
       - ios/phone.yml
       - ios/PhoneBackend/**
       - ios/Waypoint/PhoneBackend/**
+      - ios/Waypoint/ModelTest/**
       - ios/Tests/PhoneBackend*.swift
+      - ios/Tests/ModelTestFakeModel.swift
       - waypoint/server/phone.py
       - waypoint/storage/phone_*.py
       - .github/workflows/ios-phone.yml
