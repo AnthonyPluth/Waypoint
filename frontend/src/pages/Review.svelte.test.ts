@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { chooseZone } from "../test/zone";
-import { render, screen, waitFor, within } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -683,6 +683,44 @@ describe("Review: the AI’s suggestion", () => {
     render(ReviewPage);
     await screen.findByTestId("review-item");
     expect(screen.queryByRole("button", { name: /suggestion/ })).toBeNull();
+  });
+
+  const timeFields = async (reply: ReviewItem["suggestions"]) => {
+    held = { matches: [], items: [item({ suggestions: reply })], who: [] };
+    const page = render(ReviewPage);
+    await userEvent.click(await screen.findByRole("button", { name: /^Check (\d+ )?suggestions?\b/ }));
+    return { page, form: page.baseElement.querySelector("[data-editor]") as HTMLElement };
+  };
+  const plain = (node: Element) => node.outerHTML.replace(/<!--.*?-->/g, "").replace(/ class="[^"]*"/g, "");
+
+  it("says the day an email gives beside the time it lacks, as the confirm screen does, and asks for the time still", async () => {
+    await timeFields([{ ...suggestion, kind: "hotel", origin: "Marlow Inn", start_local: "", end_local: "", start_date: "2027-04-09", end_date: "2027-04-12" }]);
+    const checkIn = document.querySelectorAll<HTMLInputElement>("[data-editor] input[type='datetime-local']")[0];
+    const checkOut = document.querySelectorAll<HTMLInputElement>("[data-editor] input[type='datetime-local']")[1];
+    expect([checkIn.value, checkOut.value]).toEqual(["", ""]);
+    expect(checkIn).toHaveAccessibleDescription("Missing the time. The day in the email is Fri, Apr 9, 2027.");
+    expect(checkOut).toHaveAccessibleDescription("Missing the time. The day in the email is Mon, Apr 12, 2027.");
+    expect(checkIn).toBeRequired();
+    await userEvent.click(screen.getByRole("button", { name: "Add to my trips" }));
+    expect(calls.some(([p]) => p === "/api/segments")).toBe(false);
+    await fireEvent.input(checkIn, { target: { value: "2027-04-09T15:00" } });
+    expect(checkIn).not.toHaveAccessibleDescription();
+    expect(checkIn).not.toHaveAttribute("aria-invalid");
+    expect(checkOut).toHaveAccessibleDescription("Missing the time. The day in the email is Mon, Apr 12, 2027.");
+  });
+
+  it("says the day in the leg it belongs to when an email holds several bookings", async () => {
+    await timeFields([suggestion, { ...suggestion, start_date: "2027-12-06", start_local: "", origin: "DEN", destination: "BOS" }]);
+    const [first, second] = screen.getAllByTestId("leg");
+    expect(first.querySelector("[data-missing]")).toBeNull();
+    expect([...second.querySelectorAll("[data-missing]")].map((n) => n.textContent)).toEqual(["Missing the time. The day in the email is Mon, Dec 6, 2027."]);
+  });
+
+  it.each([["every detail", {}], ["no times and no days", { start_local: "", end_local: "" }]])("shows a server’s reply, with %s, as it always did: nothing beside a field, nothing marked", async (_, extra) => {
+    const { form } = await timeFields([{ ...suggestion, ...extra }]);
+    expect(form.querySelectorAll("[data-missing], [aria-invalid], [aria-describedby]")).toHaveLength(0);
+    const labels = [...form.querySelectorAll("label")].filter((l) => l.querySelector("input[type='datetime-local']"));
+    expect(labels.map(plain)).toEqual(["Departs", "Arrives"].map((name) => `<label><span>${name} </span> <input data-slot="input" type="datetime-local" required=""></label>`));
   });
 
   it("starts the form filled in with it, to confirm or edit, and saves only when added", async () => {

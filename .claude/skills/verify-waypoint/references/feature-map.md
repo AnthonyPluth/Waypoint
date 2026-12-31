@@ -156,7 +156,8 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 
 - **Starts at:** `#upcoming`.
 - **Widths:** phone, desktop.
-- **Expects to see:** `but not every detail`.
+- **Touches:** `Decide later`, `mail.example`, `Check suggestion`.
+- **Expects to see:** `but not every detail`, `Missing the time. The day in the email is Fri, Apr 9, 2027.`.
 - **Fakes (the demo server can't):** `fake_shared_email`.
 - **Drive it:** `tools/control flow shared-email-missing-details`; or `poetry run python run.py verify --flow shared-email-missing-details`.
 

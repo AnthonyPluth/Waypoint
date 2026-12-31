@@ -23,6 +23,12 @@ export function sharedReply(state) {
   };
 }
 
+export function waitingItem(state) {
+  const { suggestions } = sharedReply(state).on_phone;
+  return { id: ITEM, address: "", owner: "", mine: true, sender_domain: "mail.example", known_sender: false, holds_bookings: true, subject: null, has_email: false, received: "2026-06-14",
+    reason: "generic", suggestions, suggestion_error: null, auto_read: true, count: 1, others: [] };
+}
+
 export function fakePhoneScript() {
   let waiting = { kind: "text", id: "made-up-share", text: "A made-up email" };
   const postMessage = async (message) => {
@@ -42,7 +48,13 @@ export async function fakePhone(page, state) {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), on_phone: true } });
   });
+  await page.route("**/api/review", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({ response, json: { ...data, items: [waitingItem(state), ...data.items] } });
+  });
   await page.route("**/api/review/share", (route) => route.fulfill({ json: sharedReply(state) }));
+  await page.route(`**/api/review/${ITEM}/preview`, (route) => route.fulfill({ json: { subject: null, text: "Waypoint doesn’t keep emails on this iPhone, only what it found in them. Open this one in your mail app.", html: null, truncated: false, original: true, images: 0 } }));
   await page.route(`**/api/review/${ITEM}/same`, (route) => route.fulfill({ json: { booking: null } }));
   await page.route(new RegExp(`/api/review/${ITEM}(\\?.*)?$`), (route) => route.fulfill({ json: { ok: true } }));
   await page.route("**/api/segments", (route) => (route.request().method() === "POST" ? route.fulfill({ json: { id: FIRST_SEGMENT + made++, trip_id: 1 } }) : route.fallback()));

@@ -102,6 +102,9 @@ const NO_CODE = "Enter the airport’s three-letter code, like JFK.";
 
 const lackingTime = (day: string): string => (day ? `Missing the time. The day in the email is ${dayLabel(`${day}T00:00`)}.` : LACKING);
 
+export const daysWithoutTimes = (d: BookingDraft): Record<string, string> => ({
+  ...(!d.start && d.startDay && { start: lackingTime(d.startDay) }), ...(!d.end && d.endDay && { end: lackingTime(d.endDay) }) });
+
 export function missingIn(d: BookingDraft): Record<string, string> {
   const out: Record<string, string> = {};
   const stay = d.kind === "hotel" || d.kind === "parking";

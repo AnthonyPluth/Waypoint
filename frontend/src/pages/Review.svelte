@@ -29,7 +29,7 @@
   import { draftGuard, leave } from "$lib/drafts.svelte";
   import { viewport } from "$lib/phone.svelte";
   import { Sheet } from "$lib/components/ui/sheet";
-  import { bodyOf, type BookingDraft, clearedFor, fingerprint, handDraft as byHand, readings as readingsOf, suggestedDraft as suggestedFrom } from "$lib/booking-draft";
+  import { bodyOf, type BookingDraft, clearedFor, daysWithoutTimes, fingerprint, handDraft as byHand, readings as readingsOf, suggestedDraft as suggestedFrom } from "$lib/booking-draft";
   import { apiCall } from "$lib/contract";
   import { skipsSettled } from "$lib/sharing";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
@@ -331,12 +331,12 @@
       {#each drafts as leg, n (leg)}
         <fieldset class="flex min-w-0 flex-col gap-4 rounded-xl border border-border p-3" data-testid="leg">
           <legend class="px-1 text-sm font-medium">{legTitle(leg, n)}</legend>
-          <BookingFields bind:draft={() => leg, (v) => (drafts[n] = v)} {saving} other={!!leg.other} onswap={() => useReading(leg)} onkind={(kind) => kindChanged(leg, kind)} />
+          <BookingFields bind:draft={() => leg, (v) => (drafts[n] = v)} {saving} other={!!leg.other} onswap={() => useReading(leg)} onkind={(kind) => kindChanged(leg, kind)} missing={daysWithoutTimes(leg)} />
           <div><Button type="button" variant="outline" size="sm" disabled={saving} onclick={() => dropLeg(leg)} aria-label={`Dismiss this ${leg.kind === "flight" ? "flight" : "booking"}: ${legTitle(leg, n)}`}>Dismiss this {leg.kind === "flight" ? "flight" : "booking"}</Button></div>
         </fieldset>
       {/each}
     {:else if lead}
-      <BookingFields bind:draft={() => lead, (v) => (drafts[0] = v)} {saving} other={!!lead.other} onswap={() => useReading(lead)} onkind={(kind) => kindChanged(lead, kind)} />
+      <BookingFields bind:draft={() => lead, (v) => (drafts[0] = v)} {saving} other={!!lead.other} onswap={() => useReading(lead)} onkind={(kind) => kindChanged(lead, kind)} missing={daysWithoutTimes(lead)} />
     {/if}
     {#if !joining}
       <div><Button type="button" variant="outline" size="sm" disabled={saving} onclick={addLeg}>Add another leg or booking</Button></div>
