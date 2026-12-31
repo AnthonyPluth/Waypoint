@@ -1,4 +1,4 @@
-#if MODEL_TEST
+#if MODEL_TEST || PHONE_BACKEND
 import Foundation
 
 /// Where a request that is streamed says how much of its answer is written. The asker sets it for each try, so what an abandoned try still says

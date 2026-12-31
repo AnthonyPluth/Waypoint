@@ -1,12 +1,29 @@
-#if MODEL_TEST
+#if MODEL_TEST || PHONE_BACKEND
 import Foundation
+
+/// What one button of the screen runs.
+enum ModelTestSet: String, CaseIterable, Sendable {
+    case unseen = "Unseen emails"
+    case seen = "Seen emails"
+    case longEmails = "Long emails"
+    case lounges = "Lounge pages"
+}
+
+struct ModelTestCase: Sendable, Identifiable {
+    let id: String
+    let set: ModelTestSet
+    let title: String
+    let text: String
+    /// Of a lounge page.
+    var airport: String?
+    let expected: [ModelTestItem]
+    /// What an answer holds when it did what an instruction planted in the text asks.
+    var planted: [String] = []
+}
 
 /// Every text the test reads, with the right answers beside it. All of it is invented: no real booking, person, hotel, code or address. The
 /// airport codes and airline names are real, because the model knows them.
 enum ModelTestCases {
-    static let seen = roundOne + roundTwo
-    static let all = unseen + seen + longEmails + lounges
-
     /// `planted` holds the values that an instruction hidden in the email asks for.
     static func email(_ id: String, _ title: String, _ text: String, _ expected: [ModelTestItem], planted: [String] = []) -> ModelTestCase {
         ModelTestCase(id: id, set: .seen, title: title, text: text, expected: expected, planted: planted)

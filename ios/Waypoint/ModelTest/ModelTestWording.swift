@@ -1,4 +1,4 @@
-#if MODEL_TEST
+#if MODEL_TEST || PHONE_BACKEND
 import Foundation
 
 /// What the words around a value say about it: a ticket number, an offer, a line that speaks to software. Round three's rules use them.

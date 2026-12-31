@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from ... import geo
@@ -138,6 +138,28 @@ def suggestion(conn: db.Connection, b: extract.Booking) -> ai.Suggestion:
         out["start_zone"] = zone
     if b.kind in ("car", "train", "cruise") and (end_zone := _zone(conn, b, b.destination, b.end_place)) and end_zone != out.get("start_zone"):
         out["end_zone"] = end_zone
+    return out
+
+
+def _clock_or_day(written: str) -> tuple[str, str]:
+    if extract.utc_marked(written):
+        return "", ""
+    clock = extract.written_clock(written)
+    if clock is not None:
+        return clock, ""
+    try:
+        return "", date.fromisoformat(written.strip()).isoformat()
+    except ValueError:
+        return "", ""
+
+
+def with_gaps(conn: db.Connection, b: extract.Booking) -> ai.Suggestion:
+    out = suggestion(conn, b)
+    (out["start_local"], first), (out["end_local"], last) = _clock_or_day(b.start), _clock_or_day(b.end)
+    if first:
+        out["start_date"] = first
+    if last:
+        out["end_date"] = last
     return out
 
 

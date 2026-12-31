@@ -6,12 +6,13 @@ import os
 import shutil
 import threading
 import time
+from collections.abc import Callable
 
 from sqlalchemy import select
 
 from .. import monitoring
 from ..domain import demo
-from ..domain.mail import shared
+from ..domain.mail import applemodel, shared
 from ..storage import db, phone_database, secretbox
 from ..storage.models import User
 from .handler import Handler, settle_saved_data
@@ -51,6 +52,10 @@ def start(data_dir: str, secret_key: str) -> None:
             db.leave_phone()
             raise
         _open = wanted
+
+
+def use_reader(reader: Callable[[str], str]) -> None:
+    applemodel.use(reader)
 
 
 def stop() -> None:

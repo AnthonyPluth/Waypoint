@@ -328,6 +328,56 @@ rules:
       include: ["/waypoint/"]
       exclude: ["/waypoint/domain/mail/ai.py"]
 
+  - id: waypoint-apple-model-caller
+    message: >-
+      Email text is read by Apple's on-device model in one place, scan._ask_apples_model in waypoint/domain/mail/scan.py, for an
+      email shared with an app that has no server (AGENTS.md, "Email stays on the server"). Go through scan.file_shared()
+      instead of calling applemodel.read().
+    severity: ERROR
+    languages: [python]
+    pattern: applemodel.read(...)
+    paths:
+      include: ["/waypoint/"]
+      exclude: ["/waypoint/domain/mail/applemodel.py", "/waypoint/domain/mail/scan.py"]
+
+  - id: waypoint-apple-model-caller-in-scan
+    message: >-
+      In waypoint/domain/mail/scan.py only the function _ask_apples_model may call applemodel.read(), and it takes no connection:
+      on the phone every session holds the database's lock (AGENTS.md, "Email stays on the server").
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern: applemodel.read(...)
+      - pattern-not-inside: |
+          def _ask_apples_model(raw: $T) -> $R:
+              ...
+    paths:
+      include: ["/waypoint/domain/mail/scan.py"]
+
+  - id: waypoint-apple-model-reader
+    message: >-
+      Only the iPhone app hands Waypoint a reader of email, through waypoint/server/phone.py's use_reader(), and only Apple's
+      on-device model may be behind it (AGENTS.md, "Email stays on the server").
+    severity: ERROR
+    languages: [python]
+    pattern: applemodel.use(...)
+    paths:
+      include: ["/waypoint/"]
+      exclude: ["/waypoint/domain/mail/applemodel.py", "/waypoint/server/phone.py"]
+
+  - id: waypoint-apple-model-import
+    message: >-
+      Import applemodel itself, under its own name: applemodel.read() has one caller, scan._ask_apples_model, and applemodel.use()
+      one, waypoint/server/phone.py (AGENTS.md, "Email stays on the server").
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - pattern-regex: \bfrom\s+\S*\bapplemodel\s+import\b
+      - pattern-regex: \bimport\s+\S*\bapplemodel\s+as\s+\w+
+      - pattern-regex: \bfrom\s+\S+\s+import\s+(?:\([^)]*|[^\n(]*)\bapplemodel\s+as\s+\w+
+    paths:
+      include: ["/waypoint/"]
+
   - id: waypoint-message-body
     message: >-
       A message's body (Gmail's `payload`, `raw` and `parts`, the decoded text, an email parsed into parts) is read

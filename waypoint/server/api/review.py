@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from collections.abc import Mapping
 from typing import Any, cast
 
@@ -11,7 +12,7 @@ from ...domain.mail import extract, gatecode, review, scan, shared
 from ...providers import gmail
 from ...storage import db
 from ..common import NO_IMAGE, ApiError, Response, image_response, own_session, position, row_id
-from ..contract import Attached, Ignoring, Matched, MatchBody, Ok, Preview, Review, ReviewCandidate, ReviewItem, ReviewMatch, SameBooking, SegmentBody, ShareToReviewBody, SharedToReview, WhoBody
+from ..contract import AiSuggestion, Attached, Ignoring, Matched, MatchBody, Ok, Preview, Review, ReviewCandidate, ReviewItem, ReviewMatch, SameBooking, SegmentBody, ShareToReviewBody, SharedOnPhone, SharedToReview, WhoBody
 from .mailboxes import owner
 from .trips import segment_fields, viewer
 
@@ -140,6 +141,8 @@ GONE = "That message is no longer in Gmail."
 
 
 NOT_KEPT = "This message wasn’t kept. Its owner can open it in Gmail."
+CLOSED_ON_PHONE = "Waypoint was closed on this iPhone while it read this email, so nothing of it was saved. Share it again."
+NOT_KEPT_ON_PHONE = "Waypoint doesn’t keep emails on this iPhone, only what it found in them. Open this one in your mail app."
 
 
 def _preview(kept: Mapping[str, Any]) -> Preview:
@@ -156,6 +159,8 @@ def api_review_preview(session: db.Opener, _q, _b, item_id: str) -> Preview:
         raise ApiError(NO_ITEM, 404)
     if kept is not None:
         return _preview(kept)
+    if db.on_phone():
+        return {"subject": None, "text": NOT_KEPT_ON_PHONE, "html": None, "truncated": False, "original": True, "images": 0}
     try:
         shown = scan.preview(owner(), item)
     except KeyError:
@@ -208,6 +213,15 @@ def _shared_id(body: Mapping[str, Any]) -> str | None:
     return value
 
 
+def _on_phone(found: scan.OnPhone) -> SharedOnPhone:
+    waiting, email = found.waiting, found.email
+    return {"item_id": waiting.id if waiting else None, "suggestions": [cast(AiSuggestion, {**s}) for s in waiting.suggestions] if waiting else [],
+            "suggestion_error": waiting.problem if waiting else None, "in_parts": found.in_parts,
+            "email": {"subject": email["subject"], "sender_domain": email["sender_domain"], "received": email["received"], "text": email["text"],
+                      "html": email["html"], "truncated": email["truncated"],
+                      "images": [{"type": i["type"], "data": base64.b64encode(i["data"]).decode("ascii")} for i in found.images]}}
+
+
 @own_session
 def api_review_share(session: db.Opener, _q, body: ShareToReviewBody) -> SharedToReview:
     kind = body.get("kind")
@@ -227,7 +241,12 @@ def api_review_share(session: db.Opener, _q, body: ShareToReviewBody) -> SharedT
         raise ApiError(NO_MAILBOX, 409) from None
     try:
         done = shared.file_into(mailbox_id, raw, now, _shared_id(body))
+    except scan.ClosedOnPhone:
+        raise ApiError(CLOSED_ON_PHONE, 503) from None
     except shared.NoPerson:
         with session():
             raise ApiError(scan.NO_PERSON, 409) from None
-    return {"ok": True, "bookings": done.bookings, "review": done.review, "attached": done.attached}
+    reply: SharedToReview = {"ok": True, "bookings": done.bookings, "review": done.review, "attached": done.attached}
+    if done.on_phone is not None:
+        reply["on_phone"] = _on_phone(done.on_phone)
+    return reply

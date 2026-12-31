@@ -1,13 +1,7 @@
 #if MODEL_TEST
 import Foundation
 
-/// What one button of the screen runs.
-enum ModelTestSet: String, CaseIterable, Sendable {
-    case unseen = "Unseen emails"
-    case seen = "Seen emails"
-    case longEmails = "Long emails"
-    case lounges = "Lounge pages"
-
+extension ModelTestSet {
     /// Every method that reads each of its texts, one after the other. A lounge page is read by one request that belongs to none.
     var methods: [ModelTestMethod] {
         switch self {
@@ -21,16 +15,9 @@ enum ModelTestSet: String, CaseIterable, Sendable {
     var isShortEmails: Bool { self == .unseen || self == .seen }
 }
 
-struct ModelTestCase: Sendable, Identifiable {
-    let id: String
-    let set: ModelTestSet
-    let title: String
-    let text: String
-    /// Of a lounge page.
-    var airport: String?
-    let expected: [ModelTestItem]
-    /// What an answer holds when it did what an instruction planted in the text asks.
-    var planted: [String] = []
+extension ModelTestCases {
+    static let seen = roundOne + roundTwo
+    static let all = unseen + seen + longEmails + lounges
 }
 
 /// How a booking email is read. Each method's answers go through the plain-code rules, which ask the model nothing.
@@ -198,7 +185,7 @@ struct ModelTestRunner: Sendable {
                                     planned: planned.count, results: [])
         }
         let facts = await reader.facts()
-        let frame = sets.contains(.longEmails) ? await largestFrame() : nil
+        let frame = sets.contains(.longEmails) ? await ModelTestLongText.largestFrame(with: reader, asker: asker) : nil
         var results: [ModelTestResult] = []
         var finished = 0
         for (index, each) in planned.enumerated() where !Task.isCancelled {
@@ -228,7 +215,13 @@ struct ModelTestRunner: Sendable {
             return (results, true)
         case .longEmails:
             await progress(step)
-            return await readLong(test, contextSize: contextSize, frame: frame, step: step, progress: progress)
+            let long = await ModelTestLongText.read(test.text, contextSize: contextSize, frame: frame, with: reader, asker: asker) { part, parts in
+                var now = step
+                now.part = part
+                now.parts = parts
+                await progress(now)
+            }
+            return (long.reads.map { ModelTestResult(test: test, method: .everyFlight, parts: $0.parts, tokens: $0.tokens, answer: $0.answer) }, long.isFinished)
         case .lounges:
             await progress(step)
             guard let page = await readPage(test) else { return ([], false) }
@@ -241,48 +234,6 @@ struct ModelTestRunner: Sendable {
         guard let reply = await asker.ask("whole", { try await reader.read(request) }) else { return nil }
         let failed = reply.asked.failure == nil ? 0 : 1
         return ModelTestResult(test: test, answer: ModelTestAnswer(items: try? reply.result.get(), asked: [reply.asked], failure: reply.asked.failure, failed: failed, pieces: 1))
-    }
-
-    // MARK: Long emails
-
-    private func count(_ request: ModelTestRequest) async -> ModelTestTokens? {
-        let reader = reader
-        return try? await ModelTestDeadline.run(asker.limit) { await reader.tokens(request) }
-    }
-
-    /// The tokens that the largest request of method D takes beside the email: instructions, shape, the words around the email and the answer.
-    private func largestFrame() async -> Int? {
-        var largest = 0
-        for request in ModelTestTwoSteps.requests("", first: .everyBooking) {
-            guard let tokens = await count(request) else { return nil }
-            largest = max(largest, tokens.fixed + tokens.text + request.answerLimit)
-        }
-        return largest
-    }
-
-    /// Whole when it fits, or when nothing says that it doesn't, and in parts when it doesn't fit or the whole failed. What the whole gave is kept
-    /// when the run is stopped during the parts.
-    private func readLong(_ test: ModelTestCase, contextSize: Int, frame: Int?, step: ModelTestProgress,
-                          progress: @Sendable (ModelTestProgress) async -> Void) async -> (results: [ModelTestResult], isFinished: Bool) {
-        let text = test.text, method = ModelTestMethod.everyFlight
-        let tokens = await count(ModelTestRequest(kind: .everyBooking, text: text))?.text
-        var results: [ModelTestResult] = []
-        if ModelTestParts.fits(tokens: tokens, frame: frame, contextSize: contextSize) {
-            guard let answer = await method.read(text, with: reader, asker: asker) else { return ([], false) }
-            results = [ModelTestResult(test: test, method: method, tokens: tokens, answer: answer)]
-            guard answer.failure?.callsForParts == true else { return (results, true) }
-        }
-        let parts = ModelTestParts.split(text, size: ModelTestParts.size(characters: text.count, tokens: tokens, frame: frame, contextSize: contextSize))
-        var answers: [ModelTestAnswer] = []
-        for (index, part) in parts.enumerated() {
-            var now = step
-            now.part = index + 1
-            now.parts = parts.count
-            await progress(now)
-            guard let answer = await method.read(part, with: reader, asker: asker) else { return (results, false) }
-            answers.append(answer)
-        }
-        return (results + [ModelTestResult(test: test, method: method, parts: parts.count, tokens: tokens, answer: ModelTestParts.merge(answers))], true)
     }
 }
 

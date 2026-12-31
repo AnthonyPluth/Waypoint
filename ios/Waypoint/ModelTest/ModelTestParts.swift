@@ -1,4 +1,4 @@
-#if MODEL_TEST
+#if MODEL_TEST || PHONE_BACKEND
 import Foundation
 
 /// Reading a long email in overlapping parts: how it is cut, and how the parts' answers become one.

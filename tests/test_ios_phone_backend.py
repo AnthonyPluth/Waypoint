@@ -19,6 +19,11 @@ HOOKED = "if type == PhoneBackendWindow.shortcut { return PhoneBackendWindow.ope
 CI = (WORKFLOWS / "ios-phone.yml").read_text(encoding="utf-8")
 ORDINARY = (WORKFLOWS / "ios.yml").read_text(encoding="utf-8")
 SPEC = (IOS / "phone.yml").read_text(encoding="utf-8")
+SHARED_WITH_THE_MODEL_TEST = "#if MODEL_TEST || PHONE_BACKEND\n"
+SHARE_TYPES = {"ShareLimits", "ShareRequest", "SharedItem"}
+BUILT_ON = {
+    "ios/Waypoint/ModelTest/**", "ios/Tests/ModelTestFakeModel.swift", "ios/Waypoint/ShareDelivery.swift", "ios/Shared/ShareHandoff.swift", "waypoint/domain/mail/applemodel.py",
+}
 LISTENS = re.compile(r"\b(NWListener|CFSocket\w*|NetService|bind|listen|accept)\b\s*\(|\bNWListener\b|\bGCDWebServer\w*")
 THE_APPS_OWN = re.compile(
     r"\bKeychain\.|\b(LiveKeychainReader|Tokens|Server(?:Session|Client|API|Sync)\w*|UserDefaults|AppStorage|Offline[A-Z]\w+|SavedTrips\w*|Trip[A-Z]\w+|IntentRuntime|Widget\w+|Activity\w*|Arrival\w+"
@@ -63,7 +68,10 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertEqual((text.count("PhoneBackend"), text.count("PHONE_BACKEND")), (HOOKED.count("PhoneBackend"), 1))
         for path in sorted(IOS.rglob("*.swift")):
             if path != HOOK and path not in CODE and path not in CODE_TESTS and not {"node_modules", "build", "device"} & set(path.parts):
-                self.assertIsNone(re.search(r"PHONE_BACKEND|PhoneBackend|PhonePython|import Python", path.read_text(encoding="utf-8")), path.name)
+                text = path.read_text(encoding="utf-8")
+                if path.name.startswith("ModelTest") or path.name == "AppleModelReader.swift":
+                    text = text.removeprefix(SHARED_WITH_THE_MODEL_TEST)
+                self.assertIsNone(re.search(r"PHONE_BACKEND|PhoneBackend|PhonePython|import Python", text), path.name)
 
     def test_every_type_it_declares_has_a_name_the_check_above_looks_for(self):
         for path in (*CODE, *CODE_TESTS):
@@ -96,6 +104,15 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertIn('strcmp(event, "socket.bind") == 0', python)
         self.assertLess(python.index("PySys_AddAuditHook(refuseListening, nil)"), python.index("Py_InitializeFromInitConfig("))
 
+    def test_python_is_given_the_reader_before_the_backend_starts_and_its_lock_back_while_the_model_works(self):
+        start = (FOLDER / "PhoneBackend.swift").read_text(encoding="utf-8")
+        self.assertEqual(start.count("use_reader"), 1)
+        self.assertLess(start.index('Self.phone("use_reader")'), start.index('Self.phone("start")'))
+        call = (FOLDER / "PhoneBackendReaderCall.swift").read_text(encoding="utf-8")
+        order = [call.index(each) for each in ("PyUnicode_AsUTF8AndSize(argument", "PyEval_SaveThread()", "await read(text)", "reply.given.wait()", "PyEval_RestoreThread(state)", "PyUnicode_FromStringAndSize(")]
+        self.assertEqual(order, sorted(order))
+        self.assertNotRegex(call, r"\btry!|fatalError|precondition")
+
     def test_it_reaches_nothing_of_the_apps_own_and_logs_nothing(self):
         for path in CODE:
             text = path.read_text(encoding="utf-8")
@@ -106,6 +123,18 @@ class PhoneBackendLimitsTests(unittest.TestCase):
             self.assertIsNotNone(THE_APPS_OWN.search(name), name)
         web = (FOLDER / "PhoneBackendWeb.swift").read_text(encoding="utf-8")
         self.assertLess(web.index("configuration.websiteDataStore = .nonPersistent()"), web.index("WKWebView(frame: .zero, configuration: configuration)"))
+
+    def test_the_screen_that_reads_an_email_takes_nothing_from_the_share_sheets_inbox_and_asks_only_the_phones_backend(self):
+        texts = {path.name: path.read_text(encoding="utf-8") for path in CODE}
+        self.assertEqual({name for text in texts.values() for name in re.findall(r"\bShared?[A-Z]\w*", text)}, SHARE_TYPES | {"ShareLink"})
+        self.assertEqual([name for name, text in texts.items() if "/api/review/share" in re.sub(r"(?m)^\s*///.*$", "", text)], ["PhoneBackendReadEmail.swift"])
+        view = texts["PhoneBackendReadEmailView.swift"]
+        self.assertEqual(re.findall(r"PhoneBackend\.shared\S*", view), ["PhoneBackend.shared.handle($0)"])
+        self.assertIn("The email isn’t kept: not its subject, its text or its layout.", view)
+        self.assertIn("for a parking booking, the one picture that looks like its gate code, encrypted.", view)
+        self.assertNotRegex(view, r"(?i)nothing of (it|the email) is kept")
+        self.assertEqual([line.strip() for line in texts["PhoneBackendView.swift"].splitlines() if "ReadEmail" in line],
+                         ['Button("Read an email") { PhoneBackendReadEmailScreen.open(session) }.disabled(session.state != .open)'])
 
     def test_the_key_is_kept_apart_from_the_apps_own_and_on_this_device_only(self):
         key = (FOLDER / "PhoneBackendKey.swift").read_text(encoding="utf-8")
@@ -119,7 +148,8 @@ class PhoneBackendLimitsTests(unittest.TestCase):
 
     def test_every_screen_and_key_test_runs_in_a_launch_of_its_own_kind(self):
         ran = [line.split()[2:] for line in re.findall(r"run: (PhoneBackend/simulator-tests\.sh .+)", CI)]
-        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"], ["PhoneBackendScreenLaterTests"]])
+        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests"], ["PhoneBackendReaderTests", "PhoneBackendReadEmailTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"], ["PhoneBackendScreenLaterTests"],
+                               ["PhoneBackendReadEmailScreenTests"]])
         declared = re.findall(r"final class (\w+): XCTestCase", "".join(path.read_text(encoding="utf-8") for path in CODE_TESTS))
         self.assertEqual(sorted(declared), sorted(name for names in ran for name in names))
 
@@ -137,8 +167,15 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertNotIn("push:", triggers)
         paths = re.findall(r"(?m)^      - (.+)$", triggers)
         self.assertGreater(len(paths), 5)
-        for path in paths:
+        for path in set(paths) - BUILT_ON:
             self.assertRegex(path, r"(?i)phone")
+        self.assertLessEqual(BUILT_ON, set(paths))
+        texts = {path.relative_to(ROOT): path.read_text(encoding="utf-8") for path in IOS.rglob("*.swift")}
+        compiled = [path for path, text in texts.items() if text.startswith(SHARED_WITH_THE_MODEL_TEST)]
+        self.assertGreater(len(compiled), 10)
+        declared = {name: path for path, text in texts.items() for name in re.findall(r"(?m)^(?:struct|enum) (\w+)", text) if name in SHARE_TYPES}
+        self.assertEqual(set(declared), SHARE_TYPES)
+        self.assertEqual([path for path in (*compiled, *declared.values()) if not any(path.full_match(trigger) for trigger in paths)], [])
         self.assertNotIn("iOS phone backend", (WORKFLOWS / "merge-gate.yml").read_text(encoding="utf-8"))
 
     def test_the_mac_is_set_up_as_for_the_ordinary_build(self):
