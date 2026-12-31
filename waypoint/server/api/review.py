@@ -216,7 +216,7 @@ def _shared_id(body: Mapping[str, Any]) -> str | None:
 def _on_phone(found: scan.OnPhone) -> SharedOnPhone:
     waiting, email = found.waiting, found.email
     return {"item_id": waiting.id if waiting else None, "suggestions": [cast(AiSuggestion, {**s}) for s in waiting.suggestions] if waiting else [],
-            "suggestion_error": waiting.problem if waiting else None, "in_parts": found.in_parts,
+            "suggestion_error": waiting.problem if waiting else None, "in_parts": found.in_parts, "segments": list(found.segments),
             "email": {"subject": email["subject"], "sender_domain": email["sender_domain"], "received": email["received"], "text": email["text"],
                       "html": email["html"], "truncated": email["truncated"],
                       "images": [{"type": i["type"], "data": base64.b64encode(i["data"]).decode("ascii")} for i in found.images]}}

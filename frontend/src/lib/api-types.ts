@@ -1279,6 +1279,7 @@ export interface SharedOnPhone {
   suggestions: AiSuggestion[];
   suggestion_error: string | null;
   in_parts: boolean;
+  segments: number[];
   email: SharedEmail;
 }
 
@@ -1328,6 +1329,7 @@ export interface State {
   ai: boolean;
   show_costs: boolean;
   mapkit?: boolean;
+  on_phone?: boolean;
 }
 
 export interface Stats {

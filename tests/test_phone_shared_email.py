@@ -618,6 +618,31 @@ class GateCodeTests(InTheApp):
         self.assertEqual(self.trips()[0]["segments"][0]["gate_code"], {"state": "ready", "day": "2026-02-03"})
 
 
+class WhatTheConfirmPageIsToldTests(InTheApp):
+    def test_the_app_says_it_has_no_server(self):
+        self.assertIs(self.ok("GET", "/api/state")["on_phone"], True)
+
+    def test_the_reply_names_the_bookings_the_email_added(self):
+        done = self.share(eml("flight_jsonld"))
+        [trip] = self.trips()
+        self.assertEqual((done["bookings"], done["on_phone"]["segments"]), (1, [s["id"] for s in trip["segments"]]))
+        again = self.share(eml("flight_jsonld"), item="11111111-2222-3333-4444-555555555555")
+        self.assertEqual((again["bookings"], again["on_phone"]["segments"]), (0, done["on_phone"]["segments"]))
+
+    def test_the_reply_names_the_booking_a_later_email_is_about(self):
+        self.reads({"bookings": [STAY]})
+        first = self.share()["on_phone"]
+        segment = self.confirm(first["item_id"], STAY)
+        later = self.share(email(f"Your stay {CODE} is coming up. Reservation {CODE}", day="Tue, 03 Feb 2026 10:00:00 +0000"))
+        self.assertEqual((first["segments"], later["attached"], later["on_phone"]["segments"]), ([], True, [segment]))
+
+    def test_it_names_none_while_everything_waits_or_nothing_was_found(self):
+        for answer in ({"bookings": [STAY]}, {"bookings": []}, {"reason": "slow"}):
+            with self.subTest(str(answer)[:20]):
+                self.reads(answer)
+                self.assertEqual(self.share()["on_phone"]["segments"], [])
+
+
 class OnlyOneWayInTests(InTheApp):
     def test_no_ollama_address_is_used_on_the_phone(self):
         with db.session() as conn:

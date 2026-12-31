@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("./contract", () => ({ apiCall: vi.fn() }));
+
+import type { SharedOnPhone, SharedToReview } from "./api-types";
+import { app } from "./app.svelte";
+import { apiCall } from "./contract";
+import { navFor, pageFor } from "./nav";
+import { forgetShare, openShare } from "./shared-email.svelte";
+import { holdOn, listenForShares, readAgain, SHARE_EVENT, showShare, takePendingShare } from "./sharing";
+import { installShell, type FakeShell } from "../test/fake-shell";
+import { state } from "../test/fixtures";
+
+const BODY = { kind: "text" as const, id: "made-up-share", text: "Your flight" };
+const found = (extra: Partial<SharedOnPhone> = {}): SharedOnPhone => ({ item_id: 5, suggestions: [], suggestion_error: null, in_parts: false, segments: [], email: { subject: null, sender_domain: null, received: null, text: "Your flight", html: null, truncated: false, images: [] }, ...extra });
+const reply = (extra: Partial<SharedToReview> = {}): SharedToReview => ({ ok: true, bookings: 0, review: 1, attached: false, on_phone: found(), ...extra });
+let calls: [string, unknown, unknown][];
+let shares: (SharedToReview | Error | Promise<SharedToReview>)[];
+let shell: FakeShell;
+const sent = (method: string) => calls.filter(([, m]) => m === method);
+const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+
+beforeEach(() => {
+  calls = [];
+  shares = [reply()];
+  vi.mocked(apiCall).mockReset().mockImplementation((async (path: string, opts?: { method?: string; body?: unknown }) => {
+    calls.push([path, opts?.method, opts?.body]);
+    if (path === "/api/state") return state({ on_phone: true });
+    if (path === "/api/review/share") { const next = shares.shift(); if (next instanceof Error) throw next; return await next; }
+    return { ok: true };
+  }) as never);
+  app.state = state({ on_phone: true });
+  location.hash = "#upcoming";
+  shell = installShell();
+});
+afterEach(() => { const share = openShare(); if (share) forgetShare(share); app.state = null; vi.unstubAllGlobals(); });
+
+describe("showing a shared email", () => {
+  it("sends it at once and opens its page while it is read, lit as Review", async () => {
+    let finish = (_: SharedToReview) => {};
+    shares = [new Promise<SharedToReview>((ok) => { finish = ok; })];
+    showShare(BODY);
+    expect(sent("POST")).toEqual([["/api/review/share", "POST", BODY]]);
+    expect(location.hash).toBe("#shared");
+    expect([pageFor("shared"), navFor("shared"), openShare()?.outcome.state]).toEqual(["shared", "review", "reading"]);
+    finish(reply({ bookings: 1 }));
+    await settle();
+    expect(openShare()?.outcome).toEqual({ state: "read", bookings: 1, found: found() });
+  });
+
+  it("does nothing for a person with a server: no page, no request, whatever asks", async () => {
+    app.state = state();
+    showShare(BODY);
+    shell.replies.set("pendingShare", { version: 1, share: BODY });
+    await takePendingShare();
+    location.hash = "#shared";
+    expect(calls).toEqual([]);
+    expect(shell.posts).toEqual([]);
+    expect([openShare(), pageFor("shared"), navFor("shared")]).toEqual([null, "upcoming", "upcoming"]);
+  });
+
+  it("goes to Review instead when the reply has no on_phone", async () => {
+    shares = [{ ok: true, bookings: 0, review: 1, attached: false }];
+    showShare(BODY);
+    await settle();
+    expect([openShare(), location.hash]).toEqual([null, "#review"]);
+  });
+
+  it("says what went wrong when the email couldn't be sent", async () => {
+    shares = [new Error("Waypoint was closed while it read this email.")];
+    showShare(BODY);
+    await settle();
+    expect(openShare()?.outcome).toEqual({ state: "failed", message: "Waypoint was closed while it read this email." });
+  });
+});
+
+describe("reading it again", () => {
+  it("asks anew, then takes the first try off Review", async () => {
+    showShare(BODY);
+    await settle();
+    shares = [reply({ on_phone: found({ item_id: 6 }) })];
+    const share = openShare();
+    if (share) await readAgain(share);
+    expect(calls.filter(([p]) => p !== "/api/state").slice(1)).toEqual([["/api/review/share", "POST", { ...BODY, id: undefined }], ["/api/review/5", "DELETE", undefined]]);
+    expect(share?.item).toBe(6);
+  });
+
+  it("keeps the first try in Review when the second couldn't be sent", async () => {
+    showShare(BODY);
+    await settle();
+    shares = [new Error("No")];
+    const share = openShare();
+    if (share) await readAgain(share);
+    expect(sent("DELETE")).toEqual([]);
+    expect(share?.outcome.state).toBe("failed");
+  });
+});
+
+describe("the share the app hands over", () => {
+  it("is asked for once at the start and again each time the app says there is one", async () => {
+    shell.replies.set("pendingShare", { version: 1, share: null });
+    const stop = listenForShares();
+    await settle();
+    expect(openShare()).toBeNull();
+    shell.replies.set("pendingShare", { version: 1, share: BODY });
+    window.dispatchEvent(new Event(SHARE_EVENT));
+    await settle();
+    expect(openShare()?.body).toEqual(BODY);
+    stop();
+    window.dispatchEvent(new Event(SHARE_EVENT));
+    expect(shell.posts).toEqual([{ type: "pendingShare" }, { type: "pendingShare" }]);
+  });
+
+  it("is ignored when the app can't answer, and never asked for in a browser", async () => {
+    shell.replies.set("pendingShare", { version: 2 });
+    await takePendingShare();
+    vi.unstubAllGlobals();
+    listenForShares()();
+    expect([openShare(), calls]).toEqual([null, []]);
+  });
+});
+
+describe("what is taken off Review", () => {
+  it("counts from what is left there, so the right reading goes each time", async () => {
+    const hold = holdOn(5, 4);
+    await hold.drop([1]);
+    await hold.drop([1, 3]);
+    await hold.drop([1, 3]);
+    await hold.drop([4, 2]);
+    expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?suggestion=1", "/api/review/5?suggestion=2", "/api/review/5?suggestion=1&suggestion=2"]);
+  });
+
+  it("is the whole email at the end, with the bookings made from it, and only once", async () => {
+    const hold = holdOn(5, 1);
+    await hold.finish([7, 8]);
+    await hold.finish([7, 8]);
+    expect(hold.id()).toBeNull();
+    await holdOn(6, 1).finish([]);
+    await holdOn(null, 0).drop([1]);
+    expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?segment=7&segment=8", "/api/review/6"]);
+  });
+
+  it("stays counted as it was when Review couldn't be reached", async () => {
+    vi.mocked(apiCall).mockRejectedValueOnce(new Error("No"));
+    const hold = holdOn(5, 2);
+    await expect(hold.drop([1])).rejects.toThrow("No");
+    await hold.drop([1]);
+    expect(sent("DELETE").map(([path]) => path)).toEqual(["/api/review/5?suggestion=1"]);
+  });
+});

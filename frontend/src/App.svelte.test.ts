@@ -9,6 +9,9 @@ vi.mock("svelte-sonner", () => ({ Toaster: vi.fn(), toast: Object.assign(vi.fn()
 import { api } from "$lib/api";
 import { app, layout, route } from "$lib/app.svelte";
 import { forgetMapkit, forgetPreload, PRELOAD_MS } from "$lib/mapkit";
+import { forgetShare, openShare } from "$lib/shared-email.svelte";
+import { SHARE_EVENT } from "$lib/sharing";
+import { installShell } from "./test/fake-shell";
 import { state } from "./test/fixtures";
 import App from "./App.svelte";
 
@@ -145,6 +148,43 @@ describe("the shell", () => {
     render(App);
     expect(screen.getByText("Can’t reach Waypoint")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("a shared email", () => {
+  const SHARE = { version: 1, share: { kind: "text", id: "made-up-share", text: "Your trip" } };
+  const asked = (posts: { type: string }[]) => posts.filter((p) => p.type === "pendingShare").length;
+  const email = { subject: "Your trip", sender_domain: "mail.example", received: null, text: "Your trip", html: null, truncated: false, images: [] };
+  afterEach(() => { const share = openShare(); if (share) forgetShare(share); vi.unstubAllGlobals(); });
+
+  it("opens its page in the app that has no server, with Review lit, and is gone once you leave", async () => {
+    vi.mocked(api).mockImplementation((async (path: string) => path === "/api/review/share" ? { ok: true, bookings: 0, review: 0, attached: false, on_phone: { item_id: null, suggestions: [], suggestion_error: null, in_parts: false, segments: [], email } } : { trips: [], people: [], loyalty: [], guests: [] }) as never);
+    installShell().replies.set("pendingShare", SHARE);
+    app.state = state({ on_phone: true });
+    render(App);
+    await waitFor(() => expect(location.hash).toBe("#shared"));
+    await go("#shared");
+    expect(await screen.findByRole("heading", { name: "Shared email" })).toBeInTheDocument();
+    expect(await screen.findByText("Waypoint found no booking in this email.")).toBeInTheDocument();
+    for (const nav of screen.getAllByRole("navigation", { name: "Main" })) expect(within(nav).getByRole("link", { name: /Review/ })).toHaveAttribute("aria-current", "page");
+    await go("#upcoming");
+    await waitFor(() => expect(openShare()).toBeNull());
+    await go("#shared");
+    expect(screen.queryByRole("heading", { name: "Shared email" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Upcoming" })).toBeInTheDocument();
+  });
+
+  it("is never asked for or shown to a person with a server, in the app or a browser, at any address", async () => {
+    const shell = installShell();
+    shell.replies.set("pendingShare", SHARE);
+    render(App);
+    window.dispatchEvent(new Event(SHARE_EVENT));
+    await go("#shared");
+    await new Promise((ok) => setTimeout(ok));
+    expect(asked(shell.posts)).toBe(0);
+    expect(vi.mocked(api).mock.calls.filter(([path]) => path === "/api/review/share")).toEqual([]);
+    expect(screen.queryByRole("heading", { name: "Shared email" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Upcoming" })).toBeInTheDocument();
   });
 });
 

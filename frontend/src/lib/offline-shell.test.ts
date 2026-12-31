@@ -8,7 +8,7 @@ import { apiCall } from "./contract";
 import { onDenied } from "./api";
 import { clearSaved } from "./offline";
 import { clearOnDenied, offline, offlineWorking, refreshOffline, removeOffline, switchSaving, syncSavedTrip, turnOnOffline, askAboutOffline } from "./offline.svelte";
-import { endShellSession, inOldShell, inShell, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
+import { endShellSession, inOldShell, inShell, shellBridge, shellBrightness, shellLoad, shellPendingShare, shellStatus } from "./offline-shell";
 import { installShell, type FakeShell } from "../test/fake-shell";
 import { segment, trip } from "../test/fixtures";
 
@@ -29,6 +29,21 @@ describe("the shell marker", () => {
     expect(shellBridge({})).toBeNull();
     installShell();
     expect(inShell()).toBe(true);
+  });
+});
+
+describe("a shared email the app holds", () => {
+  it("is read field by field, with nothing else taken along", async () => {
+    const shell = installShell();
+    expect(await shellPendingShare()).toBeNull();
+    shell.replies.set("pendingShare", { version: 1, share: { kind: "file", id: "made-up-share", name: "Shared.eml", file: "QQ==", text: null, more: "no" } });
+    expect(await shellPendingShare()).toEqual({ kind: "file", id: "made-up-share", name: "Shared.eml", file: "QQ==" });
+    expect(shell.posts).toEqual([{ type: "pendingShare" }, { type: "pendingShare" }]);
+  });
+
+  it.each([null, "text", { version: 2, share: null }, { version: 1 }, { version: 1, share: { kind: "photo" } }, { version: 1, share: { kind: "text", text: 4 } }])("is refused when the reply is %j", async (reply) => {
+    installShell().replies.set("pendingShare", reply);
+    await expect(shellPendingShare()).rejects.toThrow("The app sent an unreadable shared email.");
   });
 });
 

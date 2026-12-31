@@ -10274,6 +10274,12 @@
           "in_parts": {
             "type": "boolean"
           },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
           "email": {
             "$ref": "#/components/schemas/SharedEmail"
           }
@@ -10283,6 +10289,7 @@
           "suggestions",
           "suggestion_error",
           "in_parts",
+          "segments",
           "email"
         ],
         "additionalProperties": false
@@ -10450,6 +10457,9 @@
             "type": "boolean"
           },
           "mapkit": {
+            "type": "boolean"
+          },
+          "on_phone": {
             "type": "boolean"
           }
         },

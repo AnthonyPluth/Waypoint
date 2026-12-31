@@ -167,6 +167,13 @@ describe("MessageView", () => {
     expect(screen.getByText("This email was cut short.")).toBeInTheDocument();
   });
 
+  it("shows the pictures it is handed from memory, and asks the server for none", async () => {
+    const held = { 0: "data:image/png;base64,iVBORw0KGgo=" };
+    render(MessageView, { text: "Gate B12", html: '<p>Gate B12</p><img data-i="0" alt="Map">', held });
+    await waitFor(() => expect(hostOf().shadowRoot?.querySelector("img")?.getAttribute("src")).toBe(held[0]));
+    expect(apiImage).not.toHaveBeenCalled();
+  });
+
   it("says when a message has no text", () => {
     render(MessageView, { text: "" });
     expect(screen.getByText("(This message has no text.)")).toBeInTheDocument();
@@ -177,6 +184,6 @@ describe("MessageView", () => {
     const using = (pattern: RegExp) => Object.entries(sources).filter(([, text]) => pattern.test(text)).map(([path]) => path).sort();
     expect(using(/\{@html/)).toEqual([]);
     expect(using(/buildEmail|renderEmail|attachEmail/)).toEqual(["/src/lib/components/EmailView.svelte", "/src/lib/email-render.ts"]);
-    expect(using(/components\/MessageView\.svelte/)).toEqual(["/src/lib/components/BookingActions.svelte", "/src/lib/components/OfflineTrip.svelte", "/src/pages/Review.svelte"]);
+    expect(using(/components\/MessageView\.svelte/)).toEqual(["/src/lib/components/BookingActions.svelte", "/src/lib/components/OfflineTrip.svelte", "/src/lib/components/SharedMail.svelte", "/src/pages/Review.svelte"]);
   });
 });

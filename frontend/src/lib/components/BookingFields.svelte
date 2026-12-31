@@ -7,8 +7,8 @@
   import { amountChars } from "$lib/money";
   import { SAME_AS_PICKUP, SEAT_LIMIT } from "$lib/segment-form";
 
-  type Props = { draft: BookingDraft; saving: boolean; other: boolean; onswap: () => void; onkind: (kind: string) => void; missing?: Record<string, string> };
-  let { draft: d = $bindable(), saving, other, onswap, onkind, missing = {} }: Props = $props();
+  type Props = { draft: BookingDraft; saving: boolean; other: boolean; onswap: () => void; onkind: (kind: string) => void; missing?: Record<string, string>; numbered?: boolean };
+  let { draft: d = $bindable(), saving, other, onswap, onkind, missing = {}, numbered = false }: Props = $props();
 
   const uid = $props.id();
   const labels = $derived(placeLabels(d.kind));
@@ -65,7 +65,7 @@
   {/if}
   {#each SHOWN[d.kind] ?? [] as key (key)}{@render detailField(key)}{/each}
 {:else}
-  {#each SHOWN.flight as key (key)}{#if d.read.includes(key)}{@render detailField(key)}{/if}{/each}
+  {#each SHOWN.flight as key (key)}{#if d.read.includes(key) || (numbered && key === "flight_number")}{@render detailField(key)}{/if}{/each}
   {#if d.travelers.length}
     <div class="flex flex-col gap-1.5 text-sm" role="group" aria-label="Seats"><span class="font-medium">Seats <span class="font-normal text-muted-foreground">as the email prints them</span></span>
       {#each d.travelers as t (t.name)}

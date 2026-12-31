@@ -1,0 +1,82 @@
+import { errMsg, ignoreFailure } from "./act";
+import type { ShareToReviewBody } from "./api-types";
+import { app, refreshState } from "./app.svelte";
+import { apiCall } from "./contract";
+import { leave } from "./drafts.svelte";
+import { inShell, shellPendingShare } from "./offline-shell";
+import { forgetShare, holdShare, openShare, SHARED_PAGE, SharedEmail } from "./shared-email.svelte";
+
+export const SHARE_EVENT = "waypointshare";
+
+async function read(share: SharedEmail, body: ShareToReviewBody): Promise<void> {
+  share.outcome = { state: "reading" };
+  try {
+    const reply = await apiCall<"POST /api/review/share">("/api/review/share", { method: "POST", body });
+    if (reply.on_phone) {
+      share.item = reply.on_phone.item_id;
+      share.outcome = { state: "read", bookings: reply.bookings, found: reply.on_phone };
+    } else if (openShare() === share) {
+      forgetShare(share);
+      location.hash = "#review";
+    }
+  } catch (err) { share.outcome = { state: "failed", message: errMsg(err) }; }
+  await refreshState().catch(ignoreFailure);
+}
+
+export function showShare(body: ShareToReviewBody): void {
+  if (app.state?.on_phone !== true) return;
+  const share = new SharedEmail(body);
+  void read(share, body);
+  leave(() => {
+    holdShare(share);
+    location.hash = `#${SHARED_PAGE}`;
+  });
+}
+
+export async function readAgain(share: SharedEmail): Promise<void> {
+  const before = share.item;
+  if (before === null) return read(share, share.body);
+  await read(share, { ...share.body, id: undefined });
+  if (share.outcome.state !== "read" || share.item === before) return;
+  try {
+    await apiCall<"DELETE /api/review/{id}">(`/api/review/${before}`, { method: "DELETE" });
+    await refreshState();
+  } catch { return; }
+}
+
+export async function takePendingShare(): Promise<void> {
+  if (!inShell() || app.state?.on_phone !== true) return;
+  let body: ShareToReviewBody | null;
+  try { body = await shellPendingShare(); } catch { return; }
+  if (body) showShare(body);
+}
+
+export function listenForShares(): () => void {
+  if (!inShell()) return () => {};
+  const asked = () => void takePendingShare();
+  window.addEventListener(SHARE_EVENT, asked);
+  asked();
+  return () => window.removeEventListener(SHARE_EVENT, asked);
+}
+
+export type Hold = { id: () => number | null; drop: (picks: number[]) => Promise<void>; finish: (segments: number[]) => Promise<void> };
+
+export function holdOn(item: number | null, suggestions: number): Hold {
+  let id = item;
+  let left = Array.from({ length: suggestions }, (_, n) => n + 1);
+  const take = (query: string) => apiCall<"DELETE /api/review/{id}">(`/api/review/${id}${query}`, { method: "DELETE" });
+  return {
+    id: () => id,
+    async drop(picks) {
+      const gone = left.filter((pick) => picks.includes(pick));
+      if (id === null || !gone.length) return;
+      await take(`?${gone.map((pick) => `suggestion=${left.indexOf(pick) + 1}`).join("&")}`);
+      left = left.filter((pick) => !gone.includes(pick));
+    },
+    async finish(segments) {
+      if (id === null) return;
+      await take(segments.length ? `?${segments.map((n) => `segment=${n}`).join("&")}` : "");
+      id = null;
+    },
+  };
+}

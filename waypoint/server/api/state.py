@@ -16,7 +16,7 @@ from ..common import ApiError
 
 def api_state(conn, _q, _b) -> State:
     user = getattr(_current, "user", None)
-    return {
+    state: State = {
         "version": os.environ.get("WAYPOINT_VERSION") or "dev",
         "database": "postgres",
         "user": user,
@@ -27,6 +27,9 @@ def api_state(conn, _q, _b) -> State:
         "show_costs": shows_costs(conn),
         "mapkit": maps.enabled(),
     }
+    if db.on_phone():
+        state["on_phone"] = True
+    return state
 
 
 def shows_costs(conn) -> bool:

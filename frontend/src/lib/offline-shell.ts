@@ -1,8 +1,10 @@
+import type { ShareToReviewBody } from "./api-types";
+
 export const BRIDGE_HANDLER = "waypointOffline";
 export const BRIDGE_VERSION = 1;
 const UNAUTHORIZED_HANDLER = "waypointUnauthorized";
 
-export type ShellRequest = { type: "status" } | { type: "load" } | { type: "setSaving"; on: boolean } | { type: "remove" } | { type: "sync" } | { type: "pendingArrival" } | { type: "arrivalHere" } | { type: "brightness"; full: boolean };
+export type ShellRequest = { type: "status" } | { type: "load" } | { type: "setSaving"; on: boolean } | { type: "remove" } | { type: "sync" } | { type: "pendingArrival" } | { type: "arrivalHere" } | { type: "pendingShare" } | { type: "brightness"; full: boolean };
 export type ShellTrip = { id: number; name: string };
 export type ShellStatus = { version: typeof BRIDGE_VERSION; saving: boolean; syncing: boolean; lastSaveFailed: boolean; savedAt: number | null; trips: ShellTrip[] };
 export type ShellLoad = { version: typeof BRIDGE_VERSION; trips: unknown[] };
@@ -63,6 +65,27 @@ function readArrival(reply: unknown): ShellArrival | null {
 
 export const shellPendingArrival = async (): Promise<ShellArrival | null> => readArrival(await ask({ type: "pendingArrival" }));
 export const shellArrivalHere = async (): Promise<ShellArrival | null> => readArrival(await ask({ type: "arrivalHere" }));
+
+const SHARED_PARTS = ["id", "text", "url", "name", "file"] as const;
+
+function readShare(reply: unknown): ShareToReviewBody | null {
+  const r = reply as { version?: unknown; share?: unknown } | null;
+  if (!r || typeof r !== "object" || r.version !== BRIDGE_VERSION) throw new Error("The app sent an unreadable shared email.");
+  if (r.share === null) return null;
+  const s = r.share as Record<string, unknown> | undefined;
+  const kind = s?.kind;
+  if (!s || (kind !== "text" && kind !== "url" && kind !== "file")) throw new Error("The app sent an unreadable shared email.");
+  const body: ShareToReviewBody = { kind };
+  for (const part of SHARED_PARTS) {
+    const value = s[part];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== "string") throw new Error("The app sent an unreadable shared email.");
+    body[part] = value;
+  }
+  return body;
+}
+
+export const shellPendingShare = async (): Promise<ShareToReviewBody | null> => readShare(await ask({ type: "pendingShare" }));
 
 export async function shellBrightness(full: boolean): Promise<boolean> {
   const r = (await ask({ type: "brightness", full })) as { version?: unknown; full?: unknown } | null;
