@@ -6,10 +6,6 @@ import time
 
 from dataclasses import dataclass
 
-
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-
 from .. import es256, tls
 
 HOSTS = {"production": "https://api.push.apple.com", "sandbox": "https://api.sandbox.push.apple.com"}
@@ -39,9 +35,7 @@ def provider_token(creds: Credentials, now: float) -> str:
         cached = _issued.get((creds.key_id, creds.team_id))
         if cached and now - cached[1] < JWT_LIFETIME:
             return cached[0]
-        key = serialization.load_pem_private_key(creds.key_pem, password=None)
-        if not isinstance(key, ec.EllipticCurvePrivateKey):
-            raise ValueError("the APNs key isn't an elliptic-curve key")
+        key = es256.private_key(creds.key_pem, "APNs")
         token = es256.sign_jwt(key, {"alg": "ES256", "kid": creds.key_id}, {"iss": creds.team_id, "iat": int(now)})
         _issued[(creds.key_id, creds.team_id)] = (token, now)
         return token

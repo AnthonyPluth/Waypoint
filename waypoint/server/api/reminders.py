@@ -26,7 +26,7 @@ def _view(conn) -> Reminders:
     me = owner()
     chosen = reminders.prefs(conn, me)
     ntfy = ntfy_push.view(conn, me)
-    return {"public_key": webpush.vapid_keys(conn)[1], "check_in": chosen["check_in"], "day_of": chosen["day_of"],
+    return {"public_key": webpush.vapid_keys(conn)[1] if webpush.available() else "", "check_in": chosen["check_in"], "day_of": chosen["day_of"],
             "review": chosen["review"], "lounge": reminders.lounge_on(conn, me), "devices": [ReminderDevice(**d) for d in reminders.devices(conn, me)],
             "ntfy": NtfyDestination(**ntfy) if ntfy else None, "feed": reminders.feed_on(conn, me)}
 

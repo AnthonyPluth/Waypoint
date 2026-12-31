@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
-import psycopg
-from psycopg import sql
+if TYPE_CHECKING:
+    import psycopg
 
 PREFIX = "waypoint_verify_"
 
@@ -19,10 +20,15 @@ def url_for(admin_url: str, name: str) -> str:
 
 
 def _admin(admin_url: str) -> psycopg.Connection:
+    import psycopg
+
     return psycopg.connect(_plain(admin_url), autocommit=True, connect_timeout=5)
 
 
 def unreachable(admin_url: str) -> str | None:
+    import psycopg
+    from psycopg import sql
+
     try:
         with _admin(admin_url) as conn:
             conn.execute(sql.SQL("SELECT 1"))
@@ -32,6 +38,8 @@ def unreachable(admin_url: str) -> str | None:
 
 
 def create(admin_url: str, name: str, template: str | None = None) -> None:
+    from psycopg import sql
+
     if not name.startswith(PREFIX):
         raise ValueError(f"a demo database's name starts with {PREFIX}")
     with _admin(admin_url) as conn:
@@ -42,6 +50,8 @@ def create(admin_url: str, name: str, template: str | None = None) -> None:
 
 
 def drop(admin_url: str, name: str) -> None:
+    from psycopg import sql
+
     if not name.startswith(PREFIX):
         raise ValueError(f"a demo database's name starts with {PREFIX}")
     with _admin(admin_url) as conn:

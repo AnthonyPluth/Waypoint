@@ -27,6 +27,7 @@ MAX_PENDING = 1000
 TIMEOUT = 15
 
 CONNECTED, RECONNECT, FAILING = "connected", "reconnect", "error"
+ON_PHONE = "phone"
 
 
 @dataclass(frozen=True)
