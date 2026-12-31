@@ -74,8 +74,13 @@ struct PhoneBackendView: View {
 
 struct PhoneBackendWebView: UIViewRepresentable {
     let web: PhoneBackendWeb
+    var fillsTheScreen = false
 
-    func makeUIView(context: Context) -> UIView { web.view }
+    func makeUIView(context: Context) -> UIView {
+        if fillsTheScreen { web.view.scrollView.contentInsetAdjustmentBehavior = .never }
+        return web.view
+    }
+
     func updateUIView(_ view: UIView, context: Context) {}
 }
 

@@ -16,8 +16,26 @@ FOLDER = IOS / "Waypoint" / "PhoneBackend"
 CODE = sorted(FOLDER.rglob("*.swift"))
 CODE_TESTS = sorted((IOS / "Tests").glob("PhoneBackend*.swift"))
 WORKFLOWS = ROOT / ".github/workflows"
-HOOK = IOS / "Waypoint" / "ParkingQuickAction.swift"
 HOOKED = "if type == PhoneBackendWindow.shortcut { return PhoneBackendWindow.open() }"
+HOOKS = {
+    "ParkingQuickAction.swift": [HOOKED],
+    "WaypointApp.swift": [
+        "case onThisIPhone",
+        ".onReceive(PhoneBackendUse.changes) { Task { await open() } }",
+        "PhoneBackendStartView { await open() }\n#else\nConnectView { await open() }",
+        "case .onThisIPhone:\nPhoneBackendAppView(session: .app) { phase = .starting }",
+        "if PhoneBackendChoice.app.opens(savedServer: await ServerSession.shared.standing() == .connected) {\nphase = .onThisIPhone\nreturn\n}",
+    ],
+    "ConnectView.swift": ["form.navigationBarBackButtonHidden(working)\n#else\nNavigationStack { form }"],
+}
+FIRST_SCREEN = {
+    "On this iPhone": "Your trips stay on this phone. No server needed.",
+    "With a server": "Connect to the Waypoint you or someone you know runs.",
+}
+WORKS = ["Trips, stats and maps", "Reminders", "Booking emails you share to Waypoint", "Flight status, with your own key"]
+NEEDS_A_SERVER = ["Flight alerts", "Finding bookings in Gmail", "Sharing trips with other people", "Waypoint in a browser, and AI assistants"]
+KEPT_ONLY_HERE = "Your trips are kept only on this iPhone. If you lose it or delete Waypoint, you need a backup to get them back."
+NOT_BUILT_YET = "**The second screen promises these, which aren’t built yet:** "
 CI = (WORKFLOWS / "ios-phone.yml").read_text(encoding="utf-8")
 ORDINARY = (WORKFLOWS / "ios.yml").read_text(encoding="utf-8")
 SPEC = (IOS / "phone.yml").read_text(encoding="utf-8")
@@ -36,6 +54,22 @@ def prepare() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def hooks(path: Path) -> tuple[list[str], str]:
+    text = path.read_text(encoding="utf-8")
+    blocks = re.compile(r"[ ]*#if PHONE_BACKEND\n(?P<phone>.*?)(?:[ ]*#else\n(?P<ordinary>.*?))?[ ]*#endif\n", re.S)
+    found = [re.sub(r"(?m)^ +", "", each[0]).split("\n", 1)[1].removesuffix("\n#endif\n") for each in blocks.finditer(text)]
+    return found, blocks.sub(lambda each: each["ordinary"] or "", text)
+
+
+def function(source: str, name: str) -> str:
+    start = source.index(f"func {name}(")
+    return source[start : source.index("\n    }\n", start)]
+
+
+def quoted(source: str, name: str) -> list[str]:
+    return re.findall(r'^\s*"(.+)",$', source[source.index(f"static let {name} = [") :].split("]")[0], re.M)
 
 
 def step(workflow: str, name: str) -> list[str]:
@@ -59,13 +93,19 @@ class PhoneBackendLimitsTests(unittest.TestCase):
                 self.assertGreater(depth, 0, f"{path.name}:{number + 1} is outside the flag")
                 self.assertFalse(depth == 1 and word in ("#else", "#elseif"), f"{path.name}:{number + 1}")
 
-    def test_the_rest_of_the_app_names_it_in_one_line_behind_the_flag(self):
-        text = HOOK.read_text(encoding="utf-8")
-        self.assertEqual([each.strip() for each in re.findall(r"#if PHONE_BACKEND\n(.*?)\n\s*#endif", text, re.S)], [HOOKED])
-        self.assertEqual((text.count("PhoneBackend"), text.count("PHONE_BACKEND")), (HOOKED.count("PhoneBackend"), 1))
+    def test_the_rest_of_the_app_names_it_only_in_these_lines_behind_the_flag(self):
         for path in sorted(IOS.rglob("*.swift")):
-            if path != HOOK and path not in CODE and path not in CODE_TESTS and not {"node_modules", "build", "device"} & set(path.parts):
-                self.assertIsNone(re.search(r"PHONE_BACKEND|PhoneBackend|PhonePython|import Python", path.read_text(encoding="utf-8")), path.name)
+            if path not in CODE and path not in CODE_TESTS and not {"node_modules", "build", "device"} & set(path.parts):
+                found, ordinary = hooks(path)
+                self.assertEqual(found, HOOKS.get(path.name, []) if path.parent == IOS / "Waypoint" else [], path.name)
+                self.assertIsNone(re.search(r"PHONE_BACKEND|PhoneBackend|PhonePython|import Python|(?i:onThisIPhone)", ordinary), path.name)
+
+    def test_an_ordinary_build_opens_as_it_did(self):
+        app = hooks(IOS / "Waypoint/WaypointApp.swift")[1]
+        self.assertIn("        case .connect:\n            ConnectView { await open() }\n        case .signedOut:\n", app)
+        self.assertIn("    private func open() async {\n        Task { await ServerSession.shared.retryPendingRevocations() }\n        switch LaunchDecision.of(await ServerSession.shared.standing()) {\n", app)
+        form = hooks(IOS / "Waypoint/ConnectView.swift")[1]
+        self.assertIn("    private var screen: some View {\n        NavigationStack { form }\n    }\n", form)
 
     def test_every_type_it_declares_has_a_name_the_check_above_looks_for(self):
         for path in (*CODE, *CODE_TESTS):
@@ -113,7 +153,7 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         key = (FOLDER / "PhoneBackendKey.swift").read_text(encoding="utf-8")
         own = re.findall(r'static let service = "(.+)"', (IOS / "Waypoint/Keychain.swift").read_text(encoding="utf-8"))
         self.assertEqual(len(own), 1)
-        self.assertEqual(re.findall(r'service = "(.+)"', key), ["phone-backend-test"])
+        self.assertEqual(sorted(re.findall(r'service(?: =|:) "(.+)"', key)), ["on-this-iphone", "phone-backend-test"])
         self.assertNotIn(own[0], key)
         self.assertEqual(set(re.findall(r"kSecAttrAccessible\w+", key)), {"kSecAttrAccessibleWhenUnlockedThisDeviceOnly"})
         users = [path.name for path in CODE if re.search(r"\bSecItem", path.read_text(encoding="utf-8"))]
@@ -121,7 +161,7 @@ class PhoneBackendLimitsTests(unittest.TestCase):
 
     def test_every_screen_and_key_test_runs_in_a_launch_of_its_own_kind(self):
         ran = [line.split()[2:] for line in re.findall(r"run: (PhoneBackend/simulator-tests\.sh .+)", CI)]
-        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"], ["PhoneBackendScreenLaterTests"]])
+        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests", "PhoneBackendChoiceTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"], ["PhoneBackendScreenLaterTests"], ["PhoneBackendStartTests"], ["PhoneBackendStartLaterTests"], ["PhoneBackendSavedServerTests"]])
         declared = re.findall(r"final class (\w+): XCTestCase", "".join(path.read_text(encoding="utf-8") for path in CODE_TESTS))
         self.assertEqual(sorted(declared), sorted(name for names in ran for name in names))
 
@@ -139,13 +179,95 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertNotIn("push:", triggers)
         paths = re.findall(r"(?m)^      - (.+)$", triggers)
         self.assertGreater(len(paths), 5)
-        for path in paths:
-            self.assertRegex(path, r"(?i)phone")
+        self.assertEqual([path for path in paths if "phone" not in path.lower()], ["ios/Waypoint/WaypointApp.swift", "ios/Waypoint/ConnectView.swift"])
         self.assertNotIn("iOS phone backend", (WORKFLOWS / "merge-gate.yml").read_text(encoding="utf-8"))
 
     def test_the_mac_is_set_up_as_for_the_ordinary_build(self):
         for name in ("Select Xcode 27.2 and require the iOS 27 SDK", "Install XcodeGen", "Pick an iPhone simulator"):
             self.assertEqual(step(CI, name), step(ORDINARY, name), name)
+
+
+class PhoneBackendFirstScreenTests(unittest.TestCase):
+    def setUp(self):
+        self.start = (FOLDER / "PhoneBackendStartView.swift").read_text(encoding="utf-8")
+        self.session = (FOLDER / "PhoneBackendSession.swift").read_text(encoding="utf-8")
+        self.app = (IOS / "Waypoint/WaypointApp.swift").read_text(encoding="utf-8")
+
+    def test_the_screens_say_the_words_that_were_signed_off(self):
+        first, second = self.start.split("struct PhoneBackendLimitsView")
+        self.assertIn('.navigationTitle("Waypoint")', first)
+        self.assertIn('Text("How do you want to use Waypoint?")', first)
+        self.assertEqual(dict(re.findall(r'row\(\.\w+, "(.+)", "(.+)"\)', first)), FIRST_SCREEN)
+        self.assertIn('Link("Privacy policy", destination: ConnectView.privacyPolicy)', first)
+        self.assertIn('.navigationTitle("On this iPhone")', second)
+        for header in ("Works on this iPhone", "Needs a server"):
+            self.assertIn(f'Text("{header}")', second)
+        self.assertEqual((quoted(second, "works"), quoted(second, "needsAServer")), (WORKS, NEEDS_A_SERVER))
+        self.assertIn(f'static let backup = "{KEPT_ONLY_HERE}"', second)
+        self.assertIn('Text("Start")', second)
+
+    def test_the_screen_stays_in_test_builds_while_it_promises_what_is_not_built(self):
+        line = next(line for line in (IOS / "README.md").read_text(encoding="utf-8").splitlines() if line.startswith(NOT_BUILT_YET))
+        missing = line.removeprefix(NOT_BUILT_YET).split(". ")[0].split("; ")
+        self.assertEqual([each for each in missing if each not in (*WORKS, "a backup")], [])
+        self.assertTrue(missing)
+        self.assertRegex((IOS / "Config.xcconfig").read_text(encoding="utf-8"), r"(?m)^WAYPOINT_PHONE_BACKEND =$")
+        self.assertNotIn("WAYPOINT_PHONE_BACKEND: PHONE_BACKEND", (IOS / "project.yml").read_text(encoding="utf-8"))
+
+    def test_without_a_server_a_launch_reaches_nothing_that_is_for_one(self):
+        self.assertEqual(self.app.count("phase = .onThisIPhone"), 1)
+        opening = function(self.app, "open")
+        self.assertRegex(opening, r"\Afunc open\(\) async \{\n        #if PHONE_BACKEND\n        if PhoneBackendChoice\.app\.opens\(")
+        returned = opening.index("phase = .onThisIPhone\n            return")
+        for name in ("retryPendingRevocations()", "OfflineSync.shared.purge()", "launchWebView()", "OfflineSync.shared.sync()", "ShareDelivery.shared.deliver()"):
+            self.assertLess(returned, opening.index(name), name)
+        for name in ("endSession", "returnToForeground", "renewWebSession"):
+            body = function(self.app, name).replace("await renewWebSession()\n        ", "")
+            self.assertRegex(body, r"\A.+\{\n        guard phase == \.shell", name)
+        self.assertEqual(re.findall(r"PhoneBackend\.shared|\.handle\(", self.app), [])
+
+    def test_one_question_says_whether_waypoint_is_used_without_a_server(self):
+        use = (FOLDER / "PhoneBackendUse.swift").read_text(encoding="utf-8")
+        self.assertEqual(use.count("nonisolated static var isWithoutServer: Bool { PhoneBackendChoice.app.isMade }"), 1)
+        self.assertIn("var isMade: Bool { access(file.path, F_OK) == 0 || errno != ENOENT }", use)
+        markers = [path.name for path in CODE if "OnThisIPhone.chosen" in path.read_text(encoding="utf-8")]
+        self.assertEqual(markers, ["PhoneBackendUse.swift"])
+
+    def test_the_trips_have_a_folder_of_their_own(self):
+        folder = (FOLDER / "PhoneBackendFolder.swift").read_text(encoding="utf-8")
+        self.assertEqual(dict(re.findall(r'static let (\w+) = PhoneBackendFolder\(url: URL\.applicationSupportDirectory\.appendingPathComponent\("(\w+)"', folder)), {"app": "OnThisIPhone", "test": "PhoneBackendTest"})
+        for path in sorted((IOS / "Waypoint").glob("*.swift")):
+            self.assertNotIn('"OnThisIPhone"', path.read_text(encoding="utf-8"), path.name)
+        self.assertIn("static let app = PhoneBackendSession(folder: .app, keys: PhoneBackendKeychain.app)", self.session)
+        self.assertIn("folder: PhoneBackendFolder = .test, keys: any PhoneBackendKeys = PhoneBackendKeychain()", self.session)
+
+    def test_nothing_in_the_app_can_delete_the_trips_or_add_made_up_ones(self):
+        code = {path.name: path.read_text(encoding="utf-8") for path in CODE}
+        for call in (r"\bfolder\.remove\(\)", r"\bkeys\.remove\(\)"):
+            self.assertEqual({name: len(re.findall(call, text)) for name, text in code.items() if re.search(call, text)}, {"PhoneBackendSession.swift": 1}, call)
+        for text in code.values():
+            self.assertIsNone(re.search(r"PhoneBackendFolder\.app\.remove|PhoneBackendKeychain\.app\.remove|PhoneBackendFolder\.app\b.*removeItem", text))
+        deleting = function(self.session, "deleteData")
+        self.assertTrue(deleting.startswith("func deleteData() async {\n        guard folder != .app, !isBusy else { return }"))
+        self.assertIn("folder.remove()", deleting)
+        self.assertIn("keys.remove()", deleting)
+        self.assertTrue(function(self.session, "addMadeUpTrips").startswith("func addMadeUpTrips() async {\n        guard folder != .app, "))
+        self.assertEqual([name for name, text in code.items() if "seedDemo()" in text and name != "PhoneBackend.swift"], ["PhoneBackendSession.swift"])
+
+    def test_only_one_set_of_trips_is_opened_in_a_launch(self):
+        self.assertEqual(self.session.count("phone.startServer("), 1)
+        starting = function(self.session, "startServer")
+        self.assertLess(starting.index("try checkThatNoOtherIsOpen()"), starting.index("Self.opened = folder"))
+        self.assertLess(starting.index("Self.opened = folder"), starting.index("phone.startServer("))
+        self.assertIn("if Self.pythonRuns, Self.opened == folder {\n                try await phone.stopServer()", self.session)
+        window = (FOLDER / "PhoneBackendWindow.swift").read_text(encoding="utf-8")
+        self.assertIn("session == nil && PhoneBackendUse.isWithoutServer ? wayOut() : test(session ?? .shared)", window)
+
+    def test_the_way_back_says_the_trips_stay_and_deletes_nothing(self):
+        views = (FOLDER / "PhoneBackendAppView.swift").read_text(encoding="utf-8")
+        self.assertIn("Your trips stay on this iPhone. To open them again, choose “On this iPhone” on the first screen.", views)
+        self.assertIsNone(re.search(r"(?i)deleteData|remove|role: \.destructive", views))
+        self.assertEqual(views.count("PhoneBackendUse.end()"), 1)
 
 
 class PhoneBackendPrepareTests(unittest.TestCase):

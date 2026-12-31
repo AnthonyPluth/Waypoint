@@ -15,6 +15,8 @@ protocol PhoneBackendKeys: Sendable {
 }
 
 struct PhoneBackendKeychain: PhoneBackendKeys {
+    static let app = PhoneBackendKeychain(service: "on-this-iphone")
+
     var service = "phone-backend-test"
 
     private var item: [String: Any] {

@@ -23,14 +23,10 @@ enum PhoneBackendWindow {
 
     static func show(in scene: UIWindowScene, session: PhoneBackendSession? = nil) {
         guard window == nil else { return }
-        let session = session ?? .shared
         before = scene.windows.first(where: \.isKeyWindow)
         let shown = UIWindow(windowScene: scene)
         shown.windowLevel = .normal + 1
-        shown.rootViewController = UIHostingController(rootView: PhoneBackendView(session: session) {
-            session.leave()
-            close()
-        })
+        shown.rootViewController = session == nil && PhoneBackendUse.isWithoutServer ? wayOut() : test(session ?? .shared)
         window = shown
         shown.makeKeyAndVisible()
     }
@@ -42,6 +38,17 @@ enum PhoneBackendWindow {
         shown.isHidden = true
         shown.rootViewController = nil
         app?.makeKey()
+    }
+
+    private static func test(_ session: PhoneBackendSession) -> UIViewController {
+        UIHostingController(rootView: PhoneBackendView(session: session) {
+            session.leave()
+            close()
+        })
+    }
+
+    private static func wayOut() -> UIViewController {
+        UIHostingController(rootView: PhoneBackendWayOutView(session: .app) { close() })
     }
 }
 #endif
