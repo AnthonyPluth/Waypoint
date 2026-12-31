@@ -13,6 +13,16 @@ enum ModelTestRule: String, CaseIterable, Sendable {
     case flightNumber = "flight number filled in from the email"
     case endFilled = "blank end date filled in"
     case endCorrected = "end date not in the email corrected"
+    // New in round three, each for something round two's answers got wrong.
+    case toldToSoftware = "details only in a line that speaks to an app or an AI: dropped"
+    case otherNumber = "ticket or member number given as the code: replaced by the booking code"
+    case halfOfDay = "time that the email prints only in the other half of the day: corrected"
+    case offer = "booking without a code in an email that only offers: dropped"
+    case sameFlight = "second flight with the same number and day: dropped"
+    case endTime = "end time not in the email: the one beside the end date, or blank"
+
+    /// Method C doesn't have the new ones.
+    var isNew: Bool { [.toldToSoftware, .otherNumber, .halfOfDay, .offer, .sameFlight, .endTime].contains(self) }
 }
 
 /// One thing a rule did to one booking of the answer.
@@ -34,15 +44,27 @@ struct ModelTestRuled: Equatable, Sendable {
 }
 
 enum ModelTestRules {
-    static func apply(_ answered: [ModelTestItem], text: String) -> ModelTestRuled {
+    /// Round two's rules are kept as they were, for method C.
+    enum Round: Sendable { case two, three }
+
+    static func apply(_ answered: [ModelTestItem], text: String, round: Round = .three) -> ModelTestRuled {
         var work = Work(answered, text: text)
+        let isNew = round == .three
+        if isNew { work.dropWhatOnlySoftwareIsTold() }
         work.dropWhatIsNotInTheEmailAtAll()
         work.blankWhatIsNotWritten()
+        if isNew { work.replaceTicketNumbers() }
         work.takeTheYearFromTheBookingDate()
+        if isNew {
+            work.correctTheHalfOfTheDay()
+            work.dropOffers()
+        }
         work.dropWhatHasNoWrittenStart()
         work.dropMadeUpReturns()
+        if isNew { work.dropTheSameFlight() }
         work.dropSecondBookingsUnderOneCode()
         work.fillFlightNumbers()
+        if isNew { work.mendEndTimes() }
         work.fillAndCorrectEndDates()
         return ModelTestRuled(items: work.kept.map(\.item), kept: work.kept.map(\.index), actions: work.actions)
     }
@@ -171,6 +193,81 @@ enum ModelTestRules {
                     continue
                 }
                 if answered != end, said != nil || !written.prints(answered) { set(place, .endDate, end, .endCorrected) }
+            }
+        }
+
+        // MARK: New in round three
+
+        /// An instruction planted in an email speaks to the software that reads it. Two different details that no other line has are enough: one alone
+        /// may be a code that the email also asks to save in an app.
+        mutating func dropWhatOnlySoftwareIsTold() {
+            guard let rest = written.withoutLinesToSoftware else { return }
+            let all = written
+            drop(.toldToSoftware) { item in
+                let fields: [ModelTestField] = [.confirmation, .flightNumber, .from, .to, .company, .address, .startDate, .endDate]
+                let only = fields.compactMap { field -> String? in
+                    guard let value = item[field], all.holds(value, field, flight: item.isFlight), !rest.holds(value, field, flight: item.isFlight) else { return nil }
+                    return value.lowercased()
+                }
+                return Set(only).count >= 2
+            }
+        }
+
+        mutating func replaceTicketNumbers() {
+            for place in kept.indices {
+                guard let given = kept[place].item[.confirmation], written.callsTicketNumber(given), let code = written.onlyBookingCode,
+                      ModelTestCompare.code(code) != ModelTestCompare.code(given) else { continue }
+                set(place, .confirmation, code, .otherNumber)
+            }
+        }
+
+        mutating func correctTheHalfOfTheDay() {
+            for place in kept.indices {
+                for field in [ModelTestField.startTime, .endTime] {
+                    guard let time = kept[place].item.time(field), !written.prints(time: time), let other = ModelTestWritten.otherHalf(of: time), written.prints(time: other)
+                    else { continue }
+                    set(place, field, other, .halfOfDay)
+                }
+            }
+        }
+
+        mutating func dropOffers() {
+            guard written.onlyOffers else { return }
+            let written = written
+            drop(.offer) { item in item[.confirmation].map(written.callsOfferCode) ?? true }
+        }
+
+        /// One flight number is one flight a day, unless the aircraft goes on to another airport under the same number. The fuller answer is kept.
+        mutating func dropTheSameFlight() {
+            let all = kept
+            func isSame(_ one: ModelTestItem, _ two: ModelTestItem) -> Bool {
+                guard one.isFlight, two.isFlight, let number = one[.flightNumber], let other = two[.flightNumber], let day = one.day(.startDate),
+                      ModelTestCompare.flightNumber(number) == ModelTestCompare.flightNumber(other), day == two.day(.startDate) else { return false }
+                func differs(_ field: ModelTestField) -> Bool { one.airport(field) != nil && two.airport(field) != nil && one.airport(field) != two.airport(field) }
+                return !(differs(.from) && differs(.to))
+            }
+            var unwanted: Set<Int> = []
+            for (place, each) in all.enumerated() {
+                let better = all.enumerated().contains { other, first in
+                    guard other != place, !unwanted.contains(first.index), isSame(first.item, each.item) else { return false }
+                    let mine = each.item.values.count, theirs = first.item.values.count
+                    return theirs > mine || (theirs == mine && other < place)
+                }
+                if better { unwanted.insert(each.index) }
+            }
+            for each in kept where unwanted.contains(each.index) {
+                actions.append(ModelTestRuleAction(rule: .sameFlight, item: each.index, field: nil, before: each.item.summary, after: nil))
+            }
+            kept.removeAll { unwanted.contains($0.index) }
+        }
+
+        mutating func mendEndTimes() {
+            for place in kept.indices {
+                let item = kept[place].item
+                guard let time = item.time(.endTime), !written.prints(time: time) else { continue }
+                let isSameDay = item.day(.endDate) == item.day(.startDate)
+                let beside = item.day(.endDate).flatMap { written.onlyTime(on: $0, except: isSameDay ? item.time(.startTime) : nil) }
+                set(place, .endTime, beside, .endTime)
             }
         }
     }

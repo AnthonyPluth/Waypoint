@@ -20,8 +20,8 @@ final class ModelTestRunTests: XCTestCase {
         model.found = { _ in ModelTestFound(mail: .newBooking, bookings: [.init(kind: .hotel, line: "Lamp Inn")]) }
     }
 
-    private func test(_ id: String, _ set: ModelTestSet = .bookings, text: String = "Lamp Inn AB12, 1 May 2027") -> ModelTestCase {
-        ModelTestCase(id: id, set: set, title: id, request: ModelTestRequest(kind: .bookings, text: text), expected: [stay])
+    private func test(_ id: String, _ set: ModelTestSet = .unseen, text: String = "Lamp Inn AB12, 1 May 2027") -> ModelTestCase {
+        ModelTestCase(id: id, set: set, title: id, text: text, expected: [stay])
     }
 
     private func runner(_ cases: [ModelTestCase], limit: Duration = .seconds(30)) -> ModelTestRunner {
@@ -30,28 +30,58 @@ final class ModelTestRunTests: XCTestCase {
         }
     }
 
-    func testABookingEmailIsReadByBothMethodsAndTheRulesAskNothing() async {
+    func testEachButtonReadsItsOwnEmailsWithItsOwnMethods() async {
         let steps = Steps()
-        let done = await runner([test("a"), test("b"), test("c", .lounges)]).run([.bookings]) { await steps.add($0) }
-        XCTAssertEqual(done.results.map(\.id), ["a-A", "a-A+", "a-B", "a-C", "b-A", "b-A+", "b-B", "b-C"])
+        let cases = [test("a"), test("b"), test("c", .seen), test("d", .lounges)]
+        let done = await runner(cases).run([.unseen]) { await steps.add($0) }
+        XCTAssertEqual(done.results.map(\.id), ["a-C", "a-D", "a-E", "b-C", "b-D", "b-E"])
         XCTAssertTrue(done.results.allSatisfy(\.allRight))
         XCTAssertFalse(done.stoppedEarly)
         let details = await steps.all.map { "\($0.text): \($0.detail)" }
-        XCTAssertEqual(details, ["1 of 2: a, method A", "1 of 2: a, method B", "2 of 2: b, method A", "2 of 2: b, method B"])
-        XCTAssertEqual(model.asked.prefix(3).map(\.kind), [.bookings, .whichBookings(isPart: false), .details(.hotel, line: "Lamp Inn")])
+        XCTAssertEqual(details, ["1 of 2: a, method C", "1 of 2: a, method D", "1 of 2: a, method E", "2 of 2: b, method C", "2 of 2: b, method D", "2 of 2: b, method E"])
+        let stay = ModelTestRequest.Kind.details(.hotel, line: "Lamp Inn")
+        XCTAssertEqual(model.asked.prefix(10).map(\.kind), [.whichBookings(isPart: false), stay, .everyBooking, stay, .whatMail] + ModelTestPass.allCases.map { .list($0) } + [stay])
         XCTAssertEqual(done.asked.count, model.asked.count)
-        XCTAssertEqual(done.asked.map(\.what).prefix(3), ["whole", "which bookings", "hotel stay 1"])
+        let seen = await runner(cases).run([.seen]) { _ in }
+        XCTAssertEqual(seen.results.map(\.id), ["c-D", "c-E"])
+        let page = await runner(cases).run([.lounges]) { _ in }
+        XCTAssertEqual(page.results.map(\.id), ["d-page"])
     }
 
-    func testTheRulesWorkOnTheAnswersOfTheMethodBeforeThem() async {
-        let stay = stay
-        let madeUp = ModelTestItem([.kind: ["parking"], .confirmation: ["AB12"], .startDate: ["2030-01-01"]])
-        model.answer = { request in request.kind == .bookings ? [stay, madeUp] : [stay] }
-        let done = await runner([test("a")]).run([.bookings]) { _ in }
-        XCTAssertEqual(done.results.map { $0.answered?.count }, [2, 1, 1, 1])
-        XCTAssertEqual(done.results.map(\.allRight), [false, true, true, true])
-        XCTAssertEqual(done.results[1].rules.map(\.effect), [.helped])
-        XCTAssertTrue(done.results[3].rules.isEmpty)
+    func testEveryMethodIsScoredAfterTheRulesAndTheNewOnesAreNotInMethodC() async {
+        let stay = ModelTestItem(stay.values.merging([.startTime: ["16:00"]]) { $1 }), madeUp = ModelTestItem([.kind: ["parking"], .confirmation: ["AB12"], .startDate: ["2030-01-01"]])
+        model.answer = { _ in [stay.setting(.startTime, "04:00"), madeUp] }
+        let test = ModelTestCase(id: "a", set: .unseen, title: "a", text: "Lamp Inn AB12, 1 May 2027, 4 PM", expected: [stay])
+        let done = await runner([test]).run([.unseen]) { _ in }
+        XCTAssertEqual(done.results.map { $0.answer.items?.count }, [2, 2, 2])
+        XCTAssertEqual(done.results.map { $0.answered?.count }, [0, 1, 1])
+        XCTAssertEqual(done.results.map(\.allRight), [false, true, true])
+        XCTAssertEqual(done.results.map { $0.rules.map(\.action.rule) }, [[.startNotWritten, .startNotWritten], [.halfOfDay, .startNotWritten], [.halfOfDay, .startNotWritten]])
+        XCTAssertEqual(done.results.map(\.verdictBeforeRules), Array(repeating: "1 mistake, 1 extra", count: 3))
+    }
+
+    /// The buttons' minutes and the README's counts come from this: a model that is always right makes this many requests, one after the other.
+    func testAModelThatIsAlwaysRightGetsEverythingRightWithThisManyRequests() async {
+        let texts = Dictionary(uniqueKeysWithValues: ModelTestCases.all.map { ($0.text, $0.expected) })
+        model.found = { request in
+            let right = texts[request.text] ?? []
+            let bookings = right.enumerated().map { index, item in
+                ModelTestFound.Booking(kind: ModelTestKind(rawValue: item[.kind] ?? "") ?? .flight, line: "\(item[.flightNumber] ?? item[.from] ?? "") \(item[.confirmation] ?? "") \(index)")
+            }
+            return ModelTestFound(mail: right.isEmpty ? .advertisement : .newBooking, bookings: bookings)
+        }
+        model.answer = { request in
+            guard case .details(_, let line) = request.kind, let index = line.split(separator: " ").last.flatMap({ Int($0) }) else { return [] }
+            return texts[request.text].map { [$0[index]] } ?? []
+        }
+        let runner = ModelTestRunner(reader: model, asker: ModelTestAsker(pauses: [])) { ModelTestDevice(model: "", system: "", app: "", lowPower: false, heat: "normal") }
+        let done = await runner.run([.seen]) { _ in }
+        XCTAssertEqual(done.results.filter { !$0.allRight }.map(\.id), [])
+        XCTAssertEqual(ModelTestSummary.of(done.results).map(\.requests), [71, 136])
+        XCTAssertEqual(ModelTestPassCount.of(done.results), ModelTestPassCount(made: 65, leftOut: 47, needed: []))
+        // How right the rules leave the unseen emails is for the report to say, not for a test.
+        let unseen = await runner.run([.unseen]) { _ in }
+        XCTAssertEqual(ModelTestSummary.of(unseen.results).map(\.requests), [41, 41, 70])
     }
 
     func testAFailedCaseIsRecordedAndTheRunGoesOn() async {
@@ -89,30 +119,30 @@ final class ModelTestRunTests: XCTestCase {
         let stay = stay
         let reached = expectation(description: "the second case is being read")
         model.answer = { request in
-            if request.text == "stuck" {
+            if request.text.hasPrefix("stuck") {
                 reached.fulfill()
                 return await withUnsafeContinuation { (_: UnsafeContinuation<[ModelTestItem], Never>) in }
             }
             return [stay]
         }
-        let runner = runner([test("a"), test("b", text: "stuck"), test("c")])
-        let run = Task { await runner.run([.bookings]) { _ in } }
+        let runner = runner([test("a"), test("b", text: "stuck, Lamp Inn"), test("c")])
+        let run = Task { await runner.run([.unseen]) { _ in } }
         await fulfillment(of: [reached], timeout: 10)
         run.cancel()
         let done = await run.value
-        XCTAssertEqual(done.results.map(\.id), ["a-A", "a-A+", "a-B", "a-C"])
+        XCTAssertEqual(done.results.map(\.id), ["a-C", "a-D", "a-E"])
         XCTAssertTrue(done.stoppedEarly)
         XCTAssertEqual([done.finished, done.planned], [1, 3])
-        XCTAssertTrue(ModelTestReport.text(done).contains("PARTIAL: stopped after 1 of 3 cases"))
+        XCTAssertTrue(ModelTestReport.text([done]).contains("PARTIAL: Unseen emails stopped after 1 of 3 cases"))
     }
 
     func testAnUnavailableModelIsAskedNothing() async {
         model.state = .turnedOff
-        let done = await runner([test("a")]).run([.bookings]) { _ in }
+        let done = await runner([test("a")]).run([.unseen]) { _ in }
         XCTAssertEqual(done.status, .turnedOff)
         XCTAssertTrue(done.results.isEmpty)
         XCTAssertTrue(model.asked.isEmpty)
-        XCTAssertTrue(ModelTestReport.text(done).contains("Nothing was read: Apple Intelligence is turned off"))
+        XCTAssertTrue(ModelTestReport.text([done]).contains("nothing was read. Apple Intelligence is turned off"))
     }
 
     // MARK: Long emails
@@ -130,13 +160,13 @@ final class ModelTestRunTests: XCTestCase {
         findTheStayWhereItIs()
         let steps = Steps()
         let done = await runner([test("long", .longEmails, text: filler + "Lamp Inn AB12, 1 May 2027")]).run([.longEmails]) { await steps.add($0) }
-        XCTAssertEqual(done.results.map(\.id), ["long-B-parts", "long-C-parts"])
+        XCTAssertEqual(done.results.map(\.id), ["long-D-parts"])
         XCTAssertTrue(done.results.allSatisfy(\.allRight))
         let parts = done.results[0].parts ?? 0
         XCTAssertGreaterThan(parts, 2)
         // One first step for each part, and one more request for the one booking.
         XCTAssertEqual(model.asked.count, parts + 1)
-        XCTAssertTrue(model.asked.dropLast().allSatisfy { $0.kind == .whichBookings(isPart: true) })
+        XCTAssertTrue(model.asked.dropLast().allSatisfy { $0.kind == .everyBooking })
         let last = await steps.all.last?.detail
         XCTAssertEqual(last, "long, part \(parts) of \(parts)")
     }
@@ -144,9 +174,9 @@ final class ModelTestRunTests: XCTestCase {
     func testAnEmailThatFitsIsReadWhole() async {
         findTheStayWhereItIs()
         let done = await runner([test("short", .longEmails, text: "Lamp Inn AB12, 1 May 2027")]).run([.longEmails]) { _ in }
-        XCTAssertEqual(done.results.map(\.id), ["short-B", "short-C"])
+        XCTAssertEqual(done.results.map(\.id), ["short-D"])
         XCTAssertEqual(done.results.map(\.tokens).first, 6)
-        XCTAssertEqual(model.asked.map(\.kind), [.whichBookings(isPart: false), .details(.hotel, line: "Lamp Inn AB12")])
+        XCTAssertEqual(model.asked.map(\.kind), [.everyBooking, .details(.hotel, line: "Lamp Inn AB12")])
     }
 
     func testAnEmailThatFailedWholeIsReadInPartsEvenWithoutATokenCount() async {
@@ -156,16 +186,16 @@ final class ModelTestRunTests: XCTestCase {
             return ModelTestFound(mail: .other, bookings: [])
         }
         let done = await runner([test("long", .longEmails, text: String(repeating: "word ", count: 2_000))]).run([.longEmails]) { _ in }
-        XCTAssertEqual(done.results.map(\.id), ["long-B", "long-C", "long-B-parts", "long-C-parts"])
-        XCTAssertEqual(done.results[1].failure, .modelTimedOut)
-        XCTAssertNil(done.results[2].failure)
+        XCTAssertEqual(done.results.map(\.id), ["long-D", "long-D-parts"])
+        XCTAssertEqual(done.results[0].failure, .modelTimedOut)
+        XCTAssertNil(done.results[1].failure)
     }
 
     func testStoppingDuringThePartsKeepsWhatTheWholeEmailGave() async {
         let stay = stay, reached = expectation(description: "the second part is being read"), parts = FakeCount()
         model.charactersPerToken = nil
         model.found = { request in
-            if request.kind == .whichBookings(isPart: true), parts.next() == 2 {
+            if request.kind == .everyBooking, parts.next() == 3 {
                 reached.fulfill()
                 return await withUnsafeContinuation { (_: UnsafeContinuation<ModelTestFound, Never>) in }
             }
@@ -180,19 +210,19 @@ final class ModelTestRunTests: XCTestCase {
         await fulfillment(of: [reached], timeout: 10)
         run.cancel()
         let done = await run.value
-        XCTAssertEqual(done.results.map(\.id), ["long-B", "long-C"])
+        XCTAssertEqual(done.results.map(\.id), ["long-D"])
         XCTAssertEqual(done.results[0].answered, [stay])
         XCTAssertEqual([done.finished, done.planned], [0, 2])
-        XCTAssertTrue(ModelTestReport.text(done).contains("PARTIAL: stopped after 0 of 2 cases"))
+        XCTAssertTrue(ModelTestReport.text([done]).contains("PARTIAL: Long emails stopped after 0 of 2 cases"))
     }
 
     func testTheSizeCheckUsesTheLargestRequest() async {
         // 700 tokens for instructions and shape, 4 characters a token: the first step has the longest answer, the second the longest instructions.
-        let frame = ModelTestTwoSteps.requests("", isPart: true).map { 700 + $0.answerLimit }.max() ?? 0
-        XCTAssertEqual(ModelTestTwoSteps.requests("", isPart: true).count, 1 + ModelTestKind.allCases.count)
-        XCTAssertEqual(frame, 700 + ModelTestRequest(kind: .whichBookings(isPart: true), text: "").answerLimit)
-        XCTAssertTrue(ModelTestParts.fits(tokens: 2_946, frame: frame, contextSize: 4_096))
-        XCTAssertFalse(ModelTestParts.fits(tokens: 2_947, frame: frame, contextSize: 4_096))
+        let frame = ModelTestTwoSteps.requests("", first: .everyBooking).map { 700 + $0.answerLimit }.max() ?? 0
+        XCTAssertEqual(ModelTestTwoSteps.requests("", first: .everyBooking).count, 1 + ModelTestKind.allCases.count)
+        XCTAssertEqual(frame, 700 + ModelTestRequest(kind: .everyBooking, text: "").answerLimit)
+        XCTAssertTrue(ModelTestParts.fits(tokens: 2_796, frame: frame, contextSize: 4_096))
+        XCTAssertFalse(ModelTestParts.fits(tokens: 2_797, frame: frame, contextSize: 4_096))
         XCTAssertTrue(ModelTestParts.fits(tokens: nil, frame: frame, contextSize: 4_096))
     }
 
@@ -229,26 +259,25 @@ final class ModelTestRunTests: XCTestCase {
             return right.filter { line.contains($0[.flightNumber] ?? "?") }
         }
         let done = await runner([long]).run([.longEmails]) { _ in }
-        XCTAssertEqual(done.results.map(\.id), ["long-80k-B-parts", "long-80k-C-parts"])
-        let read = done.results[0], ruled = done.results[1]
-        XCTAssertEqual(read.score?.missing, [])
-        XCTAssertEqual(read.score?.extra.count, 1)
+        XCTAssertEqual(done.results.map(\.id), ["long-80k-D-parts"])
+        let read = done.results[0]
+        XCTAssertEqual(read.answer.items?.count, right.count + 1)
         // The line that no part holds is proof of nothing, so no second request was made for it.
         XCTAssertFalse(model.asked.contains { $0.kind == .details(.flight, line: madeUpLine) })
         XCTAssertEqual(Set(read.answer.unproved.map(\.line)), [madeUpLine])
-        XCTAssertEqual(ruled.answered, right)
-        XCTAssertTrue(ruled.allRight)
-        XCTAssertEqual(ruled.rules.map(\.action.rule), [.nothingWritten])
-        XCTAssertEqual(ruled.rules.map(\.effect), [.helped])
-        let text = ModelTestReport.text(done)
-        XCTAssertTrue(text.contains("- not read further, its line isn't in the email: flight, \(madeUpLine)"), text)
-        XCTAssertTrue(text.contains("C, long emails, in parts: 2 of 2 bookings found, 0 invented"), text)
+        XCTAssertEqual(read.answered, right)
+        XCTAssertTrue(read.allRight)
+        XCTAssertEqual(read.rules.map(\.action.rule), [.nothingWritten])
+        XCTAssertEqual(read.rules.map(\.effect), [.helped])
+        XCTAssertTrue(ModelTestReport.lines(read).contains("- not read further, its line isn't in the email: flight, \(madeUpLine)"), ModelTestReport.lines(read))
+        let text = ModelTestReport.text([done])
+        XCTAssertTrue(text.contains("D, long emails, in parts: 2 of 2 bookings found, 0 invented"), text)
     }
 
     func testPartsOverlapLeaveNothingOutAndKeepABookingWhole() {
         for test in ModelTestCases.longEmails {
             for size in [ModelTestParts.smallest, 7_500, ModelTestParts.largest] {
-                let text = test.request.text
+                let text = test.text
                 let parts = ModelTestParts.split(text, size: size)
                 XCTAssertTrue(parts.allSatisfy { $0.count <= size })
                 XCTAssertEqual(parts.dropFirst().reduce(parts[0]) { $0 + $1.dropFirst(ModelTestParts.overlap) }, text)
