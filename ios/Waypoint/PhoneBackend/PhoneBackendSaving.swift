@@ -68,7 +68,8 @@ final class PhoneBackendSaving {
         var saved: Bool?
         sheet.completionWithItemsHandler = { _, completed, _, _ in saved = saved == true || completed }
         over.present(sheet, animated: true)
-        repeat { try? await Task.sleep(nanoseconds: 100_000_000) } while sheet.presentingViewController != nil
+        for _ in 0..<300 where sheet.presentingViewController == nil && saved == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+        while sheet.presentingViewController != nil { try? await Task.sleep(nanoseconds: 100_000_000) }
         for _ in 0..<20 where saved == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
         return saved ?? false
     }

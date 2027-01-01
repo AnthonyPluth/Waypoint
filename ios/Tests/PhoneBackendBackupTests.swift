@@ -98,6 +98,10 @@ final class PhoneBackendSettings {
 final class PhoneBackendBackupTests: XCTestCase {
     private var leftovers: [String] { (try? FileManager.default.contentsOfDirectory(atPath: PhoneBackendSaving.root.path)) ?? [] }
 
+    private func copiesBeforeRestoring() throws -> Set<String> {
+        Set(try FileManager.default.contentsOfDirectory(atPath: PhoneBackendUnderTest.folder.path).filter { $0.hasPrefix("waypoint-before-restore") })
+    }
+
     private func add(_ name: String, to phone: PhoneBackend) async throws {
         let answer = try await phone.handle(PhoneBackendRequest(
             method: "POST", target: "/api/trips", headers: ["Origin": "waypoint-local://waypoint.local", "X-Waypoint": "1", "Content-Type": "application/json"],
@@ -152,6 +156,9 @@ final class PhoneBackendBackupTests: XCTestCase {
         try await settings.wait("the share sheet") { settings.shown is UIActivityViewController }
         XCTAssertEqual(leftovers.count, 1)
         add(try await PhoneBackendPicture.of(settings.window, "backup-1-share-sheet"))
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertTrue(settings.shown is UIActivityViewController)
+        XCTAssertEqual(leftovers.count, 1)
         settings.shown?.dismiss(animated: false)
         try await settings.wait("the file to go") { leftovers.isEmpty }
         XCTAssertEqual(settings.troubles, [])
@@ -177,6 +184,7 @@ final class PhoneBackendBackupTests: XCTestCase {
         let backup = try await phone.handle(PhoneBackendRequest(target: "/api/backup")).body
         let names = try await phone.tripNames().sorted()
         try await add("Added after the backup", to: phone)
+        let earlierCopies = try copiesBeforeRestoring()
         let settings = try await PhoneBackendSettings(phone: phone)
         defer { settings.close() }
         try await settings.choose(backup)
@@ -197,7 +205,7 @@ final class PhoneBackendBackupTests: XCTestCase {
         try await settings.waitForText("Kept in the backup")
         let shown = try await settings.text()
         XCTAssertFalse(shown.contains("Added after the backup"))
-        let copies = try FileManager.default.contentsOfDirectory(atPath: PhoneBackendUnderTest.folder.path).filter { $0.hasPrefix("waypoint-before-restore") }
+        let copies = try copiesBeforeRestoring().subtracting(earlierCopies)
         XCTAssertEqual(copies.count, 1, "\(copies)")
         XCTAssertEqual(PhoneBackendSockets.listening(), [])
         XCTAssertEqual(settings.troubles, [])
