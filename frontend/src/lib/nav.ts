@@ -6,6 +6,7 @@ import Users from "@lucide/svelte/icons/users";
 import Inbox from "@lucide/svelte/icons/inbox";
 import Ellipsis from "@lucide/svelte/icons/ellipsis";
 import Settings from "@lucide/svelte/icons/settings";
+import { openShare, SHARED_PAGE } from "./shared-email.svelte";
 import type { AppState } from "./types";
 
 export type NavItem = { page: string; label: string; icon: Component<{ class?: string }>; badge?: (s: AppState) => number };
@@ -34,9 +35,11 @@ const INSIDE: Record<string, string> = { trip: "trips", design: "settings" };
 
 export const flightRoute = (rest: string): number | null => { const found = /^flight\/(\d+)$/.exec(rest); return found ? Number(found[1]) : null; };
 
-export const pageFor = (route: string, rest = ""): string => (route === "trip" && flightRoute(rest) !== null ? "flight" : route in INSIDE ? route : NAV.find((n) => n.page === route)?.page ?? NAV[0].page);
+const showsShare = (route: string): boolean => route === SHARED_PAGE && openShare() !== null;
 
-export const navFor = (route: string): string => INSIDE[pageFor(route)] ?? pageFor(route);
+export const pageFor = (route: string, rest = ""): string => (route === "trip" && flightRoute(rest) !== null ? "flight" : showsShare(route) ? SHARED_PAGE : route in INSIDE ? route : NAV.find((n) => n.page === route)?.page ?? NAV[0].page);
+
+export const navFor = (route: string): string => (showsShare(route) ? "review" : INSIDE[pageFor(route)] ?? pageFor(route));
 
 export const initials = (who: string): string =>
   who.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");

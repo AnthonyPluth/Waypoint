@@ -73,7 +73,7 @@ class ShareRouteTests(ServerCase):
     def test_shared_text_waits_in_review_with_the_message_kept_for_it(self):
         box = self.connect()
         status, body = self.req("POST", SHARE, {"kind": "text", "text": "Hotel in Lisbon, no times yet"})
-        self.assertEqual((status, body["ok"], body["bookings"], body["review"]), (200, True, 0, 1))
+        self.assertEqual((status, body), (200, {"ok": True, "bookings": 0, "review": 1, "attached": False}))
         [item] = self.items()
         self.assertEqual(item["reason"], "no_markup")
         with db.session() as conn:
@@ -85,7 +85,7 @@ class ShareRouteTests(ServerCase):
     def test_a_shared_email_file_is_filed_like_a_scanned_one(self):
         self.connect()
         status, body = self.req("POST", SHARE, {"kind": "file", "name": "Booking.eml", "file": encoded(eml("flight_jsonld"))})
-        self.assertEqual(status, 200)
+        self.assertEqual((status, sorted(body)), (200, ["attached", "bookings", "ok", "review"]))
         self.assertGreaterEqual(body["bookings"], 1)
         with db.session() as conn:
             self.assertGreaterEqual(conn.execute(select(Segment.id)).fetchall().__len__(), 1)

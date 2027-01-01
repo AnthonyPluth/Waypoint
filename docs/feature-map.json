@@ -111,6 +111,7 @@
       "handler": "waypoint/server/api/people.py:api_people",
       "web": [
         "frontend/src/lib/components/FlightBookingSection.svelte",
+        "frontend/src/lib/components/SharedBookings.svelte",
         "frontend/src/lib/components/settings/ImportSection.svelte",
         "frontend/src/lib/components/settings/PhotoSharingSettings.svelte",
         "frontend/src/lib/components/settings/PhotosSection.svelte",
@@ -257,6 +258,7 @@
       "handler": "waypoint/server/api/trips.py:api_trips",
       "web": [
         "frontend/src/lib/components/BookingChanges.svelte",
+        "frontend/src/lib/components/SharedBookings.svelte",
         "frontend/src/lib/early.ts",
         "frontend/src/pages/Trip.svelte",
         "frontend/src/pages/Trips.svelte",
@@ -967,6 +969,7 @@
       "handler": "waypoint/server/api/trips.py:api_segment_add",
       "web": [
         "frontend/src/lib/components/SegmentForm.svelte",
+        "frontend/src/lib/components/SharedBookings.svelte",
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
@@ -2039,7 +2042,9 @@
       "method": "POST",
       "path": "/api/review/share",
       "handler": "waypoint/server/api/review.py:api_review_share",
-      "web": [],
+      "web": [
+        "frontend/src/lib/sharing.ts"
+      ],
       "tests": [
         "tests/test_account_http.py",
         "tests/test_api_contract.py",
@@ -2105,6 +2110,7 @@
       "path": "/api/review/{id}/same",
       "handler": "waypoint/server/api/review.py:api_review_same",
       "web": [
+        "frontend/src/lib/components/SharedBookings.svelte",
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
@@ -2119,6 +2125,7 @@
       "path": "/api/review/{id}/attach",
       "handler": "waypoint/server/api/review.py:api_review_attach",
       "web": [
+        "frontend/src/lib/components/SharedBookings.svelte",
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
@@ -2165,6 +2172,7 @@
       "path": "/api/review/{id}",
       "handler": "waypoint/server/api/review.py:api_review_dismiss",
       "web": [
+        "frontend/src/lib/sharing.ts",
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
@@ -2368,7 +2376,7 @@
         "tests/test_verify_identity.py"
       ],
       "docs": [
-        "start/docker"
+        "contributing/development"
       ]
     },
     {

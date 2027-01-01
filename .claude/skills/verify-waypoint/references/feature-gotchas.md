@@ -58,3 +58,6 @@ Hand-edited. `tools/user_feature_map.py` merges these into [feature-map.md](feat
 
 ## people-add-id
 - Opens the form for a made-up member's number and takes the screenshot. It never saves one.
+
+## shared-email
+- The page is only for the iPhone app's test build with no server. `fake_shared_email` stands in for the app and for the backend's `on_phone` replies; without it `#shared` shows Upcoming. Nothing it adds is written to the demo data.

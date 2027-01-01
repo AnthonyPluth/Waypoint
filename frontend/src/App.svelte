@@ -13,6 +13,8 @@
   import { anyDirty } from "$lib/drafts.svelte";
   import { preloadMapkit } from "$lib/mapkit";
   import { pageFor } from "$lib/nav";
+  import { SHARED_PAGE } from "$lib/shared-email.svelte";
+  import { listenForShares } from "$lib/sharing";
   import Upcoming from "./pages/Upcoming.svelte";
   import { Toaster } from "svelte-sonner";
   import type { Component } from "svelte";
@@ -22,6 +24,7 @@
     people: () => import("./pages/People.svelte"), review: () => import("./pages/Review.svelte"), settings: () => import("./pages/Settings.svelte"),
     design: () => import("./pages/Design.svelte"),
   };
+  const ON_PHONE: typeof LAZY = { [SHARED_PAGE]: () => import("./pages/SharedEmail.svelte") };
   const loaded: Record<string, Component> = { upcoming: Upcoming };
   let Page = $state<Component | null>(null);
   let pageFailed = $state(false);
@@ -32,7 +35,7 @@
     if (loaded[key]) { Page = loaded[key]; return; }
     Page = null;
     let current = true;
-    LAZY[key]().then((m) => { loaded[key] = m.default; if (current) Page = m.default; }, () => { if (current) pageFailed = true; });
+    (LAZY[key] ?? ON_PHONE[key])().then((m) => { loaded[key] = m.default; if (current) Page = m.default; }, () => { if (current) pageFailed = true; });
     return () => { current = false; };
   });
 
@@ -46,6 +49,9 @@
   }
 
   $effect(() => listenForArrival());
+
+  const onPhone = $derived(app.state?.on_phone === true);
+  $effect(() => (onPhone ? listenForShares() : undefined));
 
   const mapkitOn = $derived(!!app.state?.user && app.state.mapkit === true && !app.offline);
   $effect(() => {
@@ -64,7 +70,7 @@
   <div class="flex flex-1">
     <SideNav />
     <main class="min-w-0 flex-1 px-4 pt-6 pb-[calc(env(safe-area-inset-bottom)+6rem)] md:px-8 md:pt-8 lg:pb-12">
-      <div class={`mx-auto max-w-3xl ${route.page === "trips" ? "lg:max-w-6xl 2xl:max-w-[90rem]" : route.page === "settings" || route.page === "upcoming" ? "lg:max-w-5xl" : pageFor(route.page, route.rest) === "trip" && layout.wide ? "lg:max-w-[80rem]" : pageFor(route.page, route.rest) === "flight" ? "lg:max-w-[60rem]" : ""}`}>
+      <div class={`mx-auto max-w-3xl ${route.page === "trips" ? "lg:max-w-6xl 2xl:max-w-[90rem]" : route.page === "settings" || route.page === "upcoming" ? "lg:max-w-5xl" : pageFor(route.page, route.rest) === "trip" && layout.wide ? "lg:max-w-[80rem]" : pageFor(route.page, route.rest) === "flight" ? "lg:max-w-[60rem]" : pageFor(route.page) === SHARED_PAGE ? "lg:max-w-6xl" : ""}`}>
         {#if app.sessionExpired}
           <Alert.Root class="sticky top-[calc(env(safe-area-inset-top)+4rem)] lg:top-4 z-20 mb-4 flex flex-wrap items-center justify-between gap-3 border-signal bg-signal-soft text-signal-ink shadow-lg">
             <Alert.Description class="text-signal-ink">

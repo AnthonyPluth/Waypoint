@@ -1,0 +1,42 @@
+{
+  "name": "shared-email",
+  "page": "upcoming",
+  "steps": [
+    {
+      "fake_shared_email": "found"
+    },
+    {
+      "reload": true
+    },
+    {
+      "expect_text": {
+        "selector": "h1",
+        "text": "Shared email"
+      }
+    },
+    {
+      "wait_for": "[data-testid='shared-booking'] >> nth=1"
+    },
+    {
+      "expect_text": {
+        "selector": "[role='status']",
+        "text": "Waypoint found 2 bookings"
+      }
+    },
+    {
+      "audit": true
+    },
+    {
+      "screenshot": "found"
+    },
+    {
+      "click": "button:has-text('Add all 2')"
+    },
+    {
+      "wait_for": "text=All done. What you added is in your trips."
+    },
+    {
+      "screenshot": "added"
+    }
+  ]
+}

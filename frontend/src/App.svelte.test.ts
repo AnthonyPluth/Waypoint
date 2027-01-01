@@ -9,6 +9,9 @@ vi.mock("svelte-sonner", () => ({ Toaster: vi.fn(), toast: Object.assign(vi.fn()
 import { api } from "$lib/api";
 import { app, layout, route } from "$lib/app.svelte";
 import { forgetMapkit, forgetPreload, PRELOAD_MS } from "$lib/mapkit";
+import { forgetShare, openShare } from "$lib/shared-email.svelte";
+import { SHARE_EVENT } from "$lib/sharing";
+import { installPhone, installShell } from "./test/fake-shell";
 import { state } from "./test/fixtures";
 import App from "./App.svelte";
 
@@ -145,6 +148,64 @@ describe("the shell", () => {
     render(App);
     expect(screen.getByText("Can’t reach Waypoint")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("a shared email", () => {
+  const SHARE = { kind: "text", id: "made-up-share", text: "Your trip" };
+  const asked = (posts: { type: string }[]) => posts.filter((p) => p.type === "pendingShare").length;
+  const email = { subject: "Your trip", sender_domain: "mail.example", received: null, text: "Your trip", html: null, truncated: false, images: [] };
+  afterEach(() => { const share = openShare(); if (share) forgetShare(share); vi.unstubAllGlobals(); });
+
+  it("opens its page in the app that has no server, with Review lit, and is gone once you leave", async () => {
+    vi.mocked(api).mockImplementation((async (path: string) => path === "/api/review/share" ? { ok: true, bookings: 0, review: 0, attached: false, on_phone: { item_id: null, suggestions: [], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], matches: 0, email } } : { trips: [], people: [], loyalty: [], guests: [] }) as never);
+    installPhone(SHARE);
+    app.state = state({ on_phone: true });
+    render(App);
+    await waitFor(() => expect(location.hash).toBe("#shared"));
+    await go("#shared");
+    expect(await screen.findByRole("heading", { name: "Shared email" })).toBeInTheDocument();
+    expect(await screen.findByText("Waypoint found no booking in this email.")).toBeInTheDocument();
+    for (const nav of screen.getAllByRole("navigation", { name: "Main" })) expect(within(nav).getByRole("link", { name: /Review/ })).toHaveAttribute("aria-current", "page");
+    await go("#upcoming");
+    await waitFor(() => expect(openShare()).toBeNull());
+    await go("#shared");
+    expect(screen.queryByRole("heading", { name: "Shared email" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Upcoming" })).toBeInTheDocument();
+  });
+
+  it.each([["skipped", ["DELETE /api/review/5?only=1&keep_matches=1", "GET /api/review"]], ["brought back", ["GET /api/review"]]])("tells Review about a booking that was %s before it lists what waits", async (what, expected) => {
+    const flight = { kind: "flight", provider: "Example Air", origin: "BOS", destination: "DEN", start_local: "2027-03-02T07:15", end_local: "2027-03-02T10:05" };
+    const asks: string[] = [];
+    vi.mocked(api).mockImplementation((async (path: string, opts?: { method?: string }) => {
+      if (path.startsWith("/api/review") && path !== "/api/review/share") asks.push(`${opts?.method ?? "GET"} ${path}`);
+      if (path === "/api/review/share") return { ok: true, bookings: 0, review: 1, attached: false, on_phone: { item_id: 5, suggestions: [flight], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], matches: 0, email } };
+      return { ...state({ on_phone: true }), trips: [], people: [], loyalty: [], guests: [], items: [], matches: [], who: [] };
+    }) as never);
+    const phone = installPhone(SHARE);
+    app.state = state({ on_phone: true });
+    render(App);
+    await waitFor(() => expect(location.hash).toBe("#shared"));
+    await go("#shared");
+    await userEvent.click(await screen.findByRole("button", { name: "Skip BOS → DEN" }));
+    if (what === "brought back") await userEvent.click(screen.getByRole("button", { name: "Undo skipping BOS → DEN" }));
+    expect(asks).toEqual([]);
+    await go("#review");
+    expect(await screen.findByRole("heading", { name: "Review" })).toBeInTheDocument();
+    await waitFor(() => expect(asks).toEqual(expected));
+    expect(asked(phone.posts)).toBe(1);
+  });
+
+  it.each([["the app of a person with a server", () => installShell()], ["the app with no server", () => installPhone(SHARE)]])("is never asked for or shown while Waypoint says it is on a server, in %s, at any address", async (_, install) => {
+    const phone = install();
+    render(App);
+    window.dispatchEvent(new Event(SHARE_EVENT));
+    await go("#shared");
+    await new Promise((ok) => setTimeout(ok));
+    expect(asked(phone.posts)).toBe(0);
+    expect(vi.mocked(api).mock.calls.filter(([path]) => path === "/api/review/share")).toEqual([]);
+    expect(screen.queryByRole("heading", { name: "Shared email" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Upcoming" })).toBeInTheDocument();
   });
 });
 

@@ -43,6 +43,7 @@ SHARED_WITH_THE_MODEL_TEST = "#if MODEL_TEST || PHONE_BACKEND\n"
 SHARE_TYPES = {"ShareLimits", "ShareRequest", "SharedItem"}
 BUILT_ON = {
     "ios/Waypoint/ModelTest/**", "ios/Tests/ModelTestFakeModel.swift", "ios/Waypoint/ShareDelivery.swift", "ios/Shared/ShareHandoff.swift", "waypoint/domain/mail/applemodel.py",
+    "frontend/src/lib/sharing.ts", "frontend/src/lib/shared-email.svelte.ts", "frontend/src/lib/offline-shell.ts", "frontend/src/lib/components/Shared*.svelte", "frontend/src/pages/SharedEmail.svelte",
 }
 HOOKED_IN = {"ios/Waypoint/WaypointApp.swift", "ios/Waypoint/ConnectView.swift"}
 LISTENS = re.compile(r"\b(NWListener|CFSocket\w*|NetService|bind|listen|accept)\b\s*\(|\bNWListener\b|\bGCDWebServer\w*")
@@ -178,6 +179,35 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertEqual([line.strip() for line in texts["PhoneBackendView.swift"].splitlines() if "ReadEmail" in line],
                          ['Button("Read an email") { PhoneBackendReadEmailScreen.open(session) }.disabled(session.state != .open)'])
 
+    def test_a_waiting_email_is_in_memory_only_and_goes_once_to_the_phones_own_page(self):
+        texts = {path.name: path.read_text(encoding="utf-8") for path in CODE}
+        handover, bridge = texts["PhoneBackendHandover.swift"], texts["PhoneBackendBridge.swift"]
+        for text in (handover, bridge):
+            self.assertIsNone(re.search(r"\bwrite\(|FileManager|FileHandle|UIPasteboard|URL\(|URLComponents|contentsOf|Codable|SecItem|try!|fatalError|precondition", text))
+        self.assertIn("            defer { held = nil }\n            return held\n", handover)
+        answer = handover[handover.index("func answer(") :]
+        self.assertLess(answer.index("Self.isItsPage("), answer.index("held"))
+        self.assertIn("isMainFrame && scheme.lowercased() == PhoneBackendAddress.scheme && host.lowercased() == PhoneBackendAddress.host", handover)
+        self.assertIn("scheme: origin.`protocol`, host: origin.host, isMainFrame: message.frameInfo.isMainFrame", bridge)
+        self.assertEqual(re.findall(r'evaluateJavaScript\("(.*?)", completionHandler', bridge), ["window.dispatchEvent(new Event('waypointshare'));"])
+        backend = texts["PhoneBackend.swift"]
+        stop = backend[backend.index("func stopServer()") :]
+        self.assertLess(stop.index("PhoneBackendHandover.shared.drop()"), stop.index("threads.run"))
+
+    def test_the_page_asks_the_phone_by_a_name_that_only_the_phones_web_view_answers(self):
+        name = re.findall(r'static let name = "(.+)"', (FOLDER / "PhoneBackendBridge.swift").read_text(encoding="utf-8"))
+        page = (ROOT / "frontend/src/lib/offline-shell.ts").read_text(encoding="utf-8")
+        self.assertEqual(name, re.findall(r'PHONE_HANDLER = "(.+)"', page))
+        self.assertEqual([path.name for path in sorted((IOS / "Waypoint").rglob("*.swift")) if name[0] in path.read_text(encoding="utf-8")], ["PhoneBackendBridge.swift"])
+        self.assertEqual([path.name for path in CODE if "PhoneBackendBridge()" in path.read_text(encoding="utf-8")], ["PhoneBackendWeb.swift"])
+        self.assertIn('SHARE_EVENT = "waypointshare"', (ROOT / "frontend/src/lib/sharing.ts").read_text(encoding="utf-8"))
+
+    def test_an_email_is_read_by_the_page_or_by_the_screen_and_never_by_both(self):
+        view = (FOLDER / "PhoneBackendReadEmailView.swift").read_text(encoding="utf-8")
+        self.assertIn("if opensConfirm { handOver(email) } else { await read(email) }", view)
+        self.assertEqual(len(re.findall(r"(?:await |reading\.)read\(", view)), 1)
+        self.assertEqual(len(re.findall(r"\bhandOver\(email\)", view)), 1)
+
     def test_the_key_is_kept_apart_from_the_apps_own_and_on_this_device_only(self):
         key = (FOLDER / "PhoneBackendKey.swift").read_text(encoding="utf-8")
         own = re.findall(r'static let service = "(.+)"', (IOS / "Waypoint/Keychain.swift").read_text(encoding="utf-8"))
@@ -190,8 +220,8 @@ class PhoneBackendLimitsTests(unittest.TestCase):
 
     def test_every_screen_and_key_test_runs_in_a_launch_of_its_own_kind(self):
         ran = [line.split()[2:] for line in re.findall(r"run: (PhoneBackend/simulator-tests\.sh .+)", CI)]
-        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests", "PhoneBackendChoiceTests"], ["PhoneBackendReaderTests", "PhoneBackendReadEmailTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"],
-                               ["PhoneBackendScreenLaterTests"], ["PhoneBackendReadEmailScreenTests"], ["PhoneBackendStartTests"], ["PhoneBackendStartLaterTests"], ["PhoneBackendSavedServerTests"]])
+        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests", "PhoneBackendChoiceTests", "PhoneBackendHandoverTests"], ["PhoneBackendReaderTests", "PhoneBackendReadEmailTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"],
+                               ["PhoneBackendScreenLaterTests"], ["PhoneBackendReadEmailScreenTests"], ["PhoneBackendConfirmScreenTests"], ["PhoneBackendStartTests"], ["PhoneBackendStartLaterTests"], ["PhoneBackendSavedServerTests"]])
         declared = re.findall(r"final class (\w+): XCTestCase", "".join(path.read_text(encoding="utf-8") for path in CODE_TESTS))
         self.assertEqual(sorted(declared), sorted(name for names in ran for name in names))
 

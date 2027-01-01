@@ -8,8 +8,8 @@ import { apiCall } from "./contract";
 import { onDenied } from "./api";
 import { clearSaved } from "./offline";
 import { clearOnDenied, offline, offlineWorking, refreshOffline, removeOffline, switchSaving, syncSavedTrip, turnOnOffline, askAboutOffline } from "./offline.svelte";
-import { endShellSession, inOldShell, inShell, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
-import { installShell, type FakeShell } from "../test/fake-shell";
+import { endShellSession, inOldShell, inShell, phoneBridge, phonePendingShare, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
+import { installPhone, installShell, type FakeShell } from "../test/fake-shell";
 import { segment, trip } from "../test/fixtures";
 
 const copy = (id: number, name: string, savedAt: number) => ({ savedAt, messages: [], trip: { ...trip([segment({ start_local: "2026-11-22T10:00", end_local: "2026-11-22T18:00" })]), id, name } });
@@ -29,6 +29,30 @@ describe("the shell marker", () => {
     expect(shellBridge({})).toBeNull();
     installShell();
     expect(inShell()).toBe(true);
+  });
+});
+
+describe("a shared email the app holds", () => {
+  it("is read field by field, with nothing else taken along", async () => {
+    const phone = installPhone();
+    expect(await phonePendingShare()).toBeNull();
+    phone.reply = { version: 1, share: { kind: "file", id: "made-up-share", name: "Shared.eml", file: "QQ==", text: null, more: "no" } };
+    expect(await phonePendingShare()).toEqual({ kind: "file", id: "made-up-share", name: "Shared.eml", file: "QQ==" });
+    expect(phone.posts).toEqual([{ type: "pendingShare" }, { type: "pendingShare" }]);
+  });
+
+  it("comes only from the app that has no server, which is no offline shell, and never from the other one", async () => {
+    installPhone();
+    expect([phoneBridge() !== null, inShell(), inOldShell()]).toEqual([true, false, false]);
+    const shell = installShell();
+    expect(phoneBridge()).toBeNull();
+    await expect(phonePendingShare()).rejects.toThrow("The app sent an unreadable shared email.");
+    expect(shell.posts).toEqual([]);
+  });
+
+  it.each([null, "text", { version: 2, share: null }, { version: 1 }, { version: 1, share: { kind: "photo" } }, { version: 1, share: { kind: "text", text: 4 } }])("is refused when the reply is %j", async (reply) => {
+    installPhone().reply = reply;
+    await expect(phonePendingShare()).rejects.toThrow("The app sent an unreadable shared email.");
   });
 });
 

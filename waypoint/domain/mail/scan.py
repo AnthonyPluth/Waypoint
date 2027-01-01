@@ -834,6 +834,7 @@ class OnPhone(NamedTuple):
     in_parts: bool
     email: Content
     images: list[stored_mail.Image]
+    segments: tuple[int, ...] = ()
 
 
 class SharedResult(NamedTuple):
@@ -913,7 +914,7 @@ def _file_on_phone(opened: Engine, mailbox_id: int, message_id: str, email: tupl
         if not db.commit_on_phone(conn, opened):
             raise ClosedOnPhone
     monitoring.log(f"Read a shared message: {made} booking(s) added or changed, {queued} to review.")
-    return SharedResult(made, queued, bool(followed), OnPhone(waiting, in_parts, content, images))
+    return SharedResult(made, queued, bool(followed), OnPhone(waiting, in_parts, content, images, tuple(f.segment_id for f in followed) or tuple(wanted or ())))
 
 
 def _suggest_on_phone(conn: db.Connection, mailbox_id: int, message_id: str, fixed: list[ai.Suggestion], reading: applemodel.Reading | None) -> None:

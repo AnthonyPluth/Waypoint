@@ -356,6 +356,27 @@ class WhenTheModelCannotReadTests(InTheApp):
                 self.reads({"reason": reason})
                 self.waits_with(says)
 
+    def test_another_try_takes_the_place_of_the_first_alone(self):
+        labelled = email(f"Confirmation code: {CODE}")
+        self.reads({"reason": "slow"})
+        first, other = (self.share(labelled, f"11111111-2222-3333-4444-55555555555{n}")["on_phone"]["item_id"] for n in range(2))
+        self.reads({"bookings": [STAY]})
+        second = self.share(labelled)["on_phone"]["item_id"]
+        self.assertEqual([i["id"] for i in self.items()], [second], "Emails about one reservation show as one row.")
+        self.ok("DELETE", f"/api/review/{first}?only=1")
+        self.assertEqual([(i["id"], len(i["suggestions"])) for i in self.items()], [(second, 1)])
+        self.ok("DELETE", f"/api/review/{second}?only=1")
+        self.assertEqual([i["id"] for i in self.items()], [other])
+
+    def test_finishing_one_email_leaves_another_about_the_same_reservation_waiting(self):
+        labelled = email(f"Confirmation code: {CODE}")
+        self.reads({"bookings": [STAY]})
+        waiting = self.share(labelled, "11111111-2222-3333-4444-555555555550")["on_phone"]["item_id"]
+        shown = self.share(labelled, "11111111-2222-3333-4444-555555555551")["on_phone"]["item_id"]
+        self.assertEqual((len(self.items()), self.count(ReviewItem)), (1, 2))
+        self.ok("DELETE", f"/api/review/{shown}?only=1&keep_matches=1")
+        self.assertEqual([(i["id"], i["suggestions"]) for i in self.items()], [(waiting, [STAY])])
+
     def test_an_answer_that_is_not_one_is_never_repeated(self):
         def fails(text):
             raise RuntimeError(text)
@@ -409,6 +430,23 @@ class OrdinaryReadersFirstTests(InTheApp):
         self.assertEqual((done["bookings"], done["review"], self.given), (1, 1, []))
         [item] = self.items()
         self.assertEqual([(s["origin"], s["confirmation"]) for s in item["suggestions"]], [("Harbour Hotel", CODE)])
+
+    def test_a_question_about_which_booking_it_is_outlasts_what_was_added_from_the_same_email(self):
+        self.reads({"bookings": [STAY]})
+        known = {"kind": "hotel", "origin": "Known Place", "start_local": "2027-05-04T15:00", "end_local": "2027-05-07T11:00", "start_zone": "Europe/Lisbon", "end_zone": "Europe/Lisbon"}
+        there = {self.ok("POST", "/api/segments", known)["id"] for _ in range(2)}
+        whole = json.dumps({"@context": "https://schema.org", "@type": "LodgingReservation", "reservationNumber": "ZZ90817",
+                            "checkinTime": "2027-05-04T15:00:00", "checkoutTime": "2027-05-07T11:00:00",
+                            "reservationFor": {"@type": "LodgingBusiness", "name": "Known Place", "address": {"@type": "PostalAddress", "addressLocality": "Lisbon", "addressCountry": "PT"}}})
+        shown = self.share(self.partly().replace(b"</script>", f'</script><script type="application/ld+json">{whole}</script>'.encode(), 1))["on_phone"]
+        self.assertEqual((len(shown["suggestions"]), shown["matches"], shown["segments"]), (1, 1, []))
+        added = self.ok("POST", "/api/segments", {**known, "origin": "Harbour Hotel", "start_local": "2027-03-04T15:00", "end_local": "2027-03-07T11:00"})["id"]
+        self.ok("DELETE", f"/api/review/{shown['item_id']}?segment={added}&only=1&keep_matches=1")
+        waits = self.ok("GET", "/api/review")
+        self.assertEqual((waits["items"], [{c["segment_id"] for c in m["candidates"]} for m in waits["matches"]]), ([], [there]))
+        self.ok("POST", f"/api/review/{shown['item_id']}/match", {"entry": waits["matches"][0]["entry"], "segment_id": min(there)})
+        waits = self.ok("GET", "/api/review")
+        self.assertEqual((waits["items"], waits["matches"], self.count(ReviewItem)), ([], [], 0))
 
     def test_a_readers_day_wins_over_the_models_time_on_another_day(self):
         fixed = [{**STAY, "start_local": "", "start_date": "2027-03-04", "parsed": True}]
@@ -600,6 +638,24 @@ class GateCodeTests(InTheApp):
         self.ok("DELETE", f"/api/review/{self.parked(QR)}")
         self.assertEqual((self.count(StoredMessage), self.codes()), (0, []))
 
+    def test_finishing_as_the_page_does_leaves_no_item_note_or_picture(self):
+        for query in ("only=1&keep_matches=1", "suggestion=1"):
+            item = self.parked(QR)
+            self.assertEqual((self.count(ReviewItem), self.count(StoredMessage)), (1, 1))
+            self.ok("DELETE", f"/api/review/{item}?{query}")
+            if query == "suggestion=1":
+                self.ok("DELETE", f"/api/review/{item}?only=1&keep_matches=1")
+            self.assertEqual((self.count(ReviewItem), self.count(StoredMessage), self.codes()), (0, 0, []))
+            self.holds_none_of(*CANARIES)
+
+    def test_finishing_with_the_booking_added_keeps_its_note_and_picture_until_it_is_removed(self):
+        item = self.parked(QR)
+        segment = self.ok("POST", "/api/segments", {**{k: PARKING[k] for k in ("kind", "origin", "start_local", "end_local")}, "start_zone": "Europe/Lisbon", "end_zone": "Europe/Lisbon"})["id"]
+        self.ok("DELETE", f"/api/review/{item}?segment={segment}&only=1&keep_matches=1")
+        self.assertEqual((self.count(ReviewItem), self.count(StoredMessage), [c["segment_id"] for c in self.codes()]), (0, 1, [segment]))
+        self.ok("DELETE", f"/api/segments/{segment}")
+        self.assertEqual((self.count(StoredMessage), self.codes()), (0, []))
+
     def test_several_pictures_keep_none_and_open_no_choice(self):
         segment = self.confirm(self.parked(QR, OTHER_QR), PARKING)
         [trip] = self.trips()
@@ -610,12 +666,76 @@ class GateCodeTests(InTheApp):
         self.parked(jpeg(900, 300))
         self.assertNotIn(base64.b64encode(jpeg(900, 300)).decode()[:40], self.opened())
 
+    def add(self, found):
+        return self.ok("POST", "/api/segments", {**{k: v for k, v in found.items() if k in ("kind", "provider", "origin", "confirmation", "start_local", "end_local")},
+                                                 "start_zone": "Europe/Lisbon", "end_zone": "Europe/Lisbon"})["id"]
+
+    def test_the_code_goes_with_the_parking_added_while_the_rest_of_the_email_waits(self):
+        self.reads({"bookings": [PARKING, STAY]})
+        item = self.share(email(pictures=[QR]))["on_phone"]["item_id"]
+        parking = self.add(PARKING)
+        self.ok("DELETE", f"/api/review/{item}?suggestion=1&segment={parking}")
+        self.assertEqual([[s["kind"] for s in i["suggestions"]] for i in self.items()], [["hotel"]])
+        self.ok("DELETE", f"/api/review/{item}")
+        self.assertEqual((self.items(), [c["segment_id"] for c in self.codes()]), ([], [parking]))
+        self.assertEqual(phone.handle("GET", f"/api/segments/{parking}/code", {}, b"")[2], QR)
+
     def test_a_reminder_brings_the_code_to_a_booking_already_there(self):
         self.confirm(self.parked(), PARKING)
         done = self.share(email(f"Your stay {CODE} is coming up. Reservation {CODE}", day="Tue, 03 Feb 2026 10:00:00 +0000", pictures=[QR]))
         self.assertTrue(done["attached"])
         self.assertEqual(len(self.codes()), 1)
         self.assertEqual(self.trips()[0]["segments"][0]["gate_code"], {"state": "ready", "day": "2026-02-03"})
+
+
+class WhatTheConfirmPageIsToldTests(InTheApp):
+    def test_the_app_says_it_has_no_server(self):
+        self.assertIs(self.ok("GET", "/api/state")["on_phone"], True)
+
+    def test_the_reply_names_the_bookings_the_email_added(self):
+        done = self.share(eml("flight_jsonld"))
+        [trip] = self.trips()
+        self.assertEqual((done["bookings"], done["on_phone"]["segments"]), (1, [s["id"] for s in trip["segments"]]))
+        again = self.share(eml("flight_jsonld"), item="11111111-2222-3333-4444-555555555555")
+        self.assertEqual((again["bookings"], again["on_phone"]["segments"]), (0, done["on_phone"]["segments"]))
+
+    def test_the_reply_names_the_booking_a_later_email_is_about(self):
+        self.reads({"bookings": [STAY]})
+        first = self.share()["on_phone"]
+        segment = self.confirm(first["item_id"], STAY)
+        later = self.share(email(f"Your stay {CODE} is coming up. Reservation {CODE}", day="Tue, 03 Feb 2026 10:00:00 +0000"))
+        self.assertEqual((first["segments"], later["attached"], later["on_phone"]["segments"]), ([], True, [segment]))
+
+    def test_it_counts_what_could_not_be_read_and_never_says_the_ai(self):
+        wrong, flying = {**STAY, "confirmation": "NOTTHERE9"}, {**FLIGHT, "end_local": "2027-03-06T10:05"}
+        caution = applemodel.TAKEN_FOR["cancellation"]
+        for answer, says, left_out in (({"bookings": [STAY]}, None, 0), ({"bookings": [STAY, wrong]}, None, 1), ({"bookings": [STAY, STAY, wrong]}, None, 1),
+                                       ({"bookings": [STAY, wrong], "left_out": 2}, None, 3), ({"bookings": [flying]}, None, 1), ({"bookings": [STAY, flying]}, None, 1),
+                                       ({"bookings": [wrong]}, None, 1), ({"bookings": [wrong], "left_out": 1}, None, 2), ({"bookings": [], "left_out": 1}, None, 1),
+                                       ({"bookings": [STAY, wrong], "taken_for": ["cancellation"]}, caution, 1), ({"bookings": [], "left_out": 2, "taken_for": ["cancellation"]}, caution, 2),
+                                       ({"bookings": [STAY], "taken_for": ["cancellation"]}, caution, 0)):
+            with self.subTest(str(answer)[-60:]):
+                self.reads(answer)
+                done = self.share(item="11111111-2222-3333-4444-555555555555")["on_phone"]
+                again = self.share(item="11111111-2222-3333-4444-555555555555")["on_phone"]
+                for shown in (done, again):
+                    self.assertEqual((shown["says"], shown["left_out"], shown["try_again"]), (says, left_out, True))
+                self.ok("DELETE", f"/api/review/{done['item_id']}")
+
+    def test_only_a_missing_model_is_not_worth_another_try(self):
+        for reason, says in applemodel.REASONS.items():
+            with self.subTest(reason):
+                self.reads({"reason": reason})
+                shown = self.share()["on_phone"]
+                self.assertEqual((shown["says"], shown["left_out"], shown["try_again"]), (says, 0, reason != "unavailable"))
+                self.ok("DELETE", f"/api/review/{shown['item_id']}")
+        self.assertEqual(applemodel.told(ai.NO_BOOKING), (None, 0, True))
+
+    def test_it_names_none_while_everything_waits_or_nothing_was_found(self):
+        for answer in ({"bookings": [STAY]}, {"bookings": []}, {"reason": "slow"}):
+            with self.subTest(str(answer)[:20]):
+                self.reads(answer)
+                self.assertEqual(self.share()["on_phone"]["segments"], [])
 
 
 class OnlyOneWayInTests(InTheApp):

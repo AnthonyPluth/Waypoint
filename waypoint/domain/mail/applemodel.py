@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from ... import monitoring
 from . import ai
@@ -31,6 +32,24 @@ class Reading:
     @property
     def found_nothing(self) -> bool:
         return not self.bookings and self.problem is None
+
+
+class Told(NamedTuple):
+    says: str | None
+    left_out: int
+    try_again: bool
+
+
+COUNTED = re.compile(r"(?:Only (\d+)|None) of the AI’s (\d+) bookings could be used\.")
+
+
+def told(problem: str | None) -> Told:
+    says = problem or ""
+    counted = COUNTED.search(says)
+    left_out = int(counted[2]) - int(counted[1] or 0) if counted else int(ai.BAD_REPLY in says or ai.TOO_LONG in says)
+    for sentence in (counted[0] if counted else "", ai.BAD_REPLY, ai.TOO_LONG, ai.NO_BOOKING):
+        says = says.replace(sentence, "")
+    return Told(" ".join(says.split()) or None, left_out, problem != NOT_HERE)
 
 
 MOMENTS: tuple[tuple[Literal["start_local", "end_local"], Literal["start_date", "end_date"]], ...] = (
