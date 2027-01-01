@@ -87,7 +87,7 @@ final class PhoneBackendSession: ObservableObject {
             try folder.protectFiles()
         }
         guard isShown else { return }
-        let page = PhoneBackendWeb(phone: phone)
+        let page = PhoneBackendWeb(phone: phone, inbox: folder == .app ? .app : nil)
         web = page
         state = .open
         do {

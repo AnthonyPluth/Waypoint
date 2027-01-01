@@ -16,8 +16,8 @@
   import { cardFacts, dayLabel, headline } from "$lib/trips";
   import { toast } from "svelte-sonner";
 
-  type Props = { found: SharedOnPhone; bookings: number; onagain: () => void };
-  let { found, bookings, onagain }: Props = $props();
+  type Props = { found: SharedOnPhone; bookings: number; onagain: () => void; ondecided?: (all: boolean) => void };
+  let { found, bookings, onagain, ondecided }: Props = $props();
 
   const IN_PARTS = "It’s a long email, so check that nothing is left out or listed twice.";
   // svelte-ignore state_referenced_locally
@@ -54,6 +54,7 @@
   const lacks = (c: Confirming) => Object.keys(missingIn(c.draft)).length > 0;
   const ready = $derived(open.filter((c) => !lacks(c) && !c.same));
   const added = $derived(cards.filter((c) => c.state === "added"));
+  $effect(() => ondecided?.(!open.length && !saving && !waits));
   const bulk = $derived(ready.length > 1 && !open.some((c) => c.editing));
   const warning = [read ? said : "", inParts && read ? IN_PARTS : ""].filter(Boolean).join(" ");
   const changed = (c: Confirming) => fingerprint(c.draft) !== c.draft.base || (!!c.draft.other && fingerprint(c.draft.other) !== c.draft.other.base);

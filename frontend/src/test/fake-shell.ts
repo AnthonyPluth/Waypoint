@@ -27,7 +27,12 @@ export type FakePhone = { posts: PhoneRequest[]; reply: unknown };
 
 export function installPhone(share: unknown = null): FakePhone {
   const phone: FakePhone = { posts: [], reply: { version: 1, share } };
-  const postMessage = vi.fn(async (message: PhoneRequest) => { phone.posts.push(message); return phone.reply; });
+  const postMessage = vi.fn(async (message: PhoneRequest) => {
+    phone.posts.push(message);
+    const { reply } = phone;
+    phone.reply = { version: 1, share: null };
+    return reply;
+  });
   vi.stubGlobal("webkit", { messageHandlers: { waypointPhone: { postMessage } } });
   return phone;
 }

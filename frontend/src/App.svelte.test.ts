@@ -174,6 +174,30 @@ describe("a shared email", () => {
     expect(screen.getByRole("heading", { name: "Upcoming" })).toBeInTheDocument();
   });
 
+  it("shows the next one that waits when you leave the one before, and lets you stay away once there is none", async () => {
+    const asks: unknown[] = [];
+    vi.mocked(api).mockImplementation((async (path: string, opts?: { method?: string; body?: { id?: string } }) => {
+      if (path === "/api/review/share") {
+        asks.push(opts?.body?.id);
+        return { ok: true, bookings: 0, review: 0, attached: false, on_phone: { item_id: null, suggestions: [], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], matches: 0, email: { ...email, subject: `Email ${asks.length}` } } };
+      }
+      return { ...state({ on_phone: true }), trips: [], people: [], loyalty: [], guests: [] };
+    }) as never);
+    const phone = installPhone(SHARE);
+    app.state = state({ on_phone: true });
+    render(App);
+    await go("#shared");
+    expect(await screen.findByText("Email 1")).toBeInTheDocument();
+    phone.reply = { version: 1, share: { ...SHARE, id: "another-share" } };
+    await go("#trips");
+    await waitFor(() => expect(location.hash).toBe("#shared"));
+    await go("#shared");
+    expect(await screen.findByText("Email 2")).toBeInTheDocument();
+    await go("#trips");
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect([location.hash, asks, openShare()]).toEqual(["#trips", ["made-up-share", "another-share"], null]);
+  });
+
   it.each([["skipped", ["DELETE /api/review/5?only=1&keep_matches=1", "GET /api/review"]], ["brought back", ["GET /api/review"]]])("tells Review about a booking that was %s before it lists what waits", async (what, expected) => {
     const flight = { kind: "flight", provider: "Example Air", origin: "BOS", destination: "DEN", start_local: "2027-03-02T07:15", end_local: "2027-03-02T10:05" };
     const asks: string[] = [];
@@ -193,7 +217,7 @@ describe("a shared email", () => {
     await go("#review");
     expect(await screen.findByRole("heading", { name: "Review" })).toBeInTheDocument();
     await waitFor(() => expect(asks).toEqual(expected));
-    expect(asked(phone.posts)).toBe(1);
+    expect(asked(phone.posts)).toBe(2);
   });
 
   it.each([["the app of a person with a server", () => installShell()], ["the app with no server", () => installPhone(SHARE)]])("is never asked for or shown while Waypoint says it is on a server, in %s, at any address", async (_, install) => {

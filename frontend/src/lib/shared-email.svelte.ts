@@ -7,6 +7,8 @@ export type Outcome = { state: "reading" } | { state: "failed"; message: string 
 export class SharedEmail {
   outcome = $state.raw<Outcome>({ state: "reading" });
   item: number | null = null;
+  decided = false;
+  left = false;
   constructor(readonly body: ShareToReviewBody) {}
 }
 

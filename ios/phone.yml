@@ -23,6 +23,11 @@ targets:
         path: PhoneBackend/embed.sh
         shell: /bin/bash
         basedOnDependencyAnalysis: false
+  # The share extension takes no Python. The flag lets it keep its files unreadable while the iPhone is locked when there is no server.
+  WaypointShare:
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PHONE_BACKEND
   WaypointTests:
     settings:
       base: *phone

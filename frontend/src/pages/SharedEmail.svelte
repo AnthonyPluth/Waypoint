@@ -1,15 +1,15 @@
 <script lang="ts">
   import SharedBookings from "$lib/components/SharedBookings.svelte";
   import { Button } from "$lib/components/ui/button";
-  import { forgetShare, openShare } from "$lib/shared-email.svelte";
-  import { readAgain } from "$lib/sharing";
+  import { openShare } from "$lib/shared-email.svelte";
+  import { leaveShare, readAgain } from "$lib/sharing";
 
   const share = $derived(openShare());
   const outcome = $derived(share?.outcome);
 
   $effect(() => {
     const shown = share;
-    return () => { if (shown) forgetShare(shown); };
+    return () => { if (shown) leaveShare(shown); };
   });
 </script>
 
@@ -33,6 +33,6 @@
       <Button onclick={() => void readAgain(share)}>Try again</Button>
     </div>
   {:else}
-    {#key outcome}<SharedBookings found={outcome.found} bookings={outcome.bookings} onagain={() => void readAgain(share)} />{/key}
+    {#key outcome}<SharedBookings found={outcome.found} bookings={outcome.bookings} onagain={() => void readAgain(share)} ondecided={(all) => (share.decided = all)} />{/key}
   {/if}
 {/if}

@@ -1,8 +1,10 @@
 #if PHONE_BACKEND
 import Foundation
 
-/// An email that the tester hands to the test screen: made into the same request as one from the share sheet, but it is never in the shared inbox.
+/// An email for the phone's backend, from the test screen or from the share sheet (`PhoneBackendInbox`): both make the same request.
 struct PhoneBackendEmail: Sendable {
+    static let target = "/api/review/share"
+
     let item: SharedItem
     var file: Data?
 
@@ -16,7 +18,7 @@ struct PhoneBackendEmail: Sendable {
 
     var request: PhoneBackendRequest? {
         ShareRequest.body(item, file: file).map {
-            PhoneBackendRequest(method: "POST", target: "/api/review/share", headers: ["X-Waypoint": "1", "Content-Type": "application/json"], body: $0)
+            PhoneBackendRequest(method: "POST", target: Self.target, headers: ["X-Waypoint": "1", "Content-Type": "application/json"], body: $0)
         }
     }
 }

@@ -323,6 +323,25 @@ describe("the email", () => {
 });
 
 describe("a warning", () => {
+  it("counts as decided, for the next one that waits, only when nothing of it is left to do", async () => {
+    const decided = () => waitFor(() => expect(openShare()?.decided).toBe(true));
+    await shows(found([OUT, BACK]));
+    expect(openShare()?.decided).toBe(false);
+    await press("Skip BOS → DEN");
+    await settled();
+    expect(openShare()?.decided).toBe(false);
+    await press("Skip DEN → BOS");
+    await decided();
+    await press("Undo skipping DEN → BOS");
+    await waitFor(() => expect(openShare()?.decided).toBe(false));
+  });
+
+  it.each([["has no booking", found([], { item_id: null }), true], ["was added without a question", found([], { item_id: null, segments: [71] }), true], ["leaves a reminder in Review", found([], { says: "Apple’s model couldn’t read this email." }), false]])("counts an email that %s as decided or not", async (_, what, expected) => {
+    await shows(what);
+    await settled();
+    expect(openShare()?.decided).toBe(expected);
+  });
+
   it("is shown once, above the bookings, until each is decided", async () => {
     const said = "Apple’s model took this email for a cancellation. Check that a booking still stands before you add it.";
     await shows(found([OUT], { suggestion_error: said, says: said }));
