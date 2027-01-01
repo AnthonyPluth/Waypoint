@@ -2,9 +2,10 @@ name: iOS phone backend
 
 # Waypoint's Python backend inside the iPhone app, with no server ("The backend inside the app" in ios/README.md): tested here on an
 # iPhone simulator, and built for a real iPhone without signing to look through it for what App Store Connect refuses. Nothing is
-# uploaded here; the test build comes from ios-testflight.yml, started by hand. It runs only for changes to the backend's own files and
-# those they are built on (the model test's, the share's request, the check of the model's answer and the page that confirms it), and by
-# hand. `stage` puts Python, its packages, the backend and the built web app together on Linux, so a mistake there never takes a Mac;
+# uploaded here; the test build comes from ios-testflight.yml, started by hand. It runs only for changes to the backend's own files,
+# those they are built on (the model test's, the share's request, the check of the model's answer and the page that confirms it) and
+# WaypointApp.swift and ConnectView.swift, which have lines that only this build compiles, and by hand. `stage` puts Python, its
+# packages, the backend and the built web app together on Linux, so a mistake there never takes a Mac;
 # `simulator` builds the app with them (ios/phone.yml) and runs the PhoneBackend tests, the last of them in a new process on the data
 # the others left. The steps that ios.yml has too are explained there, and tests/test_ios_phone_backend.py keeps them the same.
 on:
@@ -14,6 +15,8 @@ on:
       - ios/phone.yml
       - ios/PhoneBackend/**
       - ios/Waypoint/PhoneBackend/**
+      - ios/Waypoint/WaypointApp.swift
+      - ios/Waypoint/ConnectView.swift
       - ios/Waypoint/ModelTest/**
       - ios/Tests/PhoneBackend*.swift
       - ios/Tests/ModelTestFakeModel.swift
@@ -155,7 +158,7 @@ jobs:
           ls "$app/python/lib/python3.14/lib-dynload" | head -5
       - name: Test Python in the app
         working-directory: ios
-        run: PhoneBackend/simulator-tests.sh python PhoneBackendPythonTests PhoneBackendRulesTests PhoneBackendHandoverTests
+        run: PhoneBackend/simulator-tests.sh python PhoneBackendPythonTests PhoneBackendRulesTests PhoneBackendChoiceTests PhoneBackendHandoverTests
       - name: Test the reading of a shared email, with a made-up model
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
@@ -187,6 +190,20 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
         run: PhoneBackend/simulator-tests.sh confirm-screen PhoneBackendConfirmScreenTests
+      - name: Test the first screen, and starting without a server
+        id: start
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: ios
+        run: PhoneBackend/simulator-tests.sh start PhoneBackendStartTests
+      - name: Test that the next launch goes straight there, and the way back
+        id: start-later
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        working-directory: ios
+        run: PhoneBackend/simulator-tests.sh start-later-launch PhoneBackendStartLaterTests
+      - name: Test that a saved server comes first
+        if: ${{ !cancelled() && steps.start-later.outcome == 'success' }}
+        working-directory: ios
+        run: PhoneBackend/simulator-tests.sh saved-server PhoneBackendSavedServerTests
       - name: What went wrong
         if: failure()
         run: |

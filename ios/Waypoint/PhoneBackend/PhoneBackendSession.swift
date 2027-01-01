@@ -13,11 +13,13 @@ final class PhoneBackendSession: ObservableObject {
     }
 
     static let shared = PhoneBackendSession()
+    static let app = PhoneBackendSession(folder: .app, keys: PhoneBackendKeychain.app)
     static let python = Task {
         try await PhoneBackend.shared.startPython()
         pythonRuns = true
     }
     private static var pythonRuns = false
+    private static var opened: PhoneBackendFolder?
 
     @Published private(set) var state = State.starting
     @Published private(set) var isBusy = false
@@ -73,6 +75,7 @@ final class PhoneBackendSession: ObservableObject {
     }
 
     private func start(_ run: inout PhoneBackendRun) async throws {
+        try checkThatNoOtherIsOpen()
         let key = try PhoneBackendKey.take(from: keys, hasData: folder.hasData)
         run.python = try await timed {
             do { try await Self.python.value } catch { throw PhoneBackendTrouble.pythonDidNotStart(error) }
@@ -80,7 +83,7 @@ final class PhoneBackendSession: ObservableObject {
         run.backend = try await timed {
             try folder.prepare()
             guard try await phone.hasRoom(in: folder.url) else { throw PhoneBackendTrouble.noRoom }
-            try await phone.startServer(folder: folder.url, key: key)
+            try await startServer(key: key)
             try folder.protectFiles()
         }
         guard isShown else { return }
@@ -94,8 +97,25 @@ final class PhoneBackendSession: ObservableObject {
         }
     }
 
+    private func startServer(key: String) async throws {
+        try checkThatNoOtherIsOpen()
+        let before = Self.opened
+        Self.opened = folder
+        do {
+            try await phone.startServer(folder: folder.url, key: key)
+        } catch {
+            Self.opened = before
+            throw error
+        }
+    }
+
+    private func checkThatNoOtherIsOpen() throws {
+        guard let opened = Self.opened, opened != folder else { return }
+        throw folder == .app ? PhoneBackendTrouble.theTestIsOpen : .theAppsTripsAreOpen
+    }
+
     func addMadeUpTrips() async {
-        guard !isBusy, state == .open else { return }
+        guard folder != .app, !isBusy, state == .open else { return }
         isBusy = true
         do {
             note = try await phone.seedDemo() ? "The made-up trips are added." : "The made-up trips are already here."
@@ -107,13 +127,16 @@ final class PhoneBackendSession: ObservableObject {
     }
 
     func deleteData() async {
-        guard !isBusy else { return }
+        guard folder != .app, !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
         state = .deleting
         web = nil
         do {
-            if Self.pythonRuns { try await phone.stopServer() }
+            if Self.pythonRuns, Self.opened == folder {
+                try await phone.stopServer()
+                Self.opened = nil
+            }
             try folder.remove()
             let status = keys.remove()
             guard status == errSecSuccess || status == errSecItemNotFound else { throw PhoneBackendTrouble.keyWasNotDeleted(status) }

@@ -28,15 +28,17 @@ enum PhoneBackendScreen {
         throw PhonePythonFailure(description: "The page never began to open: \(session.state)\n\(session.report.text)")
     }
 
-    static func waitForThePage() async throws {
-        try await wait("the page") {
+    static func waitForThePage(in shown: PhoneBackendSession? = nil) async throws {
+        let session = shown ?? session
+        try await wait("the page", in: session) {
             if case .failed = session.state { return !session.isBusy }
             return session.state == .open && !session.isBusy
         }
         XCTAssertEqual(session.state, .open, session.report.text)
     }
 
-    static func wait(_ what: String, until done: () -> Bool) async throws {
+    static func wait(_ what: String, in shown: PhoneBackendSession? = nil, until done: () -> Bool) async throws {
+        let session = shown ?? session
         for _ in 0..<900 {
             if done() { return }
             try await Task.sleep(nanoseconds: 100_000_000)
@@ -44,17 +46,17 @@ enum PhoneBackendScreen {
         throw PhonePythonFailure(description: "Waited too long for \(what): \(session.state)\n\(session.report.text)")
     }
 
-    static func text() async throws -> String {
-        let view = try XCTUnwrap(session.web).view
+    static func text(in shown: PhoneBackendSession? = nil) async throws -> String {
+        let view = try XCTUnwrap((shown ?? session).web).view
         return try await view.callAsyncJavaScript("return document.body.innerText;", arguments: [:], in: nil, contentWorld: .page) as? String ?? ""
     }
 
-    static func waitForText(_ wanted: String) async throws {
+    static func waitForText(_ wanted: String, in shown: PhoneBackendSession? = nil) async throws {
         for _ in 0..<600 {
-            if (try? await text())?.contains(wanted) == true { return }
+            if (try? await text(in: shown))?.contains(wanted) == true { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        throw PhonePythonFailure(description: "The page never showed “\(wanted)”. It shows: \(try await text().prefix(1_000))")
+        throw PhonePythonFailure(description: "The page never showed “\(wanted)”. It shows: \(try await text(in: shown).prefix(1_000))")
     }
 }
 
@@ -108,11 +110,7 @@ final class PhoneBackendScreenTests: XCTestCase {
             method: "POST", target: "/api/trips", headers: ["Origin": "waypoint-local://waypoint.local", "X-Waypoint": "1", "Content-Type": "application/json"],
             body: Data(#"{"name": "\#(PhoneBackendFirstLaunchTests.trip)", "start_date": "2027-06-04", "end_date": "2027-06-06"}"#.utf8)))
         XCTAssertEqual(added.status, 200, String(decoding: added.body, as: UTF8.self))
-        try await Task.sleep(nanoseconds: 2_000_000_000)
-        let picture = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }, quality: .original)
-        picture.name = "screen"
-        picture.lifetime = .keepAlways
-        add(picture)
+        add(try await PhoneBackendPicture.of(window, "screen"))
 
         let report = session.report.text
         print("PHONE-BACKEND " + report.replacingOccurrences(of: "\n", with: "\nPHONE-BACKEND "))
@@ -143,6 +141,14 @@ final class PhoneBackendScreenTests: XCTestCase {
         XCTAssertEqual(session.state, .open, session.report.text)
         XCTAssertNotNil(session.web)
         session.note = nil
+
+        let keys = PhoneBackendFakeKeys(.missing)
+        let own = PhoneBackendSession(folder: .app, keys: keys)
+        await own.appear()
+        XCTAssertEqual(own.state, .failed(.theTestIsOpen))
+        XCTAssertEqual(keys.changes, [])
+        XCTAssertFalse(PhoneBackendFolder.app.hasData)
+        own.leave()
 
         XCTAssertEqual(PhoneBackendSockets.listening(), [])
         let missing = await PhoneBackendAppsOwn.missing()

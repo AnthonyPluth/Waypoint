@@ -139,6 +139,18 @@ final class PhoneBackendPage {
     }
 }
 
+@MainActor
+enum PhoneBackendPicture {
+    static func of(_ window: UIWindow, _ name: String) async throws -> XCTAttachment {
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        let attachment = XCTAttachment(image: image, quality: .original)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        return attachment
+    }
+}
+
 enum PhoneBackendMeasures {
     static func add(_ line: String) { print("PHONE-BACKEND \(line)") }
 

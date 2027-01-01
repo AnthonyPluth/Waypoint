@@ -1,7 +1,8 @@
 #if PHONE_BACKEND
 import Foundation
 
-struct PhoneBackendFolder: Sendable {
+struct PhoneBackendFolder: Equatable, Sendable {
+    static let app = PhoneBackendFolder(url: URL.applicationSupportDirectory.appendingPathComponent("OnThisIPhone", isDirectory: true))
     static let test = PhoneBackendFolder(url: URL.applicationSupportDirectory.appendingPathComponent("PhoneBackendTest", isDirectory: true))
     static let protection = FileProtectionType.completeUnlessOpen
 

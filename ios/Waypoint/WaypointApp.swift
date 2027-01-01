@@ -14,6 +14,9 @@ struct WaypointApp: App {
         case signedOut
         case shell
         case failed(String)
+        #if PHONE_BACKEND
+        case onThisIPhone
+        #endif
     }
 
     init() {
@@ -51,6 +54,9 @@ struct WaypointApp: App {
                 PendingPage.shared.hold(page)
                 NotificationCenter.default.post(name: .openSavedPage, object: nil)
             }
+            #if PHONE_BACKEND
+            .onReceive(PhoneBackendUse.changes) { Task { await open() } }
+            #endif
         }
     }
 
@@ -60,7 +66,11 @@ struct WaypointApp: App {
         case .starting:
             ProgressView().task { await openIfAllowed(active: scenePhase == .active) }
         case .connect:
+            #if PHONE_BACKEND
+            PhoneBackendStartView { await open() }
+            #else
             ConnectView { await open() }
+            #endif
         case .signedOut:
             SignedOutView { phase = .connect }
         case .shell:
@@ -77,6 +87,10 @@ struct WaypointApp: App {
                 }
             }
             .padding()
+        #if PHONE_BACKEND
+        case .onThisIPhone:
+            PhoneBackendAppView(session: .app) { phase = .starting }
+        #endif
         }
     }
 
@@ -98,6 +112,12 @@ struct WaypointApp: App {
 
     @MainActor
     private func open() async {
+        #if PHONE_BACKEND
+        if PhoneBackendChoice.app.opens(savedServer: await ServerSession.shared.standing() == .connected) {
+            phase = .onThisIPhone
+            return
+        }
+        #endif
         Task { await ServerSession.shared.retryPendingRevocations() }
         switch LaunchDecision.of(await ServerSession.shared.standing()) {
         case .failed(let why):
