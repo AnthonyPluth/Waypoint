@@ -64,9 +64,10 @@ function serve(failOn?: string) {
     if (path.endsWith("/preview")) { if (previewFails) throw new Error(previewFails); return { text: PREVIEW, html: null, truncated } as never; }
     if (path.endsWith("/unignore")) return { started: true } as never;
     if (path.endsWith("/ignore")) { const id = Number(path.split("/")[3]); const domain = held.items.find((i) => i.id === id)?.sender_domain ?? ""; held = { ...held, items: held.items.filter((i) => i.id !== id) }; return { ok: true, mailbox_id: 5, domain } as never; }
-    if (opts?.method === "DELETE" && path.includes("?suggestion=")) { const id = Number(path.split("/")[3]?.split("?")[0]); const gone = path.split("?")[1]?.split("&").map((q) => Number(q.split("=")[1])) ?? []; held = { ...held, items: held.items.map((i) => (i.id === id ? { ...i, suggestions: i.suggestions.filter((_, n) => !gone.includes(n + 1)) } : i)) }; return { ok: true } as never; }
+    if (opts?.method === "DELETE" && path.includes("?suggestion=")) { const id = Number(path.split("/")[3]?.split("?")[0]); const gone = path.split("?")[1]?.split("&").filter((q) => q.startsWith("suggestion=")).map((q) => Number(q.split("=")[1])) ?? []; held = { ...held, items: held.items.map((i) => (i.id === id ? { ...i, suggestions: i.suggestions.filter((_, n) => !gone.includes(n + 1)) } : i)) }; return { ok: true } as never; }
     if (opts?.method === "DELETE" && path.includes("?segment=")) { if (takeOffGate) await takeOffGate; if (takeOffFails) throw new Error(takeOffFails); }
-    if (opts?.method === "DELETE") { const id = Number(path.split("/")[3]?.split("?")[0]); held = { ...held, items: held.items.filter((i) => i.id !== id), matches: held.matches.filter((m) => m.item_id !== id) }; return { ok: true } as never; }
+    if (opts?.method === "DELETE" && path.endsWith("&keep=1")) return { ok: true } as never;
+    if (opts?.method === "DELETE") { const id = Number(path.split("/")[3]?.split("?")[0]); held = { ...held, items: held.items.filter((i) => i.id !== id), matches: path.endsWith("&keep_matches=1") ? held.matches : held.matches.filter((m) => m.item_id !== id) }; return { ok: true } as never; }
     if (path.endsWith("/match")) { const id = Number(path.split("/")[3]); held = { ...held, matches: held.matches.filter((m) => m.item_id !== id) }; return { ok: true } as never; }
     if (path.startsWith("/api/review/who/")) { const id = Number(path.split("/")[4]); held = { ...held, who: held.who.filter((w) => w.id !== id) }; return { ok: true, matched: 2 } as never; }
     throw new Error(`unexpected ${path}`);
@@ -299,7 +300,7 @@ describe("Review", () => {
     render(ReviewPage);
     await userEvent.click(await screen.findByRole("button", { name: /Check suggestion: / }));
     await userEvent.click(screen.getByRole("button", { name: "Add to my trips" }));
-    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?segment=42", "DELETE", undefined]));
+    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?segment=42&keep_matches=1", "DELETE", undefined]));
   });
 
   it("does not offer sender trust or send a trust flag", async () => {
@@ -309,7 +310,7 @@ describe("Review", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Check suggestion: / }));
     expect(screen.queryByRole("checkbox", { name: /Also trust/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Add to my trips" }));
-    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?segment=42", "DELETE", undefined]));
+    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?segment=42&keep_matches=1", "DELETE", undefined]));
   });
 
   it("adds a booking from a grouped row through the newest item alone", async () => {
@@ -321,7 +322,7 @@ describe("Review", () => {
     await userEvent.type(screen.getByLabelText("Departs"), "2027-01-02T07:15");
     await userEvent.type(screen.getByLabelText("Arrives"), "2027-01-02T09:40");
     await userEvent.click(screen.getByRole("button", { name: "Add to my trips" }));
-    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?segment=42", "DELETE", undefined]));
+    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?segment=42&keep_matches=1", "DELETE", undefined]));
     expect(calls.filter(([path]) => path.startsWith("/api/review/2"))).toEqual([]);
   });
 
@@ -433,7 +434,7 @@ describe("Review", () => {
     await waitFor(() => expect(calls).toContainEqual(["/api/segments", "POST", {
       kind: "flight", start_local: "2027-01-02T07:15", end_local: "2027-01-02T09:40", provider: "Example Air", confirmation: "ZZ9Y8X",
       origin: "BOS", destination: "DEN" }]));
-    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?segment=42", "DELETE", undefined]));
+    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?segment=42&keep_matches=1", "DELETE", undefined]));
     expect(toast.success).toHaveBeenCalledWith("Added to your trips");
     expect(screen.queryByRole("form")).toBeNull();
   });
@@ -474,7 +475,7 @@ describe("Review", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add to my trips" }));
     await waitFor(() => expect(calls).toContainEqual(["/api/segments", "POST", expect.objectContaining({
       kind: "cruise", origin: "Miami", destination: "Nassau", start_zone: "America/New_York", end_zone: "America/New_York", details: { ship: "Example Voyager" } })]));
-    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?segment=42", "DELETE", undefined]));
+    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?segment=42&keep_matches=1", "DELETE", undefined]));
   });
 
   it("preselects Cruise for a cruise suggestion", async () => {
@@ -624,6 +625,18 @@ describe("Review", () => {
     await waitFor(() => expect(calls).toContainEqual(["/api/review/9/match", "POST", { entry: 1, segment_id: 12 }]));
     expect(toast.success).toHaveBeenCalledWith("Filled in");
     expect(await screen.findByText(/Nothing to review/)).toBeInTheDocument();
+  });
+
+  it("still asks which booking it is after the email’s other booking is added", async () => {
+    held = { matches: [held_match({ item_id: 1 })], items: [item({ holds_bookings: true })], who: [] };
+    render(ReviewPage);
+    await userEvent.click(await screen.findByRole("button", { name: /^Add by hand: / }));
+    const typed = { "From (airport code)": "BOS", "To (airport code)": "DEN", Departs: "2027-01-02T07:15", Arrives: "2027-01-02T09:40" };
+    for (const [label, value] of Object.entries(typed)) await userEvent.type(screen.getByLabelText(label), value);
+    await userEvent.click(screen.getByRole("button", { name: "Add to my trips" }));
+    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?segment=42&keep_matches=1", "DELETE", undefined]));
+    await waitFor(() => expect(screen.queryByTestId("review-item")).toBeNull());
+    expect(within(screen.getByRole("list", { name: "Match bookings" })).getByText("Stay Harbour Hotel on 2026-11-21 (Example Hotels) · H88231")).toBeInTheDocument();
   });
 
   it("adds it as a booking of its own, or dismisses it", async () => {
@@ -1007,7 +1020,7 @@ describe("Review: a stay read two ways", () => {
     await screen.findByRole("alert");
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await userEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
-    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?suggestion=1&suggestion=2", "DELETE", undefined]));
+    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?suggestion=1&suggestion=2&segment=42", "DELETE", undefined]));
     secondSegmentFails = "";
     await settled();
     expect(held.items[0]?.suggestions).toEqual([flight]);
@@ -1497,7 +1510,7 @@ describe("Review: a booking email with several flights", () => {
       { kind: "flight", origin: "BOS", destination: "DEN", start_local: "2026-12-05T07:15", end_local: "2026-12-05T10:05", confirmation: "Q7M2KD", details: { flight_number: "DL 1204", cabin: "Economy" } },
       { kind: "flight", origin: "DEN", destination: "BOS", start_local: "2026-12-11T17:00", end_local: "2026-12-11T21:50", details: { flight_number: "DL 1377" } }]);
     expect(posted.map(([, m]) => m)).toEqual(["POST", "POST"]);
-    expect(calls.filter(([p, m]) => m === "DELETE" && p.startsWith("/api/review/"))).toEqual([["/api/review/1?segment=42&segment=43", "DELETE", undefined]]);
+    expect(calls.filter(([p, m]) => m === "DELETE" && p.startsWith("/api/review/"))).toEqual([["/api/review/1?segment=42&segment=43&keep_matches=1", "DELETE", undefined]]);
     expect(screen.queryByTestId("leg")).toBeNull();
   });
 
@@ -1529,7 +1542,7 @@ describe("Review: a booking email with several flights", () => {
     secondSegmentFails = "";
     await userEvent.click(screen.getByRole("button", { name: "Add to my trips" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(calls.filter(([p, m]) => m === "DELETE" && p.startsWith("/api/review/")).map(([p]) => p)).toEqual(["/api/review/1?segment=42&segment=43"]);
+    expect(calls.filter(([p, m]) => m === "DELETE" && p.startsWith("/api/review/")).map(([p]) => p)).toEqual(["/api/review/1?segment=42&segment=43&keep_matches=1"]);
   });
 
   it("keeps the last leg in the form until the item is off the list, then reports a failed take-off and clears the email preview", async () => {
@@ -1548,7 +1561,7 @@ describe("Review: a booking email with several flights", () => {
     const previews = () => calls.filter(([p]) => p.endsWith("/preview")).length;
     expect(previews()).toBe(1);
     await settled();
-    expect(calls).toContainEqual(["/api/review/1?suggestion=1&suggestion=2", "DELETE", undefined]);
+    expect(calls).toContainEqual(["/api/review/1?suggestion=1&suggestion=2&segment=42&segment=43", "DELETE", undefined]);
     await userEvent.click(await screen.findByRole("button", { name: /^Add by hand: / }));
     await waitFor(() => expect(previews()).toBe(2));
   });
@@ -1573,7 +1586,7 @@ describe("Review: a booking email with several flights", () => {
     await screen.findByRole("alert");
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await userEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
-    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?suggestion=1", "DELETE", undefined]));
+    await waitFor(() => expect(calls).toContainEqual(["/api/review/1?suggestion=1&segment=42", "DELETE", undefined]));
     expect(calls.some(([p, m]) => m === "DELETE" && p.includes("?segment="))).toBe(false);
     secondSegmentFails = "";
     await settled();
@@ -1697,7 +1710,7 @@ describe("Review: several legs or bookings added by hand from one email", () => 
       { kind: "flight", start_local: "2027-01-02T07:15", end_local: "2027-01-02T09:40", provider: "Example Air", confirmation: "ZZ9Y8X", origin: "BOS", destination: "DEN" },
       { kind: "flight", start_local: "2027-01-09T16:00", end_local: "2027-01-09T21:30", provider: "Example Air", confirmation: "ZZ9Y8X", origin: "DEN", destination: "BOS" }]);
     expect(calls.filter(([p]) => p.endsWith("/same"))).toHaveLength(2);
-    expect(takeOffs()).toEqual(["/api/review/1?segment=42&segment=43"]);
+    expect(takeOffs()).toEqual(["/api/review/1?segment=42&segment=43&keep_matches=1"]);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -1718,7 +1731,7 @@ describe("Review: several legs or bookings added by hand from one email", () => 
     expect(posted()).toMatchObject([
       { kind: "flight", origin: "BOS", destination: "DEN" },
       { kind: "hotel", provider: "Example Hotels", confirmation: "ZZ9Y8X", origin: "Harbour Hotel", start_local: "2027-01-02T15:00", end_local: "2027-01-05T11:00", details: { address: "1 Harbour Road, Denver" } }]);
-    expect(takeOffs()).toEqual(["/api/review/1?segment=42&segment=43"]);
+    expect(takeOffs()).toEqual(["/api/review/1?segment=42&segment=43&keep_matches=1"]);
   });
 
   it("adds one more leg to the AI’s suggestions", async () => {
@@ -1736,7 +1749,7 @@ describe("Review: several legs or bookings added by hand from one email", () => 
     await u.click(screen.getByRole("button", { name: "Add 2 flights" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Added 2 flights to your trips"));
     expect(posted()).toMatchObject([{ origin: "BOS", destination: "DEN" }, { origin: "DEN", destination: "BOS", confirmation: "QW4R7T" }]);
-    expect(takeOffs()).toEqual(["/api/review/1?segment=42&segment=43"]);
+    expect(takeOffs()).toEqual(["/api/review/1?segment=42&segment=43&keep_matches=1"]);
   });
 
   it("dismisses a leg, leaving the last one as a plain form with nothing to dismiss", async () => {
@@ -1775,8 +1788,25 @@ describe("Review: several legs or bookings added by hand from one email", () => 
     expect(takeOffs()).toEqual([]);
     secondSegmentFails = "";
     await u.click(screen.getByRole("button", { name: "Add to my trips" }));
-    await waitFor(() => expect(takeOffs()).toEqual(["/api/review/1?segment=42&segment=43"]));
+    await waitFor(() => expect(takeOffs()).toEqual(["/api/review/1?segment=42&segment=43&keep_matches=1"]));
     await waitFor(() => expect(screen.queryByTestId("review-item")).toBeNull());
+  });
+
+  it("keeps the email with a leg typed by hand when the rest is cancelled, and leaves the item on the list", async () => {
+    secondSegmentFails = "The flight was refused.";
+    const u = await roundTrip();
+    await u.click(screen.getByRole("button", { name: "Add 2 flights" }));
+    await screen.findByRole("alert");
+    await u.click(screen.getByRole("button", { name: "Cancel" }));
+    await u.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(takeOffs()).toEqual(["/api/review/1?segment=42&keep=1"]));
+    await settled();
+    expect(screen.getByTestId("review-item")).toBeInTheDocument();
+    secondSegmentFails = "";
+    await u.click(await screen.findByRole("button", { name: /^Add by hand: / }));
+    await typeLeg(u, screen.getByRole("dialog"), outbound);
+    await u.click(screen.getByRole("button", { name: "Add to my trips" }));
+    await waitFor(() => expect(takeOffs()).toEqual(["/api/review/1?segment=42&keep=1", "/api/review/1?segment=43&keep_matches=1"]));
   });
 
   it("asks before discarding a leg that was only added, and closes on Discard", async () => {
@@ -1829,7 +1859,7 @@ describe("Review: several legs or bookings added by hand from one email", () => 
     expect(await screen.findByTestId("same-booking")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add another leg or booking" })).toBeNull();
     await u.click(screen.getByRole("button", { name: "Add as a separate booking" }));
-    await waitFor(() => expect(takeOffs()).toEqual(["/api/review/1?segment=42&segment=43"]));
+    await waitFor(() => expect(takeOffs()).toEqual(["/api/review/1?segment=42&segment=43&keep_matches=1"]));
   });
 });
 
@@ -1931,7 +1961,7 @@ describe("Review: a suggestion that is a booking already in your trips", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Added the email to your existing booking"));
     expect(calls.some(([p]) => p === "/api/segments")).toBe(false);
     expect(calls.filter(([p]) => p.endsWith("/attach")).map(([p, m]) => [p, m])).toEqual([["/api/review/1/attach", "POST"]]);
-    expect(calls.some(([p, m]) => m === "DELETE" && p === "/api/review/1?segment=99")).toBe(true);
+    expect(calls.some(([p, m]) => m === "DELETE" && p === "/api/review/1?segment=99&keep_matches=1")).toBe(true);
   });
 
   it("adds a separate booking when the person says it is another one", async () => {

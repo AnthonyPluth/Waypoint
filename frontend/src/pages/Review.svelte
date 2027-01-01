@@ -160,13 +160,16 @@
 
   const closeForm = () => {
     const open = draft;
-    const picks = addedPicks;
+    const picks = [...addedPicks].sort((x, y) => x - y);
+    const made = addedIds;
     addedPicks = [];
+    addedIds = [];
     if (open && viewing !== open.item.id) delete peeks[open.item.id];
     drafts = [];
     joining = null;
-    if (open && picks.length) void act(async () => {
-      await apiCall<"DELETE /api/review/{id}">(`/api/review/${open.item.id}?${[...picks].sort((x, y) => x - y).map((n) => `suggestion=${n}`).join("&")}`, { method: "DELETE" });
+    if (open && made.length) void act(async () => {
+      const query = [...picks.map((n) => `suggestion=${n}`), ...made.map((id) => `segment=${id}`), ...(picks.length ? [] : ["keep=1"])];
+      await apiCall<"DELETE /api/review/{id}">(`/api/review/${open.item.id}?${query.join("&")}`, { method: "DELETE" });
       await settle();
     });
   };
@@ -229,13 +232,14 @@
         if (n < bodies.length - 1) drafts = drafts.filter((d) => d !== leg);
       }
       listed = true;
-      await apiCall<"DELETE /api/review/{id}">(`/api/review/${first.item.id}?${added.map((id) => `segment=${id}`).join("&")}`, { method: "DELETE" });
+      await apiCall<"DELETE /api/review/{id}">(`/api/review/${first.item.id}?${[...added.map((id) => `segment=${id}`), "keep_matches=1"].join("&")}`, { method: "DELETE" });
     }, { busy: (on) => (saving = on), onError: (m) => {
       if (listed) toast.error(`Added, but couldn’t take it off this list: ${m}`);
       else formError = added.length ? `Added ${added.length} of ${before + bodies.length}, but couldn’t add the rest: ${m}` : m;
     } });
     if (!ok) { joining = null; if (listed) { closeForm(); await settle(); } else if (added.length) await settle(); return; }
     addedPicks = [];
+    addedIds = [];
     closeForm();
     toast.success(attached === bodies.length ? (attached > 1 ? "Added the email to your existing bookings" : "Added the email to your existing booking") : added.length > 1 ? `Added ${plural(added.length, legs)} to your trips` : "Added to your trips");
     await settle();
