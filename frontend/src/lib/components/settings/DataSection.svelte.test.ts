@@ -207,6 +207,19 @@ describe.each([["the phone", true], ["a server", false]])("a backup with a passw
     expect(screen.queryByText(/can’t be read/)).toBeNull();
   });
 
+  it("closes the question once restored even when the page can’t be refreshed afterwards, and says so", async () => {
+    await chosen(locked);
+    vi.mocked(api).mockImplementation(async (path: string) => { if (path === "/api/restore") return done as never; throw new Error("no answer"); });
+    await user.type(field("The backup’s password"), PASSWORD);
+    await user.click(screen.getByRole("button", { name: "Restore…" }));
+    await confirm();
+    await waitFor(() => expect(screen.queryByLabelText(/to confirm/)).toBeNull());
+    expect(screen.getByText(/^Restored the backup from/)).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith("Restored");
+    expect(toast.error).toHaveBeenCalledWith("no answer");
+    expect(bodies()).toHaveLength(1);
+  });
+
   it("wants a password or a choice to go on without", async () => {
     await chosen(locked);
     await user.click(screen.getByRole("button", { name: "Restore…" }));

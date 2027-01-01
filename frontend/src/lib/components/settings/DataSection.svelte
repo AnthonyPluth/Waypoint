@@ -96,7 +96,7 @@
       toast.success("Restored");
       await refreshState();
     }, { onError: (message, err) => { if (isAboutPassword(err)) { passwordProblem = message; password = ""; } else toast.error(message); } });
-    return done || passwordProblem !== "";
+    return done || finished || passwordProblem !== "";
   }
 </script>
 
