@@ -22,6 +22,7 @@ on:
       - ios/Tests/ModelTestFakeModel.swift
       - ios/Waypoint/ShareDelivery.swift
       - ios/Shared/ShareHandoff.swift
+      - frontend/src/lib/components/settings/PhoneBackupRow.svelte
       - waypoint/server/phone.py
       - waypoint/storage/phone_*.py
       - waypoint/domain/mail/applemodel.py
@@ -173,6 +174,10 @@ jobs:
         env:
           LAUNCHES: 3   # each one a new process, to see how long a later start takes
         run: PhoneBackend/simulator-tests.sh later-launch PhoneBackendLaterLaunchTests
+      - name: Test saving a backup and restoring one in Settings
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: ios
+        run: PhoneBackend/simulator-tests.sh backup PhoneBackendBackupTests
       - name: Test the hidden screen, with its own key and database
         id: screen
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

@@ -11,11 +11,11 @@ final class PhoneBackendWeb: NSObject, WKNavigationDelegate, WKUIDelegate {
     private let openOutside: @MainActor (URL) -> Void
     private var failure: String?
 
-    init(phone: PhoneBackend, openOutside: @escaping @MainActor (URL) -> Void = { UIApplication.shared.open($0) }) {
+    init(phone: PhoneBackend, openOutside: @escaping @MainActor (URL) -> Void = { UIApplication.shared.open($0) }, share: @escaping PhoneBackendSaving.Share = PhoneBackendSaving.sheet, tell: @escaping @MainActor (PhoneBackendTrouble) -> Void = { _ in }) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         PhoneBackendPages(backend: phone).serve(in: configuration)
-        PhoneBackendBridge().serve(in: configuration)
+        PhoneBackendBridge(saving: PhoneBackendSaving(phone: phone, share: share), tell: tell).serve(in: configuration)
         view = WKWebView(frame: .zero, configuration: configuration)
         self.openOutside = openOutside
         super.init()

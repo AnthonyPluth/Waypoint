@@ -211,7 +211,8 @@ def flightaware_limit(conn: db.Connection) -> int:
 def _keys(conn: db.Connection, *settings: str) -> dict[str, str | None]:
     found = {setting: sk.supplied(setting) for setting in settings}
     saved = db.get_settings(conn, [setting for setting, key in found.items() if key is None])
-    return found | {setting: (key or "").strip() or None for setting, key in saved.items()}
+    keys = found | {setting: (key or "").strip() or None for setting, key in saved.items()}
+    return {setting: key if key == service.DEMO_KEY else None for setting, key in keys.items()} if db.on_phone() else keys
 
 
 def flightaware_key(conn: db.Connection) -> str | None:

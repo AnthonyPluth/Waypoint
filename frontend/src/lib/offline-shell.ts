@@ -10,7 +10,7 @@ export type ShellTrip = { id: number; name: string };
 export type ShellStatus = { version: typeof BRIDGE_VERSION; saving: boolean; syncing: boolean; lastSaveFailed: boolean; savedAt: number | null; trips: ShellTrip[] };
 export type ShellLoad = { version: typeof BRIDGE_VERSION; trips: unknown[] };
 
-export type PhoneRequest = { type: "pendingShare" };
+export type PhoneRequest = { type: "pendingShare" } | { type: "saveBackup"; password: string };
 
 type Bridge = { postMessage: (message: ShellRequest) => Promise<unknown> };
 type PhoneBridge = { postMessage: (message: PhoneRequest) => Promise<unknown> };
@@ -93,6 +93,14 @@ function readShare(reply: unknown): ShareToReviewBody | null {
 }
 
 export const phonePendingShare = async (): Promise<ShareToReviewBody | null> => readShare(await phoneBridge()?.postMessage({ type: "pendingShare" }));
+
+export async function savePhoneBackup(password: string): Promise<boolean> {
+  const bridge = phoneBridge();
+  if (!bridge) throw new Error("This page can’t save a backup.");
+  const r = (await bridge.postMessage({ type: "saveBackup", password })) as { version?: unknown; saved?: unknown } | null;
+  if (!r || typeof r !== "object" || r.version !== BRIDGE_VERSION || typeof r.saved !== "boolean") throw new Error("The app sent an unreadable reply about the backup.");
+  return r.saved;
+}
 
 export async function shellBrightness(full: boolean): Promise<boolean> {
   const r = (await ask({ type: "brightness", full })) as { version?: unknown; full?: unknown } | null;

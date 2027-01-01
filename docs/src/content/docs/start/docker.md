@@ -59,6 +59,8 @@ Everyone who can sign in belongs to one household: they share settings and loyal
 
 A backup holds Waypoint’s saved secrets encrypted with your key, so set the same `WAYPOINT_SECRET_KEY` on the new machine (or copy `secret.key` into its `./data`) before restoring. If you restore under a different key, put the old key in `WAYPOINT_SECRET_KEY_OLD` and restart once: Waypoint re-encrypts the secrets with the current key. Delete stray copies of the backup once it is restored.
 
+A backup made on an iPhone that runs Waypoint without a server (only a test build does, so far) is locked with a password instead. When you choose such a file, Settings asks for the password that was set when it was saved. With it everything comes back, sealed with this Waypoint’s key. Without it you can still restore the file, but its loyalty and Known Traveler numbers, gate codes and saved emails can’t be read. `run.py restore` doesn’t ask for a password, so use Settings for these files.
+
 :::note
 A backup made before Waypoint’s migration history was squashed can’t be restored by this version, and Waypoint says so. Restore it with the last release before the squash, take a new backup there and restore that one here. The same applies to updating in place: a database last started before the squash must first run the last release before it once.
 :::

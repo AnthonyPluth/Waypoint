@@ -44,6 +44,8 @@ final class PhoneBackendPages: NSObject, WKURLSchemeHandler {
         configuration.userContentController.addUserScript(WKUserScript(source: Self.filesAsBytes, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
+    static let largestFile = 200 << 20
+
     private static let filesAsBytes = """
     (() => {
       const send = window.fetch;
@@ -51,6 +53,7 @@ final class PhoneBackendPages: NSObject, WKURLSchemeHandler {
         const body = options && options.body;
         const form = body instanceof FormData;
         if (!form && !(body instanceof Blob)) return send.call(window, place, options);
+        if (!form && body.size > \(largestFile)) return new Response(JSON.stringify({ error: "That request is too large." }), { status: 413, headers: { "Content-Type": "application/json" } });
         const whole = form ? new Response(body) : body;
         const kind = form ? whole.headers.get("Content-Type") : body.type;
         const headers = new Headers(options.headers);

@@ -612,6 +612,36 @@ class ClosedMeanwhileTests(InTheApp):
         self.assertEqual((self.given, db._engines), ([], {}))
 
 
+class RestoredMeanwhileTests(InTheApp):
+    def test_an_email_that_a_restore_overtakes_waits_in_the_phones_own_mailbox(self):
+        def gone(rows, _):
+            rows.clear()
+
+        def renumbered(rows, at):
+            rows[0][at("id")] = 7
+
+        def a_servers(rows, at):
+            for name, value in {"id": 1, "owner_sub": "a-made-up-member", "address": "jane@example.com", "status": "connected"}.items():
+                rows[0][at(name)] = value
+        for change, kept_in in ((lambda rows, at: None, 1), (gone, 1), (renumbered, 7), (a_servers, 2)):
+            with self.subTest(kept_in=kept_in):
+                data = json.loads(gzip.decompress(phone.handle("GET", "/api/backup", {}, b"")[2]))
+                self.assertEqual(data["tables"]["review_items"]["rows"], [])
+                change(data["tables"]["mailboxes"]["rows"], data["tables"]["mailboxes"]["columns"].index)
+                raw = gzip.compress(json.dumps(data).encode())
+
+                def restores(_, raw=raw):
+                    sent = {"Origin": "waypoint-local://waypoint.local", "X-Waypoint": "1"}
+                    self.assertEqual(phone.handle("POST", "/api/restore", sent, raw)[0], 200)
+                    return json.dumps({"bookings": [STAY]})
+                self.reads(restores)
+                found = self.share()["on_phone"]
+                self.assertEqual([item["id"] for item in self.items()], [found["item_id"]])
+                with db.session() as conn:
+                    self.assertEqual(conn.execute(select(ReviewItem.mailbox_id)).scalars(), [kept_in])
+                self.ok("DELETE", f"/api/review/{found['item_id']}")
+
+
 class GateCodeTests(InTheApp):
     def parked(self, *pictures):
         self.reads({"bookings": [PARKING]})

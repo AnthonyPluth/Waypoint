@@ -10,6 +10,8 @@ from pathlib import Path
 from types import ModuleType
 from unittest import mock
 
+from waypoint.server.api.backups import MAX_RESTORE_BODY
+
 ROOT = Path(__file__).resolve().parent.parent
 IOS = ROOT / "ios"
 FOLDER = IOS / "Waypoint" / "PhoneBackend"
@@ -199,7 +201,7 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         page = (ROOT / "frontend/src/lib/offline-shell.ts").read_text(encoding="utf-8")
         self.assertEqual(name, re.findall(r'PHONE_HANDLER = "(.+)"', page))
         self.assertEqual([path.name for path in sorted((IOS / "Waypoint").rglob("*.swift")) if name[0] in path.read_text(encoding="utf-8")], ["PhoneBackendBridge.swift"])
-        self.assertEqual([path.name for path in CODE if "PhoneBackendBridge()" in path.read_text(encoding="utf-8")], ["PhoneBackendWeb.swift"])
+        self.assertEqual([path.name for path in CODE if "PhoneBackendBridge(" in path.read_text(encoding="utf-8")], ["PhoneBackendWeb.swift"])
         self.assertIn('SHARE_EVENT = "waypointshare"', (ROOT / "frontend/src/lib/sharing.ts").read_text(encoding="utf-8"))
 
     def test_an_email_is_read_by_the_page_or_by_the_screen_and_never_by_both(self):
@@ -220,10 +222,52 @@ class PhoneBackendLimitsTests(unittest.TestCase):
 
     def test_every_screen_and_key_test_runs_in_a_launch_of_its_own_kind(self):
         ran = [line.split()[2:] for line in re.findall(r"run: (PhoneBackend/simulator-tests\.sh .+)", CI)]
-        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests", "PhoneBackendChoiceTests", "PhoneBackendHandoverTests"], ["PhoneBackendReaderTests", "PhoneBackendReadEmailTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"],
+        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests", "PhoneBackendChoiceTests", "PhoneBackendHandoverTests"], ["PhoneBackendReaderTests", "PhoneBackendReadEmailTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendBackupTests"], ["PhoneBackendScreenTests"],
                                ["PhoneBackendScreenLaterTests"], ["PhoneBackendReadEmailScreenTests"], ["PhoneBackendConfirmScreenTests"], ["PhoneBackendStartTests"], ["PhoneBackendStartLaterTests"], ["PhoneBackendSavedServerTests"]])
         declared = re.findall(r"final class (\w+): XCTestCase", "".join(path.read_text(encoding="utf-8") for path in CODE_TESTS))
         self.assertEqual(sorted(declared), sorted(name for names in ran for name in names))
+
+    def test_a_file_too_big_to_restore_is_refused_in_the_page_as_a_server_refuses_it(self):
+        pages = (FOLDER / "PhoneBackendPages.swift").read_text(encoding="utf-8")
+        limit = re.search(r"static let largestFile = (\d+) << 20", pages)
+        assert limit is not None
+        self.assertEqual(int(limit.group(1)) << 20, MAX_RESTORE_BODY)
+        error = re.search(r'body\.size > \\\(largestFile\)\) return new Response\(JSON\.stringify\(\{ error: "(.+?)" \}\), \{ status: 413', pages)
+        assert error is not None
+        self.assertIn(f'"{error.group(1)}" if n > limit', (ROOT / "waypoint/server/handler.py").read_text(encoding="utf-8"))
+
+    def test_a_backup_being_saved_is_a_protected_file_that_is_removed_again(self):
+        writes = [(path.name, each) for path in CODE for each in re.findall(r"\S*(?:body|data)\.write\(to: .+", path.read_text(encoding="utf-8"))]
+        self.assertEqual(writes, [("PhoneBackendSaving.swift", "backup.data.write(to: file, options: [.withoutOverwriting, .completeFileProtectionUnlessOpen])")])
+        saving = (FOLDER / "PhoneBackendSaving.swift").read_text(encoding="utf-8")
+        self.assertLess(saving.index("try folder.prepare()"), saving.index("backup.data.write(to: file"))
+        save = function(saving, "save")
+        self.assertLess(save.index("defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }"), save.index("await share(file, view)"))
+        self.assertLess(save.index("await share(file, view)"), save.index("phone.backupSaved()"))
+        starting = (FOLDER / "PhoneBackendSession.swift").read_text(encoding="utf-8").split("private func start(_ run: inout PhoneBackendRun)")[1]
+        self.assertLess(starting.index("PhoneBackendSaving.removeLeftovers(chosenFilesToo: folder == .app)"), starting.index("startServer("))
+
+    def test_only_the_phones_own_page_hands_a_backups_password_over_and_never_in_an_address(self):
+        handlers = [(path.name, each) for path in CODE for each in re.findall(r"class \w+: NSObject, WKScriptMessageHandler\w*", path.read_text(encoding="utf-8"))]
+        self.assertEqual(handlers, [("PhoneBackendBridge.swift", "class PhoneBackendBridge: NSObject, WKScriptMessageHandlerWithReply")])
+        bridge, saving = ((FOLDER / f"PhoneBackend{name}.swift").read_text(encoding="utf-8") for name in ("Bridge", "Saving"))
+        received = function(bridge, "userContentController")
+        asked = received[received.index('request["type"] as? String == "saveBackup"') :]
+        self.assertIn('{ type: "saveBackup"; password: string }', (ROOT / "frontend/src/lib/offline-shell.ts").read_text(encoding="utf-8"))
+        guard = asked[asked.index("guard ") : asked.index("return (nil")]
+        self.assertIn("PhoneBackendHandover.isItsPage(scheme: origin.`protocol`, host: origin.host, isMainFrame: message.frameInfo.isMainFrame),", guard)
+        self.assertLess(asked.index("return (nil"), asked.index("await save("))
+        users = {path.name for path in CODE if re.search(r"\bpassword\b", path.read_text(encoding="utf-8"))}
+        self.assertEqual(users, {"PhoneBackend.swift", "PhoneBackendBridge.swift", "PhoneBackendSaving.swift"})
+        for text in (bridge, saving):
+            self.assertIsNone(re.search(r"URL\w*\([^)]*password|technical[^\n]*password|UserDefaults|Keychain", text))
+
+    def test_choosing_a_file_needs_no_permission(self):
+        with (IOS / "Waypoint/Info.plist").open("rb") as f:
+            asked = {name for name in plistlib.load(f) if name.endswith("UsageDescription")}
+        self.assertEqual(asked & {"NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSPhotoLibraryUsageDescription", "NSPhotoLibraryAddUsageDescription"}, set())
+        chooser = (ROOT / "frontend/src/lib/components/settings/DataSection.svelte").read_text(encoding="utf-8")
+        self.assertIn('<input type="file" accept=".gz,.json,application/gzip,application/json"', chooser)
 
     def test_this_workflow_uploads_nothing_and_has_no_certificate(self):
         self.assertIsNone(re.search(r"altool|secrets\.|environment:|exportArchive|DEVELOPMENT_TEAM", CI))

@@ -20,6 +20,7 @@ final class PhoneBackendSession: ObservableObject {
     }
     private static var pythonRuns = false
     private static var opened: PhoneBackendFolder?
+    private static var isTidied = false
 
     @Published private(set) var state = State.starting
     @Published private(set) var isBusy = false
@@ -76,6 +77,10 @@ final class PhoneBackendSession: ObservableObject {
 
     private func start(_ run: inout PhoneBackendRun) async throws {
         try checkThatNoOtherIsOpen()
+        if !Self.isTidied {
+            Self.isTidied = true
+            PhoneBackendSaving.removeLeftovers(chosenFilesToo: folder == .app)
+        }
         let key = try PhoneBackendKey.take(from: keys, hasData: folder.hasData)
         run.python = try await timed {
             do { try await Self.python.value } catch { throw PhoneBackendTrouble.pythonDidNotStart(error) }
@@ -87,7 +92,7 @@ final class PhoneBackendSession: ObservableObject {
             try folder.protectFiles()
         }
         guard isShown else { return }
-        let page = PhoneBackendWeb(phone: phone)
+        let page = PhoneBackendWeb(phone: phone, tell: { [weak self] in self?.report.laterTroubles.append($0) })
         web = page
         state = .open
         do {

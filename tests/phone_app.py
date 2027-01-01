@@ -1,6 +1,9 @@
 import base64
+import errno
+import functools
 import importlib
 import importlib.machinery
+import itertools
 import json
 import os
 import subprocess
@@ -121,6 +124,34 @@ def _in_a_test_folder(shell, migrations):
         db.alembic_config = with_a_later_one
 
 
+def break_once(place, nth, how):
+    module, _, attribute = place.partition(":")
+    *owners, name = attribute.split(".")
+    owner = functools.reduce(getattr, owners, importlib.import_module(module))
+    ours, calls = getattr(owner, name), itertools.count(1)
+
+    def breaking(*args, **kwargs):
+        if next(calls) != nth:
+            return ours(*args, **kwargs)
+        setattr(owner, name, ours)
+        if how == "after":
+            ours(*args, **kwargs)
+        if how != "raise":
+            os._exit(9)
+        raise RuntimeError("a made-up problem")
+    setattr(owner, name, breaking)
+
+
+def no_room_for_a_copy():
+    from waypoint.storage import backup
+    ours = backup.dump
+
+    def full(_conn, _password=None):
+        backup.dump = ours
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    backup.dump = full
+
+
 def _answers(sockets):
     from waypoint.domain import reminders
     from waypoint.server import jobs, phone
@@ -142,6 +173,10 @@ def _answers(sockets):
             t.join()
         return out
 
+    def make_backup(password):
+        name, raw = phone.make_backup(password)
+        return name, base64.b64encode(raw).decode()
+
     given = []
 
     def read_as(answer):
@@ -161,7 +196,7 @@ def _answers(sockets):
     def room_with(free, folder):
         with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=free)) as asked:
             return phone.has_room(folder), [args.args[0] for args in asked.call_args_list]
-    return {"start": phone.start, "stop": phone.stop, "has_room": phone.has_room, "room_with": room_with, "seed_demo": phone.seed_demo, "handle": handle, "at_once": at_once, "sockets": lambda: list(sockets), "on_phone": db.on_phone, "read_as": read_as, "given": lambda: list(given), "push_to_a_browser": push_to_a_browser,
+    return {"start": phone.start, "stop": phone.stop, "has_room": phone.has_room, "room_with": room_with, "seed_demo": phone.seed_demo, "handle": handle, "make_backup": make_backup, "backup_saved": phone.backup_saved, "break_once": break_once, "no_room_for_a_copy": no_room_for_a_copy, "at_once": at_once, "sockets": lambda: list(sockets), "on_phone": db.on_phone, "read_as": read_as, "given": lambda: list(given), "push_to_a_browser": push_to_a_browser,
             "threads": lambda: [t.name for t in threading.enumerate()], "loaded": loaded}
 
 

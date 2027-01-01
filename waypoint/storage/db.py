@@ -14,6 +14,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from alembic.util import CommandError
+from sqlalchemy import Connection as SAConnection
 from sqlalchemy import create_engine, event, inspect, select, update
 from sqlalchemy.dialects import postgresql as pg_dialect
 from sqlalchemy.dialects import sqlite as sqlite_dialect
@@ -67,10 +68,14 @@ def describe() -> str:
     return f"Postgres {u.hostname or 'local'}{':' + str(u.port) if u.port else ''}/{u.path.lstrip('/')}"
 
 
+PhoneScratch = Callable[[], AbstractContextManager[SAConnection]]
+
 _engines: dict[tuple, Engine] = {}
 _engines_lock = threading.Lock()
 _phone: Engine | None = None
+_phone_scratch: PhoneScratch | None = None
 PHONE_ONLY = "This process keeps its data in the iPhone app's own database, so it can't run the Waypoint server."
+NO_SCRATCH = "This process has no iPhone database, so it has no empty copy of one either."
 SERVER_ONLY = "This process already uses the Waypoint server's Postgres database, so it can't open the iPhone app's."
 
 
@@ -82,18 +87,24 @@ def is_phones(opened: Engine) -> bool:
     return _phone is opened
 
 
-def use_phone(found: Engine) -> None:
-    global _phone
+def use_phone(found: Engine, scratch: PhoneScratch | None = None) -> None:
+    global _phone, _phone_scratch
     with _engines_lock:
         if _engines:
             raise RuntimeError(SERVER_ONLY)
-        _phone = found
+        _phone, _phone_scratch = found, scratch
+
+
+def phone_scratch() -> AbstractContextManager[SAConnection]:
+    if _phone_scratch is None:
+        raise RuntimeError(NO_SCRATCH)
+    return _phone_scratch()
 
 
 def leave_phone() -> None:
-    global _phone
+    global _phone, _phone_scratch
     with _engines_lock:
-        found, _phone = _phone, None
+        found, _phone, _phone_scratch = _phone, None, None
     if found is not None:
         found.dispose()
 

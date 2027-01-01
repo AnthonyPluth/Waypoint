@@ -16,7 +16,6 @@ from tests.shared import scratch_dir
 from tests.test_mail_scan import eml
 from tests.test_web_app import PAGE, built_app
 from waypoint.server import phone, serve
-from waypoint.server.api import backups
 from waypoint.storage import db, phone_database
 
 SHARE = "/api/review/share"
@@ -410,19 +409,6 @@ class StartTests(PhoneCase):
                 dbapi_conn.execute("INSERT INTO segment_travelers (segment_id, person_id, name) VALUES (999, 999, 'Nobody')")
             with self.assertRaises(sqlite3.IntegrityError):
                 dbapi_conn.execute("INSERT INTO trips (name, auto, done_at) VALUES ('Typed', 0, 'not a number')")
-
-    def test_a_restore_is_refused_and_changes_nothing(self):
-        app = self.opened(self.folder)
-        self.ok(app, "POST", "/api/trips", {"name": "Kept"})
-        saved = app.handle("GET", "/api/backup")[2]
-        self.ok(app, "POST", "/api/trips", {"name": "Later"})
-        files = set(os.listdir(self.folder))
-        for path in ("/api/backup/inspect", "/api/restore"):
-            with self.subTest(path):
-                status, _, reply = app.handle("POST", path, {"Origin": "waypoint-local://waypoint.local", "X-Waypoint": "1"}, saved)
-                self.assertEqual((status, json.loads(reply)["error"]), (501, backups.NOT_ON_THE_PHONE))
-        self.assertEqual(set(os.listdir(self.folder)), files)
-        self.assertEqual(sorted(trip["name"] for trip in self.ok(app, "GET", "/api/trips")["trips"]), ["Kept", "Later"])
 
 
 LATER = """import sqlalchemy as sa

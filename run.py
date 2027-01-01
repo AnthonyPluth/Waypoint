@@ -29,7 +29,7 @@ if __name__ == "__main__":
         serve(host=a.host, port=a.port)
     else:
         from datetime import date
-        from waypoint.storage import backup, db
+        from waypoint.storage import backup, db, lockedkey
         db.require_config()
         db.init()
         if a.command == "demo":
@@ -56,6 +56,10 @@ if __name__ == "__main__":
                 sys.exit(str(e))
             print(f"Backup from {restored.get('created')} ({restored.get('source')}): "
                   f"{backup.preview(restored)['counts']['total']} rows.")
+            locked = lockedkey.needs_password(restored)
+            if locked:
+                print("Its loyalty and Known Traveler numbers, gate codes and saved emails are locked with a password, which this command doesn't "
+                      "ask for. To bring them back too, restore the file in Settings instead.")
             print("Stop Waypoint first if it's running: anything it saves during the restore would be mixed in.")
             if not a.yes and input(f"Replace everything in {db.describe()} with it? Type yes: ").strip().lower() != "yes":
                 sys.exit("Nothing changed.")
@@ -68,6 +72,6 @@ if __name__ == "__main__":
             print(f"Restored {sum(done['counts'].values())} rows into {db.describe()}.")
             if done["safety_copy"]:
                 print(f"A copy of what was here before is at {done['safety_copy']}.")
-            if done["unreadable_secrets"]:
+            if done["unreadable_secrets"] and not locked:
                 print(f"These can't be read with this Waypoint's secret key: {backup.unreadable_summary(done['unreadable_secrets'])}. Set the key "
                       "the backup was made with as WAYPOINT_SECRET_KEY_OLD and start Waypoint, or enter them again in Settings.")
