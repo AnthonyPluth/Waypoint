@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { ShellRequest } from "../lib/offline-shell";
+import type { PhoneRequest, ShellRequest } from "../lib/offline-shell";
 
 export type FakeShell = { posts: ShellRequest[]; saving: boolean; syncing: boolean; lastSaveFailed: boolean; trips: unknown[]; savedAt: number | null; replies: Map<string, unknown>; uninstall: () => void };
 
@@ -21,4 +21,13 @@ export function installShell(initial: { saving?: boolean; syncing?: boolean; las
   vi.stubGlobal("webkit", { messageHandlers: { waypointOffline: { postMessage } } });
   shell.uninstall = () => vi.unstubAllGlobals();
   return shell;
+}
+
+export type FakePhone = { posts: PhoneRequest[]; reply: unknown };
+
+export function installPhone(share: unknown = null): FakePhone {
+  const phone: FakePhone = { posts: [], reply: { version: 1, share } };
+  const postMessage = vi.fn(async (message: PhoneRequest) => { phone.posts.push(message); return phone.reply; });
+  vi.stubGlobal("webkit", { messageHandlers: { waypointPhone: { postMessage } } });
+  return phone;
 }

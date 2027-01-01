@@ -28,6 +28,7 @@ class State(TypedDict):
     ai: bool
     show_costs: bool
     mapkit: NotRequired[bool]
+    on_phone: NotRequired[bool]
 
 
 class ShowCosts(TypedDict):
@@ -421,7 +422,12 @@ class SharedOnPhone(TypedDict):
     item_id: int | None
     suggestions: list[AiSuggestion]
     suggestion_error: str | None
+    says: str | None
+    left_out: int
+    try_again: bool
     in_parts: bool
+    segments: list[int]
+    matches: int
     email: SharedEmail
 
 

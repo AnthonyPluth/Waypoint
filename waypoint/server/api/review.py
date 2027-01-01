@@ -8,7 +8,7 @@ from ... import validate
 from ...domain import people, trips
 import time
 
-from ...domain.mail import extract, gatecode, review, scan, shared
+from ...domain.mail import applemodel, extract, gatecode, review, scan, shared
 from ...providers import gmail
 from ...storage import db
 from ..common import NO_IMAGE, ApiError, Response, image_response, own_session, position, row_id
@@ -35,6 +35,10 @@ def _pick(linked: gatecode.Linked | None) -> None:
     gatecode.settle_linked(linked, time.time())
 
 
+def _asked(q: Mapping[str, Any], name: str) -> bool:
+    return bool((q.get(name) or [""])[0] == "1")
+
+
 @own_session
 def api_review_dismiss(session: db.Opener, _q, _b, item_id: str) -> Ok:
     held = (_q.get("entry") or [""])[0]
@@ -45,12 +49,12 @@ def api_review_dismiss(session: db.Opener, _q, _b, item_id: str) -> Ok:
             if not review.drop(conn, owner(), row_id(item_id, NO_ITEM), row_id(held, "No such booking", 400)):
                 raise ApiError(NO_ITEM, 404)
             return {"ok": True}
-        if made:
-            if not review.drop_suggestions(conn, owner(), row_id(item_id, NO_ITEM), [row_id(a, "No such suggestion", 400) for a in made]):
-                raise ApiError(NO_ITEM, 404)
-            return {"ok": True}
         bookings = (viewer(conn), [row_id(a, "No such segment", 400) for a in added]) if added else None
-        linked = review.dismiss(conn, owner(), row_id(item_id, NO_ITEM), bookings, trust=(_q.get("trust") or [""])[0] == "1")
+        if made or _asked(_q, "keep"):
+            linked = review.drop_suggestions(conn, owner(), row_id(item_id, NO_ITEM), [row_id(a, "No such suggestion", 400) for a in made], bookings)
+        else:
+            linked = review.dismiss(conn, owner(), row_id(item_id, NO_ITEM), bookings, trust=_asked(_q, "trust"), only_this=_asked(_q, "only"),
+                                    keep_matches=_asked(_q, "keep_matches"))
         if linked is None:
             raise ApiError(NO_ITEM, 404)
     _pick(linked)
@@ -215,8 +219,10 @@ def _shared_id(body: Mapping[str, Any]) -> str | None:
 
 def _on_phone(found: scan.OnPhone) -> SharedOnPhone:
     waiting, email = found.waiting, found.email
+    told = applemodel.told(waiting.problem if waiting else None)
     return {"item_id": waiting.id if waiting else None, "suggestions": [cast(AiSuggestion, {**s}) for s in waiting.suggestions] if waiting else [],
-            "suggestion_error": waiting.problem if waiting else None, "in_parts": found.in_parts,
+            "suggestion_error": waiting.problem if waiting else None, "says": told.says, "left_out": told.left_out, "try_again": told.try_again,
+            "in_parts": found.in_parts, "segments": list(found.segments), "matches": waiting.matches if waiting else 0,
             "email": {"subject": email["subject"], "sender_domain": email["sender_domain"], "received": email["received"], "text": email["text"],
                       "html": email["html"], "truncated": email["truncated"],
                       "images": [{"type": i["type"], "data": base64.b64encode(i["data"]).decode("ascii")} for i in found.images]}}

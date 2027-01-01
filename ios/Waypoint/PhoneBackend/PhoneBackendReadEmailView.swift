@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 final class PhoneBackendReadEmailTry: ObservableObject {
     enum Step: Equatable {
         case choosing
+        /// The page has the email, or takes it as soon as it is open.
+        case handedOver
         case reading
         case done(PhoneBackendReadResult)
     }
@@ -15,23 +17,43 @@ final class PhoneBackendReadEmailTry: ObservableObject {
     static let fileTypes = ["eml", "html", "htm", "txt", "ics"].compactMap { UTType(filenameExtension: $0) }
     static let tooLarge = "That file is too large to share to Waypoint."
     static let cannotOpen = "That file couldn’t be opened."
+    static let nothingToRead = "There is nothing in that email to read."
 
     private static var leftReading: PhoneBackendReadEmailTry?
 
     @Published private(set) var step = Step.choosing
     @Published var text = ""
     @Published var trouble: String?
+    /// On, the page's confirm screen reads the email. Off, this screen does and says how. Never both: the email is shared once.
+    @Published var opensConfirm = true
     private let session: PhoneBackendSession
     private let reader: PhoneBackendReadEmail
+    private let handover: PhoneBackendHandover
 
-    init(session: PhoneBackendSession, answering: @escaping PhoneBackendReadEmail.Answering = { try await PhoneBackend.shared.handle($0) }) {
+    init(session: PhoneBackendSession, handover: PhoneBackendHandover = .shared, answering: @escaping PhoneBackendReadEmail.Answering = { try await PhoneBackend.shared.handle($0) }) {
         self.session = session
+        self.handover = handover
         reader = PhoneBackendReadEmail(answering: answering)
     }
 
     static func current(_ session: PhoneBackendSession) -> PhoneBackendReadEmailTry { leftReading ?? PhoneBackendReadEmailTry(session: session) }
 
     var canOpenReview: Bool { session.web != nil }
+
+    func use(_ email: PhoneBackendEmail) async {
+        if opensConfirm { handOver(email) } else { await read(email) }
+    }
+
+    private func handOver(_ email: PhoneBackendEmail) {
+        guard step == .choosing else { return }
+        guard handover.hold(email) else {
+            trouble = Self.nothingToRead
+            return
+        }
+        text = ""
+        step = .handedOver
+        session.web?.tellOfAnEmail()
+    }
 
     func read(_ email: PhoneBackendEmail) async {
         guard step != .reading else { return }
@@ -51,7 +73,7 @@ final class PhoneBackendReadEmailTry: ObservableObject {
                 return
             }
             let data = try Data(contentsOf: url)
-            await read(.file(named: url.lastPathComponent, data))
+            await use(.file(named: url.lastPathComponent, data))
         } catch {
             trouble = Self.cannotOpen
         }
@@ -64,7 +86,7 @@ final class PhoneBackendReadEmailTry: ObservableObject {
     func openReview() { session.web?.view.evaluateJavaScript("location.hash = '#review'; location.reload();", completionHandler: nil) }
 }
 
-/// "Read an email" in the test screen's menu. A plain test screen: the screen that confirms what was read gets a design of its own.
+/// "Read an email" in the test screen's menu. It opens the page's confirm screen, or says plainly how the email was read.
 struct PhoneBackendReadEmailView: View {
     @ObservedObject var reading: PhoneBackendReadEmailTry
     let close: @MainActor () -> Void
@@ -80,6 +102,7 @@ struct PhoneBackendReadEmailView: View {
             List {
                 switch reading.step {
                 case .choosing: choices
+                case .handedOver: Text("The confirm screen has the email. Close this to see it.")
                 case .reading: progress
                 case .done(let result): shown(result)
                 }
@@ -90,6 +113,7 @@ struct PhoneBackendReadEmailView: View {
         }
         .preferredColorScheme(.dark)
         .onDisappear { reading.isClosed() }
+        .onChange(of: reading.step) { step in if step == .handedOver { close() } }
         .fileImporter(isPresented: $choosesFile, allowedContentTypes: PhoneBackendReadEmailTry.fileTypes) { chosen in Task { await reading.readFile(chosen) } }
         .alert(reading.trouble ?? "", isPresented: Binding(get: { reading.trouble != nil }, set: { if !$0 { reading.trouble = nil } })) { Button("OK") {} }
     }
@@ -97,12 +121,17 @@ struct PhoneBackendReadEmailView: View {
     @ViewBuilder
     private var choices: some View {
         Section {
+            Toggle("Open the confirm screen", isOn: $reading.opensConfirm)
+        } footer: {
+            Text("Turn it off to see how an email was read and how long it took.")
+        }
+        Section {
             TextEditor(text: $reading.text).frame(minHeight: 120).accessibilityLabel("The email’s text")
             PasteButton(payloadType: String.self) { pasted in
                 let text = pasted.joined(separator: "\n")
                 Task { @MainActor in reading.text = text }
             }
-            Button("Read this text") { read(.text(reading.text)) }.disabled(reading.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Read this text") { use(.text(reading.text)) }.disabled(reading.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } header: {
             Text("Paste an email’s text")
         }
@@ -112,7 +141,7 @@ struct PhoneBackendReadEmailView: View {
             Text("An .eml, .html, .txt or .ics file.")
         }
         Section {
-            ForEach(PhoneBackendSampleEmail.all) { sample in Button(sample.title) { read(sample.email()) } }
+            ForEach(PhoneBackendSampleEmail.all) { sample in Button(sample.title) { use(sample.email()) } }
         } header: {
             Text("Or a made-up email")
         } footer: {
@@ -153,7 +182,7 @@ struct PhoneBackendReadEmailView: View {
 
     private func lines(_ all: [String]) -> some View { ForEach(Array(all.enumerated()), id: \.offset) { _, line in Text(line) } }
 
-    private func read(_ email: PhoneBackendEmail) { Task { await reading.read(email) } }
+    private func use(_ email: PhoneBackendEmail) { Task { await reading.use(email) } }
 }
 
 @MainActor

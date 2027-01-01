@@ -8,27 +8,7 @@
     generic: "Read from the email",
   };
 
-  const SECOND_LEVEL = new Set(["co", "com", "org", "net", "ac", "gov"]);
-
-  export function providerFrom(domain: string): string {
-    const labels = domain.split(".").filter(Boolean);
-    const name = labels.length >= 3 && SECOND_LEVEL.has(labels.at(-2) ?? "") ? labels.at(-3) : labels.at(-2) ?? labels[0] ?? "";
-    return (name ?? "").split(/[-_]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
-  }
-
-  const TITLES = new Set(["mr", "mrs", "ms", "miss", "mstr", "master", "mx", "dr", "prof", "sir", "lady"]);
-
-  export function nameKey(name: string): string {
-    const lower = name.toLowerCase();
-    const [last, first] = lower.includes("/") ? lower.split("/", 2) : [null, lower];
-    return `${first ?? ""} ${last ?? ""}`.split(/\W+/).filter((t) => t && !TITLES.has(t)).join(" ");
-  }
-
-  export function personFor(people: { id: number; display_name: string; legal_name: string | null; aliases: string[] }[], name: string): number | null {
-    const wanted = nameKey(name);
-    const found = wanted ? people.filter((p) => [p.display_name, p.legal_name ?? "", ...p.aliases].some((n) => n && nameKey(n) === wanted)) : [];
-    return found.length === 1 ? found[0].id : null;
-  }
+  export { providerFrom } from "$lib/booking-draft";
 </script>
 
 <script lang="ts">
@@ -43,16 +23,15 @@
   import { ConfirmDialog } from "$lib/components/ui/confirm-dialog";
   import ActionMenu from "$lib/components/ActionMenu.svelte";
   import MessageView from "$lib/components/MessageView.svelte";
-  import FlightLength from "$lib/components/FlightLength.svelte";
-  import ZoneSelect from "$lib/components/ZoneSelect.svelte";
+  import BookingFields from "$lib/components/BookingFields.svelte";
   import { Input } from "$lib/components/ui/input";
   import { DiscardDialog } from "$lib/components/ui/discard-dialog";
   import { draftGuard, leave } from "$lib/drafts.svelte";
   import { viewport } from "$lib/phone.svelte";
   import { Sheet } from "$lib/components/ui/sheet";
-  import { amountChars, amountText } from "$lib/money";
-  import { carAddress, differs, DEFAULT_CURRENCY, DETAILS, KINDS as FORM_KINDS, priceOf, SAME_AS_PICKUP, SEAT_LIMIT, type Kind } from "$lib/segment-form";
+  import { bodyOf, type BookingDraft, clearedFor, daysWithoutTimes, fingerprint, handDraft as byHand, readings as readingsOf, suggestedDraft as suggestedFrom } from "$lib/booking-draft";
   import { apiCall } from "$lib/contract";
+  import { skipsSettled } from "$lib/sharing";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import { toast } from "svelte-sonner";
 
@@ -65,6 +44,8 @@
   async function load() {
     const seq = ++loadSeq;
     loadError = "";
+    const leaving = skipsSettled();
+    if (leaving) await leaving;
     try {
       const [r, p] = await Promise.all([apiCall<"GET /api/review">("/api/review"), apiCall<"GET /api/people">("/api/people")]);
       if (seq !== loadSeq) return;
@@ -79,7 +60,6 @@
     await refreshState().catch(ignoreFailure);
   };
 
-  const KINDS: [string, string][] = FORM_KINDS.filter(([key]) => key !== "visit").map(([key, name]) => [key, key === "hotel" ? "Hotel stay" : name]);
   const selectClass = "border-input bg-secondary w-full rounded-xl border px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:text-sm";
 
   const only = $derived.by(() => {
@@ -94,39 +74,10 @@
   const sender = (i: ReviewItem) => i.sender_domain || "Unknown sender";
   const subject = (i: ReviewItem) => i.subject || `Mail from ${sender(i).toLowerCase() === "unknown sender" ? "an unknown sender" : sender(i)}${i.received ? ` on ${i.received}` : ""}`;
 
-  const SHOWN: Record<string, string[]> = { flight: ["flight_number", "cabin"], hotel: ["address", "phone"], car: ["phone"], train: ["address"], parking: ["address"], cruise: ["address", "phone", "room", "ship", "deck"] };
-  const detailLabel = (kind: string, key: string) => DETAILS[kind as Kind].find(([k]) => k === key)?.[1] ?? key;
-  type Draft = { item: ReviewItem; pick: number; suggested: boolean; kind: string; provider: string; confirmation: string; origin: string; destination: string; start: string; end: string; startZone: string; endZone: string; details: Record<string, string>; read: string[]; travelers: { name: string; seat: string }[]; sources: Record<string, string>; cost: string; currency: string; addressField: boolean; other?: Draft };
-  const detailsOf = (s: ReviewItem["suggestions"][number]): Record<string, string> => ({ address: s.address ?? "", phone: s.phone ?? "", room: s.room ?? "", ship: s.ship ?? "", deck: s.deck ?? "", flight_number: s.flight_number ?? "", cabin: s.cabin ?? "" });
-  const suggestedDraft = (item: ReviewItem, s: ReviewItem["suggestions"][number], pick: number): Draft => ({
-    item, pick, suggested: true, kind: s.kind, provider: s.provider ?? providerFrom(item.sender_domain), confirmation: s.confirmation ?? "", origin: s.origin,
-    destination: s.destination ?? "", start: s.start_local.slice(0, 16), end: s.end_local.slice(0, 16), startZone: s.start_zone ?? "", endZone: s.end_zone ?? "", details: s.kind === "car" && s.address?.trim() === s.origin.trim() ? { ...detailsOf(s), address: "" } : detailsOf(s),
-    read: Object.entries(detailsOf(s)).filter(([, v]) => v).map(([k]) => k), travelers: (s.travelers ?? []).map((t) => ({ ...t })), sources: s.sources ?? {},
-    cost: s.price_minor && s.price_currency ? amountText(s.price_minor, s.price_currency) : "", currency: s.price_currency ?? DEFAULT_CURRENCY,
-    addressField: s.kind === "car" && differs(s.address, s.origin) });
-  type Reading = ReviewItem["suggestions"][number];
-  type Held = { s: Reading; pick: number };
-  const readings = (item: ReviewItem): { main: Held; other?: Held }[] => {
-    const all: Held[] = item.suggestions.map((s, n) => ({ s, pick: n + 1 }));
-    const out: { main: Held; other?: Held }[] = [];
-    const seen = new Set<number>();
-    for (const one of all) {
-      if (seen.has(one.pick)) continue;
-      const mark = one.s.alternative;
-      const beside = mark === undefined ? [] : all.filter((x) => x.s.alternative === mark);
-      const [first, second] = [beside.find((x) => x.s.parsed), beside.find((x) => !x.s.parsed)];
-      if (first && second && beside.length === 2 && first.s.kind === second.s.kind) {
-        seen.add(first.pick);
-        seen.add(second.pick);
-        out.push({ main: first, other: second });
-      } else {
-        seen.add(one.pick);
-        out.push({ main: one });
-      }
-    }
-    return out;
-  };
-  const handDraft = (item: ReviewItem): Draft => ({ item, pick: 0, suggested: false, kind: "flight", provider: providerFrom(item.sender_domain), confirmation: "", origin: "", destination: "", start: "", end: "", startZone: "", endZone: "", details: {}, read: [], travelers: [], sources: {}, cost: "", currency: DEFAULT_CURRENCY, addressField: false });
+  type Draft = BookingDraft & { item: ReviewItem; other?: Draft };
+  const suggestedDraft = (item: ReviewItem, s: ReviewItem["suggestions"][number], pick: number): Draft => ({ item, ...suggestedFrom(item.sender_domain, s, pick) });
+  const readings = (item: ReviewItem) => readingsOf(item.suggestions);
+  const handDraft = (item: ReviewItem): Draft => ({ item, ...byHand(item.sender_domain) });
   let drafts = $state<Draft[]>([]);
   let joining = $state<{ legs: Draft[]; bodies: SegmentBody[]; found: (ReviewCandidate | null)[] } | null>(null);
   const draft = $derived(drafts[0] ?? null);
@@ -139,8 +90,6 @@
   let baseline = "";
   let addedIds: number[] = [];
   let addedPicks: number[] = [];
-  const fingerprint = (d: Draft) => JSON.stringify([d.kind, d.provider, d.confirmation, d.origin, d.destination, d.start, d.end, d.startZone, d.endZone,
-    Object.entries(d.details).filter(([, v]) => v.trim()).sort(([a], [b]) => a.localeCompare(b)), d.travelers.map((t) => [t.name, t.seat.trim()]), d.cost, d.currency]);
   const fingerprints = () => JSON.stringify(drafts.map(fingerprint));
   const dirty = $derived(drafts.length > 0 && fingerprints() !== baseline);
   const startAdd = (item: ReviewItem, use = false) => {
@@ -185,7 +134,7 @@
   };
   const kindChanged = (leg: Draft, kind: string) => {
     if (!addedLegs.has(leg) || kind === leg.kind) return;
-    Object.assign(leg, { kind, origin: "", destination: "", startZone: "", endZone: "", details: {}, read: [], sources: {}, addressField: false });
+    Object.assign(leg, clearedFor(kind));
   };
   const plural = (n: number, ds: Draft[]) => (ds.every((d) => d.kind === "flight") ? `${n} flights` : `${n} bookings`);
   const legTitle = (leg: Draft, n: number) => `${leg.kind === "flight" ? "Flight" : "Booking"} ${n + 1} of ${drafts.length}${leg.origin && leg.destination ? `: ${leg.origin.toUpperCase()} → ${leg.destination.toUpperCase()}` : ""}`;
@@ -209,8 +158,6 @@
   const suggested = $derived(shown.filter((i) => i.suggestions.length > 0));
   const missing = $derived(shown.filter((i) => i.suggestions.length === 0));
 
-  const placeLabels = (kind: string) => kind === "flight" ? ["From (airport code)", "To (airport code)"] : kind === "hotel" ? ["Hotel", ""] : kind === "parking" ? ["Lot", ""] : kind === "car" ? ["Pick-up", "Drop-off"] : kind === "cruise" ? ["Embarkation port", "Disembarkation port"] : ["From (station)", "To (station)"];
-
   const closeForm = () => {
     const open = draft;
     const picks = addedPicks;
@@ -232,20 +179,6 @@
     sheet?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   };
 
-  function bodyOf(d: Draft): SegmentBody | string {
-    const flight = d.kind === "flight";
-    const details = Object.fromEntries((SHOWN[d.kind] ?? []).map((key) => [key, (d.details[key] ?? "").trim()] as const).filter(([, v]) => v));
-    const stay = d.kind === "hotel" || d.kind === "parking";
-    const pickup = carAddress(d.details["address"], d.origin, undefined);
-    if (d.kind === "car" && pickup) details["address"] = pickup;
-    if (d.cost.trim() && (!/^[A-Za-z]{3}$/.test(d.currency.trim()) || priceOf(d) === null)) return "Enter the cost as an amount like 1240.00 and a three-letter currency code like USD";
-    if (stay && !d.startZone.trim() && !details["address"]) return `Enter the ${d.kind === "hotel" ? "hotel" : "lot"}’s time zone (for example America/New_York), or its address to work it out from`;
-    return { kind: d.kind as "flight" | "hotel" | "car" | "train" | "cruise" | "parking", start_local: d.start, end_local: d.end, provider: d.provider, confirmation: d.confirmation, origin: d.origin,
-      destination: d.kind === "car" && !d.destination.trim() ? d.origin : d.destination, ...(Object.keys(details).length && { details }), ...(priceOf(d) && { price: priceOf(d) }),
-      ...(flight && d.travelers.length && { travelers: d.travelers.map((t) => { const id = personFor(people, t.name); return { ...(id === null ? { person_id: null, name: t.name } : { person_id: id }), seat: t.seat.trim() || null }; }) }),
-      ...(flight ? {} : stay ? { start_zone: d.startZone.trim() || null } : d.kind === "cruise" ? { start_zone: d.startZone, end_zone: d.endZone || d.startZone } : { ...(d.startZone && { start_zone: d.startZone }), ...(d.endZone && { end_zone: d.endZone }) }) };
-  }
-
   async function add(e: SubmitEvent) {
     e.preventDefault();
     const legs = [...drafts];
@@ -253,7 +186,7 @@
     if (!first) return;
     const bodies: SegmentBody[] = [];
     for (const leg of legs) {
-      const built = bodyOf(leg);
+      const built = bodyOf(leg, people);
       if (typeof built === "string") { formError = built; return; }
       bodies.push(built);
     }
@@ -389,74 +322,6 @@
 
 <h1 class="mb-6 text-display">Review</h1>
 
-{#snippet detailField(d: Draft, key: string)}
-  {@const outlined = !!d.sources[key] || d.read.includes(key)}
-  <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">{detailLabel(d.kind, key)} {#if d.sources[key]}<span class="font-normal text-muted-foreground">from “{d.sources[key]}”</span>{/if}</span>
-    <Input class={outlined ? "ring-2 ring-primary" : ""} value={d.details[key] ?? ""} oninput={(e) => (d.details[key] = e.currentTarget.value)} maxlength={key === "address" ? 300 : 200} autocomplete="off" /></label>
-{/snippet}
-
-{#snippet legFields(d: Draft)}
-  {@const labels = placeLabels(d.kind)}
-  {#if d.other}
-    {@const fromEmail = Boolean(d.item.suggestions[d.pick - 1]?.parsed)}
-    <div class="flex flex-col gap-2" role="group" aria-label="Which reading is right?" data-testid="readings">
-      <p class="text-sm text-muted-foreground">Waypoint read this booking two ways and they didn’t line up. Pick the one that matches the email; it is added as one booking.</p>
-      <div class="grid grid-cols-2 gap-1 rounded-xl bg-secondary p-1">
-        <Button type="button" size="sm" variant={fromEmail ? "default" : "ghost"} aria-pressed={fromEmail} disabled={saving} onclick={() => { if (!fromEmail) useReading(d); }}>Read from the email</Button>
-        <Button type="button" size="sm" variant={fromEmail ? "ghost" : "default"} aria-pressed={!fromEmail} disabled={saving} onclick={() => { if (fromEmail) useReading(d); }}>AI suggestion</Button>
-      </div>
-    </div>
-  {/if}
-  <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">What is it?</span>
-    <select value={d.kind} onchange={(e) => { kindChanged(d, e.currentTarget.value); d.kind = e.currentTarget.value; }} class={selectClass}>{#each KINDS as [key, name] (key)}<option value={key}>{name}</option>{/each}</select></label>
-  <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">Provider</span>
-    <Input bind:value={d.provider} maxlength={100} autocomplete="off" /></label>
-  <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">Confirmation code {#if d.sources["confirmation"]}<span class="font-normal text-muted-foreground">from “{d.sources["confirmation"]}”</span>{/if}</span>
-    <Input class={d.sources["confirmation"] ? "ring-2 ring-primary" : ""} bind:value={d.confirmation} maxlength={50} autocomplete="off" spellcheck={false} /></label>
-  <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">{labels[0]} {#if d.sources["origin"]}<span class="font-normal text-muted-foreground">from “{d.sources["origin"]}”</span>{/if}</span>
-    <Input class={d.sources["origin"] ? "ring-2 ring-primary" : ""} bind:value={d.origin} required maxlength={100} autocomplete="off" /></label>
-  {#if labels[1]}
-    <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">{labels[1]}</span>
-      <Input bind:value={d.destination} required={d.kind === "flight"} maxlength={100} autocomplete="off" placeholder={d.kind === "car" ? SAME_AS_PICKUP : ""} /></label>
-  {/if}
-  <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">{d.kind === "hotel" ? "Check-in" : d.kind === "parking" ? "Entry" : d.kind === "car" ? "Pick-up time" : "Departs"} {#if d.sources["start_local"]}<span class="font-normal text-muted-foreground">from “{d.sources["start_local"]}”</span>{/if}</span>
-    <Input type="datetime-local" class={d.sources["start_local"] ? "ring-2 ring-primary" : ""} bind:value={d.start} required /></label>
-  <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">{d.kind === "hotel" ? "Check-out" : d.kind === "parking" ? "Exit" : d.kind === "car" ? "Drop-off time" : "Arrives"} {#if d.sources["end_local"]}<span class="font-normal text-muted-foreground">from “{d.sources["end_local"]}”</span>{/if}</span>
-    <Input type="datetime-local" class={d.sources["end_local"] ? "ring-2 ring-primary" : ""} bind:value={d.end} required /></label>
-  {#if d.kind === "flight"}<FlightLength origin={d.origin} destination={d.destination} start={d.start} end={d.end} />{/if}
-  <div class="flex flex-col gap-1.5 text-sm"><span class="font-medium">Cost</span>
-    <div class="flex gap-3">
-      <Input class={`min-w-0 flex-1 ${d.cost ? "ring-2 ring-primary" : ""}`} bind:value={d.cost} oninput={(e) => { const clean = amountChars(e.currentTarget.value); if (clean !== e.currentTarget.value) e.currentTarget.value = clean; d.cost = clean; }} inputmode="decimal" autocomplete="off" spellcheck={false} placeholder="1,240.00" aria-label="Cost amount" />
-      <Input class="w-24 uppercase" bind:value={d.currency} maxlength={3} autocomplete="off" spellcheck={false} placeholder="USD" aria-label="Cost currency" />
-    </div></div>
-  {#if d.kind === "hotel" || d.kind === "parking"}
-    {@render detailField(d, "address")}
-    <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">Time zone</span>
-      <ZoneSelect bind:value={d.startZone} blank="Work it out from the address" /></label>
-    {@render detailField(d, "phone")}
-  {:else if d.kind !== "flight"}
-    <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">Time zone where it starts</span>
-      <ZoneSelect bind:value={d.startZone} blank={d.kind === "cruise" ? "Choose a time zone" : "Work it out from the airport"} required={d.kind === "cruise"} /></label>
-    <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">Time zone where it ends</span>
-      <ZoneSelect bind:value={d.endZone} blank="Same as where it starts" /></label>
-    {#if d.kind === "car" && d.addressField}
-      <label class="flex flex-col gap-1.5 text-sm"><span class="font-medium">Pick-up address</span>
-        <Input value={d.details["address"] ?? ""} oninput={(e) => (d.details["address"] = e.currentTarget.value)} maxlength={300} autocomplete="off" /></label>
-    {/if}
-    {#each SHOWN[d.kind] ?? [] as key (key)}{@render detailField(d, key)}{/each}
-  {:else}
-    {#each SHOWN.flight as key (key)}{#if d.read.includes(key)}{@render detailField(d, key)}{/if}{/each}
-    {#if d.travelers.length}
-      <div class="flex flex-col gap-1.5 text-sm" role="group" aria-label="Seats"><span class="font-medium">Seats <span class="font-normal text-muted-foreground">as the email prints them</span></span>
-        {#each d.travelers as t (t.name)}
-          <label class="flex items-center gap-3"><span class="min-w-0 flex-1 break-words">{t.name}</span>
-            <Input class="w-24 ring-2 ring-primary" bind:value={t.seat} maxlength={SEAT_LIMIT} autocomplete="off" spellcheck={false} aria-label={`Seat for ${t.name}`} /></label>
-        {/each}
-      </div>
-    {/if}
-  {/if}
-{/snippet}
-
 {#snippet addForm()}
   {@const lead = drafts[0]}
   {@const many = drafts.length > 1}
@@ -466,12 +331,12 @@
       {#each drafts as leg, n (leg)}
         <fieldset class="flex min-w-0 flex-col gap-4 rounded-xl border border-border p-3" data-testid="leg">
           <legend class="px-1 text-sm font-medium">{legTitle(leg, n)}</legend>
-          {@render legFields(leg)}
+          <BookingFields bind:draft={() => leg, (v) => (drafts[n] = v)} {saving} other={!!leg.other} onswap={() => useReading(leg)} onkind={(kind) => kindChanged(leg, kind)} missing={daysWithoutTimes(leg)} />
           <div><Button type="button" variant="outline" size="sm" disabled={saving} onclick={() => dropLeg(leg)} aria-label={`Dismiss this ${leg.kind === "flight" ? "flight" : "booking"}: ${legTitle(leg, n)}`}>Dismiss this {leg.kind === "flight" ? "flight" : "booking"}</Button></div>
         </fieldset>
       {/each}
     {:else if lead}
-      {@render legFields(lead)}
+      <BookingFields bind:draft={() => lead, (v) => (drafts[0] = v)} {saving} other={!!lead.other} onswap={() => useReading(lead)} onkind={(kind) => kindChanged(lead, kind)} missing={daysWithoutTimes(lead)} />
     {/if}
     {#if !joining}
       <div><Button type="button" variant="outline" size="sm" disabled={saving} onclick={addLeg}>Add another leg or booking</Button></div>

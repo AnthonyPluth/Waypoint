@@ -25,6 +25,9 @@ TRIPS = {"tripmap": "the trip page of a trip that is under way, not a route of i
 OPENED = {"bookings": "a state of the trip page, not a route of its own: a past trip's list of bookings (`tapIfPresent` in `OPENED_PAGES`)"}
 
 
+SHARED = "the page that confirms a shared email (`#shared`), only in the iPhone app's test build with no server; make verify stands in for the app (`shared` in `OPENED_PAGES`)"
+
+
 def exported_list(verify: str, name: str) -> list[str]:
     found = re.search(rf"export const {name} = \[(.*?)\];", verify, re.DOTALL)
     return re.findall(r'"([^"]+)"', found.group(1)) if found else []
@@ -82,6 +85,8 @@ def reach(page: str, labels: dict[str, str], tabs: list[str], more: list[str], i
         source = step["from"]
         return (f"{TRIPS[page]}; open one from `#{source}`; "
                 f"control `tools/control goto {source}`, then `click` the trip")
+    if step.get("shared"):
+        return f"{SHARED}; control `tools/control flow shared-email` or `shared-email-missing-details`"
     section = section_page(page, opened)
     if section:
         source = section.split("/")[0]
@@ -226,7 +231,7 @@ def render(page_names: list[str], labels: dict[str, str], tabs: list[str], more:
                          f"`tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check "
                          f"`make verify PAGES=\"{page}\"` (it starts the signed-in demo server and opens the item `OPENED_PAGES` in "
                          f"frontend/verify/verify.mjs names).")
-        elif ((opened or {}).get(page, {}).get("tap") and page in FOLLOWED) or ((opened or {}).get(page, {}).get("still") and page in RESTED) or ((opened or {}).get(page, {}).get("tapIfPresent") and page in OPENED) or ((opened or {}).get(page, {}).get("open") and page in TRIPS) or section_page(page, opened):
+        elif ((opened or {}).get(page, {}).get("tap") and page in FOLLOWED) or ((opened or {}).get(page, {}).get("still") and page in RESTED) or ((opened or {}).get(page, {}).get("tapIfPresent") and page in OPENED) or ((opened or {}).get(page, {}).get("open") and page in TRIPS) or (opened or {}).get(page, {}).get("shared") or section_page(page, opened):
             lines.append(f"- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; "
                          f"`tools/control viewport phone|desktop`; batch check `make verify PAGES=\"{page}\"`.")
         elif page not in own:

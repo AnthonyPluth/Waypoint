@@ -6,9 +6,10 @@
   import Maximize2 from "@lucide/svelte/icons/maximize-2";
   import X from "@lucide/svelte/icons/x";
 
-  type Props = { subject?: string | null; text: string; html?: string | null; truncated?: boolean; original?: boolean; images?: number; imagesAt?: string | null };
-  let { subject = null, text, html = null, truncated = false, original = true, images = 0, imagesAt = null }: Props = $props();
-  let pictures = $state<Record<number, string>>({});
+  type Props = { subject?: string | null; text: string; html?: string | null; truncated?: boolean; original?: boolean; images?: number; imagesAt?: string | null; held?: Record<number, string> };
+  let { subject = null, text, html = null, truncated = false, original = true, images = 0, imagesAt = null, held }: Props = $props();
+  let fetched = $state<Record<number, string>>({});
+  const pictures = $derived(held ?? fetched);
   let fetching = $state(false);
   let larger = $state(false);
   const title = $derived(subject ? `The email: ${subject}` : "The email");
@@ -26,7 +27,7 @@
         catch (err) { if (err && typeof err === "object" && "status" in err && (err.status === 401 || err.status === 403)) break; }
       }
       if (!current) return;
-      pictures = found;
+      fetched = found;
       fetching = false;
     })();
     return () => { current = false; };

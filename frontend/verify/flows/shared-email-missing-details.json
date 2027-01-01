@@ -1,0 +1,51 @@
+{
+  "name": "shared-email-missing-details",
+  "page": "upcoming",
+  "steps": [
+    {
+      "fake_shared_email": "missing"
+    },
+    {
+      "reload": true
+    },
+    {
+      "wait_for": "[data-testid='shared-booking']"
+    },
+    {
+      "expect_text": {
+        "selector": "[role='status']",
+        "text": "but not every detail"
+      }
+    },
+    {
+      "audit": true
+    },
+    {
+      "screenshot": "what-is-missing"
+    },
+    {
+      "click": "a:has-text('Decide later')"
+    },
+    {
+      "click": "[data-testid='review-item']:has-text('mail.example') button:has-text('Check suggestion')"
+    },
+    {
+      "wait_for": "[data-editor] [data-missing='start']"
+    },
+    {
+      "expect_text": {
+        "selector": "[data-editor] [data-missing='start']",
+        "text": "Missing the time. The day in the email is Fri, Apr 9, 2027."
+      }
+    },
+    {
+      "scroll_to": "[data-editor] [data-missing='start']"
+    },
+    {
+      "audit": true
+    },
+    {
+      "screenshot": "the-day-in-review"
+    }
+  ]
+}

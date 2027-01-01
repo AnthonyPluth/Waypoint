@@ -10271,8 +10271,29 @@
               "null"
             ]
           },
+          "says": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "left_out": {
+            "type": "integer"
+          },
+          "try_again": {
+            "type": "boolean"
+          },
           "in_parts": {
             "type": "boolean"
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "matches": {
+            "type": "integer"
           },
           "email": {
             "$ref": "#/components/schemas/SharedEmail"
@@ -10282,7 +10303,12 @@
           "item_id",
           "suggestions",
           "suggestion_error",
+          "says",
+          "left_out",
+          "try_again",
           "in_parts",
+          "segments",
+          "matches",
           "email"
         ],
         "additionalProperties": false
@@ -10450,6 +10476,9 @@
             "type": "boolean"
           },
           "mapkit": {
+            "type": "boolean"
+          },
+          "on_phone": {
             "type": "boolean"
           }
         },
