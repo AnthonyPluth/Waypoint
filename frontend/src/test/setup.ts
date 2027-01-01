@@ -1,5 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+import { clockStartingAt } from "./clock";
+
+const dayTheFixturesAreWrittenFor = clockStartingAt("2026-12-15T12:00:00-05:00");
+globalThis.Date = dayTheFixturesAreWrittenFor;
+beforeEach(() => { if (!vi.isFakeTimers()) globalThis.Date = dayTheFixturesAreWrittenFor; });
 
 if (typeof document !== "undefined") {
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
