@@ -9,6 +9,14 @@ import XCTest
 final class PhoneBackendShareSheetTests: XCTestCase {
     private let session = PhoneBackendSession.app
 
+    /// The launches after this one start from the same place, also when it stopped halfway.
+    override func tearDown() async throws {
+        ShareInbox.live?.clear()
+        if PhoneBackendUse.isWithoutServer { try PhoneBackendUse.end() }
+        try? await PhoneBackend.shared.stopServer()
+        try PhoneBackendApp.forgetEverything()
+    }
+
     func testWhatIsSharedWithoutAServerIsConfirmedOneEmailAfterAnother() async throws {
         let box = try XCTUnwrap(ShareInbox.live, "The app has no App Group in this simulator.")
         try await PhoneBackendApp.waitForTheFirstScreen()
@@ -74,9 +82,6 @@ final class PhoneBackendShareSheetTests: XCTestCase {
         let afterwards = await PhoneBackendInbox.app.next()
         XCTAssertNil(afterwards)
         XCTAssertEqual(box.pending().count, 1)
-        box.clear()
-        try await PhoneBackend.shared.stopServer()
-        try PhoneBackendApp.forgetEverything()
     }
 
     private func share(_ id: String, in box: ShareInbox) throws -> String {

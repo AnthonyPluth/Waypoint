@@ -12,14 +12,17 @@ export class SharedEmail {
   constructor(readonly body: ShareToReviewBody) {}
 }
 
+let held: SharedEmail | null = null;
 let current = $state.raw<SharedEmail | null>(null);
 
 export const openShare = (): SharedEmail | null => current;
 
+export const isOpen = (share: SharedEmail): boolean => held === share;
+
 export function holdShare(share: SharedEmail): void {
-  current = share;
+  current = held = share;
 }
 
 export function forgetShare(share: SharedEmail): void {
-  if (current === share) current = null;
+  if (isOpen(share)) current = held = null;
 }

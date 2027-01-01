@@ -10,7 +10,7 @@ import { api } from "$lib/api";
 import { app, layout, route } from "$lib/app.svelte";
 import { forgetMapkit, forgetPreload, PRELOAD_MS } from "$lib/mapkit";
 import { forgetShare, openShare } from "$lib/shared-email.svelte";
-import { SHARE_EVENT } from "$lib/sharing";
+import { SHARE_EVENT, WAITING_EVENT } from "$lib/sharing";
 import { installPhone, installShell } from "./test/fake-shell";
 import { state } from "./test/fixtures";
 import App from "./App.svelte";
@@ -196,6 +196,25 @@ describe("a shared email", () => {
     await go("#trips");
     await new Promise((ok) => setTimeout(ok, 20));
     expect([location.hash, asks, openShare()]).toEqual(["#trips", ["made-up-share", "another-share"], null]);
+  });
+
+  it.each([["comes to the front with one waiting", WAITING_EVENT], ["hands one over at once", SHARE_EVENT]])("gives its place to the next once it is decided, when the app %s", async (_, told) => {
+    let n = 0;
+    vi.mocked(api).mockImplementation((async (path: string) => {
+      if (path === "/api/review/share") return { ok: true, bookings: 0, review: 0, attached: false, on_phone: { item_id: null, suggestions: [], suggestion_error: null, says: null, left_out: 0, try_again: true, in_parts: false, segments: [], matches: 0, email: { ...email, subject: `Email ${++n}` } } };
+      return { ...state({ on_phone: true }), trips: [], people: [], loyalty: [], guests: [] };
+    }) as never);
+    const phone = installPhone(SHARE);
+    app.state = state({ on_phone: true });
+    render(App);
+    await go("#shared");
+    expect(await screen.findByText("Email 1")).toBeInTheDocument();
+    phone.reply = { version: 1, share: { ...SHARE, id: "another-share" } };
+    window.dispatchEvent(new Event(told));
+    expect(await screen.findByText("Email 2")).toBeInTheDocument();
+    await new Promise((ok) => setTimeout(ok, 50));
+    expect(screen.getByText("Email 2")).toBeInTheDocument();
+    expect([openShare()?.body.id, location.hash]).toEqual(["another-share", "#shared"]);
   });
 
   it.each([["skipped", ["DELETE /api/review/5?only=1&keep_matches=1", "GET /api/review"]], ["brought back", ["GET /api/review"]]])("tells Review about a booking that was %s before it lists what waits", async (what, expected) => {
