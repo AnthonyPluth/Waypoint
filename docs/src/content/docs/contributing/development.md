@@ -87,6 +87,8 @@ npm run coverage                      # the same, measuring how much of the web 
 npm run build                         # into waypoint/static/app/, which Waypoint serves at / (the Docker image does this)
 ```
 
+The web app’s unit tests run as if it were 15 December 2026 (`frontend/src/test/setup.ts`), the year their made-up bookings are in, because a date’s label leaves out the current year. A test that needs another day sets it with Vitest’s fake timers.
+
 ## The documentation
 
 This site is [Astro Starlight](https://starlight.astro.build) in `docs/`, published to GitHub Pages by `.github/workflows/docs.yml` on every push to `main` that changes it (it runs `make docs-site`: the standalone demo is built and verified, the site is built, and the demo is copied into it). Each page is a Markdown file in `docs/src/content/docs/`, in a folder per sidebar group (`start/`, `privacy/`, `reference/`, `contributing/`). Its front matter sets the title, the description and its place in the group (`sidebar.order`). Images go in `docs/src/assets/`.
