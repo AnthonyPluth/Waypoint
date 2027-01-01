@@ -97,10 +97,13 @@ def export(conn) -> dict:
     return out
 
 
-def dump(conn, password: str | None = None) -> bytes:
-    data = export(conn)
-    if password is not None:
-        data[lockedkey.ENTRY] = lockedkey.lock(password)
+def dump(conn) -> bytes:
+    return pack(export(conn))
+
+
+def pack(data: dict, locked: dict | None = None) -> bytes:
+    if locked is not None:
+        data = {**data, lockedkey.ENTRY: locked}
     return gzip.compress(json.dumps(data, separators=(",", ":"), default=str).encode(), compresslevel=6)
 
 

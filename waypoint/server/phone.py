@@ -14,7 +14,7 @@ from sqlalchemy import select
 from .. import monitoring
 from ..domain import demo
 from ..domain.mail import applemodel, shared
-from ..storage import backup, db, phone_database, secretbox
+from ..storage import backup, db, lockedkey, phone_database, secretbox
 from ..storage.models import User
 from .api import backups
 from .common import Response
@@ -153,8 +153,10 @@ def handle(method: str, target: str, headers: dict[str, str], body: bytes) -> An
 
 def make_backup(password: str) -> tuple[str, bytes]:
     _started()
+    locked = lockedkey.lock(password)
     with db.session() as conn:
-        return backups.file_name(), backup.dump(conn, password)
+        data = backup.export(conn)
+    return backups.file_name(), backup.pack(data, locked)
 
 
 def backup_saved() -> None:

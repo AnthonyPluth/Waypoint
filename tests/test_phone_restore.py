@@ -343,6 +343,9 @@ class SavedTests(RestoreCase):
         self.backup_of(app)
         self.assertEqual(last(), when)
 
+    def test_something_else_can_be_written_while_the_password_locks_the_key_and_the_file_is_packed(self):
+        self.assertEqual(self.new_phone().ask("written_while_it_saves", "a made-up password"), ["_box", "compress"])
+
     def test_nothing_is_saved_before_it_starts(self):
         app = self.new_phone(start=False)
         for what in (("make_backup", "a made-up password"), ("backup_saved",)):

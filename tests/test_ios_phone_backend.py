@@ -46,6 +46,7 @@ SHARE_TYPES = {"ShareLimits", "ShareRequest", "SharedItem"}
 BUILT_ON = {
     "ios/Waypoint/ModelTest/**", "ios/Tests/ModelTestFakeModel.swift", "ios/Waypoint/ShareDelivery.swift", "ios/Shared/ShareHandoff.swift", "waypoint/domain/mail/applemodel.py",
     "frontend/src/lib/sharing.ts", "frontend/src/lib/shared-email.svelte.ts", "frontend/src/lib/offline-shell.ts", "frontend/src/lib/components/Shared*.svelte", "frontend/src/pages/SharedEmail.svelte",
+    "frontend/src/lib/components/settings/DataSection.svelte", "frontend/src/lib/backup-password.ts", "waypoint/server/api/backups.py", "waypoint/storage/backup.py", "waypoint/storage/lockedkey.py",
 }
 HOOKED_IN = {"ios/Waypoint/WaypointApp.swift", "ios/Waypoint/ConnectView.swift"}
 LISTENS = re.compile(r"\b(NWListener|CFSocket\w*|NetService|bind|listen|accept)\b\s*\(|\bNWListener\b|\bGCDWebServer\w*")

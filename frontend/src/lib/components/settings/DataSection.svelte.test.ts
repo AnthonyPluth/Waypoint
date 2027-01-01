@@ -128,6 +128,19 @@ describe("a backup saved on the phone", () => {
     expect([field("Password").value, field("Password again").value]).toEqual(["", ""]);
   });
 
+  it("still says it was saved when the page can’t be refreshed afterwards", async () => {
+    vi.mocked(api).mockRejectedValue(new Error("no answer"));
+    await filled(PASSWORD);
+    await user.click(screen.getByRole("button", { name: "Save backup" }));
+    await waitFor(() => expect(api).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save backup" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Save backup" }));
+    expect(field("Password")).toHaveFocus();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(vi.mocked(toast.success).mock.calls).toEqual([["Backup saved"]]);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it("closes without a word when the person closes the share sheet", async () => {
     phone.reply = { version: 1, saved: false };
     await filled(PASSWORD);

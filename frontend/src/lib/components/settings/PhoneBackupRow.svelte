@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { act } from "$lib/act";
+  import { act, ignoreFailure } from "$lib/act";
   import { refreshState } from "$lib/app.svelte";
   import { lengthProblem, LOCKED } from "$lib/backup-password";
   import { Button } from "$lib/components/ui/button";
@@ -46,7 +46,7 @@
       await close();
       if (!saved) return;
       toast.success("Backup saved");
-      await refreshState();
+      await refreshState().catch(ignoreFailure);
     }, { busy: (on) => (saving = on), onError: () => say("The backup couldn’t be saved. Try again.", null) });
   }
 </script>
