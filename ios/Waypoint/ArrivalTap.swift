@@ -40,12 +40,18 @@ final class ArrivalTapHandler: NSObject, UNUserNotificationCenterDelegate {
         let request = response.notification.request
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
             ArrivalTap.respond(identifier: request.identifier, userInfo: request.content.userInfo)
+            #if PHONE_BACKEND
+            PhoneBackendReminderTap.open(identifier: request.identifier, userInfo: request.content.userInfo)
+            #endif
         }
         completionHandler()
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        #if PHONE_BACKEND
+        if PhoneBackendReminderTap.isOurs(notification.request.identifier) { return completionHandler([.banner, .list, .sound]) }
+        #endif
         completionHandler([])
     }
 }

@@ -59,6 +59,7 @@
         "tests/test_backup.py",
         "tests/test_http_pinned.py",
         "tests/test_phone.py",
+        "tests/test_phone_reminders.py",
         "tests/test_phone_restore.py",
         "tests/test_phone_shared_email.py"
       ],
@@ -106,6 +107,7 @@
         "tests/test_monitoring.py",
         "tests/test_phone_backup_password.py",
         "tests/test_phone_outbound.py",
+        "tests/test_phone_reminders.py",
         "tests/test_phone_restore.py",
         "tests/test_phone_shared_email.py"
       ],
@@ -1002,6 +1004,7 @@
         "tests/test_onboarding.py",
         "tests/test_phone.py",
         "tests/test_phone_outbound.py",
+        "tests/test_phone_reminders.py",
         "tests/test_phone_shared_email.py",
         "tests/test_photo_access.py",
         "tests/test_reminders.py",
@@ -1873,12 +1876,14 @@
       "path": "/api/reminders",
       "handler": "waypoint/server/api/reminders.py:api_reminders",
       "web": [
+        "frontend/src/lib/components/settings/PhoneRemindersSection.svelte",
         "frontend/src/lib/components/settings/RemindersSection.svelte"
       ],
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_ntfy.py",
         "tests/test_phone.py",
+        "tests/test_phone_reminders.py",
         "tests/test_phone_restore.py",
         "tests/test_reminders.py"
       ],
@@ -1891,11 +1896,13 @@
       "path": "/api/reminders",
       "handler": "waypoint/server/api/reminders.py:api_reminders_set",
       "web": [
+        "frontend/src/lib/components/settings/PhoneRemindersSection.svelte",
         "frontend/src/lib/components/settings/RemindersSection.svelte"
       ],
       "tests": [
         "tests/test_account_http.py",
         "tests/test_api_contract.py",
+        "tests/test_phone_reminders.py",
         "tests/test_phone_restore.py",
         "tests/test_reminders.py"
       ],

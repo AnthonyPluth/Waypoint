@@ -196,6 +196,22 @@ def _answers(sockets):
             second.join()
         return statuses
 
+    def planned_while_it_restores(request, clock, handed):
+        finish, planned, kept = backup._finish_phone_copy, [], []
+        others = [threading.Thread(target=lambda: planned.append(json.loads(phone.coming_reminders(clock, "[]", 64)))),
+                  threading.Thread(target=lambda: kept.append(phone.reminders_handed(clock, handed)))]
+
+        def finishing(unfinished):
+            for other in others:
+                other.start()
+                other.join(0.2)
+            return finish(unfinished)
+        with mock.patch.object(backup, "_finish_phone_copy", finishing):
+            status = handle(*request)[0]
+        for other in others:
+            other.join()
+        return status, planned, len(kept)
+
     def make_backup(password):
         name, raw = phone.make_backup(password)
         return name, base64.b64encode(raw).decode()
@@ -232,7 +248,7 @@ def _answers(sockets):
     def room_with(free, folder):
         with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=free)) as asked:
             return phone.has_room(folder), [args.args[0] for args in asked.call_args_list]
-    return {"start": phone.start, "stop": phone.stop, "has_room": phone.has_room, "room_with": room_with, "seed_demo": phone.seed_demo, "handle": handle, "make_backup": make_backup, "written_while_it_saves": written_while_it_saves, "backup_saved": phone.backup_saved, "break_once": break_once, "no_room_for_a_copy": no_room_for_a_copy, "at_once": at_once, "restored_while_another_tidies": restored_while_another_tidies, "sockets": lambda: list(sockets), "on_phone": db.on_phone, "read_as": read_as, "given": lambda: list(given), "push_to_a_browser": push_to_a_browser,
+    return {"start": phone.start, "stop": phone.stop, "has_room": phone.has_room, "room_with": room_with, "seed_demo": phone.seed_demo, "handle": handle, "make_backup": make_backup, "written_while_it_saves": written_while_it_saves, "backup_saved": phone.backup_saved, "coming_reminders": phone.coming_reminders, "reminders_handed": phone.reminders_handed, "planned_while_it_restores": planned_while_it_restores, "break_once": break_once, "no_room_for_a_copy": no_room_for_a_copy, "at_once": at_once, "restored_while_another_tidies": restored_while_another_tidies, "sockets": lambda: list(sockets), "on_phone": db.on_phone, "read_as": read_as, "given": lambda: list(given), "push_to_a_browser": push_to_a_browser,
             "threads": lambda: [t.name for t in threading.enumerate()], "loaded": loaded}
 
 

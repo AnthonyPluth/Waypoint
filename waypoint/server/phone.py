@@ -8,11 +8,12 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime
 
 from sqlalchemy import select
 
 from .. import monitoring
-from ..domain import demo
+from ..domain import demo, phone_reminders
 from ..domain.mail import applemodel, shared
 from ..storage import backup, db, lockedkey, phone_database, secretbox
 from ..storage.models import User
@@ -162,3 +163,15 @@ def make_backup(password: str) -> tuple[str, bytes]:
 def backup_saved() -> None:
     _started()
     backups.record_backup()
+
+
+def coming_reminders(clock: str, waiting: str, room: int) -> str:
+    _started()
+    with db.session() as conn:
+        return json.dumps(phone_reminders.plan(conn, datetime.fromisoformat(clock), json.loads(waiting), room))
+
+
+def reminders_handed(clock: str, handed: str) -> None:
+    _started()
+    with db.session() as conn:
+        phone_reminders.keep_handed(conn, datetime.fromisoformat(clock), json.loads(handed))

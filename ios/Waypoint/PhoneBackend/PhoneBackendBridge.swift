@@ -2,7 +2,7 @@
 import Foundation
 import WebKit
 
-/// How the page in the phone's own web view asks for the email that waits for it, and to save a backup. A server's page is never in that web view, and is refused if it were.
+/// How the page in the phone's own web view asks for the email that waits for it, to save a backup, and about the reminders. A server's page is never in that web view, and is refused if it were.
 @MainActor
 final class PhoneBackendBridge: NSObject, WKScriptMessageHandlerWithReply {
     static let name = "waypointPhone"
@@ -10,12 +10,15 @@ final class PhoneBackendBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let handover: PhoneBackendHandover
     private let inbox: PhoneBackendInbox?
     private let saving: PhoneBackendSaving?
+    private let reminders: PhoneBackendReminders?
     private let tell: @MainActor (PhoneBackendTrouble) -> Void
 
-    init(handover: PhoneBackendHandover = .shared, inbox: PhoneBackendInbox? = nil, saving: PhoneBackendSaving? = nil, tell: @escaping @MainActor (PhoneBackendTrouble) -> Void = { _ in }) {
+    init(handover: PhoneBackendHandover = .shared, inbox: PhoneBackendInbox? = nil, saving: PhoneBackendSaving? = nil, reminders: PhoneBackendReminders? = nil,
+         tell: @escaping @MainActor (PhoneBackendTrouble) -> Void = { _ in }) {
         self.handover = handover
         self.inbox = inbox
         self.saving = saving
+        self.reminders = reminders
         self.tell = tell
     }
 
@@ -31,6 +34,13 @@ final class PhoneBackendBridge: NSObject, WKScriptMessageHandlerWithReply {
                 return (nil, "A backup can’t be saved here.")
             }
             return await save(with: saving, lockedWith: password, from: view)
+        }
+        if let request = message.body as? [String: Any], request["type"] as? String == "reminders" {
+            guard PhoneBackendHandover.isItsPage(scheme: origin.`protocol`, host: origin.host, isMainFrame: message.frameInfo.isMainFrame),
+                  let asked = request["ask"] as? String, let reply = await PhoneBackendRemindersInThePage(reminders: reminders).answer(asked) else {
+                return (nil, "Reminders can’t be set here.")
+            }
+            return (reply, nil)
         }
         guard var reply = try? handover.answer(message.body, scheme: origin.`protocol`, host: origin.host, isMainFrame: message.frameInfo.isMainFrame) else {
             return (nil, "Nothing is shared here.")

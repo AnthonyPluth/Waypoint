@@ -43,6 +43,10 @@ HOOKS = {
         "if isLocked(id) { continue }",
     ],
     "ConnectView.swift": ["form.navigationBarBackButtonHidden(working)\n#else\nNavigationStack { form }"],
+    "ArrivalTap.swift": [
+        "PhoneBackendReminderTap.open(identifier: request.identifier, userInfo: request.content.userInfo)",
+        "if PhoneBackendReminderTap.isOurs(notification.request.identifier) { return completionHandler([.banner, .list, .sound]) }",
+    ],
 }
 FIRST_SCREEN = {
     "On this iPhone": "Your trips stay on this phone. No server needed.",
@@ -62,14 +66,18 @@ BUILT_ON = {
     "ios/Waypoint/ModelTest/**", "ios/Tests/ModelTestFakeModel.swift", "ios/Waypoint/ShareDelivery.swift", "ios/Shared/ShareHandoff.swift", "waypoint/domain/mail/applemodel.py",
     "frontend/src/lib/sharing.ts", "frontend/src/lib/shared-email.svelte.ts", "frontend/src/lib/offline-shell.ts", "frontend/src/lib/components/Shared*.svelte", "frontend/src/pages/SharedEmail.svelte",
     "frontend/src/lib/components/settings/DataSection.svelte", "frontend/src/lib/backup-password.ts", "waypoint/server/api/backups.py", "waypoint/storage/backup.py", "waypoint/storage/lockedkey.py",
+    "waypoint/domain/reminders.py",
 }
-HOOKED_IN = {"ios/Waypoint/WaypointApp.swift", "ios/Waypoint/ConnectView.swift"}
+HOOKED_IN = {"ios/Waypoint/WaypointApp.swift", "ios/Waypoint/ConnectView.swift", "ios/Waypoint/ArrivalTap.swift"}
 LISTENS = re.compile(r"\b(NWListener|CFSocket\w*|NetService|bind|listen|accept)\b\s*\(|\bNWListener\b|\bGCDWebServer\w*")
 THE_APPS_OWN = re.compile(
     r"\bKeychain\.|\b(LiveKeychainReader|Tokens|Server(?:Session|Client|API|Sync)\w*|UserDefaults|AppStorage|Offline[A-Z]\w+|SavedTrips\w*|Trip[A-Z]\w+|IntentRuntime|Widget\w+|Activity\w*|Arrival\w+"
     r"|Share[A-Z]\w*(?:Delivery|Handoff)|UN[A-Z]\w+|CL[A-Z]\w+|URLSession\w*|HTTPCookie\w*|NotificationCenter|containerURL|WKWebsiteDataStore|webViewUnauthorized)\b"
     r"|websiteDataStore = \.default|httpCookieStore"
 )
+NOTIFICATIONS = "PhoneBackendNotifications.swift"
+HANDLES_REMINDERS = "PhoneBackendRemindersInTheApp.swift"
+OF_IOS_NOTIFICATIONS = re.compile(r"\bUN(?:UserNotificationCenter|AuthorizationStatus|MutableNotificationContent|NotificationRequest|CalendarNotificationTrigger)\b")
 LOGGING = re.compile(r"\b(os_log|Logger|NSLog|OSLog|OSSignposter)\b|\bprint\s*\(|\bdebugPrint\s*\(|\bdump\s*\(")
 
 
@@ -178,6 +186,8 @@ class PhoneBackendLimitsTests(unittest.TestCase):
     def test_it_reaches_nothing_of_the_apps_own_and_logs_nothing(self):
         for path in CODE:
             text = path.read_text(encoding="utf-8")
+            if path.name == NOTIFICATIONS:
+                text = OF_IOS_NOTIFICATIONS.sub("", text)
             for pattern in (THE_APPS_OWN, LOGGING):
                 found = pattern.search(text)
                 self.assertIsNone(found, f"{path.name}: {found and found.group(0)}")
@@ -185,6 +195,34 @@ class PhoneBackendLimitsTests(unittest.TestCase):
             self.assertIsNotNone(THE_APPS_OWN.search(name), name)
         web = (FOLDER / "PhoneBackendWeb.swift").read_text(encoding="utf-8")
         self.assertLess(web.index("configuration.websiteDataStore = .nonPersistent()"), web.index("WKWebView(frame: .zero, configuration: configuration)"))
+
+    def test_its_reminders_are_told_from_the_apps_other_notifications_and_never_touch_them(self):
+        texts = {path.name: path.read_text(encoding="utf-8") for path in CODE}
+        center = texts[NOTIFICATIONS]
+        self.assertEqual([name for name, text in texts.items() if re.search(r"\bUN[A-Z]\w+|UserNotifications", text)], [NOTIFICATIONS])
+        prefix = re.search(r'static let prefix = "(.+)"', center)
+        assert prefix is not None
+        self.assertEqual([path.name for path in sorted((IOS / "Waypoint").rglob("*.swift")) if prefix.group(1) in path.read_text(encoding="utf-8")], [NOTIFICATIONS])
+        self.assertNotIn("removeAll", center)
+        for removal in re.findall(r"remove\w+NotificationRequests?\(.*|removeDeliveredNotifications\(.*", center):
+            self.assertRegex(removal, r"Self\.prefix \+|\.filter\(Self\.isOurs\)")
+        self.assertEqual(len(re.findall(r"UNNotificationRequest\(identifier: prefix \+ reminder\.id,", center)), 1)
+        self.assertEqual(set(re.findall(r"content\.(\w+) = (.+)", center)), {("title", "reminder.title"), ("body", "reminder.body"), ("sound", ".default"), ("userInfo", "reminder.marks")})
+        self.assertIn('var marks: [String: String] { ["ref": ref, "page": page, "time": local ?? String(comes)] }', texts["PhoneBackendReminders.swift"])
+        self.assertNotRegex(center, r"badge|[rR]emoteNotification|\.delegate|attachments|timeSensitive|critical")
+
+    def test_ios_is_asked_only_when_a_reminder_is_turned_on_and_only_the_apps_own_trips_have_any(self):
+        texts = {path.name: path.read_text(encoding="utf-8") for path in CODE}
+        asking = {name: len(re.findall(r"requestAuthorization\(|(?:notifications|reminders)\.ask\(\)", text)) for name, text in texts.items()}
+        self.assertEqual({name: count for name, count in asking.items() if count}, {NOTIFICATIONS: 1, "PhoneBackendReminders.swift": 1, HANDLES_REMINDERS: 1})
+        self.assertIn('case "allow": await reminders.ask()', texts[HANDLES_REMINDERS])
+        session = texts["PhoneBackendSession.swift"]
+        self.assertIn("reminders = folder == .app ? .app : nil", session)
+        self.assertEqual(len(re.findall(r"\breminders = ", session)), 1)
+        self.assertIn("left: { Task { @MainActor in PhoneBackendReminders.app.leave() } }", texts["PhoneBackendUse.swift"])
+        section = (ROOT / "frontend/src/lib/components/settings/PhoneRemindersSection.svelte").read_text(encoding="utf-8")
+        self.assertEqual(section.count('"allow"'), 1)
+        self.assertIn("asks = wanted[kind] && !allowed;\n      await save(wanted);\n      iphone = await phoneReminders(asks ? \"allow\" : \"state\");\n", section)
 
     def test_the_screen_that_reads_an_email_takes_nothing_from_the_share_sheets_inbox_and_asks_only_the_phones_backend(self):
         texts = {path.name: path.read_text(encoding="utf-8") for path in CODE}
@@ -232,7 +270,7 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"\binbox\(\)", inbox)), 2)
         self.assertIn("case .accepted, .refused:\n            answered.insert(id)\n            inbox()?.remove(id)\n", inbox)
         self.assertEqual({name for name, text in texts.items() if re.search(r"ShareInbox\b", text)}, {"PhoneBackendInbox.swift"})
-        self.assertEqual([line.strip() for line in texts["PhoneBackendSession.swift"].splitlines() if "inbox" in line], ["let page = PhoneBackendWeb(phone: phone, inbox: folder == .app ? .app : nil, tell: { [weak self] in self?.report.laterTroubles.append($0) })"])
+        self.assertEqual([line.strip() for line in texts["PhoneBackendSession.swift"].splitlines() if "inbox" in line], ["let page = PhoneBackendWeb(phone: phone, inbox: folder == .app ? .app : nil, reminders: reminders, tell: { [weak self] in self?.report.laterTroubles.append($0) })"])
         self.assertIn("inbox: PhoneBackendInbox? = nil", texts["PhoneBackendWeb.swift"])
         self.assertIn("inbox: PhoneBackendInbox? = nil", texts["PhoneBackendBridge.swift"])
         bridge = texts["PhoneBackendBridge.swift"]
@@ -260,7 +298,7 @@ class PhoneBackendLimitsTests(unittest.TestCase):
 
     def test_every_screen_and_key_test_runs_in_a_launch_of_its_own_kind(self):
         ran = [line.split()[2:] for line in re.findall(r"run: (PhoneBackend/simulator-tests\.sh .+)", CI)]
-        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests", "PhoneBackendChoiceTests", "PhoneBackendHandoverTests", "PhoneBackendInboxTests"], ["PhoneBackendReaderTests", "PhoneBackendReadEmailTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendBackupTests"], ["PhoneBackendScreenTests"],
+        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests", "PhoneBackendChoiceTests", "PhoneBackendHandoverTests", "PhoneBackendInboxTests"], ["PhoneBackendReaderTests", "PhoneBackendReadEmailTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendBackupTests"], ["PhoneBackendRemindersTests", "PhoneBackendRemindersPageTests"], ["PhoneBackendScreenTests"],
                                ["PhoneBackendScreenLaterTests"], ["PhoneBackendReadEmailScreenTests"], ["PhoneBackendConfirmScreenTests"], ["PhoneBackendShareSheetTests"], ["PhoneBackendStartTests"], ["PhoneBackendStartLaterTests"], ["PhoneBackendSavedServerTests"]])
         declared = re.findall(r"final class (\w+): XCTestCase", "".join(path.read_text(encoding="utf-8") for path in CODE_TESTS))
         self.assertEqual(sorted(declared), sorted(name for names in ran for name in names))
@@ -299,6 +337,33 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertEqual(users, {"PhoneBackend.swift", "PhoneBackendBridge.swift", "PhoneBackendSaving.swift"})
         for text in (bridge, saving):
             self.assertIsNone(re.search(r"URL\w*\([^)]*password|technical[^\n]*password|UserDefaults|Keychain", text))
+
+    def test_an_email_shared_in_mail_sets_the_reminders_again_through_the_same_backend_and_the_share_extension_has_none(self):
+        pages = [line.strip() for line in (FOLDER / "PhoneBackendWeb.swift").read_text(encoding="utf-8").splitlines() if "PhoneBackendPages" in line]
+        self.assertEqual(pages, ["let pages = inbox.map { inbox in PhoneBackendPages { request in try await inbox.answer(request) { try await phone.handle($0) } } }", "(pages ?? PhoneBackendPages(backend: phone)).serve(in: configuration)"])
+        spec = (IOS / "project.yml").read_text(encoding="utf-8")
+        extension = spec[spec.index("\n  WaypointShare:\n") : spec.index("\n  WaypointWidgets:\n")]
+        self.assertEqual(re.findall(r"- path: (.+)", extension), ["ShareExtension", "Shared"])
+        compiled = [path for folder in ("ShareExtension", "Shared") for path in sorted((IOS / folder).rglob("*.swift"))]
+        self.assertIn("ShareViewController.swift", [path.name for path in compiled])
+        for path in compiled:
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"PhoneBackend|UserNotifications|\bUN[A-Z]\w+|[rR]eminder", path.name)
+
+    def test_only_the_phones_own_page_sets_reminders(self):
+        received = function((FOLDER / "PhoneBackendBridge.swift").read_text(encoding="utf-8"), "userContentController")
+        asked = received[received.index('request["type"] as? String == "reminders"') :]
+        self.assertIn('{ type: "reminders"; ask: "state" | "allow" | "settings" }', (ROOT / "frontend/src/lib/offline-shell.ts").read_text(encoding="utf-8"))
+        guard = asked[asked.index("guard ") : asked.index("return (nil")]
+        page = "PhoneBackendHandover.isItsPage(scheme: origin.`protocol`, host: origin.host, isMainFrame: message.frameInfo.isMainFrame),"
+        self.assertIn(page, guard)
+        self.assertLess(guard.index(page), guard.index(".answer(asked)"))
+
+    def test_every_change_the_phones_backend_makes_sets_the_reminders_again_whoever_asked_for_it(self):
+        texts = {path.name: path.read_text(encoding="utf-8") for path in CODE}
+        self.assertIn('let answer = try await answer(request)\n        if request.method != "GET", answer.status < 400 { await changed() }\n        return answer', function(texts["PhoneBackend.swift"], "handle"))
+        self.assertEqual([name for name, text in texts.items() if 'phone("handle")' in text], ["PhoneBackend.swift"])
+        setting = {name: re.findall(r"\bchanged = (.+)", text) for name, text in texts.items()}
+        self.assertEqual({name: each for name, each in setting.items() if each}, {"PhoneBackendWeb.swift": ["{ reminders.changed() } }"]})
 
     def test_choosing_a_file_needs_no_permission(self):
         with (IOS / "Waypoint/Info.plist").open("rb") as f:

@@ -23,6 +23,7 @@
   import OfflineSection from "$lib/components/settings/OfflineSection.svelte";
   import PhotoSharingSettings from "$lib/components/settings/PhotoSharingSettings.svelte";
   import PhotosSection from "$lib/components/settings/PhotosSection.svelte";
+  import PhoneRemindersSection from "$lib/components/settings/PhoneRemindersSection.svelte";
   import RemindersSection from "$lib/components/settings/RemindersSection.svelte";
   import { flightStatus, loadFlightStatus } from "$lib/flightstatus.svelte";
   import { onMount } from "svelte";
@@ -36,6 +37,7 @@
   import Archive from "@lucide/svelte/icons/archive";
 
   const s = $derived(app.state);
+  const onPhone = $derived(s?.on_phone === true);
   const user = $derived(s?.user);
   let signingOut = $state(false);
   let librariesChanged = $state(0);
@@ -90,7 +92,7 @@
 
 <div class="mb-8">
   <h1 class="text-display">{group.label}</h1>
-  <p class="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">{group.about}</p>
+  <p class="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">{onPhone && group.id === "offline" ? "Saved trips and travel reminders." : group.about}</p>
 </div>
 
 <div class="grid min-w-0 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
@@ -179,7 +181,7 @@
   {:else if group.id === "offline"}
     <OfflineSection />
 
-    <RemindersSection />
+    {#if onPhone}<PhoneRemindersSection />{:else}<RemindersSection />{/if}
   {:else if group.id === "assistants"}
     <McpSection />
   {:else}

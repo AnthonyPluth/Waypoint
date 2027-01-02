@@ -8,7 +8,7 @@ import { apiCall } from "./contract";
 import { onDenied } from "./api";
 import { clearSaved } from "./offline";
 import { clearOnDenied, offline, offlineWorking, refreshOffline, removeOffline, switchSaving, syncSavedTrip, turnOnOffline, askAboutOffline } from "./offline.svelte";
-import { endShellSession, inOldShell, inShell, phoneBridge, phonePendingShare, savePhoneBackup, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
+import { endShellSession, inOldShell, inShell, phoneBridge, phonePendingShare, phoneReminders, savePhoneBackup, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
 import { installPhone, installShell, type FakeShell } from "../test/fake-shell";
 import { segment, trip } from "../test/fixtures";
 
@@ -76,6 +76,30 @@ describe("a backup the app saves", () => {
     const shell = installShell();
     await expect(savePhoneBackup(PASSWORD)).rejects.toThrow("This page can’t save a backup.");
     expect(shell.posts).toEqual([]);
+  });
+});
+
+describe("the reminders on an iPhone without a server", () => {
+  it.each(["allowed", "denied", "unasked"] as const)("are asked for by name, and the app says iOS’s permission is %s and whether they are set", async (permission) => {
+    const phone = installPhone();
+    phone.reply = { version: 1, permission, set: permission === "allowed" };
+    expect(await phoneReminders("state")).toEqual({ permission, set: permission === "allowed" });
+    expect(phone.posts).toEqual([{ type: "reminders", ask: "state" }]);
+  });
+
+  it("are none in the hidden test, in a browser and in the app for a server", async () => {
+    installPhone().reply = { version: 1, permission: null };
+    expect(await phoneReminders("allow")).toBeNull();
+    vi.unstubAllGlobals();
+    expect(await phoneReminders("allow")).toBeNull();
+    const shell = installShell();
+    expect(await phoneReminders("allow")).toBeNull();
+    expect(shell.posts).toEqual([]);
+  });
+
+  it.each([null, {}, { permission: null }, { version: 2, permission: "allowed", set: true }, { version: 1, permission: "allowed" }, { version: 1, permission: "maybe", set: true }])("fail when the reply is %j", async (reply) => {
+    installPhone().reply = reply;
+    await expect(phoneReminders("state")).rejects.toThrow("The app sent an unreadable reply about reminders.");
   });
 });
 
