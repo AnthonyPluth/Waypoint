@@ -135,6 +135,7 @@ Someone connected to a server never sees that screen: a saved server always come
 
 - **Add made-up trips**: the demo's trips and people, once.
 - **Read an email**: paste an email's text, choose an `.eml`, `.html`, `.txt` or `.ics` file, or pick a made-up email. It opens in the page's confirm screen (`#shared`), which reads it and shows each booking beside the email, to add, change or skip. Turn off "Open the confirm screen" to see instead how it was read (Waypoint's own readers or Apple's model, whole or in parts), the seconds it took, the fields of each booking and what was left out and why, then open Review. The switch is on again each time the screen opens. An email is read by one of the two, never by both.
+- **Look up a flight**: a field for a flight number and, under it, three boxes that show a sentence with that number in it: as text (`UITextView`), on a web page (`WKWebView`) and on a web page worded like an email, with today's date and, for about thirty airlines, the airline's name. Apple's flight number detector is on in all three. Waypoint doesn't save, log or send what you type; tapping a number may send it to Apple.
 - **Report**: how long each start took, the app's memory, the iPhone model, the iOS version and, if something failed, where in the code and what kind of error, to copy or share. It never has anything from trips or emails, or the words of an error, which could; only when Python itself didn't start, before any data is opened, does it have that error's words.
 - **Delete this test's data**: its trips and key. "Start again" then makes a new, empty database. Do this before you install an ordinary build: that one has no screen that can delete them.
 
@@ -147,6 +148,13 @@ Someone connected to a server never sees that screen: a saved server always come
 5. An email of your own, pasted or as a file. It is read on the iPhone and sent nowhere, and it isn't kept: what stays is the fields, the sender's domain, the email's day, a keyed hash of its confirmation code and, for a parking booking, the one picture that looks like its gate code, encrypted. Compare each field with the email, and note what is wrong, missing or left out.
 
 Most of the made-up emails are ones the model has read in the test below, so your own say more. An email goes through the same request as one from the share sheet, but the hidden test never takes what you share from Mail: that goes to your server, or, when Waypoint is used without one, to the trips on this iPhone (below).
+
+**Try Apple's flight lookup**, on a real iPhone, in "Look up a flight". Tapping a flight number in Messages or Mail shows the flight. A developer saw only ["Flight information unavailable"](https://developer.apple.com/forums/thread/759479) in an app of their own, and this shows whether that is so in Waypoint:
+
+1. Type the number of a flight that leaves today. Note in which boxes it becomes a link, with and without a space after the airline's code.
+2. Tap it in each box, then touch and hold it. Note what Apple shows: the flight with its times, "Flight information unavailable", something else or nothing.
+3. Do the same with a flight of another airline.
+4. Send yourself the sentence in Messages and tap the number there. If Apple shows the flight there and not in Waypoint, it is the app that makes the difference and not the flight.
 
 **An email shared from Mail, Files or Safari, without a server:** choose Waypoint in the share sheet, then open Waypoint. The email opens in the confirm screen. With several, the oldest comes first, and the next opens when you leave the one before. One that you share while another is still undecided waits in the same way; when everything in the one on the screen is decided, the new one takes its place as soon as you open Waypoint. In code, `PhoneBackendInbox.swift` takes the items from the share extension's folder:
 

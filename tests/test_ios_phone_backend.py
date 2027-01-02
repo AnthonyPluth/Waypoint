@@ -200,6 +200,23 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertEqual([line.strip() for line in texts["PhoneBackendView.swift"].splitlines() if "ReadEmail" in line],
                          ['Button("Read an email") { PhoneBackendReadEmailScreen.open(session) }.disabled(session.state != .open)'])
 
+    def test_only_the_hidden_flight_lookup_finds_flight_numbers_and_it_keeps_and_sends_nothing(self):
+        name = "PhoneBackendFlightLookup"
+        self.assertEqual([path.name for path in sorted((IOS / "Waypoint").rglob("*.swift")) if "dataDetector" in path.read_text(encoding="utf-8")], [f"{name}.swift"])
+        screen = (FOLDER / f"{name}.swift").read_text(encoding="utf-8")
+        self.assertEqual(screen.count("dataDetectorTypes = .flightNumber"), 2)
+        self.assertEqual(set(re.findall(r"\bPhone(?:Backend|Python)\w*", screen)), {name, f"{name}View", f"{name}Box"})
+        self.assertIsNone(re.search(r"\bwrite\(|FileManager|FileHandle|UIPasteboard|URL\(|URLRequest|URLComponents|\bload\(|contentsOf|Codable|SecItem|SceneStorage", screen))
+        self.assertEqual(screen.count("loadHTMLString("), screen.count(", baseURL: nil)"))
+        self.assertLess(screen.index("configuration.websiteDataStore = .nonPersistent()"), screen.index("WKWebView(frame: .zero, configuration: configuration)"))
+        self.assertIn("Tapping a number may send it to Apple. Waypoint doesn’t save, log or send what you type.", screen)
+        opens = [(path.name, line.strip()) for path in CODE if path.stem != name for line in path.read_text(encoding="utf-8").splitlines() if "FlightLookup" in line]
+        self.assertEqual(opens, [("PhoneBackendView.swift", line) for line in (
+            "@State private var showsFlightLookup = false",
+            ".sheet(isPresented: $showsFlightLookup) { PhoneBackendFlightLookupView() }",
+            'Button("Look up a flight") { showsFlightLookup = true }',
+        )])
+
     def test_a_waiting_email_is_in_memory_only_and_goes_once_to_the_phones_own_page(self):
         texts = {path.name: path.read_text(encoding="utf-8") for path in CODE}
         handover, bridge = texts["PhoneBackendHandover.swift"], texts["PhoneBackendBridge.swift"]
@@ -261,7 +278,7 @@ class PhoneBackendLimitsTests(unittest.TestCase):
     def test_every_screen_and_key_test_runs_in_a_launch_of_its_own_kind(self):
         ran = [line.split()[2:] for line in re.findall(r"run: (PhoneBackend/simulator-tests\.sh .+)", CI)]
         self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests", "PhoneBackendChoiceTests", "PhoneBackendHandoverTests", "PhoneBackendInboxTests"], ["PhoneBackendReaderTests", "PhoneBackendReadEmailTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendBackupTests"], ["PhoneBackendScreenTests"],
-                               ["PhoneBackendScreenLaterTests"], ["PhoneBackendReadEmailScreenTests"], ["PhoneBackendConfirmScreenTests"], ["PhoneBackendShareSheetTests"], ["PhoneBackendStartTests"], ["PhoneBackendStartLaterTests"], ["PhoneBackendSavedServerTests"]])
+                               ["PhoneBackendScreenLaterTests"], ["PhoneBackendReadEmailScreenTests", "PhoneBackendFlightLookupTests"], ["PhoneBackendConfirmScreenTests"], ["PhoneBackendShareSheetTests"], ["PhoneBackendStartTests"], ["PhoneBackendStartLaterTests"], ["PhoneBackendSavedServerTests"]])
         declared = re.findall(r"final class (\w+): XCTestCase", "".join(path.read_text(encoding="utf-8") for path in CODE_TESTS))
         self.assertEqual(sorted(declared), sorted(name for names in ran for name in names))
 

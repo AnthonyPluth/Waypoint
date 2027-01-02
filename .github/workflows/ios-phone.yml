@@ -192,10 +192,10 @@ jobs:
         if: ${{ !cancelled() && steps.screen.outcome == 'success' }}
         working-directory: ios
         run: PhoneBackend/simulator-tests.sh screen-later-launch PhoneBackendScreenLaterTests
-      - name: Test the screen that reads an email
+      - name: Test the screens that read an email and look up a flight
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
-        run: PhoneBackend/simulator-tests.sh read-email-screen PhoneBackendReadEmailScreenTests
+        run: PhoneBackend/simulator-tests.sh read-email-screen PhoneBackendReadEmailScreenTests PhoneBackendFlightLookupTests
       - name: Test that a made-up email becomes a booking through the confirm screen, with a made-up model
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
