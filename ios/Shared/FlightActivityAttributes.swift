@@ -1,18 +1,12 @@
 import ActivityKit
 import Foundation
 
-/// The Live Activity of a flight under way. It shows the same fields as `WidgetFlight` and no more; the Lock Screen is visible with the
-/// phone locked, so it never carries a confirmation code, gate, seat or loyalty number.
+/// The Live Activity of a flight under way. The Lock Screen is visible with the phone locked: it shows the fields of `WidgetFlight` and, from
+/// the person's own server, the live times, state, terminal, gate and baggage claim (`FlightLiveDetail`), and no more. It never carries a
+/// confirmation code, seat, loyalty number or traveller.
 @available(iOS 16.2, *)
 struct FlightActivityAttributes: ActivityAttributes {
-    struct ContentState: Codable, Hashable {
-        let departs: Date
-        let arrives: Date
-        let departTime: String
-        let arriveTime: String
-        let departZone: String
-        let arriveZone: String
-    }
+    typealias ContentState = FlightActivityState
 
     let flightId: Int
     let tripId: Int
@@ -30,10 +24,5 @@ struct FlightActivityAttributes: ActivityAttributes {
         toCode = flight.toCode
         fromCity = flight.fromCity
         toCity = flight.toCity
-    }
-
-    static func state(_ flight: WidgetFlight) -> ContentState {
-        ContentState(departs: flight.departs, arrives: flight.arrives, departTime: flight.departTime, arriveTime: flight.arriveTime,
-                     departZone: flight.departZone, arriveZone: flight.arriveZone)
     }
 }

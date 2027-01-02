@@ -203,7 +203,7 @@ describe("flowProblems", () => {
     expect(flowProblems(ok)).toEqual([]);
   });
 
-  it("has the app's pages", () => expect(PAGES).toEqual(["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "reminders", "layover", "bookings", "replay", "tripmap", "shared", "sharedmissing", "design", "oauth-approve"]));
+  it("has the app's pages", () => expect(PAGES).toEqual(["upcoming", "trips", "trip", "flight", "stats", "people", "review", "settings", "lounges", "flightaware", "reminders", "settingsapp", "layover", "bookings", "replay", "tripmap", "shared", "sharedmissing", "design", "oauth-approve"]));
 
   it("opens the trip page on the signed-in server, from the trips list", () => {
     expect(SIGNED_PAGES).toEqual(["trip"]);
@@ -214,6 +214,8 @@ describe("flowProblems", () => {
     expect(OPENED_PAGES.flightaware.ready).toContain("#flightstatus-title");
     expect(OPENED_PAGES.reminders.from).toBe("settings/offline");
     expect(OPENED_PAGES.reminders.ready).toContain("[data-testid='ntfy']");
+    expect(OPENED_PAGES.settingsapp).toMatchObject({ from: "settings/offline", shell: "saved" });
+    expect(OPENED_PAGES.settingsapp.ready).toContain("[data-testid='lock-screen-flight'] [role='switch']");
     expect(OPENED_PAGES.lounges.from).toBe("settings/travel");
     expect(OPENED_PAGES.lounges.ready).toContain("#lounges-title");
     expect(OPENED_PAGES.trip.from).toBe("trips");

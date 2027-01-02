@@ -69,30 +69,96 @@ enum FlightTimeline {
     }
 }
 
-/// What the app does about the Live Activity, as a function of the flights and the clock. The activity runs from `lead` before departure
-/// until arrival.
+/// A flight's activity as ActivityKit has it now.
+struct FlightActivityShown: Equatable, Sendable {
+    let flightId: Int
+    /// It was ended and is still on the Lock Screen, until iOS or the person takes it away.
+    let ended: Bool
+    let state: FlightActivityState
+}
+
+/// A flight inside the activity's window, with what its activity would show.
+struct FlightActivityCandidate: Equatable, Sendable {
+    let flight: WidgetFlight
+    let state: FlightActivityState
+}
+
+/// What the app does about the Live Activity, as a function of the flights, what the server said of them and the clock. An activity runs from
+/// `lead` before departure until a final status, or until `overdue` after the expected arrival.
 enum FlightActivityPlan {
     static let lead: TimeInterval = 3 * 3600
+    static let overdue: TimeInterval = 6 * 3600
+    /// The server believes no arrival later than a day after the booked one (`MOST_LATE` in waypoint/domain/flightstatus.py).
+    static let longestDelay: TimeInterval = 24 * 3600
 
-    struct Decision: Equatable {
-        /// The flight to start an activity for, if none is running for it.
-        let start: WidgetFlight?
-        /// Flight ids whose running activity should end.
-        let end: [Int]
-        /// Whether the running activity for the target should be updated with the current times.
-        let update: Bool
+    struct Decision: Equatable, Sendable {
+        /// The flight to start an activity for.
+        var start: FlightActivityCandidate?
+        /// The flight whose running activity gets its current state.
+        var update: FlightActivityCandidate?
+        /// Running activities that show their last state and are then left to iOS's default dismissal.
+        var finish: [FlightActivityCandidate] = []
+        /// Flight ids whose activity goes at once.
+        var end: [Int] = []
     }
 
-    static func target(_ flights: [WidgetFlight], at now: Date) -> WidgetFlight? {
-        flights.filter { $0.arrives > now && $0.departs.addingTimeInterval(-lead) <= now }
-            .min(by: { ($0.departs, $0.tripId, $0.id) < ($1.departs, $1.tripId, $1.id) })
+    /// The flights an activity may be about now. Only these make the app ask the server for a status. With no expected arrival known yet, a
+    /// flight may be as late as the server believes one can be, so that a long delay is found.
+    static func window(_ flights: [WidgetFlight], shown: [FlightActivityShown], at now: Date) -> [WidgetFlight] {
+        flights.filter { flight in
+            let its = shown.filter { $0.flightId == flight.id }
+            if its.contains(where: { $0.ended && $0.state.live?.state == .landed }) { return false }
+            let expected = its.compactMap { $0.state.lastExpected }.max() ?? flight.arrives.addingTimeInterval(longestDelay)
+            return flight.departs.addingTimeInterval(-lead) <= now && now < expected.addingTimeInterval(overdue)
+        }
     }
 
-    /// `running` are the flight ids of the activities now running. With no target (no flights, a purge) every one ends.
-    static func decide(_ flights: [WidgetFlight], running: [Int], at now: Date) -> Decision {
-        guard let target = target(flights, at: now) else { return Decision(start: nil, end: running, update: false) }
-        let others = running.filter { $0 != target.id }
-        let has = running.contains(target.id)
-        return Decision(start: has ? nil : target, end: others, update: has)
+    /// The earliest flight still on its way, as its live status or the clock says. A flight past its booked arrival that nothing live is known
+    /// of, and one that only a phone saw land, keep a running activity but give way to the next flight, and neither starts one.
+    static func target(_ candidates: [FlightActivityCandidate], shown: [FlightActivityShown], at now: Date) -> FlightActivityCandidate? {
+        let running = Set(shown.filter { !$0.ended }.map(\.flightId))
+        let ended = Set(shown.filter(\.ended).map(\.flightId)).subtracting(running)
+        let possible = candidates.filter { candidate in
+            !candidate.state.isFinal && now < candidate.state.expected.addingTimeInterval(overdue)
+                && !(candidate.state.live == nil && ended.contains(candidate.flight.id))
+        }
+        let onItsWay = possible.filter { !$0.state.landedByPhoneOnly && ($0.state.live != nil || now < $0.state.expected) }
+        return onItsWay.min(by: leavesFirst) ?? possible.filter { running.contains($0.flight.id) }.max(by: leavesFirst)
+    }
+
+    /// `flights` are all the flights the saved trips hold around now. An activity of any other flight goes at once, an ended one too: with no
+    /// flights (signed out, saving off, a purge) that is every one.
+    static func decide(_ candidates: [FlightActivityCandidate], of flights: [WidgetFlight], shown: [FlightActivityShown],
+                       at now: Date) -> Decision {
+        let chosen = target(candidates, shown: shown, at: now)
+        let running = Set(shown.filter { !$0.ended }.map(\.flightId))
+        let known = Set(flights.map(\.id))
+        var decision = Decision()
+        var gone = Set(shown.map(\.flightId)).subtracting(known)
+        if let chosen {
+            if running.contains(chosen.flight.id) {
+                decision.update = chosen
+            } else {
+                decision.start = chosen
+                if shown.contains(where: { $0.flightId == chosen.flight.id }) { gone.insert(chosen.flight.id) }
+            }
+        }
+        for id in running.sorted() where id != chosen?.flight.id && known.contains(id) {
+            if let over = candidates.first(where: { $0.flight.id == id && $0.state.live?.state.isOver == true }) {
+                decision.finish.append(over)
+            } else {
+                gone.insert(id)
+            }
+        }
+        decision.end = gone.sorted()
+        return decision
+    }
+
+    static func endAll(_ shown: [FlightActivityShown]) -> Decision {
+        Decision(end: Set(shown.map(\.flightId)).sorted())
+    }
+
+    private static func leavesFirst(_ one: FlightActivityCandidate, _ other: FlightActivityCandidate) -> Bool {
+        (one.flight.departs, one.flight.tripId, one.flight.id) < (other.flight.departs, other.flight.tripId, other.flight.id)
     }
 }

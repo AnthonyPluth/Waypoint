@@ -100,6 +100,13 @@ class Followed(unittest.TestCase):
         self.assertNotIn("goto shared", page)
         self.assertIn('make verify PAGES="shared"', page)
 
+    def test_a_section_as_the_iphone_app_shows_it_is_reached_through_its_flows(self):
+        opened = ufm.opened_pages('export const OPENED_PAGES = { settingsapp: { from: "settings/offline", shell: "saved", ready: ["li"] } };\n')
+        text = ufm.reach("settingsapp", {"settings": "Settings"}, [], [], {}, [], (), opened)
+        self.assertIn("`#settings/offline` as the iPhone app shows it", text)
+        self.assertIn("tools/control flow lock-screen-flight", text)
+        self.assertNotIn("goto", text)
+
     def test_a_section_page_is_reached_through_the_page_it_is_part_of_and_has_no_url_of_its_own(self):
         labels, inside = ufm.nav_labels(NAV), ufm.nav_inside(NAV)
         text = ufm.reach("lounges", labels, ["trips"], [], inside, [], (), ufm.opened_pages(VERIFY))

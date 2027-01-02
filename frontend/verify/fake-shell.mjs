@@ -27,10 +27,11 @@ export function fakeShellScript(state) {
   const spec = SPECS[state];
   const savedAt = Date.now() - spec.age;
   let saving = spec.saving ?? true;
+  let lockScreenFlight = true;
   let trips = NAMES.slice(0, spec.count).map((name, i) => ({ id: i + 1, name }));
   const status = () => (spec.broken
     ? { version: 9 }
-    : { version: 1, saving, syncing: spec.syncing === true, lastSaveFailed: spec.lastSaveFailed === true, savedAt: trips.length ? savedAt : null, trips });
+    : { version: 1, saving, syncing: spec.syncing === true, lastSaveFailed: spec.lastSaveFailed === true, savedAt: trips.length ? savedAt : null, trips, lockScreenFlight });
   const nobody = { version: 1, segmentId: null, tripId: null };
   const latest = async (kind) => {
     const { trips: found } = await (await fetch("/api/trips")).json();
@@ -54,6 +55,7 @@ export function fakeShellScript(state) {
       spec.syncing = false;
       spec.lastSaveFailed = false;
     }
+    if (message.type === "setLockScreenFlight") lockScreenFlight = message.on;
     if (message.type === "remove") trips = [];
     return status();
   };

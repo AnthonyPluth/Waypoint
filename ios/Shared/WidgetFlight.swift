@@ -1,9 +1,10 @@
 import Foundation
 
-/// One flight as the widgets and the Live Activity show it. The app writes it from the saved trips and the widget extension only reads it.
-/// It holds the route, the flight number and the times, and nothing else: no confirmation code, gate, terminal, seat, loyalty number,
-/// traveller, trip name or email text, so none of them can reach a widget or a Lock Screen. Times are moments for ordering and counting down;
-/// the wall-clock text is made by the app, in each airport's own zone, and never converted here.
+/// One flight as the widgets show it, and what a Live Activity starts from. The app writes it from the saved trips and the widget extension
+/// only reads it. It holds the route, the flight number and the booked times, and nothing else: no confirmation code, gate, terminal, seat,
+/// loyalty number, traveller, trip name or email text, so none of them can reach a widget. The Live Activity alone adds the live status the
+/// app read from the server (`FlightLiveDetail`), which never comes here. Times are moments for ordering and counting down; the wall-clock
+/// text is made by the app, in each airport's own zone, and never converted here.
 struct WidgetFlight: Codable, Equatable, Identifiable {
     let id: Int
     let tripId: Int

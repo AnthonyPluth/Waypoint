@@ -7,7 +7,7 @@ vi.mock("./api", () => ({ api: vi.fn(), onDenied: vi.fn() }));
 import { apiCall } from "./contract";
 import { onDenied } from "./api";
 import { clearSaved } from "./offline";
-import { clearOnDenied, offline, offlineWorking, refreshOffline, removeOffline, switchSaving, syncSavedTrip, turnOnOffline, askAboutOffline } from "./offline.svelte";
+import { clearOnDenied, offline, offlineWorking, refreshOffline, removeOffline, switchLockScreenFlight, switchSaving, syncSavedTrip, turnOnOffline, askAboutOffline } from "./offline.svelte";
 import { endShellSession, inOldShell, inShell, phoneBridge, phonePendingShare, savePhoneBackup, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
 import { installPhone, installShell, type FakeShell } from "../test/fake-shell";
 import { segment, trip } from "../test/fixtures";
@@ -122,6 +122,22 @@ describe("in the iPhone app", () => {
     shell.replies.set("status", { version: 1, saving: true, lastSaveFailed: 1, savedAt: null, trips: [] });
     await refreshOffline();
     expect(offline).toMatchObject({ damaged: true, syncing: false });
+  });
+
+  it("reads whether the flight shows on the Lock Screen, and takes an app that doesn't say as one without the switch", async () => {
+    await refreshOffline();
+    expect(offline.lockScreenFlight).toBeNull();
+    expect(await shellStatus()).not.toHaveProperty("lockScreenFlight");
+    shell.lockScreenFlight = false;
+    await refreshOffline();
+    expect(offline.lockScreenFlight).toBe(false);
+    await switchLockScreenFlight(true);
+    expect(shell.posts.at(-1)).toEqual({ type: "setLockScreenFlight", on: true });
+    expect(offline).toMatchObject({ lockScreenFlight: true, hasCopy: true, off: false });
+    shell.replies.set("status", { version: 1, saving: true, savedAt: null, trips: [], lockScreenFlight: "yes" });
+    await refreshOffline();
+    expect(offline).toMatchObject({ damaged: true, lockScreenFlight: null });
+    expect(apiCall).not.toHaveBeenCalled();
   });
 
   it("shows saving switched off, with nothing saved", async () => {

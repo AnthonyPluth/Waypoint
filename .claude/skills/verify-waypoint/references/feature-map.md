@@ -1001,6 +1001,14 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Fakes (the demo server can't):** `fake_labels`.
 - **Drive it:** `tools/control flow label-picker`; or `poetry run python run.py verify --flow label-picker`.
 
+#### `lock-screen-flight`
+
+- **Starts at:** `#settings`; goes to: `#settings/offline`.
+- **Widths:** phone, desktop.
+- **Expects to see:** `Anyone who can see your iPhone can read it, locked or not.`, `Saved 12 min ago: “Lisbon in June”, “Denver offsite”.`, `locked or not. It needs your saved trips, so nothing shows while saving is off.`.
+- **Fakes (the demo server can't):** `fake_shell`.
+- **Drive it:** `tools/control flow lock-screen-flight`; or `poetry run python run.py verify --flow lock-screen-flight`.
+
 #### `mcp-settings`
 
 - **Starts at:** `#settings`; goes to: `#settings/assistants`.
@@ -1133,6 +1141,12 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **What exists:** Notifications before a flight, on the day and when booking emails need review, in the browser, the iPhone app or ntfy, and a private calendar feed of your trips. Docs: [Reminders and calendar](../../../../docs/src/content/docs/start/reminders.md).
 - **Reach it:** a section of Settings, not a route of its own: open `#settings/offline`; control `tools/control goto '#settings/offline'`.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="reminders"`.
+
+## settingsapp (`settingsapp`)
+
+- **What exists:** No docs page of its own.
+- **Reach it:** `#settings/offline` as the iPhone app shows it, not a route of its own; make verify stands in for the app (`shell` in `OPENED_PAGES`); control `tools/control flow lock-screen-flight` or `offline-card-app`.
+- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="settingsapp"`.
 
 ## layover (`layover`)
 

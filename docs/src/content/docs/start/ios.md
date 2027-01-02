@@ -80,6 +80,19 @@ When your phone is at a flight's arrival airport, the app tells your Waypoint se
 - **Parking on the way:** a parking booking with a ready QR code is also watched by a wider circle, 3 km round the lot (the airport's circle when the airport is within 3 km of the lot, or when the lot can't be found), so the notification comes by the time you get there, whichever circle you enter first, once. Tapping it opens the parking booking with the QR code shown.
 - **Switch:** **Lounge alerts** under **Settings → Offline & notifications → Reminders and calendar**, on by default. Turn it off and the lounge lists stop coming to the phone and the server sends no landing push. Your location is never sent in any of this.
 
+## Your flight on the Lock Screen
+
+While one of your saved flights is close or under way, the app can show it on the Lock Screen and in the Dynamic Island (a Live Activity; iOS 16.2 or later). It starts when you open Waypoint from 3 hours before departure.
+
+- **What it shows:** the route and flight number, and, when your server has a [live status](/Waypoint/start/flight-status/) for the flight, its expected departure and arrival in the airports' own clocks, whether it is on time, delayed, departed, landed, cancelled or diverted, the departure terminal and gate until it departs, and the arrival terminal, gate and baggage claim once it has landed. It counts down to the expected arrival. “as of 2:10 pm” is when your server fetched the status.
+- **Without a live status:** it shows the booked times and says “Booked times”. That is also what you see when your server can't be reached or live status is off.
+- **After the arrival time:** it says “Due” and the time, and “Landed” only when the flight's status says so (or [your phone reached the airport](#flights-that-have-landed)). A late flight stays until it has landed, is cancelled or is diverted, or until 6 hours after its expected arrival. A flight with no live status gives way to your next one.
+- **Where it comes from:** the flight is read from the [saved trips](#saved-trips), and the live details from your own server (`GET /api/flight-status`) with the app's own sign-in, when you open or return to the app and after it saves your trips, and only from 3 hours before a flight until it is over (at most 30 hours after its booked arrival, so that a long delay is found). If your server answers that you are no longer signed in, the saved trips and the flight on the Lock Screen are removed. This never makes your server ask a flight service. The live details go to the Lock Screen only: they are not added to the saved trips, the Home Screen widget or a log.
+- **How current it is:** the app updates it only while it is open, so open Waypoint for the latest. iOS takes any Live Activity down after 8 hours.
+- **Who can read it:** anyone who can see your iPhone, locked or not. It never shows a confirmation code, a seat, a loyalty number or who is travelling.
+
+To turn it off, switch off **Flight on the Lock Screen** in **Settings → Offline & notifications**. It is on until you do, it is kept per phone, and switching it off takes a flight that is showing down at once. The Home Screen widget is not affected. An older version of the app shows no such switch. Turning off **Save my upcoming trips** stops it too, and so does turning off Live Activities in the iPhone's **Settings → Waypoint**.
+
 ## Siri and Shortcuts
 
 You can ask Siri about your next flight and your hotel, by voice or from the Shortcuts app. Every phrase includes the app's name, which Apple requires:
