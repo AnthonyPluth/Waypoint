@@ -45,6 +45,7 @@ class BackupContents(TypedDict):
     counts: dict[str, int]
     current: dict[str, int]
     database: Literal["postgres"]
+    needs_password: NotRequired[bool]
 
 
 class Restored(TypedDict):

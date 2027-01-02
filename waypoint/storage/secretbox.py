@@ -100,9 +100,13 @@ def _box() -> MultiFernet:
         return _cache[ident]
 
 
-def _primary() -> Fernet:
+def primary_key() -> bytes:
     env = os.environ.get("WAYPOINT_SECRET_KEY") or ""
-    return Fernet(_from_passphrase(env) if env else _read_or_make_key_file(create=True))
+    return _from_passphrase(env) if env else _read_or_make_key_file(create=True)
+
+
+def _primary() -> Fernet:
+    return Fernet(primary_key())
 
 
 def _derive(base: bytes, purpose: str) -> bytes:
@@ -110,9 +114,7 @@ def _derive(base: bytes, purpose: str) -> bytes:
 
 
 def derived_key(purpose: str) -> bytes:
-    env = os.environ.get("WAYPOINT_SECRET_KEY") or ""
-    base = _from_passphrase(env) if env else _read_or_make_key_file(create=True)
-    return _derive(base, purpose)
+    return _derive(primary_key(), purpose)
 
 
 def _older_bases() -> list[bytes]:
@@ -139,10 +141,14 @@ def is_encrypted(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and value.startswith(PREFIX)
 
 
+def seal(opened: bytes) -> str:
+    return PREFIX + _box().encrypt(opened).decode()
+
+
 def encrypt(value: str | None) -> str | None:
     if value is None or value == "" or is_encrypted(value):
         return value
-    return PREFIX + _box().encrypt(str(value).encode()).decode()
+    return seal(str(value).encode())
 
 
 def decrypt(value: str | None) -> str | None:

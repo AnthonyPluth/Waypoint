@@ -8,7 +8,7 @@ import { apiCall } from "./contract";
 import { onDenied } from "./api";
 import { clearSaved } from "./offline";
 import { clearOnDenied, offline, offlineWorking, refreshOffline, removeOffline, switchSaving, syncSavedTrip, turnOnOffline, askAboutOffline } from "./offline.svelte";
-import { endShellSession, inOldShell, inShell, phoneBridge, phonePendingShare, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
+import { endShellSession, inOldShell, inShell, phoneBridge, phonePendingShare, savePhoneBackup, shellBridge, shellBrightness, shellLoad, shellStatus } from "./offline-shell";
 import { installPhone, installShell, type FakeShell } from "../test/fake-shell";
 import { segment, trip } from "../test/fixtures";
 
@@ -53,6 +53,29 @@ describe("a shared email the app holds", () => {
   it.each([null, "text", { version: 2, share: null }, { version: 1 }, { version: 1, share: { kind: "photo" } }, { version: 1, share: { kind: "text", text: 4 } }])("is refused when the reply is %j", async (reply) => {
     installPhone().reply = reply;
     await expect(phonePendingShare()).rejects.toThrow("The app sent an unreadable shared email.");
+  });
+});
+
+describe("a backup the app saves", () => {
+  const PASSWORD = "a made-up password";
+
+  it.each([true, false])("is asked for with its password, and the app says whether the file was saved (%s)", async (saved) => {
+    const phone = installPhone();
+    phone.reply = { version: 1, saved };
+    expect(await savePhoneBackup(PASSWORD)).toBe(saved);
+    expect(phone.posts).toEqual([{ type: "saveBackup", password: PASSWORD }]);
+  });
+
+  it.each([null, {}, { saved: true }, { version: 2, saved: true }, { version: 1, saved: "yes" }])("fails when the reply is %j", async (reply) => {
+    installPhone().reply = reply;
+    await expect(savePhoneBackup(PASSWORD)).rejects.toThrow("The app sent an unreadable reply about the backup.");
+  });
+
+  it("fails without the app that has no server, and hands the other one no password", async () => {
+    await expect(savePhoneBackup(PASSWORD)).rejects.toThrow("This page can’t save a backup.");
+    const shell = installShell();
+    await expect(savePhoneBackup(PASSWORD)).rejects.toThrow("This page can’t save a backup.");
+    expect(shell.posts).toEqual([]);
   });
 });
 

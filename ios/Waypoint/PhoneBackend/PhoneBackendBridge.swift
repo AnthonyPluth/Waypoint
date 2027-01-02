@@ -2,17 +2,21 @@
 import Foundation
 import WebKit
 
-/// How the page in the phone's own web view asks for the email that waits for it. A server's page is never in that web view, and is refused if it were.
+/// How the page in the phone's own web view asks for the email that waits for it, and to save a backup. A server's page is never in that web view, and is refused if it were.
 @MainActor
 final class PhoneBackendBridge: NSObject, WKScriptMessageHandlerWithReply {
     static let name = "waypointPhone"
 
     private let handover: PhoneBackendHandover
     private let inbox: PhoneBackendInbox?
+    private let saving: PhoneBackendSaving?
+    private let tell: @MainActor (PhoneBackendTrouble) -> Void
 
-    init(handover: PhoneBackendHandover = .shared, inbox: PhoneBackendInbox? = nil) {
+    init(handover: PhoneBackendHandover = .shared, inbox: PhoneBackendInbox? = nil, saving: PhoneBackendSaving? = nil, tell: @escaping @MainActor (PhoneBackendTrouble) -> Void = { _ in }) {
         self.handover = handover
         self.inbox = inbox
+        self.saving = saving
+        self.tell = tell
     }
 
     func serve(in configuration: WKWebViewConfiguration) {
@@ -21,11 +25,28 @@ final class PhoneBackendBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
         let origin = message.frameInfo.securityOrigin
+        if let request = message.body as? [String: Any], request["type"] as? String == "saveBackup" {
+            guard PhoneBackendHandover.isItsPage(scheme: origin.`protocol`, host: origin.host, isMainFrame: message.frameInfo.isMainFrame),
+                  let password = request["password"] as? String, let saving, let view = message.webView else {
+                return (nil, "A backup can’t be saved here.")
+            }
+            return await save(with: saving, lockedWith: password, from: view)
+        }
         guard var reply = try? handover.answer(message.body, scheme: origin.`protocol`, host: origin.host, isMainFrame: message.frameInfo.isMainFrame) else {
             return (nil, "Nothing is shared here.")
         }
         if reply["share"] is NSNull, let email = await inbox?.next() { reply["share"] = PhoneBackendHandover.fields(email) }
         return (reply, nil)
+    }
+
+    private func save(with saving: PhoneBackendSaving, lockedWith password: String, from view: WKWebView) async -> (Any?, String?) {
+        do {
+            return (["version": PhoneBackendHandover.version, "saved": try await saving.save(lockedWith: password, from: view)], nil)
+        } catch {
+            let trouble = error as? PhoneBackendTrouble ?? .backupWasNotSaved(PhoneBackendTraceback.withoutData(error))
+            tell(trouble)
+            return (nil, trouble.text)
+        }
     }
 }
 

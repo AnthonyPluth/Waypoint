@@ -18,6 +18,8 @@ MARKS = {sk.FLIGHTAWARE_KEY: sk.FLIGHTAWARE_KEY_MARK, sk.AERODATABOX_KEY: sk.AER
 
 
 def take_supplied(conn: db.Connection, now: datetime) -> None:
+    if db.on_phone():
+        return
     for setting in SOURCES:
         _attempt(conn, partial(_take, conn, setting, now))
         _attempt(conn, partial(_name_variable, conn, setting))

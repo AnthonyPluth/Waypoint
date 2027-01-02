@@ -19,7 +19,7 @@ from psycopg import sql
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import OperationalError
 
-from waypoint.storage import backup, db, secretbox
+from waypoint.storage import backup, db, lockedkey, secretbox
 from waypoint import server
 from waypoint.storage import settings_keys as sk
 from waypoint.storage.models import (AuthSession, LoyaltyId, Mailbox, Person, Photo, PhotoExclusion, PhotoGrant, PhotoSharingPrefs, PhotoSource, PhotoTripSync, ReviewItem,
@@ -634,6 +634,16 @@ class RestoreCommandTests(unittest.TestCase):
                           f"{backup.SECRET_LABELS[sk.VAPID_PRIVATE_KEY]}.", r.stdout)
             self.assertNotIn("sekrit", r.stdout + r.stderr)
             self.assertNotIn(sk.VAPID_PRIVATE_KEY, r.stdout)
+            self.assertNotIn("password", r.stdout)
+
+            with mock.patch.dict(os.environ, {"WAYPOINT_SECRET_KEY": "p" * 40}):
+                data[lockedkey.ENTRY] = lockedkey.lock("a made-up password")
+            with open(locked, "wb") as f:
+                f.write(gzip.compress(json.dumps(data, default=str).encode()))
+            r = self.run_py(dst, "restore", locked, "--yes")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("locked with a password, which this command doesn't ask for", r.stdout)
+            self.assertNotIn("WAYPOINT_SECRET_KEY_OLD", r.stdout)
 
             data["revision"] = "0999"
             with open(full, "wb") as f:
