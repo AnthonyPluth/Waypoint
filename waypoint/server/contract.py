@@ -1210,6 +1210,27 @@ class FlightStatusList(TypedDict):
     statuses: list[FlightStatus]
 
 
+class AirportDelay(TypedDict):
+    airport: str
+    kind: Literal["ground_stop", "ground_delay", "departures", "arrivals"]
+    reason: str | None
+    until: str | None
+    average: int | None
+    shortest: int | None
+    longest: int | None
+    trend: Literal["worse", "better"] | None
+
+
+class FlightDelays(TypedDict):
+    segment_id: int
+    as_of: str
+    delays: list[AirportDelay]
+
+
+class AirportDelayList(TypedDict):
+    flights: list[FlightDelays]
+
+
 class FlightAwareSettings(TypedDict):
     has_key: bool
     limit: int

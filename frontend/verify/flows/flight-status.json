@@ -4,6 +4,7 @@
   "steps": [
     { "clock": "2026-06-19T14:35:00Z" },
     { "fake_flight_status": "in-the-air" },
+    { "fake_airport_delays": "arrival" },
     { "reload": true },
     { "expect_text": { "selector": "h1", "text": "Trips" } },
     { "click": "a[href^='#trip/']:has-text('London') >> visible=true" },
@@ -11,6 +12,8 @@
     { "press": { "selector": "article[data-state='in-the-air'] a[data-live-link]", "key": "Enter" } },
     { "wait_for": "[data-testid='flight-live'][data-state='in-the-air']" },
     { "expect_text": { "selector": "h1", "text": "Landing in" } },
+    { "expect_text": { "selector": "[data-testid='airport-delays']", "text": "Arrivals at JFK are running 46 minutes to 1 hour late, and it’s getting worse: thunderstorms" } },
+    { "expect_text": { "selector": "[data-testid='airport-delays']", "text": "Your flight may not be affected." } },
     { "wait_for": "[data-tracker][aria-label^='Flight progress']" },
     { "wait_for": "[aria-label='Flight timeline'] li" },
     { "wait_for": "[data-facts] [role='img'][aria-label='From live status']" },

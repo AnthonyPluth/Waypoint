@@ -1549,6 +1549,22 @@
     },
     {
       "method": "GET",
+      "path": "/api/airport-delays",
+      "handler": "waypoint/server/api/airportdelays.py:api_airport_delays",
+      "web": [
+        "frontend/src/lib/components/AirportDelays.svelte"
+      ],
+      "tests": [
+        "tests/test_airport_delays.py",
+        "tests/test_api_contract.py",
+        "tests/test_mcp_routes.py"
+      ],
+      "docs": [
+        "start/flight-status"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/loyalty/{id}/logo",
       "handler": "waypoint/server/api/logos.py:api_loyalty_logo",
       "web": [],

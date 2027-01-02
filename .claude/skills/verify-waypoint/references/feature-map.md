@@ -283,8 +283,8 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Starts at:** `#trips`.
 - **Widths:** phone, desktop.
 - **Touches:** `London`, `Back to`.
-- **Expects to see:** `Trips`, `Landing in`, `Not known yet`, `Jane`.
-- **Fakes (the demo server can't):** `fake_flight_status`.
+- **Expects to see:** `Trips`, `Landing in`, `Arrivals at JFK are running 46 minutes to 1 hour late, and it’s getting worse: thunderstorms`, `Your flight may not be affected.`, `Not known yet`, `Jane`.
+- **Fakes (the demo server can't):** `fake_flight_status`, `fake_airport_delays`.
 - **Drive it:** `tools/control flow flight-status`; or `poetry run python run.py verify --flow flight-status`.
 
 #### `hotel-address`

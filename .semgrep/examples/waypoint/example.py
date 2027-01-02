@@ -129,6 +129,13 @@ FLIGHT_HEADERS = {"x-apikey": "example-key"}
 # ok: waypoint-flightaware-hosts
 aeroapi.fetch("example-key", "EX101", "2026-11-20", departs, now)
 
+# ruleid: waypoint-faa-hosts
+DELAYS_URL = "https://nasstatus.faa.gov/api/airport-status-information"
+# ruleid: waypoint-faa-hosts
+DELAYS_HOST = "www.faa.gov"
+# ok: waypoint-faa-hosts
+faa.fetch()
+
 # ruleid: waypoint-immich-hosts
 SEARCH_URL = "https://photos.example.com:2283/api/search/metadata"
 # ruleid: waypoint-immich-hosts

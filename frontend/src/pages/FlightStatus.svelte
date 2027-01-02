@@ -7,6 +7,7 @@
   import { apiCall } from "$lib/contract";
   import { Alert, AlertDescription } from "$lib/components/ui/alert";
   import { Button } from "$lib/components/ui/button";
+  import AirportDelays from "$lib/components/AirportDelays.svelte";
   import FlightArc from "$lib/components/FlightArc.svelte";
   import FlightBookingSection from "$lib/components/FlightBookingSection.svelte";
   import Lounges from "$lib/components/Lounges.svelte";
@@ -185,6 +186,8 @@
 
           {#if paused}<p class="text-xs text-muted-foreground" role="status" data-paused>{pausedWords(paused)}</p>{/if}
         </div>
+
+        <AirportDelays {segment} {now} />
 
         <ul role="list" aria-label="Flight timeline" class="rounded-[18px] border border-border bg-card px-3.5 py-1 desktop:px-[18px]">
           {#each view.steps as step (step.title)}

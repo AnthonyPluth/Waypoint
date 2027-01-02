@@ -56,6 +56,7 @@ The server contacts other services only for features that you or whoever runs it
 | Signing in | The sign-in service that whoever runs Waypoint chose, such as Google: that you are signing in to Waypoint |
 | Gmail | Google, to read the mailbox you connected. When an email is kept, the server also downloads its pictures once from the sender’s site |
 | Live flight status | FlightAware and AeroDataBox (through RapidAPI): the flight number and its date or time |
+| Airport delays, part of live flight status | The US aviation authority (the FAA): a request for its public list of delays at all US airports, which says nothing about you or your flight |
 | Maps | Apple: the start and end of drives on past trips |
 | Notifications | Your browser’s push service (Apple’s, Google’s, Microsoft’s or Mozilla’s), or the ntfy server you choose: the alert |
 | Photos | The Immich photo library you connect |
