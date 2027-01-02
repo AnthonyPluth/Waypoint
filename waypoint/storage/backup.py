@@ -111,6 +111,7 @@ BEFORE_RESTORE = "waypoint-before-restore"
 UNFINISHED_COPY = f"{BEFORE_RESTORE}.unfinished"
 KEPT_PHONE_COPIES = 3
 MAX_UNPACKED = 256 * 1024 * 1024
+_one_phone_restore = threading.Lock()
 
 
 def _gunzip(raw: bytes) -> bytes:
@@ -473,15 +474,16 @@ def restore_on_phone(data: dict, opened: db.Opener, ready: Callable[[db.Connecti
     key = None if password is None else lockedkey.unlock(data, password)
     directory = db.data_dir()
     copy = None
-    try:
-        with opened() as conn:
-            copy = _start_phone_copy(conn, directory)
-            restored = restore(conn, data, key)
-            unreadable = unreadable_secrets(conn)
-            ready(conn)
-            copy = _finish_phone_copy(copy) if copy else None
-    except BaseException:
-        _remove(copy or os.path.join(directory, UNFINISHED_COPY))
-        raise
-    tidy_phone_copies(directory)
+    with _one_phone_restore:
+        try:
+            with opened() as conn:
+                copy = _start_phone_copy(conn, directory)
+                restored = restore(conn, data, key)
+                unreadable = unreadable_secrets(conn)
+                ready(conn)
+                copy = _finish_phone_copy(copy) if copy else None
+        except BaseException:
+            _remove(copy or os.path.join(directory, UNFINISHED_COPY))
+            raise
+        tidy_phone_copies(directory)
     return {"counts": restored, "safety_copy": copy, "unreadable_secrets": unreadable}

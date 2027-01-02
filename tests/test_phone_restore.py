@@ -314,6 +314,14 @@ class SafetyCopyTests(RestoreCase):
         found = [held(Path(self.app.folder, name).read_bytes())["trips"] for name in copies(self.app.folder)]
         self.assertEqual(sorted(trip["name"] for [trip] in found), ["Trip 2", "Trip 3", "Trip 4"])
 
+    def test_a_restore_that_starts_while_another_tidies_up_keeps_its_own_copy(self):
+        self.ok(self.app, "POST", "/api/trips", {"name": AWKWARD})
+        raw = self.backup_of(self.app)
+        statuses = self.app.ask("restored_while_another_tidies", ["POST", "/api/restore", OURS, base64.b64encode(raw).decode()])
+        self.assertEqual((statuses, self.trip_names(self.app)), ([200, 200], [AWKWARD]))
+        found = copies(self.app.folder)
+        self.assertEqual((len(found), backup.UNFINISHED_COPY in found), (2, False), found)
+
     def test_the_next_start_removes_an_unfinished_copy_and_any_past_the_newest_three(self):
         names = [f"{backup.BEFORE_RESTORE}-2027-01-0{day}-120000.json.gz" for day in range(1, 6)]
         for age, name in enumerate(reversed(names)):
