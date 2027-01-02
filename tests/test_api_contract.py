@@ -18,8 +18,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy import insert, select
 
 from waypoint import oidc
-from waypoint.providers import gmail, ntfy
+from waypoint.providers import faa, gmail, ntfy
 from waypoint.domain import flightstatus as flightstatus_domain
+from waypoint.domain import airportdelays as airportdelays_domain
 from waypoint.domain import map_snapshots
 from waypoint.domain import people as people_domain
 from waypoint.domain import trips
@@ -28,6 +29,7 @@ from waypoint.domain.visibility import Viewer
 from waypoint.server import jobs
 from waypoint.server.api import account as account_api
 from waypoint.server.api import ai as ai_api
+from waypoint.server.api import airportdelays as airportdelays_api
 from waypoint.server.api import backups, flight_import as flight_import_api, flightstatus as flightstatus_api, mailboxes, people, state, stats as stats_api
 from waypoint.server.api import driving_routes as driving_routes_api
 from waypoint.server.api import map_snapshots as map_snapshots_api
@@ -637,6 +639,12 @@ class Replies(DbCase):
         with mock.patch.object(flightstatus_domain, "arrived", return_value=True):
             self.check("POST /api/flight-status/{id}/arrived", flightstatus_api.api_flight_arrived(self.c, {}, {}, str(seg["id"])))
         self.check("GET /api/flight-status", flightstatus_api.api_flight_statuses(self.c, {}, {}))
+        self.check("GET /api/airport-delays", airportdelays_api.api_airport_delays(self.c, {}, {}))
+        delays = [airportdelays_domain._out(delay) for delay in (faa.Delay("JFK", "ground_stop", "thunderstorms", until="9:45 pm EST"),
+                                                                 faa.Delay("JFK", "departures", shortest=16, longest=30, trend="worse"))]
+        listed = {"flights": [{"segment_id": seg["id"], "as_of": "2026-11-20T20:05:12+00:00", "delays": delays}]}
+        with mock.patch.object(airportdelays_domain, "overview", return_value=listed):
+            self.check("GET /api/airport-delays", airportdelays_api.api_airport_delays(self.c, {}, {}))
         db.set_setting(self.c, sk.FLIGHT_STATUS_PAUSED, '{"until": 4102444800, "reason": "rate"}')
         paused = flightstatus_api.api_flight_statuses(self.c, {}, {})
         self.assertEqual(paused["paused"]["reason"], "rate")   # type: ignore[index]
@@ -679,7 +687,7 @@ class Generated(unittest.TestCase):
                                      "POST /api/segments", "GET /api/segments/{id}", "POST /api/segments/{id}", "POST /api/segments/{id}/code",
                                      "DELETE /api/segments/{id}", "POST /api/segments/{id}/move", "GET /api/segments/{id}/emails", "GET /api/segments/{id}/lounges", "GET /api/flightaware-settings", "POST /api/flightaware-settings", "GET /api/aerodatabox-settings", "POST /api/aerodatabox-settings", "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/corrections", "POST /api/lounges/refresh", "GET /api/airports", "GET /api/airports/{id}", "GET /api/trips/{id}/places", "GET /api/trips/{id}/driving-routes", "PUT /api/trips/{id}/driving-routes", "GET /api/driving-routes", "GET /api/map-snapshots", "GET /api/trips/{id}/summary", "GET /api/trip-summaries", "GET /api/offline",
                                      "POST /api/import/preview", "POST /api/import",
-                                     "GET /api/stats", "GET /api/distance-unit", "POST /api/distance-unit", "GET /api/home", "POST /api/home", "DELETE /api/home", "GET /api/flight-status", "POST /api/flight-status/{id}", "POST /api/flight-status/{id}/arrived",
+                                     "GET /api/stats", "GET /api/distance-unit", "POST /api/distance-unit", "GET /api/home", "POST /api/home", "DELETE /api/home", "GET /api/flight-status", "POST /api/flight-status/{id}", "POST /api/flight-status/{id}/arrived", "GET /api/airport-delays",
                                      "GET /api/loyalty", "POST /api/loyalty", "POST /api/loyalty/{id}", "DELETE /api/loyalty/{id}",
                                      "POST /api/loyalty/{id}/reveal",
                                      "GET /api/reminders", "POST /api/reminders", "POST /api/reminders/devices",

@@ -13,6 +13,7 @@ from .common import SIGN_IN, SIGNED_OUT, ApiError, _current, server_error
 
 from .api.account import api_account_delete, api_account_deletion
 from .api.ai import api_ai
+from .api.airportdelays import api_airport_delays
 from .api.backups import api_backup, api_backup_inspect, api_restore
 from .api.trips import (api_airport, api_airport_search, api_segment, api_segment_add, api_segment_edit, api_segment_code, api_segment_code_choose, api_segment_email_image, api_segment_emails, api_segment_move, api_segment_remove, api_trip,
                         api_trip_add, api_trip_destination_suggest, api_trip_edit, api_trip_emails_clear, api_trip_merge, api_trip_places, api_trip_remove, api_trip_summaries, api_trip_summary, api_trip_split, api_trips)
@@ -130,6 +131,7 @@ ROUTES: list[tuple[str, str, Callable[..., Any]]] = [
     ("GET", "/api/flight-status", api_flight_statuses),
     ("POST", "/api/flight-status/{id}", api_flight_status_refresh),
     ("POST", "/api/flight-status/{id}/arrived", api_flight_arrived),
+    ("GET", "/api/airport-delays", api_airport_delays),
     ("GET", "/api/loyalty/{id}/logo", api_loyalty_logo),
     ("GET", "/api/loyalty", api_loyalty),
     ("POST", "/api/loyalty", api_loyalty_add),

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AIRPORT_STATUS_INFORMATION>
+  <Update_Time>Fri Nov 20 20:05:12 2026 GMT</Update_Time>
+  <Dtd_File>http://www.fly.faa.gov/AirportStatus.dtd</Dtd_File>
+  <Delay_type>
+    <Name>Ground Stop Programs</Name>
+    <Ground_Stop_List>
+      <Program><ARPT>ATL</ARPT><Reason>thunderstorms</Reason><End_Time>12:30 pm EST</End_Time></Program>
+      <Program><ARPT>JFK</ARPT><Reason>WEATHER / LOW CEILINGS</Reason><End_Time>9:45 pm EST.</End_Time></Program>
+    </Ground_Stop_List>
+  </Delay_type>
+  <Delay_type>
+    <Name>Ground Delay Programs</Name>
+    <Ground_Delay_List>
+      <Ground_Delay><ARPT>SAN</ARPT><Reason>airport volume</Reason><Avg>37 minutes</Avg><Max>1 hour and 11 minutes</Max></Ground_Delay>
+      <Ground_Delay><ARPT>JFK</ARPT><Reason>wind</Reason><Avg>1 hour and 2 minutes</Avg><Max>3 hours</Max></Ground_Delay>
+    </Ground_Delay_List>
+  </Delay_type>
+  <Delay_type>
+    <Name>Airspace Flow Programs</Name>
+    <Airspace_Flow_List>
+      <Airspace_Flow><CTL_Element>FCAEX1</CTL_Element><Reason>thunderstorms</Reason><Avg>28 minutes</Avg></Airspace_Flow>
+    </Airspace_Flow_List>
+  </Delay_type>
+  <Delay_type>
+    <Name>General Arrival/Departure Delay Info</Name>
+    <Arrival_Departure_Delay_List>
+      <Delay><ARPT>MIA</ARPT><Reason>WX:Thunderstorms</Reason><Arrival_Departure Type="Departure"><Min>46 minutes</Min><Max>1 hour</Max><Trend>Increasing</Trend></Arrival_Departure></Delay>
+      <Delay><ARPT>JFK</ARPT><Reason>TM Initiatives:MIT:VOL</Reason><Arrival_Departure Type="Departure"><Min>16 minutes</Min><Max>30 minutes</Max><Trend>Decreasing</Trend></Arrival_Departure></Delay>
+      <Delay><ARPT>JFK</ARPT><Reason>ZNY / VOL:Volume</Reason><Arrival_Departure Type="Arrival"><Min>31 minutes</Min><Max>45 minutes</Max><Trend>Increasing</Trend></Arrival_Departure></Delay>
+    </Arrival_Departure_Delay_List>
+  </Delay_type>
+  <Delay_type>
+    <Name>Airport Closures</Name>
+    <Airport_Closure_List>
+      <Airport><ARPT>JFK</ARPT><Reason>!JFK 11/020 JFK AD AP CLSD TO NON SKED GA ACFT</Reason><Start>Nov 20 at 05:00 UTC.</Start><Reopen>Nov 27 at 05:00 UTC.</Reopen></Airport>
+    </Airport_Closure_List>
+  </Delay_type>
+</AIRPORT_STATUS_INFORMATION>
