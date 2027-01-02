@@ -7,17 +7,22 @@ export type Outcome = { state: "reading" } | { state: "failed"; message: string 
 export class SharedEmail {
   outcome = $state.raw<Outcome>({ state: "reading" });
   item: number | null = null;
+  decided = false;
+  left = false;
   constructor(readonly body: ShareToReviewBody) {}
 }
 
+let held: SharedEmail | null = null;
 let current = $state.raw<SharedEmail | null>(null);
 
 export const openShare = (): SharedEmail | null => current;
 
+export const isOpen = (share: SharedEmail): boolean => held === share;
+
 export function holdShare(share: SharedEmail): void {
-  current = share;
+  current = held = share;
 }
 
 export function forgetShare(share: SharedEmail): void {
-  if (current === share) current = null;
+  if (isOpen(share)) current = held = null;
 }

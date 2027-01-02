@@ -5,23 +5,26 @@ import { app, refreshState, route } from "./app.svelte";
 import { apiCall } from "./contract";
 import { leaveOnceSaved } from "./drafts.svelte";
 import { phoneBridge, phonePendingShare } from "./offline-shell";
-import { forgetShare, holdShare, openShare, SHARED_PAGE, SharedEmail } from "./shared-email.svelte";
+import { forgetShare, holdShare, isOpen, openShare, SHARED_PAGE, SharedEmail } from "./shared-email.svelte";
 
 export const SHARE_EVENT = "waypointshare";
+export const WAITING_EVENT = "waypointwaiting";
 
 async function read(share: SharedEmail, body: ShareToReviewBody): Promise<void> {
   share.outcome = { state: "reading" };
+  share.decided = false;
   try {
     const reply = await apiCall<"POST /api/review/share">("/api/review/share", { method: "POST", body });
     if (reply.on_phone) {
       share.item = reply.on_phone.item_id;
       share.outcome = { state: "read", bookings: reply.bookings, found: reply.on_phone };
-    } else if (openShare() === share) {
+    } else if (isOpen(share)) {
       forgetShare(share);
       location.hash = "#review";
     }
   } catch (err) { share.outcome = { state: "failed", message: errMsg(err) }; }
   await refreshState().catch(ignoreFailure);
+  if (share.left && !openShare()) await takePendingShare();
 }
 
 export function showShare(body: ShareToReviewBody): void {
@@ -52,12 +55,29 @@ export async function takePendingShare(): Promise<void> {
   if (body) showShare(body);
 }
 
+export function leaveShare(share: SharedEmail): void {
+  share.left = true;
+  if (!isOpen(share)) return;
+  forgetShare(share);
+  void takePendingShare();
+}
+
+const isDone = (share: SharedEmail): boolean => share.decided || share.outcome.state === "failed";
+
 export function listenForShares(): () => void {
   if (!phoneBridge()) return () => {};
   const asked = () => untrack(() => void takePendingShare());
+  const waiting = () => untrack(() => {
+    const open = openShare();
+    if (!open || isDone(open)) void takePendingShare();
+  });
   window.addEventListener(SHARE_EVENT, asked);
+  window.addEventListener(WAITING_EVENT, waiting);
   asked();
-  return () => window.removeEventListener(SHARE_EVENT, asked);
+  return () => {
+    window.removeEventListener(SHARE_EVENT, asked);
+    window.removeEventListener(WAITING_EVENT, waiting);
+  };
 }
 
 const parting = new Set<() => void>();

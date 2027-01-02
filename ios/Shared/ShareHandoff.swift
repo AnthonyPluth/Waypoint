@@ -85,8 +85,32 @@ struct ShareInbox {
                               name: name.map { String($0.prefix(255)) }, created: now())
         if let file { try file.write(to: bytes(item.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
         try JSONEncoder().encode(item).write(to: json(item.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #if PHONE_BACKEND
+        if staysOnThePhone { [bytes(item.id), json(item.id)].forEach(protect) }
+        #endif
         return item
     }
+
+    #if PHONE_BACKEND
+    /// Whether Waypoint is used without a server: the app then keeps this folder out of backups, which is also how the extension knows.
+    var staysOnThePhone: Bool { (try? URL(fileURLWithPath: directory.path).resourceValues(forKeys: [.isExcludedFromBackupKey]))?.isExcludedFromBackup == true }
+
+    /// Keeps the folder out of iCloud and computer backups, and what is in it readable only while the iPhone is unlocked. `clear` ends that with the folder.
+    func stayOnThePhone() throws {
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        var folder = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try folder.setResourceValues(values)
+        protect(directory)
+        try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).forEach(protect)
+    }
+
+    private func protect(_ place: URL) { try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: place.path) }
+
+    /// Such a file can't be read while the iPhone is locked. That doesn't make it a broken one.
+    private func isLocked(_ id: String) -> Bool { staysOnThePhone && fileManager.fileExists(atPath: json(id).path) && (try? Data(contentsOf: json(id))) == nil }
+    #endif
 
     /// Items waiting, oldest first. Ones kept past `ShareLimits.keptFor` or whose file is gone are deleted here.
     func pending() -> [SharedItem] {
@@ -94,6 +118,9 @@ struct ShareInbox {
         var found: [SharedItem] = []
         for name in names where name.hasSuffix(".json") {
             let id = String(name.dropLast(5))
+            #if PHONE_BACKEND
+            if isLocked(id) { continue }
+            #endif
             guard let data = try? Data(contentsOf: json(id)), let item = try? JSONDecoder().decode(SharedItem.self, from: data) else {
                 remove(id)
                 continue

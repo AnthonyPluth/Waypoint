@@ -12,6 +12,7 @@ struct PhoneBackendAppView: View {
             .onAppear { Task { await session.appear() } }
             .onDisappear { session.leave() }
             .phoneBackendAlert($session.note)
+            .modifier(PhoneBackendInboxAtTheFront(session: session))
     }
 
     @ViewBuilder

@@ -92,7 +92,7 @@ final class PhoneBackendSession: ObservableObject {
             try folder.protectFiles()
         }
         guard isShown else { return }
-        let page = PhoneBackendWeb(phone: phone, tell: { [weak self] in self?.report.laterTroubles.append($0) })
+        let page = PhoneBackendWeb(phone: phone, inbox: folder == .app ? .app : nil, tell: { [weak self] in self?.report.laterTroubles.append($0) })
         web = page
         state = .open
         do {

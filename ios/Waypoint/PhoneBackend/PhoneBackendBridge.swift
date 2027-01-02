@@ -8,11 +8,13 @@ final class PhoneBackendBridge: NSObject, WKScriptMessageHandlerWithReply {
     static let name = "waypointPhone"
 
     private let handover: PhoneBackendHandover
+    private let inbox: PhoneBackendInbox?
     private let saving: PhoneBackendSaving?
     private let tell: @MainActor (PhoneBackendTrouble) -> Void
 
-    init(handover: PhoneBackendHandover = .shared, saving: PhoneBackendSaving? = nil, tell: @escaping @MainActor (PhoneBackendTrouble) -> Void = { _ in }) {
+    init(handover: PhoneBackendHandover = .shared, inbox: PhoneBackendInbox? = nil, saving: PhoneBackendSaving? = nil, tell: @escaping @MainActor (PhoneBackendTrouble) -> Void = { _ in }) {
         self.handover = handover
+        self.inbox = inbox
         self.saving = saving
         self.tell = tell
     }
@@ -30,9 +32,10 @@ final class PhoneBackendBridge: NSObject, WKScriptMessageHandlerWithReply {
             }
             return await save(with: saving, lockedWith: password, from: view)
         }
-        guard let reply = try? handover.answer(message.body, scheme: origin.`protocol`, host: origin.host, isMainFrame: message.frameInfo.isMainFrame) else {
+        guard var reply = try? handover.answer(message.body, scheme: origin.`protocol`, host: origin.host, isMainFrame: message.frameInfo.isMainFrame) else {
             return (nil, "Nothing is shared here.")
         }
+        if reply["share"] is NSNull, let email = await inbox?.next() { reply["share"] = PhoneBackendHandover.fields(email) }
         return (reply, nil)
     }
 
