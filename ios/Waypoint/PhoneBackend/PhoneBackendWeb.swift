@@ -12,13 +12,14 @@ final class PhoneBackendWeb: NSObject, WKNavigationDelegate, WKUIDelegate {
     private let inbox: PhoneBackendInbox?
     private var failure: String?
 
-    init(phone: PhoneBackend, inbox: PhoneBackendInbox? = nil, openOutside: @escaping @MainActor (URL) -> Void = { UIApplication.shared.open($0) },
+    init(phone: PhoneBackend, inbox: PhoneBackendInbox? = nil, reminders: PhoneBackendReminders? = nil, openOutside: @escaping @MainActor (URL) -> Void = { UIApplication.shared.open($0) },
          share: @escaping PhoneBackendSaving.Share = PhoneBackendSaving.sheet, tell: @escaping @MainActor (PhoneBackendTrouble) -> Void = { _ in }) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         let pages = inbox.map { inbox in PhoneBackendPages { request in try await inbox.answer(request) { try await phone.handle($0) } } }
         (pages ?? PhoneBackendPages(backend: phone)).serve(in: configuration)
-        PhoneBackendBridge(inbox: inbox, saving: PhoneBackendSaving(phone: phone, share: share), tell: tell).serve(in: configuration)
+        PhoneBackendBridge(inbox: inbox, saving: PhoneBackendSaving(phone: phone, share: share), reminders: reminders, tell: tell).serve(in: configuration)
+        if let reminders { phone.changed = { reminders.changed() } }
         view = WKWebView(frame: .zero, configuration: configuration)
         self.openOutside = openOutside
         self.inbox = inbox

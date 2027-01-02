@@ -47,6 +47,8 @@ final class PhonePythonObject {
         })
     }
 
+    convenience init(number: Int) throws { try self.init(PyLong_FromLong(number)) }
+
     convenience init(data: Data) throws {
         try self.init(data.withUnsafeBytes { PyBytes_FromStringAndSize($0.bindMemory(to: CChar.self).baseAddress, $0.count) })
     }

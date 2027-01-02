@@ -5,12 +5,16 @@ import UIKit
 struct PhoneBackendAppView: View {
     @ObservedObject var session: PhoneBackendSession
     let again: @MainActor () -> Void
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         content
             .preferredColorScheme(.dark)
             .onAppear { Task { await session.appear() } }
             .onDisappear { session.leave() }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active { session.returned() }
+            }
             .phoneBackendAlert($session.note)
             .modifier(PhoneBackendInboxAtTheFront(session: session))
     }

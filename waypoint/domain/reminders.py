@@ -5,7 +5,7 @@ import ipaddress
 import secrets
 import time
 import urllib.parse
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal, TypedDict
@@ -90,7 +90,10 @@ def end_lapsed(conn: db.Connection, now: float | None = None) -> int:
 
 def prefs(conn: db.Connection, owner: str) -> Prefs:
     row = conn.orm.get(ReminderPrefs, owner)
-    return {"check_in": row.check_in, "day_of": row.day_of, "review": row.review} if row else {"check_in": True, "day_of": True, "review": True}
+    if row is None:
+        until_chosen = not db.on_phone()
+        return {"check_in": until_chosen, "day_of": until_chosen, "review": True}
+    return {"check_in": row.check_in, "day_of": row.day_of, "review": row.review}
 
 
 def set_prefs(conn: db.Connection, owner: str, chosen: Prefs) -> Prefs:
@@ -281,6 +284,17 @@ def _live(segs: Sequence[SegmentOut]) -> list[SegmentOut]:
     return [live[0] for group in trips.flight_groups(segs) if (live := [s for s in group if s["status"] != "cancelled"])]
 
 
+def check_ins(mine: Sequence[TripOut]) -> Iterator[tuple[str, SegmentOut, datetime]]:
+    for trip in mine:
+        for seg in _live(trip["segments"]):
+            if seg["kind"] == "flight" and not trips.untimed(seg["details"]):
+                yield f"{seg['id']}@{seg['start_local']}", seg, trips.instant(seg["start_local"], seg["start_zone"])
+
+
+def starting_on(mine: Sequence[TripOut], day: str) -> list[tuple[SegmentOut, TripOut]]:
+    return [(s, t) for t in mine for s in _live(t["segments"]) if s["kind"] != "visit" and s["start_local"][:10] == day]
+
+
 def run_due(conn: db.Connection, now: datetime, today: date, hour: int, send: Send) -> int:
     stamp = now.timestamp()
     end_lapsed(conn, stamp)
@@ -291,17 +305,14 @@ def run_due(conn: db.Connection, now: datetime, today: date, hour: int, send: Se
             continue
         mine = trips.listing(conn, viewer_for(conn, owner))
         if chosen["check_in"]:
-            for trip in mine:
-                for seg in (s for s in _live(trip["segments"]) if s["kind"] == "flight" and not trips.untimed(s["details"])):
-                    leaves = trips.instant(seg["start_local"], seg["start_zone"])
-                    ref = f"{seg['id']}@{seg['start_local']}"
-                    if leaves - CHECK_IN_AHEAD <= now < leaves and not _sent(conn, owner, "check_in", ref) \
-                            and _deliver(conn, owner, check_in_message(seg), send):
-                        _record(conn, owner, "check_in", ref, stamp)
-                        sent += 1
+            for ref, seg, leaves in check_ins(mine):
+                if leaves - CHECK_IN_AHEAD <= now < leaves and not _sent(conn, owner, "check_in", ref) \
+                        and _deliver(conn, owner, check_in_message(seg), send):
+                    _record(conn, owner, "check_in", ref, stamp)
+                    sent += 1
         day = today.isoformat()
         if chosen["day_of"] and hour >= DAY_OF_HOUR and not _sent(conn, owner, "day_of", day):
-            starting = [(s, t) for t in mine for s in _live(t["segments"]) if s["kind"] != "visit" and s["start_local"][:10] == day]
+            starting = starting_on(mine, day)
             if starting and _deliver(conn, owner, day_of_message(starting, day), send):
                 _record(conn, owner, "day_of", day, stamp)
                 sent += 1

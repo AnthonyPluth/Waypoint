@@ -20,9 +20,10 @@ enum PhoneBackendUse {
 }
 
 struct PhoneBackendChoice: Sendable {
-    static let app = PhoneBackendChoice(file: URL.applicationSupportDirectory.appendingPathComponent("OnThisIPhone.chosen"))
+    static let app = PhoneBackendChoice(file: URL.applicationSupportDirectory.appendingPathComponent("OnThisIPhone.chosen"), left: { Task { @MainActor in PhoneBackendReminders.app.leave() } })
 
     let file: URL
+    var left: @Sendable () -> Void = {}
 
     var isMade: Bool { access(file.path, F_OK) == 0 || errno != ENOENT }
 
@@ -43,6 +44,7 @@ struct PhoneBackendChoice: Sendable {
     func undo() throws {
         guard isMade else { return }
         try FileManager.default.removeItem(at: file)
+        left()
     }
 
     func opens(savedServer: Bool) -> Bool {

@@ -37,6 +37,7 @@ final class PhoneBackend: @unchecked Sendable {
     static let shared = PhoneBackend()
 
     let threads = PhonePythonThreads()
+    @MainActor var changed: @MainActor () -> Void = {}
     private let places: PhoneBackendPlaces
 
     init(places: PhoneBackendPlaces = .bundled) { self.places = places }
@@ -77,12 +78,31 @@ final class PhoneBackend: @unchecked Sendable {
         try await threads.run { _ = try Self.phone("backup_saved").call() }
     }
 
+    func comingReminders(at clock: String, waiting: [String], room: Int) async throws -> [PhoneBackendReminder] {
+        let waiting = String(decoding: try JSONEncoder().encode(waiting), as: UTF8.self)
+        let coming = try await threads.run {
+            try Self.phone("coming_reminders").call(PhonePythonObject(text: clock), PhonePythonObject(text: waiting), PhonePythonObject(number: room)).text()
+        }
+        return try JSONDecoder().decode([PhoneBackendReminder].self, from: Data(coming.utf8))
+    }
+
+    func remindersHanded(at clock: String, _ handed: [String: Double]) async throws {
+        let handed = String(decoding: try JSONEncoder().encode(handed), as: UTF8.self)
+        try await threads.run { _ = try Self.phone("reminders_handed").call(PhonePythonObject(text: clock), PhonePythonObject(text: handed)) }
+    }
+
     @discardableResult
     func seedDemo() async throws -> Bool {
         try await threads.run { try Self.phone("seed_demo").call().number() != 0 }
     }
 
     func handle(_ request: PhoneBackendRequest) async throws -> PhoneBackendAnswer {
+        let answer = try await answer(request)
+        if request.method != "GET", answer.status < 400 { await changed() }
+        return answer
+    }
+
+    private func answer(_ request: PhoneBackendRequest) async throws -> PhoneBackendAnswer {
         try await threads.run {
             let answer = try Self.phone("handle").call(
                 PhonePythonObject(text: request.method), PhonePythonObject(text: request.target),

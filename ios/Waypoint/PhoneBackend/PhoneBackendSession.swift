@@ -31,12 +31,14 @@ final class PhoneBackendSession: ObservableObject {
     private let phone: PhoneBackend
     private let folder: PhoneBackendFolder
     private let keys: any PhoneBackendKeys
+    let reminders: PhoneBackendReminders?
     private var isShown = false
 
     init(phone: PhoneBackend = .shared, folder: PhoneBackendFolder = .test, keys: any PhoneBackendKeys = PhoneBackendKeychain()) {
         self.phone = phone
         self.folder = folder
         self.keys = keys
+        reminders = folder == .app ? .app : nil
     }
 
     func appear() async {
@@ -72,6 +74,7 @@ final class PhoneBackendSession: ObservableObject {
 
     private func finish() async {
         isBusy = false
+        showTappedPage()
         if isShown, web == nil, state == .starting { await start() }
     }
 
@@ -92,11 +95,12 @@ final class PhoneBackendSession: ObservableObject {
             try folder.protectFiles()
         }
         guard isShown else { return }
-        let page = PhoneBackendWeb(phone: phone, inbox: folder == .app ? .app : nil, tell: { [weak self] in self?.report.laterTroubles.append($0) })
+        let page = PhoneBackendWeb(phone: phone, inbox: folder == .app ? .app : nil, reminders: reminders, tell: { [weak self] in self?.report.laterTroubles.append($0) })
         web = page
         state = .open
         do {
             run.page = try await timed { try await page.open() }
+            if web === page { reminders?.open() }
         } catch {
             if web === page { throw error }
         }
