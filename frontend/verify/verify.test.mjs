@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { APPLE_MAPS_URLS, auditable, baseFor, CHROMIUM_ARGS, checksAfter, contextOptions, DEFAULT_VIEWPORTS, fakeAirborne, fakeArchive, fakeBookings, fakeConnection, fakeImmichSource, fakeImmichTest, fakeResumeCheck, findChromium, flowProblems, FROZEN_NOW, heroFile, IMAGE_VIEWPORTS, launchOptions, lengthenNames, localBase, OFFLINE_SAVED, OPENED_PAGES, PAGES, pageBase, PHONE_AGENT, readFlows, recheck, runStep, screenshotFile, SIGNED_PAGES, snapshotStandIn, standInForApple, unknownPages, VIEWPORTS, VIRTUAL_AUTHENTICATOR, writesImage } from "./verify.mjs";
+import { APPLE_MAPS_URLS, auditable, baseFor, CHROMIUM_ARGS, checksAfter, contextOptions, DEFAULT_VIEWPORTS, fakeAirborne, fakeAirportDelays, fakeArchive, fakeBookings, fakeConnection, fakeImmichSource, fakeImmichTest, fakeResumeCheck, findChromium, flowProblems, FROZEN_NOW, heroFile, IMAGE_VIEWPORTS, launchOptions, lengthenNames, localBase, OFFLINE_SAVED, OPENED_PAGES, PAGES, pageBase, PHONE_AGENT, readFlows, recheck, runStep, screenshotFile, SIGNED_PAGES, snapshotStandIn, standInForApple, unknownPages, VIEWPORTS, VIRTUAL_AUTHENTICATOR, writesImage } from "./verify.mjs";
 
 describe("fakeConnection", () => {
   it("turns a departure reply into one that lists only the airport where you change, with Priority Pass ticked", () => {
@@ -118,6 +118,8 @@ describe("flowProblems", () => {
     expect(flowProblems({ ...ok, steps: [{ fake_bookings: true }] })).toEqual(["step 1: fake_bookings takes a string"]);
     expect(flowProblems({ ...ok, steps: [{ fake_flight_status: "in-the-air" }] })).toEqual([]);
     expect(flowProblems({ ...ok, steps: [{ fake_flight_status: true }] })).toEqual(["step 1: fake_flight_status takes a string"]);
+    expect(flowProblems({ ...ok, steps: [{ fake_airport_delays: "arrival" }] })).toEqual([]);
+    expect(flowProblems({ ...ok, steps: [{ fake_airport_delays: true }] })).toEqual(["step 1: fake_airport_delays takes a string"]);
     expect(flowProblems({ ...ok, steps: [{ fake_photo_limit: 2 }] })).toEqual([]);
     expect(flowProblems({ ...ok, steps: [{ fake_photo_limit: "2" }] })).toEqual(["step 1: fake_photo_limit takes a number"]);
     expect(flowProblems({ ...ok, steps: [{ fake_shell: "saved" }] })).toEqual([]);
@@ -132,6 +134,11 @@ describe("flowProblems", () => {
     expect(fakeAirborne(delayed, now)).toEqual({
       ...delayed, state: "departed", dep_actual: "2026-06-19T11:36", dep_estimated: null, arr_estimated: "2026-06-19T14:35", arr_gate: "A3", delay_minutes: null, fetched_at: "2026-06-19T14:34:00.000Z",
     });
+  });
+
+  it("gives the demo's one delayed flight two delays at its arrival airport, five minutes old, and no other flight any", () => {
+    const made = fakeAirportDelays({ statuses: [{ segment_id: 3, state: "landed" }, { segment_id: 4, state: "delayed" }] }, Date.parse("2026-06-19T14:35:00Z"));
+    expect(made.flights.map((f) => [f.segment_id, f.as_of, f.delays.map((d) => [d.airport, d.kind])])).toEqual([[4, "2026-06-19T14:30:00.000Z", [["JFK", "arrivals"], ["JFK", "ground_delay"]]]]);
   });
 
   it("makes a made-up archive of the asked size from a trip of the demo, with ids of their own", () => {
@@ -220,6 +227,9 @@ describe("flowProblems", () => {
     expect(OPENED_PAGES.flight.follow).toBeUndefined();
     expect(OPENED_PAGES.flight.ready).toContain("[data-testid='flight-booking']");
     expect(OPENED_PAGES.flight.ready).toContain("[data-testid='flight-live']");
+    expect(OPENED_PAGES.flight.airportDelays).toBe("arrival");
+    expect(OPENED_PAGES.flight.ready).toContain("[data-testid='airport-delays'] li");
+    expect(OPENED_PAGES.layover.airportDelays).toBeUndefined();
     expect(OPENED_PAGES.flight.ready).toContain("[data-testid='lounges'][data-airport='LHR'] li");
     expect(OPENED_PAGES.replay.from).toBe("trips?year=2025");
     expect(OPENED_PAGES.replay.still).toBe("input[aria-label='Position along the route']");

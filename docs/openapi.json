@@ -2694,6 +2694,27 @@
         }
       }
     },
+    "/api/airport-delays": {
+      "get": {
+        "operationId": "api_airport_delays",
+        "x-handler": "waypoint/server/api/airportdelays.py:api_airport_delays",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AirportDelayList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/loyalty": {
       "get": {
         "operationId": "api_loyalty",
@@ -4919,6 +4940,85 @@
         ],
         "additionalProperties": false
       },
+      "AirportDelay": {
+        "type": "object",
+        "properties": {
+          "airport": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "ground_stop",
+              "ground_delay",
+              "departures",
+              "arrivals"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "average": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "shortest": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "longest": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "trend": {
+            "enum": [
+              "worse",
+              "better",
+              null
+            ]
+          }
+        },
+        "required": [
+          "airport",
+          "kind",
+          "reason",
+          "until",
+          "average",
+          "shortest",
+          "longest",
+          "trend"
+        ],
+        "additionalProperties": false
+      },
+      "AirportDelayList": {
+        "type": "object",
+        "properties": {
+          "flights": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlightDelays"
+            }
+          }
+        },
+        "required": [
+          "flights"
+        ],
+        "additionalProperties": false
+      },
       "AirportLounges": {
         "type": "object",
         "properties": {
@@ -6207,6 +6307,29 @@
           "used",
           "month",
           "paused"
+        ],
+        "additionalProperties": false
+      },
+      "FlightDelays": {
+        "type": "object",
+        "properties": {
+          "segment_id": {
+            "type": "integer"
+          },
+          "as_of": {
+            "type": "string"
+          },
+          "delays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AirportDelay"
+            }
+          }
+        },
+        "required": [
+          "segment_id",
+          "as_of",
+          "delays"
         ],
         "additionalProperties": false
       },

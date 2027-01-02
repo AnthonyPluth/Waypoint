@@ -21,3 +21,7 @@ The places list turns a booking’s address into a rough point on the map ([Wher
 
 - **US ZIP codes:** the Census Bureau’s 2023 [Gazetteer ZIP Code Tabulation Areas](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) (US government data, public domain). A ZCTA approximates a ZIP code, so a few ZIP codes (some PO boxes and single-building codes) have none.
 - **Canadian and British postal codes, and the cities:** [GeoNames](https://www.geonames.org/), licensed under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). The derived list keeps GeoNames’ names and coordinates, rounded to four decimals and averaged where one code lists several places, and is credited in the `NOTICE` file.
+
+## Airport delays
+
+This one doesn’t ship with Waypoint. While [live flight status](/Waypoint/start/flight-status/) is on and a flight to or from the US is near, your server reads the delays at US airports from the Federal Aviation Administration’s public [National Airspace System Status](https://nasstatus.faa.gov/) (US government data, public domain): the whole list each time, with a request that names no flight or airport ([Delays at US airports](/Waypoint/start/flight-status/#delays-at-us-airports)).

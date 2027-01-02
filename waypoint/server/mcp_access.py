@@ -20,7 +20,7 @@ SWITCHES = {WRITE: sk.MCP_ALLOW_WRITES}
 
 BLOCKED = (
     "/api/account", "/api/mcp-settings", "/api/mailboxes", "/api/review", "/api/ai", "/api/backup", "/api/restore", "/api/state", "/api/show-costs", "/api/feed",
-    "/api/reminders", "/api/flight-status/{id}", "/api/import", "/api/loyalty", "/api/segments/{id}/emails", "/api/segments/{id}/code",
+    "/api/reminders", "/api/flight-status/{id}", "/api/airport-delays", "/api/import", "/api/loyalty", "/api/segments/{id}/emails", "/api/segments/{id}/code",
     "/api/trips/{id}/emails",
     "/api/offline", "/api/trips/{id}/destination", "/api/home", "/api/photos", "/api/trips/{id}/photos", "/api/photo-sources",
     "/api/trips/{id}/photo-sharing", "/api/trips/{id}/photo-exclusions", "/api/photo-grants", "/api/photo-sharing-prefs", "/api/mapkit",

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 
 from .. import monitoring, oidc
-from ..domain import flightalerts, flightstatus, lounges, photogrants, photoqueue, photosources, photosync, reminders, route_warming
+from ..domain import airportdelays, flightalerts, flightstatus, lounges, photogrants, photoqueue, photosources, photosync, reminders, route_warming
 from ..domain.mail import scan
 from ..providers import gmail
 from ..storage import db
@@ -119,6 +119,11 @@ def check_flights() -> None:
     try:
         with db.session() as conn:
             flightalerts.run(conn, datetime.now(UTC))
+    except Exception as e:
+        monitoring.report(e, values=False)
+    try:
+        with db.session() as conn:
+            airportdelays.run(conn, datetime.now(UTC))
     except Exception as e:
         monitoring.report(e, values=False)
 

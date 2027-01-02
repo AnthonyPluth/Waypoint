@@ -27,7 +27,7 @@ export const OPENED_PAGES = { settings: { from: "settings", tapIfPresent: "butto
   lounges: { from: "settings/travel", ready: ["#lounges-title", "button:has-text('Look up lounges now')"] },
   trip: { from: "trips", open: "a[href^='#trip/']:has-text('Denver') >> visible=true", ready: ["[data-testid='trip-hero'] img", "[data-testid='trip-summary']", "[data-testid='photo-days'] [data-photo] img"] },
   bookings: { from: "trips", open: "a[href^='#trip/']:has-text('San Francisco'):has-text('May 11') >> visible=true", phone: true, tapIfPresent: "button[aria-haspopup=dialog]:has-text('Bookings') >> visible=true", ready: ["[data-testid='past-trip']", "[data-testid='past-bookings']"] },
-  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", airborne: { at: "2026-06-19T14:35:00Z", tap: "article[data-state='in-the-air'] a[data-live-link]" }, ready: ["[data-testid='flight-live']", "[data-testid='flight-booking']", "[aria-label='Flight timeline'] li", "[data-tracker][aria-label^='Flight progress']", "[data-testid='lounges'][data-airport='LHR'] li"] },
+  flight: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", airborne: { at: "2026-06-19T14:35:00Z", tap: "article[data-state='in-the-air'] a[data-live-link]" }, airportDelays: "arrival", ready: ["[data-testid='flight-live']", "[data-testid='airport-delays'] li", "[data-testid='flight-booking']", "[aria-label='Flight timeline'] li", "[data-tracker][aria-label^='Flight progress']", "[data-testid='lounges'][data-airport='LHR'] li"] },
   shared: { from: "upcoming", shared: "found", ready: ["[data-testid='shared-booking'] >> nth=1", "button:has-text('Add all 2')"] },
   sharedmissing: { from: "upcoming", shared: "missing", ready: ["[data-testid='shared-booking']", "button:has-text('Fill in what’s missing')"] },
   layover: { from: "trips", open: "a[href^='#trip/']:has-text('London') >> visible=true", tap: "a[data-flight-link]:has-text('LHR → JFK')", airborne: { at: "2026-06-19T14:35:00Z", tap: "article[data-state='in-the-air'] a[data-live-link]" }, fake: "connection", phone: true, ready: ["[data-testid='lounges'][data-airport='JFK'] li", "[data-testid='lounge-actions']"] },
@@ -55,7 +55,7 @@ export const MAPKIT_MODES = ["none", "error", "blocked"];
 export const APPLE_MAPS_URLS = "https://*.apple-mapkit.com/**";
 export const OFFLINE_SAVED = "[data-testid='offline-saved']:text-matches('^\\s*Saved [0-9]|^\\s*Saved just now')";
 
-const ACTIONS = { goto: "string", click: "string", click_if_present: "string", hover: "string", select: "object", fill: "object", press: "object", upload: "object", download: "object", scroll_to: "string", scroll_under_bar: "string", audit: "boolean", authenticator: "string", offline: "boolean", reload: "boolean", clock: "string", long_names: "string", fake_labels: "string", fake_ignored: "string", fake_ignore: "string", fake_dismiss: "boolean", fake_destination: "string", fake_first_run: "string", fake_merge_warning: "string", fake_archive: "number", fake_bookings: "string", fake_flight_status: "string", fake_lounges: "string", fake_photo_limit: "number", fake_immich: "string", fake_resume: "number", fake_shell: "string", fake_shared_email: "string", wait_for: "string", expect_absent: "string", expect_text: "object", screenshot: "string" };
+const ACTIONS = { goto: "string", click: "string", click_if_present: "string", hover: "string", select: "object", fill: "object", press: "object", upload: "object", download: "object", scroll_to: "string", scroll_under_bar: "string", audit: "boolean", authenticator: "string", offline: "boolean", reload: "boolean", clock: "string", long_names: "string", fake_labels: "string", fake_ignored: "string", fake_ignore: "string", fake_dismiss: "boolean", fake_destination: "string", fake_first_run: "string", fake_merge_warning: "string", fake_archive: "number", fake_bookings: "string", fake_flight_status: "string", fake_airport_delays: "string", fake_lounges: "string", fake_photo_limit: "number", fake_immich: "string", fake_resume: "number", fake_shell: "string", fake_shared_email: "string", wait_for: "string", expect_absent: "string", expect_text: "object", screenshot: "string" };
 const LONG_NAME_KEYS = new Set(["name", "city", "hotel"]);
 
 export function lengthenNames(value, suffix) {
@@ -94,6 +94,15 @@ export function fakeAirborne(status, now) {
     ...status, state: "departed", dep_actual: left.toISOString().slice(0, 16), dep_estimated: null, arr_estimated: status.arr_scheduled, arr_actual: null,
     arr_gate: "A3", delay_minutes: null, fetched_at: new Date(now - 60_000).toISOString(),
   };
+}
+
+export function fakeAirportDelays(list, now) {
+  const quiet = { airport: "JFK", reason: null, until: null, average: null, shortest: null, longest: null, trend: null };
+  const delays = [
+    { ...quiet, kind: "arrivals", shortest: 46, longest: 60, trend: "worse", reason: "thunderstorms" },
+    { ...quiet, kind: "ground_delay", average: 37, longest: 71, reason: "thunderstorms" },
+  ];
+  return { flights: list.statuses.filter((st) => st.state === "delayed").map((st) => ({ segment_id: st.segment_id, as_of: new Date(now - 5 * 60_000).toISOString(), delays })) };
 }
 
 const loungeAt = (name, terminal, location, gates, networks, via) => ({ name, terminal, side: "airside", location, gates, networks, hours: "5:00 am to 10:00 pm", accessible: via.length > 0, via, other_terminal: false, security_again: false, corrected: false });
@@ -323,6 +332,13 @@ export async function runStep(page, step, shot, saveDownload, audit = undefined)
       const data = await response.json();
       const now = await page.evaluate(() => Date.now());
       await route.fulfill({ response, json: { ...data, statuses: data.statuses.map((st) => (st.state === "delayed" ? fakeAirborne(st, now) : st)) } });
+    });
+  } else if ("fake_airport_delays" in step) {
+    if (step.fake_airport_delays !== "arrival") throw new Error("fake_airport_delays takes arrival");
+    await page.route("**/api/airport-delays", async (route) => {
+      const response = await route.fetch({ url: new URL("/api/flight-status", route.request().url()).href });
+      const now = await page.evaluate(() => Date.now());
+      await route.fulfill({ response, json: fakeAirportDelays(await response.json(), now) });
     });
   } else if ("fake_lounges" in step) {
     if (step.fake_lounges !== "connection") throw new Error("fake_lounges takes connection");
@@ -561,6 +577,7 @@ async function openPage(page, base, name) {
   const opened = OPENED_PAGES[name];
   const airborne = opened?.airborne;
   if (airborne) for (const step of [{ clock: airborne.at }, { fake_flight_status: "in-the-air" }]) await runStep(page, step);
+  if (opened?.airportDelays) await runStep(page, { fake_airport_delays: opened.airportDelays });
   if (opened?.fake) await runStep(page, { fake_lounges: opened.fake });
   if (opened?.shared) await runStep(page, { fake_shared_email: opened.shared });
   await page.goto(`${base}/#${opened ? opened.from : name}`, { waitUntil: "networkidle" });
