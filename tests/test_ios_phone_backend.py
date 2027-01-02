@@ -221,8 +221,8 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"\breminders = ", session)), 1)
         self.assertIn("left: { Task { @MainActor in PhoneBackendReminders.app.leave() } }", texts["PhoneBackendUse.swift"])
         section = (ROOT / "frontend/src/lib/components/settings/PhoneRemindersSection.svelte").read_text(encoding="utf-8")
-        self.assertEqual(section.count('phoneReminders("allow")'), 1)
-        self.assertIn('if (wanted[kind] && !allowed) iphone = await phoneReminders("allow");', section)
+        self.assertEqual(section.count('"allow"'), 1)
+        self.assertIn("asks = wanted[kind] && !allowed;\n      await save(wanted);\n      iphone = await phoneReminders(asks ? \"allow\" : \"state\");\n", section)
 
     def test_the_screen_that_reads_an_email_takes_nothing_from_the_share_sheets_inbox_and_asks_only_the_phones_backend(self):
         texts = {path.name: path.read_text(encoding="utf-8") for path in CODE}

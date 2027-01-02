@@ -35,13 +35,17 @@
 
   const returned = () => { if (document.visibilityState === "visible") void load(); };
 
+  async function save({ check_in, day_of }: Record<Kind, boolean>) {
+    chosen = await apiCall<"POST /api/reminders">("/api/reminders", { method: "POST", body: { check_in, day_of }, failed: "Couldn’t save that" });
+  }
+
   async function choose(kind: Kind, box: HTMLInputElement) {
     const wanted = { ...on, [kind]: box.checked };
     await act(async () => {
-      if (wanted[kind] && !allowed) iphone = await phoneReminders("allow");
-      if (wanted[kind] && !allowed) return;
-      chosen = await apiCall<"POST /api/reminders">("/api/reminders", { method: "POST", body: wanted, failed: "Couldn’t save that" });
-      iphone = await phoneReminders("state");
+      const before = chosen, asks = wanted[kind] && !allowed;
+      await save(wanted);
+      iphone = await phoneReminders(asks ? "allow" : "state");
+      if (asks && !allowed && before) await save(before);
     }, { busy: (now) => (busy = now) });
     box.checked = on[kind];
   }

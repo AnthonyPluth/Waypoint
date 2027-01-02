@@ -340,6 +340,7 @@ final class PhoneBackendRemindersPageTests: XCTestCase {
         try await web.open()
         reminders.open()
 
+        _ = try await send("/api/reminders", #"{"check_in": true, "day_of": true}"#, to: phone)
         let made = try await send("/api/trips", #"{"name": "\#(Self.trip)", "start_date": "\#(date(20))", "end_date": "\#(date(22))"}"#, to: phone)
         let trip = try XCTUnwrap(made["id"] as? Int)
         let flight = #"{"trip_id": \#(trip), "kind": "flight", "origin": "JFK", "destination": "LHR", "provider": "Delta", "flight_number": "DL1", "start_local": "\#(date(20))T19:00", "end_local": "\#(date(21))T07:00"}"#

@@ -70,7 +70,7 @@ describe("reminders on the iPhone alone", () => {
     await waitFor(() => expect(dayOf()).toBeEnabled());
     expect(await checkIn()).toBeChecked();
     expect(dayOf()).not.toBeChecked();
-    expect(asked()).toEqual(["state", "allow", "state"]);
+    expect(asked()).toEqual(["state", "allow"]);
     expect(bodies()).toEqual([{ check_in: true, day_of: false }]);
 
     await user.click(dayOf());
@@ -80,10 +80,11 @@ describe("reminders on the iPhone alone", () => {
     expect(bodies().slice(1)).toEqual([{ check_in: true, day_of: true }, { check_in: false, day_of: true }]);
     await waitFor(async () => expect(await checkIn()).not.toBeChecked());
     expect(dayOf()).toBeChecked();
-    expect(asked()).toEqual(["state", "allow", "state", "state", "state"]);
+    expect(asked()).toEqual(["state", "allow", "state", "state"]);
   });
 
-  it("stays off and says why when iOS is told no, and saves nothing", async () => {
+  it("stays off and says why when iOS is told no, and leaves the saved choice as it was", async () => {
+    saved = { check_in: true, day_of: true };
     post.mockImplementation(async ({ ask }: { ask: string }) => {
       if (ask === "allow") permission = "denied";
       return { version: 1, permission, set: true };
@@ -93,8 +94,8 @@ describe("reminders on the iPhone alone", () => {
     expect(await screen.findByText(OFF)).toBeInTheDocument();
     expect(screen.getByText("No reminders come until you allow them in the iPhone’s Settings.")).toBeInTheDocument();
     for (const box of [await checkIn(), dayOf()]) { expect(box).not.toBeChecked(); expect(box).toBeDisabled(); }
-    expect(bodies()).toEqual([]);
-    await user.click(screen.getByRole("button", { name: "Open Settings" }));
+    await waitFor(() => expect(saved).toEqual({ check_in: true, day_of: true }));
+    await user.click(await screen.findByRole("button", { name: "Open Settings" }));
     expect(asked()).toEqual(["state", "allow", "settings"]);
   });
 
@@ -118,10 +119,16 @@ describe("reminders on the iPhone alone", () => {
 
   it("turns on only what the person turns on, whatever was chosen before iOS was asked", async () => {
     saved = { check_in: true, day_of: true };
+    let whenAsked: typeof saved | undefined;
+    post.mockImplementation(async ({ ask }: { ask: string }) => {
+      if (ask === "allow") { whenAsked = { ...saved }; permission = "allowed"; }
+      return { version: 1, permission, set: true };
+    });
     render(PhoneRemindersSection);
     expect(await checkIn()).not.toBeChecked();
     expect(dayOf()).not.toBeChecked();
     await user.click(dayOf());
+    await waitFor(() => expect(whenAsked).toEqual({ check_in: false, day_of: true }));
     await waitFor(() => expect(bodies()).toEqual([{ check_in: false, day_of: true }]));
     await waitFor(() => expect(dayOf()).toBeChecked());
     expect(await checkIn()).not.toBeChecked();
@@ -134,6 +141,15 @@ describe("reminders on the iPhone alone", () => {
     await user.click(await checkIn());
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn’t save that"));
     await waitFor(async () => expect(await checkIn()).not.toBeChecked());
+  });
+
+  it("doesn’t ask iOS when the choice couldn’t be saved", async () => {
+    saving = () => { throw new Error("Couldn’t save that"); };
+    render(PhoneRemindersSection);
+    await user.click(await checkIn());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn’t save that"));
+    await waitFor(async () => expect(await checkIn()).not.toBeChecked());
+    expect(asked()).toEqual(["state"]);
   });
 
   it("says when the iPhone couldn’t set them, and tries again", async () => {
