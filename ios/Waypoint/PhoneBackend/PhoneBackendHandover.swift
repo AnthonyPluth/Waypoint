@@ -40,7 +40,7 @@ final class PhoneBackendHandover: @unchecked Sendable {
     }
 
     /// The same fields as in the request that the share sheet's items make.
-    private static func fields(_ email: PhoneBackendEmail) -> [String: Any]? {
+    static func fields(_ email: PhoneBackendEmail) -> [String: Any]? {
         email.request.flatMap { (try? JSONSerialization.jsonObject(with: $0.body)) as? [String: Any] }
     }
 }

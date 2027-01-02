@@ -11,6 +11,7 @@ struct PhoneBackendAppView: View {
             .preferredColorScheme(.dark)
             .onAppear { Task { await session.appear() } }
             .onDisappear { session.leave() }
+            .modifier(PhoneBackendInboxAtTheFront(session: session))
     }
 
     @ViewBuilder

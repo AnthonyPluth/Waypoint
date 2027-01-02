@@ -10,7 +10,7 @@ import { apiCall } from "./contract";
 import { navFor, pageFor } from "./nav";
 import { forgetShare, openShare, type SharedEmail } from "./shared-email.svelte";
 import Harness from "./components/ui/discard-dialog/DraftHarness.test.svelte";
-import { holdOn, listenForShares, readAgain, SHARE_EVENT, showShare, skipsSettled, takePendingShare, whenLeft } from "./sharing";
+import { holdOn, leaveShare, listenForShares, readAgain, SHARE_EVENT, showShare, skipsSettled, takePendingShare, WAITING_EVENT, whenLeft } from "./sharing";
 import { installPhone, type FakePhone } from "../test/fake-shell";
 import { state } from "../test/fixtures";
 
@@ -138,6 +138,67 @@ describe("the share the app hands over", () => {
     vi.unstubAllGlobals();
     listenForShares()();
     expect([openShare(), calls]).toEqual([null, []]);
+  });
+});
+
+describe("several shared emails", () => {
+  const SECOND = { kind: "text" as const, id: "another-share", text: "Your hotel" };
+  const waits = () => { phone.reply = { version: 1, share: SECOND }; };
+  const current = () => openShare() as SharedEmail;
+  let stop = () => {};
+  beforeEach(async () => {
+    shares = [reply(), reply()];
+    phone.reply = { version: 1, share: BODY };
+    stop = listenForShares();
+    await settle();
+    waits();
+  });
+  afterEach(() => stop());
+
+  it("keeps the one that isn't decided when the app comes to the front, and shows the next once it is left", async () => {
+    window.dispatchEvent(new Event(WAITING_EVENT));
+    await settle();
+    expect([openShare()?.body, phone.posts.length]).toEqual([BODY, 1]);
+    leaveShare(current());
+    await settle();
+    expect(openShare()?.body).toEqual(SECOND);
+    expect(location.hash).toBe("#shared");
+    leaveShare(current());
+    await settle();
+    expect([openShare(), sent("POST").length]).toEqual([null, 2]);
+  });
+
+  it.each([["is decided", () => { current().decided = true; }], ["couldn't be read", () => { current().outcome = { state: "failed", message: "No" }; }]])("shows the next when the app comes to the front and the one before %s", async (_, finish) => {
+    finish();
+    window.dispatchEvent(new Event(WAITING_EVENT));
+    await settle();
+    expect(openShare()?.body).toEqual(SECOND);
+  });
+
+  it("asks again when one that was left while it was read has its answer, and only then if the app had nothing to give before", async () => {
+    let finish = (_: SharedToReview) => {};
+    shares = [new Promise<SharedToReview>((ok) => { finish = ok; }), reply()];
+    phone.reply = { version: 1, share: null };
+    const again = readAgain(current());
+    leaveShare(current());
+    await settle();
+    expect(openShare()).toBeNull();
+    waits();
+    finish(reply());
+    await again;
+    await settle();
+    expect(openShare()?.body).toEqual(SECOND);
+  });
+
+  it("doesn't take the place of another that is open when one that was left has its answer", async () => {
+    const first = current();
+    first.left = true;
+    forgetShare(first);
+    showShare(SECOND);
+    await settle();
+    shares = [reply()];
+    await readAgain(first);
+    expect([openShare()?.body, phone.posts.length]).toEqual([SECOND, 1]);
   });
 });
 

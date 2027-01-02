@@ -114,6 +114,7 @@ struct WaypointApp: App {
     private func open() async {
         #if PHONE_BACKEND
         if PhoneBackendChoice.app.opens(savedServer: await ServerSession.shared.standing() == .connected) {
+            await PhoneBackendInbox.app.use { await ServerSession.shared.standing() == .notConnected }
             phase = .onThisIPhone
             return
         }

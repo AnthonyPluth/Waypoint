@@ -24,7 +24,21 @@ HOOKS = {
         ".onReceive(PhoneBackendUse.changes) { Task { await open() } }",
         "PhoneBackendStartView { await open() }\n#else\nConnectView { await open() }",
         "case .onThisIPhone:\nPhoneBackendAppView(session: .app) { phase = .starting }",
-        "if PhoneBackendChoice.app.opens(savedServer: await ServerSession.shared.standing() == .connected) {\nphase = .onThisIPhone\nreturn\n}",
+        "if PhoneBackendChoice.app.opens(savedServer: await ServerSession.shared.standing() == .connected) {\n"
+        "await PhoneBackendInbox.app.use { await ServerSession.shared.standing() == .notConnected }\nphase = .onThisIPhone\nreturn\n}",
+    ],
+    "ShareHandoff.swift": [
+        "if staysOnThePhone { [bytes(item.id), json(item.id)].forEach(protect) }",
+        "/// Whether Waypoint is used without a server: the app then keeps this folder out of backups, which is also how the extension knows.\n"
+        "var staysOnThePhone: Bool { (try? URL(fileURLWithPath: directory.path).resourceValues(forKeys: [.isExcludedFromBackupKey]))?.isExcludedFromBackup == true }\n\n"
+        "/// Keeps the folder out of iCloud and computer backups, and what is in it readable only while the iPhone is unlocked. `clear` ends that with the folder.\n"
+        "func stayOnThePhone() throws {\ntry fileManager.createDirectory(at: directory, withIntermediateDirectories: true)\nvar folder = directory\nvar values = URLResourceValues()\n"
+        "values.isExcludedFromBackup = true\ntry folder.setResourceValues(values)\nprotect(directory)\n"
+        "try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).forEach(protect)\n}\n\n"
+        "private func protect(_ place: URL) { try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: place.path) }\n\n"
+        "/// Such a file can't be read while the iPhone is locked. That doesn't make it a broken one.\n"
+        "private func isLocked(_ id: String) -> Bool { staysOnThePhone && fileManager.fileExists(atPath: json(id).path) && (try? Data(contentsOf: json(id))) == nil }",
+        "if isLocked(id) { continue }",
     ],
     "ConnectView.swift": ["form.navigationBarBackButtonHidden(working)\n#else\nNavigationStack { form }"],
 }
@@ -41,6 +55,7 @@ ORDINARY = (WORKFLOWS / "ios.yml").read_text(encoding="utf-8")
 SPEC = (IOS / "phone.yml").read_text(encoding="utf-8")
 SHARED_WITH_THE_MODEL_TEST = "#if MODEL_TEST || PHONE_BACKEND\n"
 SHARE_TYPES = {"ShareLimits", "ShareRequest", "SharedItem"}
+INBOX_TYPES = {"ShareInbox", "ShareAnswer", "ShareNotice"}
 BUILT_ON = {
     "ios/Waypoint/ModelTest/**", "ios/Tests/ModelTestFakeModel.swift", "ios/Waypoint/ShareDelivery.swift", "ios/Shared/ShareHandoff.swift", "waypoint/domain/mail/applemodel.py",
     "frontend/src/lib/sharing.ts", "frontend/src/lib/shared-email.svelte.ts", "frontend/src/lib/offline-shell.ts", "frontend/src/lib/components/Shared*.svelte", "frontend/src/pages/SharedEmail.svelte",
@@ -106,7 +121,7 @@ class PhoneBackendLimitsTests(unittest.TestCase):
                 found, ordinary = hooks(path)
                 if path.name.startswith("ModelTest") or path.name == "AppleModelReader.swift":
                     ordinary = ordinary.removeprefix(SHARED_WITH_THE_MODEL_TEST)
-                self.assertEqual(found, HOOKS.get(path.name, []) if path.parent == IOS / "Waypoint" else [], path.name)
+                self.assertEqual(found, HOOKS.get(path.name, []) if path.parent in (IOS / "Waypoint", IOS / "Shared") else [], path.name)
                 self.assertIsNone(re.search(r"PHONE_BACKEND|PhoneBackend|PhonePython|import Python|(?i:onThisIPhone)", ordinary), path.name)
 
     def test_an_ordinary_build_opens_as_it_did(self):
@@ -133,7 +148,8 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         self.assertIn("include:\n  - project.yml\n", SPEC)
         self.assertEqual(re.findall(r"(?m)^      - path: (.+)$", SPEC), ["PhoneBackend/build/backend"])
         self.assertEqual(SPEC.count("WAYPOINT_PHONE_BACKEND: PHONE_BACKEND"), 1)
-        before, tests = SPEC.split("  WaypointTests:\n")
+        before, extension, tests = re.split(r"  WaypointShare:\n|  WaypointTests:\n", SPEC)
+        self.assertEqual(re.sub(r"(?m)^ *#.*\n", "", extension), "    settings:\n      base:\n        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PHONE_BACKEND\n")
         self.assertIsNone(re.search(r"(?i)info\.?plist|entitlements|bundle_?id", before))
         self.assertEqual(re.sub(r"(?m)^ *#.*\n", "", tests), '    settings:\n      base: *phone\n      configs:\n        Debug:\n          GENERATE_INFOPLIST_FILE: "YES"\n')
         self.assertEqual(set(plistlib.loads((IOS / "Waypoint/Info.plist").read_bytes())) & {"UIBackgroundModes", "NSBonjourServices"}, set())
@@ -169,6 +185,8 @@ class PhoneBackendLimitsTests(unittest.TestCase):
 
     def test_the_screen_that_reads_an_email_takes_nothing_from_the_share_sheets_inbox_and_asks_only_the_phones_backend(self):
         texts = {path.name: path.read_text(encoding="utf-8") for path in CODE}
+        inbox = texts.pop("PhoneBackendInbox.swift")
+        self.assertEqual(set(re.findall(r"\bShared?[A-Z]\w*", inbox)) - {"ShareDelivery"}, SHARE_TYPES - {"ShareLimits"} | INBOX_TYPES)
         self.assertEqual({name for text in texts.values() for name in re.findall(r"\bShared?[A-Z]\w*", text)}, SHARE_TYPES | {"ShareLink"})
         self.assertEqual([name for name, text in texts.items() if "/api/review/share" in re.sub(r"(?m)^\s*///.*$", "", text)], ["PhoneBackendReadEmail.swift"])
         view = texts["PhoneBackendReadEmailView.swift"]
@@ -199,8 +217,26 @@ class PhoneBackendLimitsTests(unittest.TestCase):
         page = (ROOT / "frontend/src/lib/offline-shell.ts").read_text(encoding="utf-8")
         self.assertEqual(name, re.findall(r'PHONE_HANDLER = "(.+)"', page))
         self.assertEqual([path.name for path in sorted((IOS / "Waypoint").rglob("*.swift")) if name[0] in path.read_text(encoding="utf-8")], ["PhoneBackendBridge.swift"])
-        self.assertEqual([path.name for path in CODE if "PhoneBackendBridge()" in path.read_text(encoding="utf-8")], ["PhoneBackendWeb.swift"])
+        self.assertEqual([path.name for path in CODE if "PhoneBackendBridge(inbox: inbox)" in path.read_text(encoding="utf-8")], ["PhoneBackendWeb.swift"])
         self.assertIn('SHARE_EVENT = "waypointshare"', (ROOT / "frontend/src/lib/sharing.ts").read_text(encoding="utf-8"))
+
+    def test_shared_items_are_taken_only_without_a_server_and_only_by_the_apps_own_session(self):
+        texts = {path.name: path.read_text(encoding="utf-8") for path in CODE}
+        inbox = texts["PhoneBackendInbox.swift"]
+        self.assertIn("guard isWithoutServer(), await noServerIsSaved(), isWithoutServer() else { return nil }\n        return inbox()\n", inbox)
+        self.assertIn("noServerIsSaved: @escaping @Sendable () async -> Bool = { false }", inbox)
+        self.assertEqual(len(re.findall(r"\binbox\(\)", inbox)), 2)
+        self.assertIn("case .accepted, .refused:\n            answered.insert(id)\n            inbox()?.remove(id)\n", inbox)
+        self.assertEqual({name for name, text in texts.items() if re.search(r"ShareInbox\b", text)}, {"PhoneBackendInbox.swift"})
+        self.assertEqual([line.strip() for line in texts["PhoneBackendSession.swift"].splitlines() if "inbox" in line], ["let page = PhoneBackendWeb(phone: phone, inbox: folder == .app ? .app : nil)"])
+        self.assertIn("inbox: PhoneBackendInbox? = nil", texts["PhoneBackendWeb.swift"])
+        self.assertIn("inbox: PhoneBackendInbox? = nil", texts["PhoneBackendBridge.swift"])
+        bridge = texts["PhoneBackendBridge.swift"]
+        self.assertLess(bridge.index("handover.answer("), bridge.index("inbox?.next()"))
+
+    def test_the_page_hears_of_a_waiting_item_by_a_name_of_its_own(self):
+        told = re.findall(r"new Event\('(.+?)'\)", (FOLDER / "PhoneBackendInboxAtTheFront.swift").read_text(encoding="utf-8"))
+        self.assertEqual(told, re.findall(r'WAITING_EVENT = "(.+)"', (ROOT / "frontend/src/lib/sharing.ts").read_text(encoding="utf-8")))
 
     def test_an_email_is_read_by_the_page_or_by_the_screen_and_never_by_both(self):
         view = (FOLDER / "PhoneBackendReadEmailView.swift").read_text(encoding="utf-8")
@@ -220,8 +256,8 @@ class PhoneBackendLimitsTests(unittest.TestCase):
 
     def test_every_screen_and_key_test_runs_in_a_launch_of_its_own_kind(self):
         ran = [line.split()[2:] for line in re.findall(r"run: (PhoneBackend/simulator-tests\.sh .+)", CI)]
-        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests", "PhoneBackendChoiceTests", "PhoneBackendHandoverTests"], ["PhoneBackendReaderTests", "PhoneBackendReadEmailTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"],
-                               ["PhoneBackendScreenLaterTests"], ["PhoneBackendReadEmailScreenTests"], ["PhoneBackendConfirmScreenTests"], ["PhoneBackendStartTests"], ["PhoneBackendStartLaterTests"], ["PhoneBackendSavedServerTests"]])
+        self.assertEqual(ran, [["PhoneBackendPythonTests", "PhoneBackendRulesTests", "PhoneBackendChoiceTests", "PhoneBackendHandoverTests", "PhoneBackendInboxTests"], ["PhoneBackendReaderTests", "PhoneBackendReadEmailTests"], ["PhoneBackendFirstLaunchTests"], ["PhoneBackendLaterLaunchTests"], ["PhoneBackendScreenTests"],
+                               ["PhoneBackendScreenLaterTests"], ["PhoneBackendReadEmailScreenTests"], ["PhoneBackendConfirmScreenTests"], ["PhoneBackendShareSheetTests"], ["PhoneBackendStartTests"], ["PhoneBackendStartLaterTests"], ["PhoneBackendSavedServerTests"]])
         declared = re.findall(r"final class (\w+): XCTestCase", "".join(path.read_text(encoding="utf-8") for path in CODE_TESTS))
         self.assertEqual(sorted(declared), sorted(name for names in ran for name in names))
 
