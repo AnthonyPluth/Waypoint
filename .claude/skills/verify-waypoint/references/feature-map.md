@@ -1142,6 +1142,12 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Reach it:** a section of Settings, not a route of its own: open `#settings/offline`; control `tools/control goto '#settings/offline'`.
 - **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="reminders"`.
 
+## settingsapp (`settingsapp`)
+
+- **What exists:** No docs page of its own.
+- **Reach it:** `#settings/offline` as the iPhone app shows it, not a route of its own; make verify stands in for the app (`shell` in `OPENED_PAGES`); control `tools/control flow lock-screen-flight` or `offline-card-app`.
+- **Drive it:** reach it as above, then `tools/control snapshot --text`, then `click`/`type`/`press`; `tools/control viewport phone|desktop`; batch check `make verify PAGES="settingsapp"`.
+
 ## layover (`layover`)
 
 - **What exists:** No docs page of its own.

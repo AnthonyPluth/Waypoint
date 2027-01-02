@@ -88,6 +88,9 @@ def reach(page: str, labels: dict[str, str], tabs: list[str], more: list[str], i
     if step.get("shared"):
         return f"{SHARED}; control `tools/control flow shared-email` or `shared-email-missing-details`"
     section = section_page(page, opened)
+    if section and step.get("shell"):
+        return (f"`#{section}` as the iPhone app shows it, not a route of its own; make verify stands in for the app (`shell` in `OPENED_PAGES`); "
+                "control `tools/control flow lock-screen-flight` or `offline-card-app`")
     if section:
         source = section.split("/")[0]
         return f"a section of {labels.get(source, source)}, not a route of its own: open `#{section}`; control `tools/control goto '#{section}'`"
