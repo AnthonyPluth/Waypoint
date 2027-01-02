@@ -250,7 +250,8 @@ class ClockTests(PlanCase):
         self.phone.opened(at("2026-11-19T20:00", NEW_YORK))
         self.phone.passes(at("2026-11-20T07:00", LONDON))
         self.assertEqual(len(self.phone.came), 1)
-        self.assertEqual(self.phone.opened(at("2026-11-20T08:00", LONDON)), [])
+        for later in (at("2026-11-20T08:00", LONDON), at("2026-11-20T08:01", LONDON), at("2026-11-20T04:30", NEW_YORK), at("2026-11-20T07:30", NEW_YORK)):
+            self.assertEqual(self.phone.opened(later), [], later)
 
     def test_a_morning_that_was_skipped_in_the_air_is_told_when_the_app_opens(self):
         self.add()

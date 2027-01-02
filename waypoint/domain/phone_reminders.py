@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any, NotRequired, TypedDict
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from ..storage import db
 from ..storage.models import ReminderSent
@@ -70,6 +70,9 @@ def plan(conn: db.Connection, clock: datetime, waiting: Collection[str], room: i
 
 
 def keep_handed(conn: db.Connection, clock: datetime, handed: Mapping[str, float]) -> None:
-    conn.execute(delete(ReminderSent).where(ReminderSent.owner_sub == reminders.LOCAL_OWNER, ReminderSent.kind.in_(KINDS), ReminderSent.sent > clock.timestamp()))
+    now, last_morning = clock.timestamp(), (clock - timedelta(hours=reminders.DAY_OF_HOUR)).date().isoformat()
+    thought_to_come = (ReminderSent.owner_sub == reminders.LOCAL_OWNER, ReminderSent.sent > now)
+    conn.execute(update(ReminderSent).where(*thought_to_come, ReminderSent.kind == "day_of", ReminderSent.ref <= last_morning).values(sent=now))
+    conn.execute(delete(ReminderSent).where(*thought_to_come, ReminderSent.kind.in_(KINDS)))
     rows = [{"owner_sub": reminders.LOCAL_OWNER, "kind": kind, "ref": ref, "sent": comes} for (kind, _, ref), comes in ((each.partition(" "), comes) for each, comes in handed.items())]
     db.upsert(conn, ReminderSent, rows, key=["owner_sub", "kind", "ref"])
