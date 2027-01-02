@@ -102,12 +102,13 @@ enum FlightActivityPlan {
         var end: [Int] = []
     }
 
-    /// The flights an activity may be about now. Only these make the app ask the server for a status.
+    /// The flights an activity may be about now. Only these make the app ask the server for a status. With no expected arrival known yet, a
+    /// flight may be as late as the server believes one can be, so that a long delay is found.
     static func window(_ flights: [WidgetFlight], shown: [FlightActivityShown], at now: Date) -> [WidgetFlight] {
         flights.filter { flight in
             let its = shown.filter { $0.flightId == flight.id }
             if its.contains(where: { $0.ended && $0.state.live?.state == .landed }) { return false }
-            let expected = its.compactMap { $0.state.lastExpected }.max() ?? flight.arrives
+            let expected = its.compactMap { $0.state.lastExpected }.max() ?? flight.arrives.addingTimeInterval(longestDelay)
             return flight.departs.addingTimeInterval(-lead) <= now && now < expected.addingTimeInterval(overdue)
         }
     }

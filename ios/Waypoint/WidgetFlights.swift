@@ -131,6 +131,8 @@ struct WidgetFlightPublisher {
     var activitySettings: FlightActivitySettings
     var statuses: FlightStatusReading
     var activities: FlightActivityShowing
+    /// What the app does when the server no longer accepts the sign-in: the saved copy goes, as when a save is refused.
+    var refused: @Sendable () async -> Void = {}
     let turns = FlightActivityTurns()
 
     static let live = WidgetFlightPublisher(
@@ -143,7 +145,8 @@ struct WidgetFlightPublisher {
         reloadWidgets: { WidgetCenter.shared.reloadAllTimelines() },
         activitySettings: FlightActivitySettings(),
         statuses: LiveFlightStatusReader(),
-        activities: LiveFlightActivities())
+        activities: LiveFlightActivities(),
+        refused: { await OfflineSync.shared.purge() })
 
     /// For `OfflineSync`'s hook, which is not async.
     static func refreshInBackground() {
@@ -190,11 +193,17 @@ struct WidgetFlightPublisher {
         }
         let shownBefore = await activities.shown()
         let near = FlightActivityPlan.window(flights, shown: shownBefore, at: now())
-        let reports: [Int: FlightStatusReport]
+        let reports: [Int: FlightStatusReport]?
         if near.isEmpty {
             reports = [:]
         } else {
             reports = await statuses.read(server: server)
+        }
+        guard let said = reports else {
+            await activities.apply { order.isLatest(turn) ? FlightActivityPlan.endAll($0) : nil }
+            let isCurrent = await currentServer() == server
+            if isCurrent, order.isLatest(turn) { await refused() }
+            return
         }
         let date = now()
         let builder = FlightActivityStateBuilder(now: date, calendar: calendar)
@@ -203,7 +212,7 @@ struct WidgetFlightPublisher {
             guard order.isLatest(turn), lockScreen.isOn else { return nil }
             let candidates = FlightActivityPlan.window(flights, shown: shown, at: date).map { flight -> FlightActivityCandidate in
                 let before = shown.filter { $0.flightId == flight.id }.compactMap { $0.state.lastExpected }.max()
-                return FlightActivityCandidate(flight: flight, state: builder.state(flight, report: reports[flight.id], lastExpected: before))
+                return FlightActivityCandidate(flight: flight, state: builder.state(flight, report: said[flight.id], lastExpected: before))
             }
             return FlightActivityPlan.decide(candidates, of: flights, shown: shown, at: date)
         }

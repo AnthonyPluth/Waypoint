@@ -147,6 +147,15 @@ final class FlightActivityPlanTests: XCTestCase {
         XCTAssertEqual(decide([late], shown: [running(late)], at: at(8)), .init(end: [1]))
     }
 
+    func testWithNoExpectedArrivalKnownAFlightIsAskedAboutAsLateAsItCanBe() {
+        let one = candidate(flight(1, departs: at(-4), arrives: at(-1)))
+        XCTAssertEqual(FlightActivityPlan.window([one.flight], shown: [], at: at(28.9)), [one.flight])
+        XCTAssertEqual(FlightActivityPlan.window([one.flight], shown: [], at: at(29)), [])
+        let late = candidate(one.flight, .departed, arrives: at(9))
+        XCTAssertEqual(decide([late], at: at(8)), .init(start: late))
+        XCTAssertEqual(decide([one], at: at(8)), .init())
+    }
+
     func testWithBookedTimesOnlyARunningActivityStaysPastTheBookedArrivalAndNoneStarts() {
         let one = candidate(flight(1, departs: at(-4), arrives: at(-1)))
         XCTAssertEqual(decide([one], shown: [running(one)], at: base), .init(update: one))

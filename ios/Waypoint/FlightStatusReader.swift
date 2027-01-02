@@ -23,8 +23,8 @@ struct FlightStatusReport: Decodable, Equatable, Sendable {
 }
 
 protocol FlightStatusReading: Sendable {
-    /// The reports by booking id: empty when the server couldn't be read, refused, or has live status off.
-    func read(server: URL) async -> [Int: FlightStatusReport]
+    /// The reports by booking id: empty when the server couldn't be read or has live status off, nil when it no longer accepts the sign-in.
+    func read(server: URL) async -> [Int: FlightStatusReport]?
 }
 
 /// The one request the Live Activity makes: a GET with no body to the person's own server, with the app's own sign-in. The server answers from
@@ -64,28 +64,37 @@ struct LiveFlightStatusReader: FlightStatusReading {
         return Dictionary(reply.statuses.compactMap(\.value).map { ($0.segmentId, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    func read(server: URL) async -> [Int: FlightStatusReport] {
+    func read(server: URL) async -> [Int: FlightStatusReport]? {
         let signIn = self.bearer
         let ask = self.send
         let limit = self.limit
-        let answer = try? await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[Int: FlightStatusReport], Error>) in
-            let once = ResumeOnce(continuation)
-            let asking = Task {
-                do {
-                    let bearer = try await signIn()
-                    let (data, response) = try await ask(Self.request(server: server, bearer: bearer))
-                    once.resume(.success(Self.reports(data, status: response.statusCode)))
-                } catch {
-                    once.resume(.failure(error))
+        do {
+            return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[Int: FlightStatusReport]?, Error>) in
+                let once = ResumeOnce(continuation)
+                let asking = Task {
+                    do {
+                        let bearer = try await signIn()
+                        let (data, response) = try await ask(Self.request(server: server, bearer: bearer))
+                        if response.statusCode == 401 || response.statusCode == 403 {
+                            once.resume(.success(nil))
+                        } else {
+                            once.resume(.success(Self.reports(data, status: response.statusCode)))
+                        }
+                    } catch ServerError.signedOut {
+                        once.resume(.success(nil))
+                    } catch {
+                        once.resume(.failure(error))
+                    }
+                }
+                Task {
+                    try? await Task.sleep(nanoseconds: limit)
+                    asking.cancel()
+                    once.resume(.success([:]))
                 }
             }
-            Task {
-                try? await Task.sleep(nanoseconds: limit)
-                asking.cancel()
-                once.resume(.success([:]))
-            }
+        } catch {
+            return [:]
         }
-        return answer ?? [:]
     }
 }
 

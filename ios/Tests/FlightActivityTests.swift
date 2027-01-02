@@ -42,17 +42,18 @@ final class FakeFlightActivities: FlightActivityShowing, @unchecked Sendable {
 final class FakeFlightStatuses: FlightStatusReading, @unchecked Sendable {
     private let lock = NSLock()
     private var servers: [URL] = []
-    private var answer: [Int: FlightStatusReport] = [:]
+    private var answer: [Int: FlightStatusReport]? = [:]
     private var during: (@Sendable () async -> Void)?
 
     var asked: [URL] { lock.withLock { servers } }
 
-    func say(_ reports: [Int: FlightStatusReport]) { lock.withLock { answer = reports } }
+    /// nil is a server that no longer accepts the sign-in.
+    func say(_ reports: [Int: FlightStatusReport]?) { lock.withLock { answer = reports } }
 
     /// What happens while the server is being asked, once.
     func meanwhile(_ work: @escaping @Sendable () async -> Void) { lock.withLock { during = work } }
 
-    func read(server: URL) async -> [Int: FlightStatusReport] {
+    func read(server: URL) async -> [Int: FlightStatusReport]? {
         let work = lock.withLock { () -> (@Sendable () async -> Void)? in
             servers.append(server)
             let work = during
@@ -273,7 +274,7 @@ final class FlightStatusReaderTests: XCTestCase {
     func testTheOneRequestIsAGetToThePersonsOwnServerWithNoBody() async throws {
         let sent = Sent()
         let reports = await reader(sent, body: StatusFixtures.reply([StatusFixtures.status("delayed")])).read(server: home)
-        XCTAssertEqual(reports[12]?.state, .delayed)
+        XCTAssertEqual(reports?[12]?.state, .delayed)
         XCTAssertEqual(sent.requests.count, 1)
         let request = try XCTUnwrap(sent.requests.first)
         XCTAssertEqual(request.httpMethod, "GET")
@@ -284,16 +285,24 @@ final class FlightStatusReaderTests: XCTestCase {
         XCTAssertNil(LiveFlightStatusReader.request(server: home, bearer: nil).allHTTPHeaderFields?["Authorization"])
     }
 
-    func testAFailedOrRefusedRequestSaysNothing() async {
+    func testAFailedRequestSaysNothing() async {
         let body = StatusFixtures.reply([StatusFixtures.status("delayed")])
-        for status in [401, 403, 404, 500, 503] {
+        for status in [404, 500, 503] {
             let reports = await reader(Sent(), status: status, body: body).read(server: home)
             XCTAssertEqual(reports, [:], "\(status)")
         }
         let offline = await LiveFlightStatusReader(bearer: { nil }, send: { _ in throw ServerError.offline("no connection") }).read(server: home)
         XCTAssertEqual(offline, [:])
+    }
+
+    func testARefusedSignInIsToldFromAFailedRequest() async {
+        let body = StatusFixtures.reply([StatusFixtures.status("delayed")])
+        for status in [401, 403] {
+            let reports = await reader(Sent(), status: status, body: body).read(server: home)
+            XCTAssertNil(reports, "\(status)")
+        }
         let signedOut = await LiveFlightStatusReader(bearer: { throw ServerError.signedOut }, send: { _ in throw ServerError.notWaypoint }).read(server: home)
-        XCTAssertEqual(signedOut, [:])
+        XCTAssertNil(signedOut)
     }
 
     func testAServerThatTakesTooLongSaysNothing() async {
@@ -410,6 +419,41 @@ final class FlightActivityPublisherTests: XCTestCase {
         let asked = statuses.asked.count
         await publisher.refresh()
         XCTAssertEqual(statuses.asked.count, asked, "a flight shown as landed is not asked about again")
+    }
+
+    func testALongDelayIsFoundWithNoActivityRunning() async throws {
+        let activities = FakeFlightActivities()
+        let publisher = try makePublisher(activities)
+        clock.date = AnswerFixtures.date("2026-11-20T20:00", AnswerFixtures.newYork)
+        statuses.say(StatusFixtures.reports([StatusFixtures.status("departed", ["arr_estimated": "2026-11-20T22:00"])]))
+        await publisher.refresh()
+        XCTAssertEqual(statuses.asked.count, 1)
+        XCTAssertEqual(activities.running, [12])
+        XCTAssertEqual(activities.onScreen.first?.state.arriveTime, "10:00 pm")
+    }
+
+    func testAPastFlightWithNoLiveStatusStartsNothing() async throws {
+        let activities = FakeFlightActivities()
+        let publisher = try makePublisher(activities)
+        clock.date = AnswerFixtures.date("2026-11-20T20:00", AnswerFixtures.newYork)
+        await publisher.refresh()
+        statuses.say(StatusFixtures.reports([StatusFixtures.status("landed", ["arr_actual": "2026-11-20T13:00"])]))
+        await publisher.refresh()
+        XCTAssertEqual(activities.onScreen, [])
+    }
+
+    func testARefusedSignInEndsTheActivityAndRemovesTheSavedTrips() async throws {
+        let activities = FakeFlightActivities()
+        var publisher = try makePublisher(activities)
+        let store = publisher.store
+        publisher.refused = { try? store.purgeAll() }
+        await publisher.refresh()
+        XCTAssertEqual(activities.running, [12])
+        XCTAssertNotNil(store.load(server: home))
+        statuses.say(nil)
+        await publisher.refresh()
+        XCTAssertEqual(activities.onScreen, [])
+        XCTAssertNil(store.load(server: home))
     }
 
     func testTheSwitchIsOnUntilItIsTurnedOff() {

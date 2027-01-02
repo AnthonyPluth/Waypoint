@@ -6,6 +6,7 @@ export async function syncNativeCopy(): Promise<void> {}
 export async function removeOffline(): Promise<void> {}
 export async function turnOnOffline(): Promise<null> { return null; }
 export async function switchSaving(_on: boolean): Promise<void> {}
+export async function switchLockScreenFlight(_on: boolean): Promise<void> {}
 export function clearOnDenied(): void {}
 export const askAboutOffline = (): boolean => false;
 export const offlineWorking = (): boolean => false;
