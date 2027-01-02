@@ -79,6 +79,23 @@ A change is told once, whether a scheduled check or an alert brought it, and onl
 
 **If you had an API.Market key.** Alerts used to need a second key, from [API.Market](https://api.market). They use the AeroDataBox key now. The first time it starts, Waypoint cancels the subscriptions the API.Market key still had, deletes that key and gives itself a new secret address; it never contacts API.Market again, unless a restored backup brings the key back. If the log says that some couldn’t be cancelled, delete them in your API.Market account. You can end that plan, and remove `AERODATABOX_API_MARKET_KEY` from your environment.
 
+## Delays at US airports
+
+While live status is on, a flight’s live status view also says what the US aviation authority, the FAA, reports about the flight’s US airports, in a small card under the main one:
+
+- “Ground stop for flights to ATL until 12:30 pm EST: thunderstorms”: flights to that airport may not leave for now.
+- “Flights to SAN are held about 37 minutes, up to 1 hour 11 minutes: airport volume”: a ground delay, which holds flights at the airport they leave from.
+- “Departures from MIA are running 46 minutes to 1 hour late, and it’s getting worse: thunderstorms”, or the same for arrivals.
+
+Under them it says when the FAA’s list is from, and that **your flight may not be affected**: the list is about an airport, not about your flight, and Waypoint never says it is why a flight is late. The card shows only when there is something to say: for the departure airport its departure delays, for the arrival airport its arrival delays, and for both their ground stops and ground delays. There is no notification.
+
+- **When:** from 6 hours before the flight is expected to leave until it lands. If no landed status ever arrives, it stops 6 hours after the flight should have landed.
+- **Where:** airports in the US and its territories. The FAA’s list has no others.
+- **What is asked:** your server reads the FAA’s [public list of every delayed airport](https://nasstatus.faa.gov/) (`nasstatus.faa.gov`) at most once every 10 minutes, and only while somebody’s flight is in that window. It is the same request every time, for the whole list, with no key: it says nothing about you, your flight or its airports. The FAA sees your server’s address, and can tell that somebody there has a flight to or from the US about then. Opening the page never causes a request.
+- **What is kept:** the last list, in memory only, until it is 30 minutes old. After that nothing is shown. When a request fails, the list Waypoint has keeps showing with its time until then, and Waypoint tries again 10 minutes later.
+
+It costs no calls from the [budget](#the-call-budget) and needs no setup. It goes off with live status.
+
 ## When your phone says it has landed
 
 The airlines’ status can run late. In the [iPhone app](/Waypoint/start/ios/#flights-that-have-landed), a phone that is at a flight’s arrival airport tells your server so, and the flight then reads **Landed · seen by a phone on this trip** on the flight page, Upcoming, the trip page, the lounges and the trip’s progress, in place of the countdown. The estimated landing time stops showing, and no landing time is made up.
@@ -91,7 +108,7 @@ The airlines’ status can run late. In the [iPhone app](/Waypoint/start/ios/#fl
 
 ## What a request carries
 
-One request asks for one flight with your key in a header: AeroDataBox by its number and local departure date, AeroAPI (`aeroapi.flightaware.com`) by its number and a window of 12 hours either side of its booked departure. For [alerts](#flight-alerts), AeroDataBox also gets the flight’s number with the secret address to post updates to, and requests for credits, all through RapidAPI. It carries nothing else: no traveller’s name, confirmation code, loyalty number or other segment. RapidAPI and AeroDataBox, or FlightAware, see that your key asked about that flight.
+One request asks for one flight with your key in a header: AeroDataBox by its number and local departure date, AeroAPI (`aeroapi.flightaware.com`) by its number and a window of 12 hours either side of its booked departure. For [alerts](#flight-alerts), AeroDataBox also gets the flight’s number with the secret address to post updates to, and requests for credits, all through RapidAPI. It carries nothing else: no traveller’s name, confirmation code, loyalty number or other segment. RapidAPI and AeroDataBox, or FlightAware, see that your key asked about that flight. The request for the FAA’s [airport delays](#delays-at-us-airports) carries no flight and no key.
 
 ## The call budget
 
@@ -113,6 +130,7 @@ A plan allows few calls a month, so Waypoint spends them carefully. The two serv
 - **A baggage claim and the last status told.** A landed flight’s final status is updated when a claim is assigned afterwards. For each flight it has watched, Waypoint also stores which subscription it made and the last status it announced (by flight number and date, no personal data), so a change isn’t told twice; both go seven days after the flight.
 - **Schedule bookkeeping.** For each flight it has asked about, Waypoint stores the time it last asked, by flight number and date and nothing about the answer, until seven days after the flight. Each service’s monthly call count and any pause are stored too, and each service’s limit. Of a [key](#where-the-keys-go), Waypoint stores only a hash; one saved by an earlier version is kept encrypted until you move it.
 - **A phone’s arrival signal.** The time the server heard that a phone was at a flight’s arrival airport, for one booking (with its flight number and date), with no sender, until seven days after the flight (see [above](#when-your-phone-says-it-has-landed)).
+- **Airport delays** are never written to the database: the FAA’s last list is held in memory, for 30 minutes at most.
 - **Aircraft model.** If an answer includes one and the booking has none, it is kept on the flight, to tell window, aisle and middle seats apart and to show beside the flight number. It never replaces an aircraft already there or a booking you have edited, and costs no extra request.
 
 None of this, apart from the alerts’ secret address and a key saved by an earlier version (both encrypted), is part of a [backup](/Waypoint/start/docker/#moving-your-data-from-another-machine): it is fetched again.

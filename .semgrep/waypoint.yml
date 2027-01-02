@@ -181,6 +181,18 @@ rules:
       include: ["/waypoint/", "/run.py"]
       exclude: ["/waypoint/providers/aeroapi.py"]
 
+  - id: waypoint-faa-hosts
+    message: >-
+      Only waypoint/providers/faa.py asks the FAA for its public list of airport delays, so the request (one address, the
+      same for every Waypoint, saying nothing about a flight, an airport or a person) stays in one place (AGENTS.md, "The
+      FAA is asked for its whole public list and told nothing"): call it rather than naming its host elsewhere.
+    severity: ERROR
+    languages: [python]
+    pattern-regex: (?i)(nasstatus|\bfaa\.gov)
+    paths:
+      include: ["/waypoint/", "/run.py"]
+      exclude: ["/waypoint/providers/faa.py"]
+
   - id: waypoint-immich-hosts
     message: >-
       Only waypoint/providers/immich.py talks to Immich, so its endpoints and the per-person API key (sent as

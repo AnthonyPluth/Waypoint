@@ -27,7 +27,7 @@ BLOCKED = [
     "DELETE /api/feed", "DELETE /api/mailboxes/{id}", "DELETE /api/mcp-settings/connections/{id}", "DELETE /api/reminders/devices/{id}", "DELETE /api/reminders/app/devices/{id}", "GET /api/reminders/app", "POST /api/reminders/app/devices",
     "DELETE /api/review/{id}", "GET /api/ai", "GET /api/backup", "GET /api/mailboxes", "GET /api/mailboxes/callback", "GET /api/mailboxes/{id}/ignored", "GET /api/mailboxes/{id}/review-glance", "GET /api/mailboxes/{id}/labels", "POST /api/mailboxes/{id}/labels", "POST /api/mailboxes/{id}/unignore", "GET /api/offline",
     "GET /api/trips/{id}/places", "GET /api/trips/{id}/summary", "GET /api/mcp-settings", "GET /api/reminders", "GET /api/review", "GET /api/review/{id}/preview", "GET /api/review/{id}/images/{id}", "GET /api/segments/{id}/emails/{id}/images/{id}", "GET /api/segments/{id}/code", "POST /api/segments/{id}/code", "GET /api/state",
-    "POST /api/backup/inspect", "POST /api/feed", "POST /api/flight-status/{id}", "POST /api/flight-status/{id}/arrived", "POST /api/import",
+    "POST /api/backup/inspect", "POST /api/feed", "POST /api/flight-status/{id}", "POST /api/flight-status/{id}/arrived", "GET /api/airport-delays", "POST /api/import",
     "POST /api/import/preview", "POST /api/mailboxes/connect", "POST /api/mailboxes/{id}/backfill", "POST /api/mailboxes/{id}/reread", "POST /api/mailboxes/{id}/scan", "POST /api/mailboxes/{id}/share",
     "POST /api/mcp-settings/writes", "POST /api/mcp-settings/connections/{id}/mail", "POST /api/reminders", "POST /api/reminders/devices", "POST /api/reminders/ntfy", "DELETE /api/reminders/ntfy",
     "GET /api/segments/{id}/logo", "GET /api/loyalty/{id}/logo", "GET /api/segments/{id}/emails",
@@ -43,7 +43,7 @@ BLOCKED = [
     "GET /api/lounge-settings", "POST /api/lounge-settings", "POST /api/lounges/refresh", "POST /api/lounges/corrections", "GET /api/segments/{id}/lounges",
     "GET /api/flightaware-settings", "POST /api/flightaware-settings", "GET /api/aerodatabox-settings", "POST /api/aerodatabox-settings",
 ]
-NEVER = re.compile(r"^/api/(account|mailboxes|review|ai|backup|restore|state|offline|feed|reminders|mcp-settings|import|loyalty|home|show-costs|photo-sources|mapkit|flightaware-settings|aerodatabox-settings)(/|$)|^/api/flight-status/|^/api/segments/\{id\}/emails(/|$)|^/api/segments/\{id\}/code(/|$)|^/api/trips/\{id\}/emails(/|$)|^/api/trips/\{id\}/destination(/|$)|^/api/trips/\{id\}/driving-routes(/|$)|^/api/driving-routes(/|$)|^/api/map-snapshots(/|$)|^/api/trip-summaries(/|$)|^/api/photos(/|$)|^/api/trips/\{id\}/photos(/|$)|^/api/trips/\{id\}/photo-(sharing|exclusions)(/|$)|^/api/photo-grants(/|$)|^/api/photo-sharing-prefs(/|$)")
+NEVER = re.compile(r"^/api/(account|mailboxes|review|ai|backup|restore|state|offline|feed|reminders|mcp-settings|import|loyalty|home|show-costs|photo-sources|mapkit|flightaware-settings|aerodatabox-settings|airport-delays)(/|$)|^/api/flight-status/|^/api/segments/\{id\}/emails(/|$)|^/api/segments/\{id\}/code(/|$)|^/api/trips/\{id\}/emails(/|$)|^/api/trips/\{id\}/destination(/|$)|^/api/trips/\{id\}/driving-routes(/|$)|^/api/driving-routes(/|$)|^/api/map-snapshots(/|$)|^/api/trip-summaries(/|$)|^/api/photos(/|$)|^/api/trips/\{id\}/photos(/|$)|^/api/trips/\{id\}/photo-(sharing|exclusions)(/|$)|^/api/photo-grants(/|$)|^/api/photo-sharing-prefs(/|$)")
 
 
 class RouteTests(unittest.TestCase):
@@ -77,7 +77,7 @@ class RouteTests(unittest.TestCase):
 
     def test_blocked_areas_block_what_is_added_under_them_too(self):
         for path in ("/api/account", "/api/account/deletion", "/api/account/anything", "/api/mailboxes/{id}/anything", "/api/review/new/thing", "/api/ai/key", "/api/backup/x", "/api/feed/key",
-                     "/api/reminders/devices/{id}/x", "/api/review/{id}/images/{id}", "/api/segments/{id}/emails/{id}/images/{id}", "/api/segments/{id}/emails/0/images/1", "/api/segments/{id}/code", "/api/segments/{id}/code/anything", "/api/trips/{id}/emails/clear", "/api/trips/{id}/emails/anything", "/api/mcp-settings/x", "/api/flight-status/{id}/x", "/api/import/csv", "/api/loyalty", "/api/loyalty/{id}/reveal", "/api/home", "/api/home/anything",
+                     "/api/reminders/devices/{id}/x", "/api/review/{id}/images/{id}", "/api/segments/{id}/emails/{id}/images/{id}", "/api/segments/{id}/emails/0/images/1", "/api/segments/{id}/code", "/api/segments/{id}/code/anything", "/api/trips/{id}/emails/clear", "/api/trips/{id}/emails/anything", "/api/mcp-settings/x", "/api/flight-status/{id}/x", "/api/airport-delays", "/api/airport-delays/anything", "/api/import/csv", "/api/loyalty", "/api/loyalty/{id}/reveal", "/api/home", "/api/home/anything",
                      "/api/photos", "/api/photos/{id}", "/api/photos/{id}/undo", "/api/photos/{id}/thumbnail", "/api/photos/review", "/api/photos/trip-covers", "/api/trips/{id}/photos", "/api/trips/{id}/photos/anything",
                      "/api/photo-sources", "/api/photo-sources/{id}", "/api/photo-sources/{id}/sync", "/api/photo-sources/anything",
                      "/api/trips/{id}/photo-sharing", "/api/trips/{id}/photo-exclusions", "/api/trips/{id}/photo-exclusions/{id}/thumbnail", "/api/photo-grants",

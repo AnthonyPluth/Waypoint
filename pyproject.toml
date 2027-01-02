@@ -155,6 +155,14 @@ modules = ["waypoint.providers.ntfy", "waypoint.providers.aeroapi", "waypoint.pr
            "waypoint.providers.immich"]
 
 [[tool.importlinter.contracts]]
+id = "faa-alone"
+name = "The FAA provider imports no other provider, and none imports it"
+type = "independence"
+modules = ["waypoint.providers.faa", "waypoint.providers.ntfy", "waypoint.providers.aeroapi", "waypoint.providers.flightstatus", "waypoint.providers.searxng",
+           "waypoint.providers.webpage", "waypoint.providers.mapkit", "waypoint.providers.apns", "waypoint.providers.mailimages", "waypoint.providers.gmail",
+           "waypoint.providers.webpush", "waypoint.providers.immich"]
+
+[[tool.importlinter.contracts]]
 id = "storage-at-the-bottom"
 name = "Storage imports nothing from the domain, the providers or the server"
 type = "forbidden"
@@ -233,7 +241,7 @@ feature-maps = ["tools/user_feature_map.py"]
 extra-checks = "tools.app_checks:CHECKS"
 # AGENTS.md's size today, so that it can't grow: lower it as the file shrinks, never raise it to let a change through
 # (fleet's docs/adopting.md, "The size of AGENTS.md"). Codex reads the first 32768 bytes.
-agents-md-max-bytes = 87076
+agents-md-max-bytes = 87060
 
 [tool.fleet.prepush]
 commands = [

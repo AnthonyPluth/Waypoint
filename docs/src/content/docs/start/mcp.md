@@ -71,7 +71,7 @@ Whatever it was allowed, an assistant can never reach:
 - the AI settings, backup and restore, sign-in, and these assistant settings;
 - the calendar feed, notification devices, ntfy settings and the copies saved for [offline](/Waypoint/start/offline/) use;
 - the gate code picture of a parking booking;
-- the flight-status refresh, which spends the monthly budget and uses the key;
+- the flight-status refresh, which spends the monthly budget and uses the key, and the FAA’s [airport delays](/Waypoint/start/flight-status/#delays-at-us-airports);
 - the household’s Home place, and importing past flights from a file.
 
 Email is reachable only on a connection you allowed to read email text.

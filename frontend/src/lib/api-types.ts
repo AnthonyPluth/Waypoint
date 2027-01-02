@@ -75,6 +75,21 @@ export interface Airport {
   zone: string;
 }
 
+export interface AirportDelay {
+  airport: string;
+  kind: "ground_stop" | "ground_delay" | "departures" | "arrivals";
+  reason: string | null;
+  until: string | null;
+  average: number | null;
+  shortest: number | null;
+  longest: number | null;
+  trend: "worse" | "better" | null;
+}
+
+export interface AirportDelayList {
+  flights: FlightDelays[];
+}
+
 export interface AirportLounges {
   iata: string;
   role: "departure" | "connection";
@@ -363,6 +378,12 @@ export interface FlightAwareSettings {
   used: number;
   month: string;
   paused: FlightStatusPause | null;
+}
+
+export interface FlightDelays {
+  segment_id: number;
+  as_of: string;
+  delays: AirportDelay[];
 }
 
 export interface FlightStatus {
@@ -1788,6 +1809,7 @@ export interface Endpoints {
   "GET /api/flight-status": { body: never; reply: FlightStatusList };
   "POST /api/flight-status/{id}": { body: never; reply: FlightStatusList };
   "POST /api/flight-status/{id}/arrived": { body: never; reply: Ok };
+  "GET /api/airport-delays": { body: never; reply: AirportDelayList };
   "GET /api/loyalty": { body: never; reply: LoyaltyList };
   "POST /api/loyalty": { body: LoyaltyBody; reply: LoyaltyEntry };
   "POST /api/loyalty/{id}": { body: LoyaltyBody; reply: LoyaltyEntry };
