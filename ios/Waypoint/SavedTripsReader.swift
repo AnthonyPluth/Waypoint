@@ -133,8 +133,8 @@ struct SavedTrip: Decodable, Equatable {
     }
 }
 
-/// A booking that can't be read is skipped; it doesn't make the whole copy unreadable.
-private struct Lossy<Value: Decodable>: Decodable {
+/// A booking or a flight status that can't be read is skipped; it doesn't make the whole list unreadable.
+struct Lossy<Value: Decodable>: Decodable {
     let value: Value?
 
     init(from decoder: Decoder) throws {

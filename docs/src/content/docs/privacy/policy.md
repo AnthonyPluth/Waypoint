@@ -30,7 +30,8 @@ The app shares your data with no one else.
 ## What stays on your phone
 
 - **Your sign-in,** in the iPhone’s Keychain.
-- **Saved trips,** so they open without a connection: trips under way or starting within a week, and your next one. They include times, places, travellers’ names, confirmation codes, booking emails without their pictures, and parking QR codes. They never include loyalty or Known Traveler numbers. Your widgets, Live Activities and Siri answers are made from this copy, and Siri is given the names and destinations of the saved trips so you can ask for one.
+- **Saved trips,** so they open without a connection: trips under way or starting within a week, and your next one. They include times, places, travellers’ names, confirmation codes, booking emails without their pictures, and parking QR codes. They never include loyalty or Known Traveler numbers. Your widgets, the flight on your Lock Screen and Siri answers are made from this copy, and Siri is given the names and destinations of the saved trips so you can ask for one.
+- **The flight on your Lock Screen** (a Live Activity), from 3 hours before it leaves. It shows the route, flight number and times, and, when your server has them, the live times and status, terminal, gate and baggage claim. Those come from your own server, are kept only in the Live Activity, and go when it does. Anyone who can see your iPhone can read it, locked or not. It never shows a confirmation code, seat, loyalty number or traveller’s name.
 - **Places to watch for,** if you allow location access: where your booked parking, rental pickups, hotels and airports are, and when you were last alerted about each. The app compares your location with them on the phone and keeps no track of where you have been. It does keep a list of the flights it has told your server you landed on, until that trip is no longer saved on the phone or you sign out.
 - **Things you shared** that haven’t reached your server yet.
 
@@ -42,6 +43,7 @@ Other apps can’t read these files. The saved trips and places can be part of y
 - Each saved trip is deleted 3 days after it ends, the next time the app reads it.
 - Something you shared that can’t be sent is deleted after 7 days, the next time you open the app.
 - Turning off **Save my upcoming trips**, in **Settings → Offline & notifications**, deletes the saved trips and places at once.
+- Turning off **Flight on the Lock Screen**, in **Settings → Offline & notifications**, takes the flight off your Lock Screen at once and shows no more.
 
 To stop location or notifications, open the iPhone’s **Settings → Waypoint**. The rest of the app works without them.
 

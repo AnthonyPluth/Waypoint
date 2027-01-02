@@ -1,0 +1,64 @@
+{
+  "name": "lock-screen-flight",
+  "page": "settings",
+  "viewports": [
+    "phone",
+    "desktop"
+  ],
+  "steps": [
+    {
+      "goto": "#settings/offline"
+    },
+    {
+      "fake_shell": "saved"
+    },
+    {
+      "reload": true
+    },
+    {
+      "wait_for": "[data-testid='lock-screen-flight'] [role='switch']:checked"
+    },
+    {
+      "expect_text": {
+        "selector": "[data-testid='lock-screen-flight']",
+        "text": "Anyone who can see your iPhone can read it, locked or not."
+      }
+    },
+    {
+      "screenshot": "on"
+    },
+    {
+      "click": "[data-testid='lock-screen-flight'] label"
+    },
+    {
+      "wait_for": "[data-testid='lock-screen-flight'] [role='switch']:not(:checked)"
+    },
+    {
+      "expect_text": {
+        "selector": "[data-testid='offline-shell-card']",
+        "text": "Saved 12 min ago: “Lisbon in June”, “Denver offsite”."
+      }
+    },
+    {
+      "screenshot": "off"
+    },
+    {
+      "fake_shell": "off"
+    },
+    {
+      "reload": true
+    },
+    {
+      "wait_for": "[data-testid='lock-screen-flight'] [role='switch']"
+    },
+    {
+      "expect_text": {
+        "selector": "[data-testid='lock-screen-flight']",
+        "text": "locked or not. It needs your saved trips, so nothing shows while saving is off."
+      }
+    },
+    {
+      "screenshot": "saving-off"
+    }
+  ]
+}

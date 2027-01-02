@@ -1001,6 +1001,14 @@ What a person can do in the web app, by page: what is there, how to reach it, ho
 - **Fakes (the demo server can't):** `fake_labels`.
 - **Drive it:** `tools/control flow label-picker`; or `poetry run python run.py verify --flow label-picker`.
 
+#### `lock-screen-flight`
+
+- **Starts at:** `#settings`; goes to: `#settings/offline`.
+- **Widths:** phone, desktop.
+- **Expects to see:** `Anyone who can see your iPhone can read it, locked or not.`, `Saved 12 min ago: “Lisbon in June”, “Denver offsite”.`, `locked or not. It needs your saved trips, so nothing shows while saving is off.`.
+- **Fakes (the demo server can't):** `fake_shell`.
+- **Drive it:** `tools/control flow lock-screen-flight`; or `poetry run python run.py verify --flow lock-screen-flight`.
+
 #### `mcp-settings`
 
 - **Starts at:** `#settings`; goes to: `#settings/assistants`.

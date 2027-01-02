@@ -135,7 +135,7 @@ struct WaypointApp: App {
         case .server(let url):
             ShellViewController.serverURL = url
             phase = .shell
-            Task { await OfflineSync.shared.sync() }
+            Task { await refreshFlights(after: await OfflineSync.shared.sync()) }
             Task { await ShareDelivery.shared.deliver() }
         case .cachedPage(let url):
             ShellViewController.serverURL = url
@@ -163,9 +163,15 @@ struct WaypointApp: App {
         }
         await ArrivalWatch.shared.activated()
         if let server = await ServerSession.shared.server { await ArrivalHere.shared.landed(server: server) }
-        await OfflineSync.shared.sync()
+        let outcome = await OfflineSync.shared.sync()
         await ShareDelivery.shared.deliver()
-        await WidgetFlightPublisher.live.refresh()
+        await refreshFlights(after: outcome)
+    }
+
+    /// A save has refreshed the widgets and the Live Activity already (`OfflineSync`'s hook), and a second refresh would ask the server for the
+    /// live status again.
+    private func refreshFlights(after outcome: OfflineSync.Outcome) async {
+        if outcome != .saved { await WidgetFlightPublisher.live.refresh() }
     }
 
     @MainActor

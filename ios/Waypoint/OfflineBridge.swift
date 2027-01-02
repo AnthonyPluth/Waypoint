@@ -32,6 +32,7 @@ struct OfflineBridge {
     var pending: PendingArrival = .shared
     var here: ArrivalHereAnswering = ArrivalHere.shared
     var brightness: ScreenBrightening = ScreenBrightness.shared
+    var flights: WidgetFlightPublisher = .live
 
     func answer(_ body: Any, server: URL) async throws -> [String: Any] {
         guard let request = body as? [String: Any], let type = request["type"] as? String else { throw Failure.unknownRequest }
@@ -49,6 +50,10 @@ struct OfflineBridge {
             return status(server)
         case "remove":
             await sync.remove()
+            return status(server)
+        case "setLockScreenFlight":
+            guard let on = request["on"] as? Bool, flights.flightOnLockScreen != nil else { throw Failure.unknownRequest }
+            await flights.setFlightOnLockScreen(on)
             return status(server)
         case "pendingArrival":
             let target = pending.take()
@@ -81,8 +86,10 @@ struct OfflineBridge {
             return ["id": id, "name": name]
         }
         let savedAt: Any = copy.map { SavedTrips.milliseconds($0.savedAt) } ?? NSNull()
-        return ["version": Self.version, "saving": settings.isOn, "syncing": sync.state.syncing, "lastSaveFailed": sync.state.lastSaveFailed,
-                "savedAt": savedAt, "trips": trips]
+        var reply: [String: Any] = ["version": Self.version, "saving": settings.isOn, "syncing": sync.state.syncing,
+                                    "lastSaveFailed": sync.state.lastSaveFailed, "savedAt": savedAt, "trips": trips]
+        if let shown = flights.flightOnLockScreen { reply["lockScreenFlight"] = shown }
+        return reply
     }
 
     func load(_ server: URL) -> [String: Any] {

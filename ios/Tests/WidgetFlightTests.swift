@@ -76,32 +76,118 @@ final class FlightTimelineTests: XCTestCase {
     }
 }
 
+private func candidate(_ flight: WidgetFlight, _ state: FlightLiveState? = nil, arrives: Date? = nil, seenByPhone: Bool = false) -> FlightActivityCandidate {
+    var shown = FlightActivityState(booked: flight)
+    if let state {
+        let expected = arrives ?? flight.arrives
+        shown = FlightActivityState(departs: flight.departs, arrives: expected, departTime: flight.departTime, arriveTime: flight.arriveTime,
+                                    departZone: flight.departZone, arriveZone: flight.arriveZone,
+                                    live: FlightLiveDetail(state: state, asOf: "2:10 pm", place: nil, seenByPhone: seenByPhone, bookedTimes: false),
+                                    lastExpected: expected)
+    }
+    return FlightActivityCandidate(flight: flight, state: shown)
+}
+
+private func running(_ candidate: FlightActivityCandidate) -> FlightActivityShown {
+    FlightActivityShown(flightId: candidate.flight.id, ended: false, state: candidate.state)
+}
+
+private func ended(_ candidate: FlightActivityCandidate) -> FlightActivityShown {
+    FlightActivityShown(flightId: candidate.flight.id, ended: true, state: candidate.state)
+}
+
+/// What the app would do: only the flights inside the window are candidates, as in `WidgetFlightPublisher`.
+private func decide(_ candidates: [FlightActivityCandidate], shown: [FlightActivityShown] = [], at now: Date) -> FlightActivityPlan.Decision {
+    let flights = candidates.map(\.flight)
+    let near = Set(FlightActivityPlan.window(flights, shown: shown, at: now).map(\.id))
+    return FlightActivityPlan.decide(candidates.filter { near.contains($0.flight.id) }, of: flights, shown: shown, at: now)
+}
+
 final class FlightActivityPlanTests: XCTestCase {
     func testNoActivityBeforeTheLeadWindow() {
-        let one = flight(1, departs: at(4), arrives: at(8))
-        XCTAssertNil(FlightActivityPlan.target([one], at: base))
-        XCTAssertEqual(FlightActivityPlan.decide([one], running: [], at: base), .init(start: nil, end: [], update: false))
+        let one = candidate(flight(1, departs: at(4), arrives: at(8)))
+        XCTAssertEqual(FlightActivityPlan.window([one.flight], shown: [], at: base), [])
+        XCTAssertEqual(decide([one], at: base), .init())
     }
 
     func testStartsInTheLeadWindowAndWhileInTheAir() {
-        let one = flight(1, departs: at(2), arrives: at(6))
-        XCTAssertEqual(FlightActivityPlan.decide([one], running: [], at: base), .init(start: one, end: [], update: false))
-        XCTAssertEqual(FlightActivityPlan.decide([one], running: [], at: at(3)), .init(start: one, end: [], update: false))
+        let one = candidate(flight(1, departs: at(2), arrives: at(6)))
+        XCTAssertEqual(decide([one], at: base), .init(start: one))
+        XCTAssertEqual(decide([one], at: at(3)), .init(start: one))
     }
 
     func testARunningActivityIsUpdatedNotStartedAgain() {
-        let one = flight(1, departs: at(2), arrives: at(6))
-        XCTAssertEqual(FlightActivityPlan.decide([one], running: [1], at: base), .init(start: nil, end: [], update: true))
+        let one = candidate(flight(1, departs: at(2), arrives: at(6)))
+        XCTAssertEqual(decide([one], shown: [running(one)], at: base), .init(update: one))
     }
 
     func testALandedFlightsActivityEndsAndTheNextOneStarts() {
-        let one = flight(1, departs: at(-5), arrives: at(-1))
-        let two = flight(2, departs: at(1), arrives: at(3))
-        XCTAssertEqual(FlightActivityPlan.decide([one, two], running: [1], at: base), .init(start: two, end: [1], update: false))
+        let one = candidate(flight(1, departs: at(-5), arrives: at(-1)), .landed)
+        let two = candidate(flight(2, departs: at(1), arrives: at(3)))
+        XCTAssertEqual(decide([one, two], shown: [running(one)], at: base), .init(start: two, finish: [one]))
     }
 
     func testWithNoFlightsEveryActivityEnds() {
-        XCTAssertEqual(FlightActivityPlan.decide([], running: [1, 2], at: base), .init(start: nil, end: [1, 2], update: false))
+        let one = candidate(flight(1, departs: at(2), arrives: at(6)))
+        let two = candidate(flight(2, departs: at(3), arrives: at(6)))
+        XCTAssertEqual(decide([], shown: [running(one), ended(two)], at: base), .init(end: [1, 2]))
+        XCTAssertEqual(FlightActivityPlan.endAll([ended(two), running(one)]), .init(end: [1, 2]))
+    }
+
+    func testALateFlightIsNeitherEndedNorReplacedAtItsBookedArrival() {
+        let late = candidate(flight(1, departs: at(-4), arrives: at(-1)), .departed, arrives: at(2))
+        let next = candidate(flight(2, departs: at(1), arrives: at(5)))
+        XCTAssertEqual(decide([late, next], shown: [running(late)], at: base), .init(update: late))
+        XCTAssertEqual(decide([late], at: base), .init(start: late))
+    }
+
+    func testAFlightStaysUntilSixHoursAfterItsExpectedArrival() {
+        let late = candidate(flight(1, departs: at(-4), arrives: at(-1)), .delayed, arrives: at(2))
+        XCTAssertEqual(decide([late], shown: [running(late)], at: at(7.9)), .init(update: late))
+        XCTAssertEqual(decide([late], shown: [running(late)], at: at(8)), .init(end: [1]))
+    }
+
+    func testWithBookedTimesOnlyARunningActivityStaysPastTheBookedArrivalAndNoneStarts() {
+        let one = candidate(flight(1, departs: at(-4), arrives: at(-1)))
+        XCTAssertEqual(decide([one], shown: [running(one)], at: base), .init(update: one))
+        XCTAssertEqual(decide([one], at: base), .init())
+        XCTAssertEqual(decide([one], shown: [running(one)], at: at(5)), .init(end: [1]))
+    }
+
+    func testWithBookedTimesOnlyAPastFlightGivesWayToTheNext() {
+        let one = candidate(flight(1, departs: at(-4), arrives: at(-1)))
+        let next = candidate(flight(2, departs: at(1), arrives: at(5)))
+        XCTAssertEqual(decide([one, next], shown: [running(one)], at: base), .init(start: next, end: [1]))
+    }
+
+    func testAFinalStatusIsShownAndThenLeftToTheSystem() {
+        for state in [FlightLiveState.landed, .cancelled, .diverted] {
+            let over = candidate(flight(1, departs: at(-4), arrives: at(1)), state)
+            XCTAssertEqual(decide([over], shown: [running(over)], at: base), .init(finish: [over]), state.rawValue)
+            XCTAssertEqual(decide([over], shown: [ended(over)], at: base), .init(), state.rawValue)
+            XCTAssertEqual(decide([over], at: base), .init(), state.rawValue)
+        }
+    }
+
+    func testAFlightShownAsLandedIsNotAskedAboutAgain() {
+        let one = flight(1, departs: at(-4), arrives: at(-1))
+        XCTAssertEqual(FlightActivityPlan.window([one], shown: [ended(candidate(one, .landed))], at: base), [])
+        XCTAssertEqual(FlightActivityPlan.window([one], shown: [ended(candidate(one, .cancelled))], at: base), [one])
+    }
+
+    func testAReinstatedFlightTakesTheCancelledOnesPlace() {
+        let one = flight(1, departs: at(1), arrives: at(4))
+        XCTAssertEqual(decide([candidate(one, .scheduled)], shown: [ended(candidate(one, .cancelled))], at: base),
+                       .init(start: candidate(one, .scheduled), end: [1]))
+        XCTAssertEqual(decide([candidate(one)], shown: [ended(candidate(one, .cancelled))], at: base), .init(), "a failed read says nothing new")
+    }
+
+    func testALandingOnlyAPhoneSawKeepsRunningUntilTheNextFlight() {
+        let seen = candidate(flight(1, departs: at(-4), arrives: at(-1)), .landed, seenByPhone: true)
+        let next = candidate(flight(2, departs: at(1), arrives: at(5)))
+        XCTAssertEqual(decide([seen], shown: [running(seen)], at: base), .init(update: seen))
+        XCTAssertEqual(decide([seen], at: base), .init())
+        XCTAssertEqual(decide([seen, next], shown: [running(seen)], at: base), .init(start: next, finish: [seen]))
     }
 }
 
@@ -272,12 +358,11 @@ final class WidgetPublisherTests: XCTestCase {
     private final class Calls: @unchecked Sendable {
         private let lock = NSLock()
         private var reloadsSeen = 0
-        private var syncsSeen: [[Int]] = []
         func reload() { lock.lock(); reloadsSeen += 1; lock.unlock() }
-        func sync(_ flights: [WidgetFlight]) { lock.lock(); syncsSeen.append(flights.map(\.id)); lock.unlock() }
         var reloads: Int { lock.lock(); defer { lock.unlock() }; return reloadsSeen }
-        var syncs: [[Int]] { lock.lock(); defer { lock.unlock() }; return syncsSeen }
     }
+
+    private let activities = FakeFlightActivities()
 
     private func makePublisher(server: URL?, saving: Bool = true, calls: Calls) -> WidgetFlightPublisher {
         let defaults = UserDefaults(suiteName: "publisher-\(UUID().uuidString)")!
@@ -286,11 +371,12 @@ final class WidgetPublisherTests: XCTestCase {
         return WidgetFlightPublisher(
             currentServer: { server }, settings: settings, store: TripFixtures.store(at: root.appendingPathComponent("trips"), now: now),
             snapshots: WidgetSnapshotStore(directory: directory), now: { [now] in now }, calendar: AnswerFixtures.phone,
-            reloadWidgets: { calls.reload() }, syncActivities: { flights, _ in calls.sync(flights) })
+            reloadWidgets: { calls.reload() }, activitySettings: FlightActivitySettings(defaults: defaults), statuses: FakeFlightStatuses(),
+            activities: activities)
     }
 
     private func save(_ publisher: WidgetFlightPublisher) throws {
-        try publisher.store.save(AnswerFixtures.reply([AnswerFixtures.trip(4, "Trip", [AnswerFixtures.flight(12, "2026-11-20T07:40", "2026-11-20T08:45")])]),
+        try publisher.store.save(AnswerFixtures.reply([AnswerFixtures.trip(4, "Trip", [AnswerFixtures.flight(12, "2026-11-18T07:40", "2026-11-18T08:45")])]),
                                  version: 1, for: home)
     }
 
@@ -302,7 +388,7 @@ final class WidgetPublisherTests: XCTestCase {
         guard case .snapshot(let snapshot) = WidgetSnapshotStore(directory: directory).read() else { return XCTFail("nothing written") }
         XCTAssertEqual(snapshot.flights.map(\.id), [12])
         XCTAssertEqual(calls.reloads, 1)
-        XCTAssertEqual(calls.syncs, [[12]])
+        XCTAssertEqual(activities.running, [12])
     }
 
     func testRefreshAfterAPurgeRemovesTheFileAndEndsTheActivity() async throws {
@@ -313,7 +399,7 @@ final class WidgetPublisherTests: XCTestCase {
         try publisher.store.purgeAll()
         await publisher.refresh()
         XCTAssertEqual(WidgetSnapshotStore(directory: directory).read(), .empty)
-        XCTAssertEqual(calls.syncs.last, [])
+        XCTAssertEqual(activities.onScreen, [])
     }
 
     func testSigningOutOrSwitchingSavingOffRemovesTheFile() async throws {
@@ -323,9 +409,12 @@ final class WidgetPublisherTests: XCTestCase {
         await signedIn.refresh()
         await makePublisher(server: nil, calls: calls).refresh()
         XCTAssertEqual(WidgetSnapshotStore(directory: directory).read(), .empty)
+        XCTAssertEqual(activities.onScreen, [])
         await signedIn.refresh()
+        XCTAssertEqual(activities.running, [12])
         let off = makePublisher(server: home, saving: false, calls: calls)
         await off.refresh()
         XCTAssertEqual(WidgetSnapshotStore(directory: directory).read(), .empty)
+        XCTAssertEqual(activities.onScreen, [])
     }
 }

@@ -2,7 +2,7 @@ import { clearRouteCache } from "./driving-routes";
 import { clearSnapshots } from "./map-snapshots";
 import { onDenied } from "./api";
 import { clearSaved, dropExpired, resumeSaving, saveCurrentTrip, savedInfos, stopSaving, watchExpiry, whenExpired } from "./offline";
-import { inOldShell, inShell, shellRemove, shellSetSaving, shellStatus, shellSync, type ShellStatus } from "./offline-shell";
+import { inOldShell, inShell, shellRemove, shellSetLockScreenFlight, shellSetSaving, shellStatus, shellSync, type ShellStatus } from "./offline-shell";
 import { isSavingOff, isSetUp, remove, setUp, support, VaultError } from "./offline-vault";
 
 export type KnownTrip = { id: number | null; name: string };
@@ -21,6 +21,7 @@ export const offline = $state({
   syncing: false,
   oldApp: false,
   trips: [] as KnownTrip[],
+  lockScreenFlight: null as boolean | null,
 });
 
 export const offlineWorking = (): boolean =>
@@ -41,6 +42,7 @@ function showShell(status: ShellStatus): void {
   offline.damaged = false;
   offline.failed = status.lastSaveFailed;
   offline.syncing = status.syncing;
+  offline.lockScreenFlight = status.lockScreenFlight ?? null;
 }
 
 async function refreshFromShell(): Promise<void> {
@@ -49,6 +51,7 @@ async function refreshFromShell(): Promise<void> {
     offline.setUp = false;
     offline.off = false;
     offline.syncing = false;
+    offline.lockScreenFlight = null;
     forgetCopy();
     offline.damaged = true;
   }
@@ -146,6 +149,12 @@ export async function switchSaving(on: boolean): Promise<void> {
   offline.off = true;
   offline.failed = false;
   forgetCopy();
+}
+
+export async function switchLockScreenFlight(on: boolean): Promise<void> {
+  const status = await shellSetLockScreenFlight(on);
+  showShell(status);
+  if (status.lockScreenFlight !== on) throw new Error("The app didn’t change the flight on the Lock Screen.");
 }
 
 export async function removeOffline(): Promise<void> {

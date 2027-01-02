@@ -14,7 +14,7 @@ const NOW = Date.UTC(2026, 10, 20, 12, 0);
 const entry = (id: number, name: string) => ({ savedAt: NOW, messages: [], trip: { id, name } });
 const TEN = ["Lisbon in June", "Denver offsite", "Kyoto in spring", "Oslo, long weekend", "Cape Town visit", "Lima and Cusco", "Berlin conference", "Hobart family trip", "Montreal in October", "Reykjavik stopover"];
 const BACKUPS = "The saved copy can be part of your iCloud and computer backups.";
-const FRESH = { syncing: false, oldApp: false, checked: false, setUp: false, hasCopy: false, savedAt: null, off: false, damaged: false, supported: true, reason: "", declined: false, failed: false, trips: [] };
+const FRESH = { syncing: false, oldApp: false, checked: false, setUp: false, hasCopy: false, savedAt: null, off: false, damaged: false, supported: true, reason: "", declined: false, failed: false, trips: [], lockScreenFlight: null };
 
 let shell: FakeShell;
 beforeEach(() => {
@@ -157,5 +157,53 @@ describe("the Offline access card inside the iPhone app", () => {
     await user.click(screen.getByRole("switch"));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn’t change saving on this device"));
     await waitFor(() => expect(screen.getByRole("switch")).toBeChecked());
+  });
+
+  describe("Flight on the Lock Screen", () => {
+    const FLIGHT = { name: "Flight on the Lock Screen" };
+    const flightPosts = () => shell.posts.filter((p) => p.type === "setLockScreenFlight");
+
+    it("shows no row in an older app, which doesn't say whether it has the switch", async () => {
+      await open({ trips: [entry(1, "Lisbon in June")], savedAt: NOW });
+      expect(screen.queryByRole("switch", FLIGHT)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Lock Screen/)).not.toBeInTheDocument();
+    });
+
+    it("says what shows and who can read it, and is on as the app says", async () => {
+      await open({ lockScreenFlight: true });
+      expect(screen.getByRole("switch", FLIGHT)).toBeChecked();
+      expect(screen.getByRole("switch", FLIGHT)).toHaveAccessibleDescription(/live times, terminal, gate and baggage claim.* Anyone who can see your iPhone can read it, locked or not\.$/);
+      expect(screen.queryByText(/nothing shows while saving is off/)).not.toBeInTheDocument();
+    });
+
+    it("turns it off and on through the app, and leaves the saved trips alone", async () => {
+      await open({ trips: [entry(1, "Lisbon in June")], savedAt: NOW, lockScreenFlight: true });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole("switch", FLIGHT));
+      await waitFor(() => expect(screen.getByRole("switch", FLIGHT)).toBeEnabled());
+      expect(screen.getByRole("switch", FLIGHT)).not.toBeChecked();
+      expect(shell.lockScreenFlight).toBe(false);
+      await user.click(screen.getByRole("switch", FLIGHT));
+      await waitFor(() => expect(screen.getByRole("switch", FLIGHT)).toBeChecked());
+      expect(flightPosts()).toEqual([{ type: "setLockScreenFlight", on: false }, { type: "setLockScreenFlight", on: true }]);
+      expect(shell.posts.some((p) => p.type === "setSaving")).toBe(false);
+      expect(screen.getByTestId("offline-saved")).toHaveTextContent("“Lisbon in June”");
+      expect(screen.getByRole("switch", { name: "Save my upcoming trips" })).toBeChecked();
+    });
+
+    it("says it needs the saved trips when saving is off", async () => {
+      await open({ saving: false, lockScreenFlight: true });
+      expect(screen.getByText(/locked or not\. It needs your saved trips, so nothing shows while saving is off\.$/)).toBeInTheDocument();
+    });
+
+    it.each([["an unreadable reply", null], ["a reply that didn't change it", { version: 1, saving: true, savedAt: null, trips: [], lockScreenFlight: true }]])("says so and puts the switch back after %s", async (_, reply) => {
+      await open({ lockScreenFlight: true });
+      shell.replies.set("setLockScreenFlight", reply);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole("switch", FLIGHT));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn’t change the flight on the Lock Screen"));
+      await waitFor(() => expect(screen.getByRole("switch", FLIGHT)).toBeEnabled());
+      expect(screen.getByRole("switch", FLIGHT)).toBeChecked();
+    });
   });
 });

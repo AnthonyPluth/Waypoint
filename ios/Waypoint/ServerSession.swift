@@ -322,15 +322,15 @@ struct PendingRevocation: Codable, Equatable {
     }
 }
 
-final class ResumeOnce: @unchecked Sendable {
+final class ResumeOnce<Value>: @unchecked Sendable {
     private let lock = NSLock()
-    private var continuation: CheckedContinuation<URL?, Error>?
+    private var continuation: CheckedContinuation<Value, Error>?
 
-    init(_ continuation: CheckedContinuation<URL?, Error>) {
+    init(_ continuation: CheckedContinuation<Value, Error>) {
         self.continuation = continuation
     }
 
-    func resume(_ result: Result<URL?, Error>) {
+    func resume(_ result: Result<Value, Error>) {
         lock.lock()
         let held = continuation
         continuation = nil

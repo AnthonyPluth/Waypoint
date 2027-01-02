@@ -60,6 +60,7 @@ final class OfflineBridgeTests: XCTestCase {
     private var bridge: OfflineBridge!
     private var pending: PendingArrival!
     private var here: FakeArrivalHere!
+    private var activities: FakeFlightActivities!
     private let home = URL(string: "https://waypoint.example.com")!
 
     override func setUp() {
@@ -74,7 +75,15 @@ final class OfflineBridgeTests: XCTestCase {
         sync = OfflineSync(store: store, settings: settings, fetching: fetching, pages: pages, server: { [home] in home }, bearer: { nil })
         pending = PendingArrival()
         here = FakeArrivalHere()
-        bridge = OfflineBridge(store: store, sync: sync, settings: settings, pending: pending, here: here)
+        activities = FakeFlightActivities()
+        bridge = OfflineBridge(store: store, sync: sync, settings: settings, pending: pending, here: here, flights: flights(activities))
+    }
+
+    private func flights(_ activities: FakeFlightActivities) -> WidgetFlightPublisher {
+        WidgetFlightPublisher(
+            currentServer: { [home] in home }, settings: settings, store: store, snapshots: WidgetSnapshotStore(directory: nil),
+            now: { AnswerFixtures.date("2026-11-10T06:00") }, calendar: TripFixtures.utc, reloadWidgets: {},
+            activitySettings: FlightActivitySettings(defaults: defaults), statuses: FakeFlightStatuses(), activities: activities)
     }
 
     override func tearDown() {
@@ -152,6 +161,40 @@ final class OfflineBridgeTests: XCTestCase {
     func testStatusReportsSavingOffAfterItIsSwitchedOff() async throws {
         let reply = try await ask(["type": "setSaving", "on": false])
         XCTAssertEqual(reply["saving"] as? Bool, false)
+    }
+
+    func testStatusSaysWhetherTheFlightIsShownOnTheLockScreen() async throws {
+        let reply = try await ask(["type": "status"])
+        XCTAssertEqual(reply["lockScreenFlight"] as? Bool, true)
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(reply))
+    }
+
+    func testTurningTheLockScreenFlightOffEndsItAndAnswersWithTheStatus() async throws {
+        try store.save(AnswerFixtures.reply([AnswerFixtures.trip(4, "Trip", [AnswerFixtures.flight(12, "2026-11-10T07:40", "2026-11-10T08:45")])]),
+                       version: 1, for: home)
+        await bridge.flights.refresh()
+        XCTAssertEqual(activities.running, [12])
+        let off = try await ask(["type": "setLockScreenFlight", "on": false])
+        XCTAssertEqual(off["lockScreenFlight"] as? Bool, false)
+        XCTAssertEqual(off["saving"] as? Bool, true)
+        XCTAssertEqual(trips(off).count, 1, "the saved trips stay")
+        XCTAssertEqual(activities.onScreen, [])
+        let after = try await ask(["type": "status"])
+        XCTAssertEqual(after["lockScreenFlight"] as? Bool, false)
+        let on = try await ask(["type": "setLockScreenFlight", "on": true])
+        XCTAssertEqual(on["lockScreenFlight"] as? Bool, true)
+    }
+
+    func testAPhoneWithoutLiveActivitiesSaysNothingOfTheSwitchAndRefusesIt() async throws {
+        bridge.flights = flights(FakeFlightActivities(supported: false, allowed: false))
+        let reply = try await ask(["type": "status"])
+        XCTAssertNil(reply["lockScreenFlight"])
+        do {
+            _ = try await ask(["type": "setLockScreenFlight", "on": true])
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual(error as? OfflineBridge.Failure, .unknownRequest)
+        }
     }
 
     func testStatusReportsASyncInProgressAndAFailedSave() async throws {
@@ -353,7 +396,8 @@ final class OfflineBridgeTests: XCTestCase {
     }
 
     func testARequestTheHandlerDoesNotKnowFails() async {
-        let bodies: [Any] = [["type": "delete"], ["type": 3], ["nothing": true], "status", 7, ["type": "setSaving"], ["type": "setSaving", "on": "yes"]]
+        let bodies: [Any] = [["type": "delete"], ["type": 3], ["nothing": true], "status", 7, ["type": "setSaving"], ["type": "setSaving", "on": "yes"],
+                            ["type": "setLockScreenFlight"], ["type": "setLockScreenFlight", "on": "no"]]
         for body in bodies {
             do {
                 _ = try await ask(body)
@@ -363,6 +407,7 @@ final class OfflineBridgeTests: XCTestCase {
             }
         }
         XCTAssertTrue(settings.isOn)
+        XCTAssertEqual(bridge.flights.flightOnLockScreen, true)
     }
 
     func testTheServersOwnPageIsTrusted() {

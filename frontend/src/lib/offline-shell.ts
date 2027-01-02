@@ -5,9 +5,9 @@ export const PHONE_HANDLER = "waypointPhone";
 export const BRIDGE_VERSION = 1;
 const UNAUTHORIZED_HANDLER = "waypointUnauthorized";
 
-export type ShellRequest = { type: "status" } | { type: "load" } | { type: "setSaving"; on: boolean } | { type: "remove" } | { type: "sync" } | { type: "pendingArrival" } | { type: "arrivalHere" } | { type: "brightness"; full: boolean };
+export type ShellRequest = { type: "status" } | { type: "load" } | { type: "setSaving"; on: boolean } | { type: "setLockScreenFlight"; on: boolean } | { type: "remove" } | { type: "sync" } | { type: "pendingArrival" } | { type: "arrivalHere" } | { type: "brightness"; full: boolean };
 export type ShellTrip = { id: number; name: string };
-export type ShellStatus = { version: typeof BRIDGE_VERSION; saving: boolean; syncing: boolean; lastSaveFailed: boolean; savedAt: number | null; trips: ShellTrip[] };
+export type ShellStatus = { version: typeof BRIDGE_VERSION; saving: boolean; syncing: boolean; lastSaveFailed: boolean; savedAt: number | null; trips: ShellTrip[]; lockScreenFlight?: boolean };
 export type ShellLoad = { version: typeof BRIDGE_VERSION; trips: unknown[] };
 
 export type PhoneRequest = { type: "pendingShare" } | { type: "saveBackup"; password: string };
@@ -51,11 +51,12 @@ function readStatus(reply: unknown): ShellStatus {
   const trips = r?.trips;
   if (!r || typeof r !== "object" || r.version !== BRIDGE_VERSION || typeof r.saving !== "boolean"
     || !(r.syncing === undefined || typeof r.syncing === "boolean") || !(r.lastSaveFailed === undefined || typeof r.lastSaveFailed === "boolean")
-    || !(r.savedAt === null || typeof r.savedAt === "number")
+    || !(r.savedAt === null || typeof r.savedAt === "number") || !(r.lockScreenFlight === undefined || typeof r.lockScreenFlight === "boolean")
     || !Array.isArray(trips) || !trips.every((t) => !!t && typeof t.id === "number" && typeof t.name === "string")) {
     throw new Error("The app sent an unreadable offline status.");
   }
-  return { version: BRIDGE_VERSION, saving: r.saving, syncing: r.syncing === true, lastSaveFailed: r.lastSaveFailed === true, savedAt: r.savedAt, trips: trips.map((t) => ({ id: t.id, name: t.name })) };
+  const status: ShellStatus = { version: BRIDGE_VERSION, saving: r.saving, syncing: r.syncing === true, lastSaveFailed: r.lastSaveFailed === true, savedAt: r.savedAt, trips: trips.map((t) => ({ id: t.id, name: t.name })) };
+  return r.lockScreenFlight === undefined ? status : { ...status, lockScreenFlight: r.lockScreenFlight };
 }
 
 export type ShellArrival = { segmentId: number; tripId: number; lounge?: true };
@@ -110,6 +111,7 @@ export async function shellBrightness(full: boolean): Promise<boolean> {
 
 export const shellStatus = async (): Promise<ShellStatus> => readStatus(await ask({ type: "status" }));
 export const shellSetSaving = async (on: boolean): Promise<ShellStatus> => readStatus(await ask({ type: "setSaving", on }));
+export const shellSetLockScreenFlight = async (on: boolean): Promise<ShellStatus> => readStatus(await ask({ type: "setLockScreenFlight", on }));
 export const shellSync = async (): Promise<ShellStatus> => readStatus(await ask({ type: "sync" }));
 export const shellRemove = async (): Promise<ShellStatus> => readStatus(await ask({ type: "remove" }));
 
