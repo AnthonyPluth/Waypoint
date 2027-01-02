@@ -7,6 +7,7 @@ struct PhoneBackendView: View {
     let close: @MainActor () -> Void
     @State private var asksToDelete = false
     @State private var showsReport = false
+    @State private var showsFlightLookup = false
 
     init(session: PhoneBackendSession, close: @escaping @MainActor () -> Void) {
         self.session = session
@@ -31,6 +32,7 @@ struct PhoneBackendView: View {
         }
         .alert(session.note ?? "", isPresented: Binding(get: { session.note != nil }, set: { if !$0 { session.note = nil } })) { Button("OK") {} }
         .sheet(isPresented: $showsReport) { PhoneBackendReportView(text: session.report.text) }
+        .sheet(isPresented: $showsFlightLookup) { PhoneBackendFlightLookupView() }
         .onAppear { Task { await session.appear() } }
     }
 
@@ -38,6 +40,7 @@ struct PhoneBackendView: View {
         Menu {
             Button("Add made-up trips") { Task { await session.addMadeUpTrips() } }.disabled(session.state != .open)
             Button("Read an email") { PhoneBackendReadEmailScreen.open(session) }.disabled(session.state != .open)
+            Button("Look up a flight") { showsFlightLookup = true }
             Button("Report") { showsReport = true }
             Button("Delete this test’s data", role: .destructive) { asksToDelete = true }
         } label: {
