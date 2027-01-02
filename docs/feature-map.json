@@ -10,7 +10,8 @@
       "tests": [
         "tests/test_account_http.py",
         "tests/test_api_contract.py",
-        "tests/test_mcp_routes.py"
+        "tests/test_mcp_routes.py",
+        "tests/test_phone_outbound.py"
       ],
       "docs": [
         "start/people"
@@ -26,7 +27,8 @@
       "tests": [
         "tests/test_account_http.py",
         "tests/test_api_contract.py",
-        "tests/test_mcp_routes.py"
+        "tests/test_mcp_routes.py",
+        "tests/test_phone_outbound.py"
       ],
       "docs": [
         "start/people"
@@ -57,6 +59,7 @@
         "tests/test_backup.py",
         "tests/test_http_pinned.py",
         "tests/test_phone.py",
+        "tests/test_phone_restore.py",
         "tests/test_phone_shared_email.py"
       ],
       "docs": [
@@ -76,7 +79,9 @@
         "tests/test_backup.py",
         "tests/test_http_pinned.py",
         "tests/test_monitoring.py",
-        "tests/test_phone.py",
+        "tests/test_phone_backup_password.py",
+        "tests/test_phone_outbound.py",
+        "tests/test_phone_restore.py",
         "tests/test_security.py",
         "tests/test_server_errors.py"
       ],
@@ -99,7 +104,10 @@
         "tests/test_http_pinned.py",
         "tests/test_http_server.py",
         "tests/test_monitoring.py",
-        "tests/test_phone.py"
+        "tests/test_phone_backup_password.py",
+        "tests/test_phone_outbound.py",
+        "tests/test_phone_restore.py",
+        "tests/test_phone_shared_email.py"
       ],
       "docs": [
         "start/docker"
@@ -127,6 +135,7 @@
         "tests/test_mcp_routes.py",
         "tests/test_people.py",
         "tests/test_phone.py",
+        "tests/test_phone_restore.py",
         "tests/test_photo_sources.py"
       ],
       "docs": [
@@ -148,6 +157,8 @@
         "tests/test_mcp_routes.py",
         "tests/test_people.py",
         "tests/test_phone.py",
+        "tests/test_phone_backup_password.py",
+        "tests/test_phone_restore.py",
         "tests/test_phone_shared_email.py",
         "tests/test_photo_access.py",
         "tests/test_photo_covers.py",
@@ -246,6 +257,7 @@
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_mcp_routes.py",
+        "tests/test_phone_outbound.py",
         "tests/test_route_cache.py"
       ],
       "docs": [
@@ -274,6 +286,7 @@
         "tests/test_mail_scan.py",
         "tests/test_mcp_routes.py",
         "tests/test_phone.py",
+        "tests/test_phone_restore.py",
         "tests/test_phone_shared_email.py",
         "tests/test_routes.py",
         "tests/test_trip_emails_clear.py",
@@ -300,6 +313,9 @@
         "tests/test_mcp_routes.py",
         "tests/test_offline.py",
         "tests/test_phone.py",
+        "tests/test_phone_backup_password.py",
+        "tests/test_phone_outbound.py",
+        "tests/test_phone_restore.py",
         "tests/test_phone_shared_email.py",
         "tests/test_photo_access.py",
         "tests/test_photo_covers.py",
@@ -429,6 +445,7 @@
         "tests/test_api_contract.py",
         "tests/test_mcp_routes.py",
         "tests/test_phone.py",
+        "tests/test_phone_outbound.py",
         "tests/test_photo_access.py",
         "tests/test_trip_summary.py"
       ],
@@ -478,6 +495,7 @@
         "tests/test_mcp_routes.py",
         "tests/test_monitoring.py",
         "tests/test_phone.py",
+        "tests/test_phone_restore.py",
         "tests/test_photo_access.py",
         "tests/test_photos_api.py",
         "tests/test_route_cache.py",
@@ -983,6 +1001,7 @@
         "tests/test_offline.py",
         "tests/test_onboarding.py",
         "tests/test_phone.py",
+        "tests/test_phone_outbound.py",
         "tests/test_phone_shared_email.py",
         "tests/test_photo_access.py",
         "tests/test_reminders.py",
@@ -1312,6 +1331,7 @@
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_phone.py",
+        "tests/test_phone_restore.py",
         "tests/test_photos_api.py",
         "tests/test_stats.py"
       ],
@@ -1484,7 +1504,9 @@
         "tests/test_flight_arrived.py",
         "tests/test_flightstatus.py",
         "tests/test_mcp_routes.py",
-        "tests/test_phone.py"
+        "tests/test_phone.py",
+        "tests/test_phone_outbound.py",
+        "tests/test_phone_restore.py"
       ],
       "docs": [
         "start/ios"
@@ -1502,7 +1524,8 @@
         "tests/test_flight_arrived.py",
         "tests/test_flightstatus.py",
         "tests/test_mcp.py",
-        "tests/test_phone.py"
+        "tests/test_phone.py",
+        "tests/test_phone_outbound.py"
       ],
       "docs": [
         "start/ios"
@@ -1547,7 +1570,9 @@
         "tests/test_loyalty.py",
         "tests/test_mcp.py",
         "tests/test_mcp_routes.py",
-        "tests/test_phone.py"
+        "tests/test_phone.py",
+        "tests/test_phone_backup_password.py",
+        "tests/test_phone_restore.py"
       ],
       "docs": [
         "start/loyalty"
@@ -1566,7 +1591,9 @@
         "tests/test_loyalty.py",
         "tests/test_mcp.py",
         "tests/test_mcp_routes.py",
-        "tests/test_phone.py"
+        "tests/test_phone.py",
+        "tests/test_phone_backup_password.py",
+        "tests/test_phone_restore.py"
       ],
       "docs": [
         "start/loyalty"
@@ -1583,7 +1610,8 @@
         "tests/test_api_contract.py",
         "tests/test_loyalty.py",
         "tests/test_mcp.py",
-        "tests/test_phone.py"
+        "tests/test_phone.py",
+        "tests/test_phone_backup_password.py"
       ],
       "docs": [
         "start/loyalty"
@@ -1635,7 +1663,8 @@
         "tests/test_api_contract.py",
         "tests/test_gmail.py",
         "tests/test_onboarding.py",
-        "tests/test_phone.py"
+        "tests/test_phone.py",
+        "tests/test_phone_restore.py"
       ],
       "docs": [
         "start/gmail",
@@ -1834,6 +1863,7 @@
         "tests/test_api_contract.py",
         "tests/test_ntfy.py",
         "tests/test_phone.py",
+        "tests/test_phone_restore.py",
         "tests/test_reminders.py"
       ],
       "docs": [
@@ -1850,6 +1880,7 @@
       "tests": [
         "tests/test_account_http.py",
         "tests/test_api_contract.py",
+        "tests/test_phone_restore.py",
         "tests/test_reminders.py"
       ],
       "docs": [
@@ -1896,7 +1927,8 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
-        "tests/test_ntfy.py"
+        "tests/test_ntfy.py",
+        "tests/test_phone_outbound.py"
       ],
       "docs": [
         "start/reminders"
@@ -1911,7 +1943,8 @@
       ],
       "tests": [
         "tests/test_api_contract.py",
-        "tests/test_ntfy.py"
+        "tests/test_ntfy.py",
+        "tests/test_phone_outbound.py"
       ],
       "docs": [
         "start/reminders"
@@ -1943,7 +1976,8 @@
       "tests": [
         "tests/test_api_contract.py",
         "tests/test_map_snapshots.py",
-        "tests/test_mcp_routes.py"
+        "tests/test_mcp_routes.py",
+        "tests/test_phone_outbound.py"
       ],
       "docs": [
         "start/trips"
@@ -2032,6 +2066,7 @@
         "tests/test_mail_ai_auto.py",
         "tests/test_mail_scan.py",
         "tests/test_phone.py",
+        "tests/test_phone_restore.py",
         "tests/test_phone_shared_email.py"
       ],
       "docs": [
@@ -2050,6 +2085,7 @@
         "tests/test_api_contract.py",
         "tests/test_ios_phone_backend.py",
         "tests/test_phone.py",
+        "tests/test_phone_outbound.py",
         "tests/test_phone_shared_email.py",
         "tests/test_review_share.py"
       ],
@@ -2114,7 +2150,8 @@
         "frontend/src/pages/Review.svelte"
       ],
       "tests": [
-        "tests/test_api_contract.py"
+        "tests/test_api_contract.py",
+        "tests/test_phone_outbound.py"
       ],
       "docs": [
         "start/review"
@@ -2131,7 +2168,8 @@
       "tests": [
         "tests/test_account_http.py",
         "tests/test_api_contract.py",
-        "tests/test_gate_codes.py"
+        "tests/test_gate_codes.py",
+        "tests/test_phone_outbound.py"
       ],
       "docs": [
         "start/review"
@@ -2182,6 +2220,7 @@
         "tests/test_ios_phone_backend.py",
         "tests/test_mail_scan.py",
         "tests/test_phone.py",
+        "tests/test_phone_outbound.py",
         "tests/test_phone_shared_email.py",
         "tests/test_review_share.py"
       ],
@@ -2368,6 +2407,7 @@
         "tests/test_onboarding.py",
         "tests/test_own_servers.py",
         "tests/test_phone.py",
+        "tests/test_phone_restore.py",
         "tests/test_phone_shared_email.py",
         "tests/test_security.py",
         "tests/test_server.py",
@@ -2408,6 +2448,7 @@
         "tests/test_hidden_cancelled.py",
         "tests/test_offline.py",
         "tests/test_phone.py",
+        "tests/test_phone_restore.py",
         "tests/test_phone_shared_email.py"
       ],
       "docs": [

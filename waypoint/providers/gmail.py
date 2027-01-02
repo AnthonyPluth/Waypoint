@@ -240,9 +240,11 @@ def access_token(conn: db.Connection, mailbox_id: int, now: float | None = None)
     except secretbox.SecretError as e:
         _mark(conn, mailbox_id, RECONNECT, "Waypoint can’t unlock the saved connection with its current key.")
         raise Reconnect("This connection can’t be unlocked any more.") from e
+    if not refresh:
+        raise GmailError("That mailbox isn’t connected.")
     client_id, client_secret = _credentials()
     try:
-        tokens = _post(HOSTS.token, {"grant_type": "refresh_token", "refresh_token": refresh or "",
+        tokens = _post(HOSTS.token, {"grant_type": "refresh_token", "refresh_token": refresh,
                                      "client_id": client_id, "client_secret": client_secret})
     except urllib.error.HTTPError as e:
         if _refused_grant(e):
@@ -274,6 +276,8 @@ def _revoke(token: str | None) -> bool:
 
 
 def _unlocked(sealed: str) -> str | None:
+    if db.on_phone():
+        return None
     try:
         return secretbox.decrypt(sealed)
     except secretbox.SecretError:

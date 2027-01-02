@@ -6,8 +6,8 @@ import os
 import threading
 import uuid
 import zlib
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from typing import Any
 
@@ -15,10 +15,10 @@ from alembic import command
 from alembic.script import ScriptDirectory
 from alembic.util import CommandError
 from sqlalchemy import Connection as SAConnection
-from sqlalchemy import Column, MetaData, column, delete, false, func, insert, inspect, select, table
+from sqlalchemy import Column, MetaData, column, delete, false, func, insert, inspect, select, table, update
 from sqlalchemy.schema import CreateColumn
 
-from . import db, schema, secretbox
+from . import db, lockedkey, schema, secretbox
 from .. import monitoring
 from . import settings_keys as sk
 from .models import LoyaltyId, Mailbox, PhotoSource, Setting, User
@@ -28,6 +28,7 @@ VERSION = 1
 SKIP = {"auth_sessions", "auth_pending", "mailbox_pending", "airports", "airlines", "flight_status", "flight_checks", "flight_arrivals", "flight_alerts", "airport_lounges", "lounge_checks", "brand_logos", "push_devices", "app_devices", "ntfy_destinations", "calendar_feeds",
         "reminders_sent", "oauth_clients", "oauth_grants", "oauth_codes", "oauth_tokens", "oauth_consents"}
 ASSISTANT_TABLES = ("oauth_tokens", "oauth_codes", "oauth_consents", "oauth_grants", "oauth_clients")
+PHONE_LAST_IDS = table("sqlite_sequence", column("name"), column("seq"))
 NEWER = "That backup is from a newer version of Waypoint. Update Waypoint first."
 SQUASHED = ("That backup was made before Waypoint's database migrations were squashed into one, so this version can't restore it. "
             "Restore it with the last release before the squash, then take a new backup and restore that one here.")
@@ -97,10 +98,20 @@ def export(conn) -> dict:
 
 
 def dump(conn) -> bytes:
-    return gzip.compress(json.dumps(export(conn), separators=(",", ":"), default=str).encode(), compresslevel=6)
+    return pack(export(conn))
 
 
+def pack(data: dict, locked: dict | None = None) -> bytes:
+    if locked is not None:
+        data = {**data, lockedkey.ENTRY: locked}
+    return gzip.compress(json.dumps(data, separators=(",", ":"), default=str).encode(), compresslevel=6)
+
+
+BEFORE_RESTORE = "waypoint-before-restore"
+UNFINISHED_COPY = f"{BEFORE_RESTORE}.unfinished"
+KEPT_PHONE_COPIES = 3
 MAX_UNPACKED = 256 * 1024 * 1024
+_one_phone_restore = threading.Lock()
 
 
 def _gunzip(raw: bytes) -> bytes:
@@ -189,7 +200,40 @@ def save_copy(conn, name: str, directory: str | None = None) -> str:
 def safety_copy(conn, directory: str | None = None) -> str | None:
     if not counts(conn)["total"]:
         return None
-    return save_copy(conn, "waypoint-before-restore", directory)
+    return save_copy(conn, BEFORE_RESTORE, directory)
+
+
+def _start_phone_copy(conn, directory: str) -> str | None:
+    if not counts(conn)["total"]:
+        return None
+    unfinished = os.path.join(directory, UNFINISHED_COPY)
+    _remove(unfinished)
+    with os.fdopen(os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+        f.write(dump(conn))
+    return unfinished
+
+
+def _finish_phone_copy(unfinished: str) -> str:
+    name = f"{BEFORE_RESTORE}-{datetime.now().strftime('%Y-%m-%d-%H%M%S')}"
+    n = 1
+    while os.path.lexists(path := os.path.join(os.path.dirname(unfinished), f"{name}{f'-{n}' if n > 1 else ''}.json.gz")):
+        n += 1
+    os.rename(unfinished, path)
+    return path
+
+
+def tidy_phone_copies(directory: str) -> None:
+    with suppress(OSError):
+        _remove(os.path.join(directory, UNFINISHED_COPY))
+        with os.scandir(directory) as entries:
+            copies = [(e.stat().st_mtime_ns, e.path) for e in entries if e.name.startswith(f"{BEFORE_RESTORE}-")]
+        for _, path in sorted(copies, reverse=True)[KEPT_PHONE_COPIES:]:
+            _remove(path)
+
+
+def _remove(path: str) -> None:
+    with suppress(FileNotFoundError):
+        os.remove(path)
 
 
 def unreadable_secrets(conn) -> list[str]:
@@ -242,8 +286,25 @@ def unreadable_summary(unreadable: list[str]) -> str:
 Rows = dict[str, tuple[list[str], list[list]]]
 
 
+def _put_off_reference_checks(sa_conn: SAConnection) -> None:
+    sa_conn.exec_driver_sql("PRAGMA defer_foreign_keys = ON" if db.on_phone() else "SET CONSTRAINTS ALL DEFERRED")
+
+
+def _check_references(sa_conn: SAConnection) -> None:
+    if not db.on_phone():
+        sa_conn.exec_driver_sql("SET CONSTRAINTS ALL IMMEDIATE")
+        return
+    broken = sa_conn.exec_driver_sql("PRAGMA foreign_key_check").fetchone()
+    if broken is not None:
+        raise RuntimeError(f"The backup has a row in {broken[0]} that refers to a missing row in {broken[2]}.")
+
+
 @contextmanager
 def _scratch(conn) -> Iterator[SAConnection]:
+    if db.on_phone():
+        with db.phone_scratch() as sc:
+            yield sc
+        return
     with conn.sa.engine.connect() as sc:
         trans = sc.begin()
         try:
@@ -287,12 +348,12 @@ def _upgraded(conn, data: dict) -> Rows:
             keep = [payload["columns"].index(c) for c in cols]
             given[t.name] = (cols, _convert(t.name, cols, [[r[i] for i in keep] for r in payload["rows"]], secretbox.encrypt))
         _prune(given, then)
-        sc.exec_driver_sql("SET CONSTRAINTS ALL DEFERRED")
+        _put_off_reference_checks(sc)
         for t in order:
             cols, rows = given.get(t.name, ([], []))
             if rows and cols:
                 sc.execute(insert(table(t.name, *(column(c) for c in cols))), [dict(zip(cols, r, strict=True)) for r in rows])
-        sc.exec_driver_sql("SET CONSTRAINTS ALL IMMEDIATE")
+        _check_references(sc)
         _migrate(sc, "head")
         insp = inspect(sc)
         out: Rows = {}
@@ -341,8 +402,16 @@ def _prune(rows: Rows, meta: MetaData) -> dict[str, int]:
     return gone
 
 
-def restore(conn, data: dict) -> dict:
+def _reseal(data: dict, key: lockedkey.BackupKey) -> None:
+    for payload in data["tables"].values():
+        if isinstance(payload, dict):
+            payload["rows"] = [[key.reseal(value) for value in row] for row in payload["rows"]]
+
+
+def restore(conn, data: dict, key: lockedkey.BackupKey | None = None) -> dict:
     _check_revision(data)
+    if key is not None:
+        _reseal(data, key)
     rows = _as_given(data) if data.get("revision") == head() else _upgraded(conn, data)
     for t, n in sorted(_prune(rows, schema.metadata).items()):
         monitoring.log(f"Restore: left out {n} row{'s' if n != 1 else ''} of {t} referring to something the backup doesn't have.",
@@ -351,7 +420,7 @@ def restore(conn, data: dict) -> dict:
         conn.execute(delete(schema.metadata.tables[t]))
     for t in ASSISTANT_TABLES:
         conn.execute(delete(schema.metadata.tables[t]))
-    conn.sa.exec_driver_sql("SET CONSTRAINTS ALL DEFERRED")
+    _put_off_reference_checks(conn.sa)
     out = {}
     for t in tables():
         if t not in rows:
@@ -365,8 +434,13 @@ def restore(conn, data: dict) -> dict:
             conn.execute(insert(_table(t, cols)), [dict(zip(cols, r, strict=True)) for r in restored])
         out[t] = len(restored)
     for t in sorted(schema.AUTO_ID):
-        last = select(func.max(schema.metadata.tables[t].c.id)).scalar_subquery()
-        conn.execute(select(func.setval(func.pg_get_serial_sequence(t, "id"), func.coalesce(last, 0) + 1, false())))
+        last = func.coalesce(select(func.max(schema.metadata.tables[t].c.id)).scalar_subquery(), 0)
+        if db.on_phone():
+            conn.execute(update(PHONE_LAST_IDS).where(PHONE_LAST_IDS.c.name == t).values(seq=last))
+        else:
+            conn.execute(select(func.setval(func.pg_get_serial_sequence(t, "id"), last + 1, false())))
+    if db.on_phone():
+        _check_references(conn.sa)
     return out
 
 
@@ -374,8 +448,10 @@ class Busy(RuntimeError):
     pass
 
 
-def restore_all(data: dict, locks: Sequence[threading.Lock] = (), directory: str | None = None, opened: db.Opener | None = None) -> dict:
+def restore_all(data: dict, locks: Sequence[threading.Lock] = (), directory: str | None = None, opened: db.Opener | None = None,
+                password: str | None = None) -> dict:
     _check_revision(data)
+    key = None if password is None else lockedkey.unlock(data, password)
     held: list[threading.Lock] = []
     try:
         for lock in locks:
@@ -385,9 +461,29 @@ def restore_all(data: dict, locks: Sequence[threading.Lock] = (), directory: str
         with (opened or db.session)() as conn:
             conn.execute(select(User.sub).order_by(User.sub).with_for_update()).fetchall()
             copy = safety_copy(conn, directory)
-            restored = restore(conn, data)
+            restored = restore(conn, data, key)
             unreadable = unreadable_secrets(conn)
     finally:
         for lock in held:
             lock.release()
+    return {"counts": restored, "safety_copy": copy, "unreadable_secrets": unreadable}
+
+
+def restore_on_phone(data: dict, opened: db.Opener, ready: Callable[[db.Connection], None], password: str | None = None) -> dict:
+    _check_revision(data)
+    key = None if password is None else lockedkey.unlock(data, password)
+    directory = db.data_dir()
+    copy = None
+    with _one_phone_restore:
+        try:
+            with opened() as conn:
+                copy = _start_phone_copy(conn, directory)
+                restored = restore(conn, data, key)
+                unreadable = unreadable_secrets(conn)
+                ready(conn)
+                copy = _finish_phone_copy(copy) if copy else None
+        except BaseException:
+            _remove(copy or os.path.join(directory, UNFINISHED_COPY))
+            raise
+        tidy_phone_copies(directory)
     return {"counts": restored, "safety_copy": copy, "unreadable_secrets": unreadable}

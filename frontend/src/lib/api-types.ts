@@ -251,6 +251,7 @@ export interface BackupContents {
   counts: Record<string, number>;
   current: Record<string, number>;
   database: "postgres";
+  needs_password?: boolean;
 }
 
 export interface ClaimSuggestions {

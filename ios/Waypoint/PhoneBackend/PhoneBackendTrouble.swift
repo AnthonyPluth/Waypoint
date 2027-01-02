@@ -69,6 +69,10 @@ struct PhoneBackendTrouble: Error, Equatable {
         PhoneBackendTrouble(text: "The made-up trips couldn’t be added.", technical: "made-up trips: " + PhoneBackendTraceback.withoutData(error))
     }
 
+    static func backupWasNotSaved(_ reason: String) -> PhoneBackendTrouble {
+        PhoneBackendTrouble(text: "The backup couldn’t be saved. Try again.", technical: "backup: \(reason)")
+    }
+
     static func dataWasNotDeleted(_ error: any Error) -> PhoneBackendTrouble {
         PhoneBackendTrouble(text: "This test’s data couldn’t be deleted. Delete it again.", technical: "delete: " + PhoneBackendTraceback.withoutData(error))
     }

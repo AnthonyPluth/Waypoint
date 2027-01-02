@@ -76,9 +76,13 @@ final class PhoneBackendStartTests: XCTestCase {
         let window = try XCTUnwrap(PhoneBackendApp.window)
         add(try await PhoneBackendPicture.of(window, "start-4-first-screen-in-the-app"))
 
+        let leftovers = [PhoneBackendSaving.root, FileManager.default.temporaryDirectory.appendingPathComponent(PhoneBackendSaving.chosenFiles + "test", isDirectory: true)]
+        for folder in leftovers { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+
         try PhoneBackendUse.begin()
         XCTAssertTrue(PhoneBackendUse.isWithoutServer)
         try await PhoneBackendApp.waitForThePage()
+        XCTAssertEqual(leftovers.map { FileManager.default.fileExists(atPath: $0.path) }, [false, false])
         let view = try XCTUnwrap(session.web).view
         XCTAssertEqual(view.window, window)
         XCTAssertEqual(view.convert(view.bounds, to: nil), window.bounds)

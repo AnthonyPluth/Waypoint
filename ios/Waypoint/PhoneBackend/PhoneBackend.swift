@@ -65,6 +65,18 @@ final class PhoneBackend: @unchecked Sendable {
         try await threads.run { try Self.phone("has_room").call(PhonePythonObject(text: folder.path)).number() != 0 }
     }
 
+    func backup(lockedWith password: String) async throws -> (name: String, data: Data) {
+        try await threads.run {
+            let made = try Self.phone("make_backup").call(PhonePythonObject(text: password)).items()
+            guard made.count == 2 else { throw PhonePythonFailure(description: "make_backup gave \(made.count) values, not 2") }
+            return (name: try made[0].text(), data: try made[1].data())
+        }
+    }
+
+    func backupSaved() async throws {
+        try await threads.run { _ = try Self.phone("backup_saved").call() }
+    }
+
     @discardableResult
     func seedDemo() async throws -> Bool {
         try await threads.run { try Self.phone("seed_demo").call().number() != 0 }

@@ -171,5 +171,46 @@ final class PhoneBackendRulesTests: XCTestCase {
         XCTAssertEqual(opened, ["https://airline.example/manage", "mailto:help@airline.example"])
         XCTAssertFalse(web.view.configuration.websiteDataStore.isPersistent)
     }
+
+    func testABackupIsNamedAsPythonSaysAndNeverOutsideItsFolder() {
+        XCTAssertEqual(PhoneBackendSaving.name("waypoint-backup-2027-01-02.json.gz"), "waypoint-backup-2027-01-02.json.gz")
+        XCTAssertEqual(PhoneBackendSaving.name("../../a.gz"), "a.gz")
+        for given in ["", "..", "a/", ".a.gz", "a/.gz"] { XCTAssertEqual(PhoneBackendSaving.name(given), "waypoint-backup.json.gz", given) }
+    }
+
+    func testFilesLeftByAnAppThatEndedAreRemovedAndTheRestStays() throws {
+        let temporary = FileManager.default.temporaryDirectory
+        let saved = PhoneBackendSaving.root.appendingPathComponent("a", isDirectory: true)
+        let chosen = temporary.appendingPathComponent(PhoneBackendSaving.chosenFiles + "test", isDirectory: true)
+        let other = temporary.appendingPathComponent("phone-backend-other-\(UUID().uuidString)", isDirectory: true)
+        defer { for each in [chosen, other] { try? FileManager.default.removeItem(at: each) } }
+        for folder in [saved, chosen, other] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("a".utf8).write(to: folder.appendingPathComponent("a.gz"))
+        }
+        func left() -> [Bool] { [PhoneBackendSaving.root, chosen, other].map { FileManager.default.fileExists(atPath: $0.path) } }
+        PhoneBackendSaving.removeLeftovers(chosenFilesToo: false)
+        XCTAssertEqual(left(), [false, true, true])
+        PhoneBackendSaving.removeLeftovers(chosenFilesToo: true)
+        XCTAssertEqual(left(), [false, false, true])
+    }
+
+    func testABackupThatCannotBeMadeIsToldAndSharesNothing() async throws {
+        _ = try await PhoneBackendUnderTest.python()
+        var shared = 0
+        let saving = PhoneBackendSaving(phone: .shared) { _, _ in
+            shared += 1
+            return true
+        }
+        do {
+            _ = try await saving.save(lockedWith: "a made-up password", from: UIView())
+            XCTFail("A backend that has not started made a backup.")
+        } catch let trouble as PhoneBackendTrouble {
+            XCTAssertEqual(trouble.text, "The backup couldn’t be saved. Try again.")
+            XCTAssertTrue(trouble.technical.hasPrefix("backup: server/phone.py:"), trouble.technical)
+        }
+        XCTAssertEqual(shared, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PhoneBackendSaving.root.path))
+    }
 }
 #endif

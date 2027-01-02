@@ -7,7 +7,6 @@ import email.policy
 import email.utils
 import secrets
 import time
-from sqlalchemy import select
 
 from ...providers import gmail
 from ...storage import db, stored_mail
@@ -81,10 +80,10 @@ def keep_on_phone(conn: db.Connection, now: float) -> None:
 
 
 def mailbox_for(conn: db.Connection, owner: str) -> int:
-    found = conn.execute(select(Mailbox.id).where(Mailbox.owner_sub == owner, Mailbox.status != gmail.RECONNECT).order_by(Mailbox.id).limit(1)).scalar()
+    found = scan.mailbox_of(conn, owner)
     if found is None:
         raise NoMailbox
-    return int(found)
+    return found
 
 
 def file_into(mailbox_id: int, raw: bytes, now: float | None = None, item: str | None = None) -> scan.SharedResult:
